@@ -1,0 +1,5 @@
+spring:
+  application:
+    name: web-banking
+  config:
+    import: 'optional:configserver:'
