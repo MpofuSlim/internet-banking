@@ -1,0 +1,160 @@
+package zw.co.innbucks.web.banking.service;
+
+import jakarta.transaction.Transactional;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+import zw.co.innbucks.core.dto.TransactionDto;
+import zw.co.innbucks.core.dto.enums.AdditionalDataTag;
+import zw.co.innbucks.core.dto.enums.MessageType;
+import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
+import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
+import zw.co.innbucks.core.dto.profile.StatementDto;
+import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.core.rest.client.BankersRealmClient;
+import zw.co.innbucks.core.util.TransactionUtil;
+import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.web.banking.domain.model.ClientAccount;
+import zw.co.innbucks.web.banking.repository.ClientAccountRepository;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static zw.co.innbucks.core.dto.enums.ExtendedTypeDto.FULL_STATEMENT;
+import static zw.co.innbucks.core.dto.enums.TransactionTypeDto.ENQUIRY;
+import static zw.co.innbucks.core.util.AdditionalDataTags.STATEMENT_END_DATE_TIME;
+import static zw.co.innbucks.core.util.AdditionalDataTags.STATEMENT_START_DATE_TIME;
+import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
+
+@Slf4j
+@Service
+@Transactional
+@RequiredArgsConstructor
+public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccount> implements ClientAccountService {
+
+	final ClientAccountRepository repository;
+	final CacheService            cacheService;
+	final TransactionService      transactionService;
+	final BankersRealmClient      bankersRealmClient;
+
+	@Override
+	public List<ClientAccount> getClientAccounts(String clientId) {
+
+		return repository.findAllByParticipantId(clientId);
+	}
+
+	@Override
+	//todo cache this request for a minute or so
+	public BalanceInquiryResponse getAccountBalance(String clientId, String accountId) {
+
+		var accountOptional = repository.findFirstByParticipantIdAndId(clientId, accountId);
+
+		if (accountOptional.isEmpty()) {
+			return BalanceInquiryResponse.builder()
+					.responseCode("04")
+					.responseDescription("Failed to locate requested account")
+					.build();
+		}
+
+		return transactionService.getAccountBalance(accountOptional.get());
+	}
+
+	@Override
+	public StatementDto getAccountStatement(String clientId, String accountId, Optional<LocalDate> startDateOptional,
+	                                        Optional<LocalDate> endDateOptional) {
+
+		var accountOptional = get(accountId);
+
+		if (accountOptional.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					String.format("Failed to locate requested accountId: %s", accountId));
+		}
+
+		var account = accountOptional.get();
+		LocalDate startDate = startDateOptional.orElseGet(() -> LocalDate.now().minusDays(7));
+		LocalDate endDate = endDateOptional.orElseGet(LocalDate::now);
+		String referenceKey = String.format("%s:%s:%s", account.getAccountNumber(), startDate, endDate);
+
+		//check if parameters are cached
+		Optional<String> referenceOptional = cacheService.getStatementReference(referenceKey);
+		if (referenceOptional.isPresent()) {
+			Optional<StatementDto> optionalStatement = cacheService.getFullStatement(referenceOptional.get());
+
+			if (optionalStatement.isPresent()) {
+				return optionalStatement.get();
+			} else {
+				cacheService.removeStatementReference(referenceKey);
+			}
+		}
+
+		TransactionDto request = TransactionDto.builder()
+				.sourceAccount(account.getAccountNumber())
+				.currency(account.getCurrency())
+				.paymentType(PaymentTypeDto.ACCOUNT)
+				.messageType(MessageType.REQUEST)
+				.reference(TransactionUtil.getStan())
+				.transactionType(ENQUIRY)
+				.extendedType(FULL_STATEMENT)
+				.additionalData(new HashMap<>())
+				.build();
+
+		LocalDateTime startDateTime = startDate.atStartOfDay();
+		LocalDateTime endDateTime = endDateOptional.isPresent() ? endDate.atTime(LocalTime.MAX) :
+				endDate.minusDays(1).atTime(LocalTime.MAX);
+		long daysBetween = ChronoUnit.DAYS.between(startDateTime, endDateTime);
+
+		if (daysBetween > 31) {
+			endDateTime = startDate.plusDays(31).atTime(LocalTime.MAX);
+			log.warn("Invalid statement date range [{} days] provided, defaulting to 31 days", daysBetween);
+		}
+
+		request.getAdditionalData().put(STATEMENT_START_DATE_TIME, startDateTime);
+		request.getAdditionalData().put(STATEMENT_END_DATE_TIME, endDateTime);
+
+		var response = bankersRealmClient.postTransaction(request);
+
+		if (isSuccessful(response)) {
+
+			StatementDto statementResponseDto = Util.fromJsonMap((LinkedHashMap) response.getAdditionalData().
+					get(AdditionalDataTag.STATEMENT), StatementDto.class);
+			statementResponseDto.setReference(UUID.randomUUID().toString());
+
+			//cache statement by reference
+			//cacheService.cacheFullStatement(statementResponseDto.getReference(), statementResponseDto);
+
+			//cache statement by parameters
+			//cacheService.cacheStatementReference(referenceKey, statementResponseDto.getReference());
+			return statementResponseDto;
+		}
+
+		return StatementDto.builder().startDate(startDateTime).endDate(endDateTime).build();
+	}
+
+	@Override
+	public Optional<ClientAccount> getClientAccount(String clientId, String accountId) {
+
+		return repository.findFirstByParticipantIdAndId(clientId, accountId);
+	}
+
+	@Override
+	public long getNumberOfAccounts(String client) {
+
+		return repository.countAllByParticipantId(client);
+	}
+
+	@Override
+	public JpaCrudRepository<ClientAccount> getRepository() {
+
+		return repository;
+	}
+}

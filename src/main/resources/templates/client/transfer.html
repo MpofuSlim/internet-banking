@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title th:text="${transferType + ' Transfer'}">Transfer</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" href="javascript:;">Home</a></li>
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" href="javascript:;">Transfers</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page"
+                                th:text="${transferType + ' Transfer'}">
+                                Transfer
+                            </li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title" th:text="${transferType + ' Transfer'}">
+                        Transfer
+                    </h1>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+        <div class="row justify-content-lg-center">
+            <div class="col-lg-8">
+                <!-- Step Form -->
+                <form class="js-step-form" data-hs-step-form-options='{
+              "progressSelector": "#transferStepFormProgress",
+              "stepsSelector": "#transferStepFormContent",
+              "endSelector": "#transferFinishBtn",
+              "isValidate": false
+            }'>
+                    <div class="w-md-75 mx-md-auto">
+                        <!-- Step -->
+                        <ul id="transferStepFormProgress"
+                            class="js-step-progress step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7">
+                            <li class="step-item">
+                                <a class="step-content-wrapper" href="javascript:;" data-hs-step-form-next-options='{
+                                     "targetSelector": "#transferDetailsStep"}'>
+                                    <span class="step-icon step-icon-soft-dark">1</span>
+                                    <div class="step-content">
+                                        <span class="step-title">Transfer details</span>
+                                    </div>
+                                </a>
+                            </li>
+
+                            <li class="step-item">
+                                <a class="step-content-wrapper" href="javascript:;" data-hs-step-form-next-options='{
+                                    "targetSelector": "#transferConfirmationStep"}'>
+                                    <span class="step-icon step-icon-soft-dark">2</span>
+                                    <div class="step-content">
+                                        <span class="step-title">Transfer summary</span>
+                                    </div>
+                                </a>
+                            </li>
+
+                            <li class="step-item">
+                                <a class="step-content-wrapper" href="javascript:;" data-hs-step-form-next-options='{
+                                    "targetSelector": "#transferAuthorizationStep"}'>
+                                    <span class="step-icon step-icon-soft-dark">3</span>
+                                    <div class="step-content">
+                                        <span class="step-title">Authorization</span>
+                                    </div>
+                                </a>
+                            </li>
+                        </ul>
+                        <!-- End Step -->
+                    </div>
+
+                    <!-- Content Step Form -->
+                    <div class="row">
+                        <div class="col">
+                            <div id="transferStepFormContent">
+                                <!-- Card -->
+                                <div id="transferDetailsStep" class="active">
+                                    <div class="card mb-3 mb-lg-5">
+                                        <!-- Header -->
+                                        <div class="card-header">
+                                            <h4 class="card-header-title">Transfer details</h4>
+                                        </div>
+                                        <!-- End Header -->
+
+                                        <!-- Body -->
+                                        <div th:replace="~{fragments/tranfer-form :: tranferForm(${transferType})}"></div>
+                                        <!-- Body -->
+                                    </div>
+                                    <!-- End Card -->
+
+                                    <!-- Footer -->
+                                    <div class="d-flex align-items-center">
+                                        <a class="btn btn-ghost-secondary" th:href="@{/}">
+                                            <i class="bi-chevron-left"></i> Cancel
+                                        </a>
+                                        <div class="ms-auto">
+                                            <button type="button" class="btn btn-primary"
+                                                    data-hs-step-form-next-options='{
+                              "targetSelector": "#transferConfirmationStep"
+                            }'>
+                                                Continue <i class="bi-chevron-right"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <!-- End Footer -->
+                                </div>
+
+                                <div id="transferConfirmationStep" style="display: none;">
+                                    <!-- Card -->
+                                    <div class="card mb-3 mb-lg-5">
+                                        <!-- Header -->
+                                        <div class="card-header">
+                                            <h4 class="card-header-title">Transfer Summary</h4>
+                                        </div>
+                                        <!-- End Header -->
+
+                                        <!-- Body -->
+                                        <div class="card-body">
+                                            <ul class="list-group mb-4">
+                                                <li class="list-group-item text-dark">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Source Account</span>
+                                                        <span>0063******21</span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Transaction Currency</span>
+                                                        <span>USD</span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark" th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Destination Bank</span>
+                                                        <span>CABS</span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark" th:if="${transferType eq 'RTGS'}">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Destination Branch / Code</span>
+                                                        <span>Mbuya Nehanda</span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Destination Account</span>
+                                                        <span>12458700128433</span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Narration</span>
+                                                        <span>yet another test</span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item list-group-item-light text-dark">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <strong>Amount</strong>
+                                                        <strong>$452.25</strong>
+                                                    </div>
+                                                </li>
+                                            </ul>
+                                        </div>
+                                        <!-- Body -->
+                                    </div>
+                                    <!-- End Card -->
+                                    <!-- Footer -->
+                                    <div class="d-flex align-items-center">
+                                        <button type="button" class="btn btn-ghost-secondary"
+                                                data-hs-step-form-next-options='{
+                                                    "targetSelector": "#transferDetailsStep"}'>
+                                            <i class="bi-chevron-left"></i> Return to Transfer Details
+                                        </button>
+                                        <div class="ms-auto">
+                                            <button type="button" class="btn btn-primary"
+                                                    data-hs-step-form-next-options='{
+                                                      "targetSelector": "#transferAuthorizationStep"}'>
+                                                Continue <i class="bi-chevron-right"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <!-- End Footer -->
+                                </div>
+                                <div id="transferAuthorizationStep" style="display: none;">
+                                    <div class="mx-auto" style="max-width: 35rem;">
+                                        <!-- Card -->
+                                        <div class="card card-lg mb-5">
+                                            <div class="card-body text-center">
+                                                <div class="mb-4">
+                                                    <img class="avatar avatar-xxl avatar-4x3"
+                                                         src="/svg/illustrations/oc-unlock.svg" alt="Image Description"
+                                                         data-hs-theme-appearance="default">
+                                                    <img class="avatar avatar-xxl avatar-4x3"
+                                                         src="/svg/illustrations-light/oc-unlock.svg"
+                                                         alt="Image Description" data-hs-theme-appearance="dark">
+                                                </div>
+                                                <div class="mb-5">
+                                                    <h1 class="display-5">2-step Verification</h1>
+                                                    <p class="mb-0">We sent a verification code to your email with
+                                                        reference <span class="h4">12UIk0*%</span></p>
+                                                    <p>Enter the code from the email in the field below</p>
+                                                </div>
+                                                <div class="row gx-2 gx-sm-3">
+                                                    <div class="col">
+                                                        <!-- Form -->
+                                                        <div class="mb-4">
+                                                            <input type="text"
+                                                                   class="form-control form-control-single-number"
+                                                                   name="code1" id="twoStepVerificationSrCodeInput1"
+                                                                   placeholder="" aria-label="" maxlength="1"
+                                                                   autocomplete="off" autocapitalize="off"
+                                                                   spellcheck="false" autofocus>
+                                                        </div>
+                                                        <!-- End Form -->
+                                                    </div>
+
+                                                    <div class="col">
+                                                        <!-- Form -->
+                                                        <div class="mb-4">
+                                                            <input type="text"
+                                                                   class="form-control form-control-single-number"
+                                                                   name="code2" id="twoStepVerificationSrCodeInput2"
+                                                                   placeholder="" aria-label="" maxlength="1"
+                                                                   autocomplete="off" autocapitalize="off"
+                                                                   spellcheck="false">
+                                                        </div>
+                                                        <!-- End Form -->
+                                                    </div>
+
+                                                    <div class="col">
+                                                        <!-- Form -->
+                                                        <div class="mb-4">
+                                                            <input type="text"
+                                                                   class="form-control form-control-single-number"
+                                                                   name="code3" id="twoStepVerificationSrCodeInput3"
+                                                                   placeholder="" aria-label="" maxlength="1"
+                                                                   autocomplete="off" autocapitalize="off"
+                                                                   spellcheck="false">
+                                                        </div>
+                                                        <!-- End Form -->
+                                                    </div>
+
+                                                    <div class="col">
+                                                        <!-- Form -->
+                                                        <div class="mb-4">
+                                                            <input type="text"
+                                                                   class="form-control form-control-single-number"
+                                                                   name="code4" id="twoStepVerificationSrCodeInput4"
+                                                                   placeholder="" aria-label="" maxlength="1"
+                                                                   autocomplete="off" autocapitalize="off"
+                                                                   spellcheck="false">
+                                                        </div>
+                                                        <!-- End Form -->
+                                                    </div>
+
+                                                    <div class="col">
+                                                        <!-- Form -->
+                                                        <div class="mb-4">
+                                                            <input type="text"
+                                                                   class="form-control form-control-single-number"
+                                                                   name="code5" id="twoStepVerificationSrCodeInput5"
+                                                                   placeholder="" aria-label="" maxlength="1"
+                                                                   autocomplete="off" autocapitalize="off"
+                                                                   spellcheck="false">
+                                                        </div>
+                                                        <!-- End Form -->
+                                                    </div>
+
+                                                    <div class="col">
+                                                        <!-- Form -->
+                                                        <div class="mb-4">
+                                                            <input type="text"
+                                                                   class="form-control form-control-single-number"
+                                                                   name="code6" id="twoStepVerificationSrCodeInput6"
+                                                                   placeholder="" aria-label="" maxlength="1"
+                                                                   autocomplete="off" autocapitalize="off"
+                                                                   spellcheck="false">
+                                                        </div>
+                                                        <!-- End Form -->
+                                                    </div>
+                                                </div>
+
+                                                <div class="text-center">
+                                                    <p>Haven't received it? <a href="#">Resend a new code</a></p>
+                                                    <p><a href="#">Or receive the code as an sms</a></p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <!-- End Card -->
+                                    </div>
+
+                                    <!-- Footer -->
+                                    <div class="d-flex align-items-center">
+                                        <button type="button" class="btn btn-ghost-secondary"
+                                                data-hs-step-form-next-options='{
+                                                "targetSelector": "#transferConfirmationStep"}'>
+                                            <i class="bi-chevron-left"></i> Return to Transfer Summary
+                                        </button>
+                                        <div class="ms-auto">
+                                            <button id="transferFinishBtn" type="button" class="btn btn-primary">
+                                                <i class="bi-cursor-fill me-1"></i>Submit Transaction
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <!-- End Footer -->
+                                </div>
+                            </div>
+                        </div>
+                        <!-- End Col -->
+                    </div>
+                    <!-- End Step Form -->
+                </form>
+                <!-- End Step Form -->
+
+                <!-- Message Body -->
+                <div id="transferStepSuccessMessage" style="display: none;">
+                    <div class="text-center">
+                        <img class="img-fluid mb-3" src="/svg/illustrations/oc-hi-five.svg" alt="Image Description" data-hs-theme-appearance="default" style="max-width: 15rem;">
+                        <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-hi-five.svg" alt="Image Description" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+
+                        <div class="mb-4">
+                            <h2>Your transfer was successful!</h2>
+                            <h3>Reference #72712</h3>
+                            <p>You will receive an email confirmation with a proof of payment</p>
+                        </div>
+                    </div>
+                </div>
+                <!-- End Message Body -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script src="/vendor/hs-step-form/dist/hs-step-form.min.js"></script>
+    <script src="/vendor/tom-select/dist/js/tom-select.complete.min.js"></script>
+
+    <script>
+        (function () {
+            window.onload = function () {
+
+                // INITIALIZATION OF BOOTSTRAP DROPDOWN
+                // =======================================================
+                HSBsDropdown.init()
+
+                // INITIALIZATION OF STEP FORM
+                // =======================================================
+                new HSStepForm('.js-step-form', {
+                    finish: () => {
+                        document.getElementById("transferStepFormProgress").style.display = 'none'
+                        document.getElementById("transferStepFormContent").style.display = 'none'
+                        document.getElementById("transferStepSuccessMessage").style.display = 'block'
+                        const formContainer = document.getElementById('formContainer')
+                    },
+                    onNextStep: function () {
+                        scrollToTop()
+                    },
+                    onPrevStep: function () {
+                        scrollToTop()
+                    }
+                })
+
+                function scrollToTop(el = '.js-step-form') {
+                    el = document.querySelector(el)
+                    window.scrollTo({
+                        top: (el.getBoundingClientRect().top + window.scrollY) - 30,
+                        left: 0,
+                        behavior: 'smooth'
+                    })
+                }
+            }
+        })()
+    </script>
+</section>
+</body>
+</html>

@@ -1,0 +1,80 @@
+<div class="page-header" th:fragment="corporateClient (activeClientPage)">
+  <div class="d-flex mb-3">
+    <div class="flex-shrink-0">
+      <div class="avatar avatar-lg avatar-4x3">
+        <img class="avatar-img" src="/svg/brands/guideline-icon.svg" alt="Image Description">
+      </div>
+    </div>
+    <div class="flex-grow-1 ms-4">
+      <div class="row">
+        <div class="col-lg mb-3 mb-lg-0">
+          <h1 class="page-header-title" th:text="${client.name}"></h1>
+          <!-- List -->
+          <ul class="list-inline list-px-2">
+            <li class="list-inline-item">
+              <i class="bi-calendar-week me-1"></i>
+              <span th:text="'Onboarded ' + ${#temporals.format(client.created,'dd MMM yyyy')}">OnBoarded</span>
+            </li>
+
+            <li class="list-inline-item">
+              <i class="bi-envelope-at me-1"></i>
+              <span th:text="${client.email}"></span>
+            </li>
+
+            <li class="list-inline-item">
+              <i class="bi-credit-card-2-front me-1"></i>
+              <span th:text="${client.numberOfAccounts} + ' linked accounts'"></span>
+            </li>
+
+            <li class="list-inline-item">
+              <i class="bi-people me-1"></i>
+              <span th:text="${client.numberOfUsers} + ' linked users'"></span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="js-nav-scroller hs-nav-scroller-horizontal">
+          <span class="hs-nav-scroller-arrow-prev" style="display: none;">
+            <a class="hs-nav-scroller-arrow-link" href="javascript:;">
+              <i class="bi-chevron-left"></i>
+            </a>
+          </span>
+    <span class="hs-nav-scroller-arrow-next" style="display: none;">
+            <a class="hs-nav-scroller-arrow-link" href="javascript:;">
+              <i class="bi-chevron-right"></i>
+            </a>
+          </span>
+    <ul class="nav nav-tabs page-header-tabs" id="projectsTab" role="tablist">
+      <li class="nav-item">
+        <a class="nav-link"
+           th:classappend="${activeClientPage == 'accounts' ? 'active' : ''}"
+           th:href="@{/back-office/clients/corporates/{corporateId}/accounts(corporateId=${client.id})}">
+          Accounts
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link"
+           th:classappend="${activeClientPage == 'transactions' ? 'active' : ''}"
+           th:href="@{/back-office/clients/corporates/{corporateId}/transactions(corporateId=${client.id})}">
+          Transactions
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link"
+           th:classappend="${activeClientPage == 'authorizations' ? 'active' : ''}"
+           th:href="@{/back-office/clients/corporates/{corporateId}/authorizations(corporateId=${client.id})}">
+          Authorizations
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link"
+           th:classappend="${activeClientPage == 'users' ? 'active' : ''}"
+           th:href="@{/back-office/clients/corporates/{corporateId}/users(corporateId=${client.id})}">
+          Users
+        </a>
+      </li>
+    </ul>
+  </div>
+</div>

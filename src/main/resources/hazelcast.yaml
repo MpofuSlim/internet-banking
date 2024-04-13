@@ -1,0 +1,22 @@
+hazelcast:
+  cluster-name: web-banking
+  management-center:
+    scripting-enabled: false
+  network:
+    port:
+      auto-increment: true
+      port-count: 100
+      port: 5701
+    join:
+      multicast:
+        enabled: false
+      tcp-ip:
+        enabled: false
+        interface: 127.0.0.1
+        member-list:
+          - 127.0.0.1
+  map:
+    statement-data:
+      time-to-live-seconds: 43200
+    statement-references:
+      time-to-live-seconds: 43200

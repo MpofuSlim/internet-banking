@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Accounts</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" href="javascript:;">Home</a></li>
+                            <li class="breadcrumb-item active" aria-current="page">Accounts</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">Client Accounts</h1>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+        <div class="row justify-content-lg-center">
+            <div class="col-lg-10">
+                <div class="d-grid gap-3 gap-lg-5">
+                    <!-- Card -->
+                    <div class="card">
+                        <!-- Body -->
+                        <div class="card-body">
+                            <div class="mb-4">
+                                <p>
+                                    Below is a list of the account(s) linked to your profile, balance inquiries and
+                                    statements are forever free of charge.
+                                </p>
+                            </div>
+                            <!-- List Group -->
+                            <ul class="list-group mb-5">
+
+                                <!-- Item -->
+                                <li class="list-group-item" th:each="account : ${accounts}">
+                                    <div class="mb-2">
+                                        <h5>
+                                            <span th:text="${account.name}"></span>
+                                            <span class="badge bg-primary ms-1" th:if="${account.isDefaultAccount()}">Primary</span>
+                                        </h5>
+                                    </div>
+                                    <!-- Media -->
+                                    <div class="d-flex">
+                                        <div class="flex-shrink-0">
+                                            <span class="icon icon-lg icon-soft-primary">
+                                              <i class="bi-credit-card-2-front fs-1"></i>
+                                            </span>
+                                        </div>
+                                        <div class="flex-grow-1 ms-3">
+                                            <div class="row">
+                                                <div class="col-sm-2">
+                                                    <span class="d-block text-dark" th:text="${account.mask}"></span>
+                                                    <small class="d-block text-muted"
+                                                           th:text="${account.accountType}"></small>
+                                                </div>
+                                                <!-- End Col -->
+                                                <div class="col-sm-5 mx-auto">
+                                                    <div class="d-flex gap-6">
+                                                        <div>
+                                                            <span class="card-subtitle">Ledger Balance</span>
+                                                            <div class="d-flex justify-content-center d-none"
+                                                                 th:id="${account.id} + '-ledger-balance-spinner'">
+                                                                <div
+                                                                        class="spinner-border spinner-border-sm text-primary"
+                                                                        role="status">
+                                                                    <span class="visually-hidden">Loading...</span>
+                                                                </div>
+                                                            </div>
+                                                            <h1 class="text-primary text-center"
+                                                                th:id="${account.id} + '-ledger-balance-display'">
+                                                                - - -
+                                                            </h1>
+                                                        </div>
+                                                        <div>
+                                                            <span class="card-subtitle">Available Balance</span>
+                                                            <div class="d-flex justify-content-center d-none"
+                                                                 th:id="${account.id} + '-available-balance-spinner'">
+                                                                <div
+                                                                        class="spinner-border spinner-border-sm text-primary"
+                                                                        role="status">
+                                                                    <span class="visually-hidden">Loading...</span>
+                                                                </div>
+                                                            </div>
+                                                            <h1 class="text-primary text-center"
+                                                                th:id="${account.id} + '-available-balance-display'">
+                                                                - - -
+                                                            </h1>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="col-sm-auto">
+                                                    <div class="d-flex gap-3">
+                                                        <button class="btn btn-white btn-sm refresh-balance"
+                                                                th:id="${account.id} + '-refresh-balance'">
+                                                            <i class="bi-bootstrap-reboot me-1"></i> Refresh
+                                                        </button>
+                                                        <button class="btn btn-ghost-primary btn-sm d-none"
+                                                                type="button"
+                                                                th:id="${account.id} + '-refresh-balance-spinner'">
+                                                            <span class="spinner-border spinner-border-sm" role="status"
+                                                                  aria-hidden="true"></span>
+                                                            Processing...
+                                                        </button>
+                                                        <a class="btn btn-white btn-sm"
+                                                           th:href="@{/accounts/{accountdId}/statement(accountdId=${account.id})}">
+                                                            <i class="bi-list-check me-1"></i> Statement
+                                                        </a>
+                                                    </div>
+                                                </div>
+                                                <!-- End Col -->
+                                            </div>
+                                            <!-- End Row -->
+                                        </div>
+                                    </div>
+                                    <!-- End Media -->
+                                </li>
+                                <!-- End Item -->
+                            </ul>
+                            <!-- End List Group -->
+                            <!-- End Row -->
+                        </div>
+                        <!-- End Body -->
+                    </div>
+                    <!-- End Card -->
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        clientId = /*[[${clientId}]]*/ 'default';
+        clientAccounts = /*[[${accounts}]]*/ [];
+        /*]]>*/
+    </script>
+
+    <script src="/js/controllers/utils/helper.js"></script>
+    <script src="/js/controllers/client/accounts.js"></script>
+</section>
+</body>
+</html>

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+  <title th:text="${client.name}">Corporate Users</title>
+</head>
+<body>
+<div layout:fragment="content">
+  <div class="content container-fluid pt-1">
+
+    <div th:replace="~{fragments/corporate-client :: corporateClient (activeClientPage='users')}"></div>
+
+    <!-- Card -->
+    <div class="card">
+      <!-- Header -->
+      <div class="card-header card-header-content-md-between">
+        <div class="mb-2 mb-md-0">
+          <form>
+            <div class="input-group input-group-merge input-group-flush">
+              <div class="input-group-prepend input-group-text">
+                <i class="bi-search"></i>
+              </div>
+              <input id="datatableSearch" type="search" class="form-control" placeholder="Search users"
+                     aria-label="Search users">
+            </div>
+          </form>
+        </div>
+
+        <div class="d-grid d-sm-flex gap-2">
+          <a class="btn btn-sm  btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
+             data-bs-target="#addClientUserModal">
+            <i class="bi bi-link-45deg me-2"></i>Add User
+          </a>
+          <div class="dropdown">
+            <button type="button" class="btn  btn-soft-primary btn-sm dropdown-toggle w-100"
+                    id="usersExportDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+              <i class="bi-download me-2"></i> Export
+            </button>
+            <div class="dropdown-menu dropdown-menu-sm-end" aria-labelledby="usersExportDropdown">
+              <a id="export-excel" class="dropdown-item" href="javascript:;">
+                <img class="avatar avatar-xss avatar-4x3 me-2" src="/svg/brands/excel-icon.svg"
+                     alt="Image Description">
+                Excel
+              </a>
+              <a id="export-csv" class="dropdown-item" href="javascript:;">
+                <img class="avatar avatar-xss avatar-4x3 me-2"
+                     src="/svg/components/placeholder-csv-format.svg" alt="Image Description">
+                .CSV
+              </a>
+              <a id="export-pdf" class="dropdown-item" href="javascript:;">
+                <img class="avatar avatar-xss avatar-4x3 me-2" src="/svg/brands/pdf-icon.svg"
+                     alt="Image Description">
+                PDF
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- End Header -->
+
+      <!-- Table -->
+      <div class="table-responsive datatable-custom">
+        <table id="clientUsersDataTable"
+               class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+          <thead class="thead-light">
+          <tr>
+            <th class="table-column-pe-0">Name</th>
+            <th>Email</th>
+            <th>Status</th>
+            <th>Last Login</th>
+            <th>Created</th>
+            <th></th>
+          </tr>
+          </thead>
+          <tbody>
+          </tbody>
+        </table>
+      </div>
+      <!-- End Table -->
+
+      <!-- Footer -->
+      <div class="card-footer">
+        <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+          <div class="col-sm mb-2 mb-sm-0">
+            <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+              <span class="me-2">Showing:</span>
+
+              <!-- Select -->
+              <div class="tom-select-custom">
+                <select id="datatableEntries"
+                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                        data-hs-tom-select-options='{
+                                            "searchInDropdown": false,
+                                            "hideSearch": true
+                                          }'>
+                  <option value="10" selected>10</option>
+                  <option value="25">25</option>
+                  <option value="50">50</option>
+                  <option value="100">100</option>
+                  <option value="-1">All</option>
+                </select>
+              </div>
+              <!-- End Select -->
+
+              <span class="text-secondary me-2">of</span>
+
+              <!-- Pagination Quantity -->
+              <span id="datatableWithPaginationInfoTotalQty"></span>
+            </div>
+          </div>
+          <!-- End Col -->
+
+          <div class="col-sm-auto">
+            <div class="d-flex justify-content-center justify-content-sm-end">
+              <!-- Pagination -->
+              <nav id="datatablePagination" aria-label="Activity pagination"></nav>
+            </div>
+          </div>
+          <!-- End Col -->
+        </div>
+        <!-- End Row -->
+      </div>
+      <!-- End Footer -->
+    </div>
+    <!-- End Card -->
+  </div>
+
+  <!-- add client user modal -->
+  <div class="modal fade" id="addClientUserModal" tabindex="-1" aria-labelledby="addClientUserModalLabel"
+       aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <form id="addClientUserForm" class="js-validate needs-validation" novalidate method="POST" th:action="@{/}">
+          <div class="modal-header">
+            <h4 class="modal-title" id="addClientUserModalLabel">Add Corporate User</h4>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <!-- Body -->
+          <div class="modal-body">
+            <div class="mb-4">
+              <label class="form-label" for="firstName">Name</label>
+              <input type="text" class="form-control form-control-light" name="firstName"
+                     id="firstName"
+                     placeholder="John" aria-label="John" required>
+              <span class="invalid-feedback">Please enter a valid name.</span>
+            </div>
+            <div class="mb-4">
+              <label class="form-label" for="lastName">Surname</label>
+              <input type="text" class="form-control form-control-light" name="lastName"
+                     id="lastName"
+                     placeholder="Phiri" aria-label="Phiri" required>
+              <span class="invalid-feedback">Please enter a valid surname.</span>
+            </div>
+            <div class="mb-4">
+              <label class="form-label" for="email">Email</label>
+              <input type="email" class="form-control form-control-light" name="email"
+                     id="email"
+                     placeholder="jphiri@abc" aria-label="Phiri" required>
+              <span class="invalid-feedback">Please enter a valid email.</span>
+            </div>
+            <div class="mb-4">
+              <label class="form-label" for="username">Username</label>
+              <input type="text" class="form-control form-control-light" name="username"
+                     id="username"
+                     placeholder="jPhiri.Abc" aria-label="Phiri" required>
+              <span class="invalid-feedback">Please enter a valid username.</span>
+            </div>
+            <div class="mb-4">
+              <label class="form-label" for="permissions">Permissions</label>
+              <div class="tom-select-custom tom-select-custom-with-tags">
+                <select class="js-select form-select" autocomplete="off" multiple id="permissions"
+                        data-hs-tom-select-options='{"placeholder": "Assign permission(s) ..."}'>
+                  <option value="ACCOUNT_BALANCE"
+                          data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-coin"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Balance</span><span class="tom-select-custom-hide small">View balance for all linked accounts</span></div></div>'>
+                    Balance
+                  </option>
+                  <option value="ACCOUNT_STATEMENT"
+                          data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-list-columns-reverse"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Statement</span><span class="tom-select-custom-hide small">View and download statement for all linked accounts</span></div></div>'>
+                    Statement
+                  </option>
+                  <option value="INITIATE_TRANSACTION"
+                          data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-send"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Initiate Transaction</span><span class="tom-select-custom-hide small">Initiate a transaction from any of the linked accounts</span></div></div>'>
+                    Initiate Transaction
+                  </option>
+                  <option value="APPROVE_TRANSACTION"
+                          data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-send-plus"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Approve Transaction</span><span class="tom-select-custom-hide small">Approve a transaction</span></div></div>'>
+                    Approve Transaction
+                  </option>
+                  <option value="VIEW_TRANSACTIONS"
+                          data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-send-plus"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">View Transactions</span><span class="tom-select-custom-hide small">View transaction history</span></div></div>'>
+                    View Transactions
+                  </option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <div class="d-flex justify-content-end gap-3 ms-auto">
+              <button id="formResetBtn" type="button" class="btn btn-white" data-bs-dismiss="modal"
+                      aria-label="Close"> Cancel
+              </button>
+              <button id="formSubmitBtn" type="submit" class="btn btn-primary">
+                Add User
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section layout:fragment="optional">
+
+  <script th:inline="javascript">
+    /*<![CDATA[*/
+    clientId = /*[[${client.id}]]*/ 'default';
+    /*]]>*/
+  </script>
+
+  <script src="/js/controllers/utils/helper.js"></script>
+  <script src="/js/controllers/backoffice/corporate-users.js"></script>
+</section>
+</body>
+</html>

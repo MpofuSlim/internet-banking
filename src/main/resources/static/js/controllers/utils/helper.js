@@ -1,0 +1,348 @@
+function isNullOrUndefined(value) {
+    return value === null || value === '' || value === undefined;
+}
+
+function isNaNOrUndefined(value) {
+    return value === null || value === '' || value === undefined || isNaN(value);
+}
+
+function isArray(value) {
+    return !isNullOrUndefined(value) && value instanceof Array
+}
+
+function appendUrlParam(url, fieldName, fieldValue) {
+
+    if (!isNullOrUndefined(url) && !isNullOrUndefined(fieldName)
+        && !isNullOrUndefined(fieldValue)) {
+
+        if (url.indexOf('?') === -1) {
+            url = `${url}?${fieldName}=${fieldValue}`;
+        } else {
+            url = `${url}&${fieldName}=${fieldValue}`;
+        }
+
+    }
+
+    return url;
+}
+
+function formatAmount(amount, currency) {
+
+    if (!isNaNOrUndefined(amount)) {
+
+        let isAmountNegative = amount < 0;
+        amount = isAmountNegative ? Math.abs(amount) : amount;
+        amount = amount.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,');
+
+        if (!isNullOrUndefined(currency)) {
+            return isAmountNegative ? `(${currency + amount})` : currency + amount;
+        }
+
+        return isAmountNegative ? `($${amount})` : '$' + amount;
+    }
+
+    return '- - -';
+}
+
+function getAmountDisplay(amount, currency) {
+    const formattedAmount = formatAmount(amount, currency);
+    if (formattedAmount === '- - -') {
+        return '<span class="badge badge-dark">- - -</span>'
+    }
+
+    if (!isNaNOrUndefined(amount) && amount >= 1000) {
+        return `<span class="badge badge-success">${formattedAmount}</span>`
+    } else if (!isNaNOrUndefined(amount) && amount > 0 && amount < 1000) {
+        return `<span class="badge badge-warning">${formattedAmount}</span>`
+    } else {
+        return `<span class="badge badge-danger">${formattedAmount}</span>`
+    }
+}
+
+function getFullStatementAmountDisplay(amount, currency, entryType) {
+    const formattedAmount = formatAmount(amount, currency);
+    if (formattedAmount === '- - -') {
+        return formattedAmount;
+    }
+
+    if (entryType === 'CR') {
+        return `<span class="text-success fw-bold">${formattedAmount}</span>`
+    } else if (entryType === 'DR') {
+        return `<span class="text-warning fw-bold">${formattedAmount}</span>`
+    } else {
+        return {formattedAmount}
+    }
+}
+
+function getDisplayStatus(status) {
+    if (status === true) {
+        return `<span class="badge badge-success">
+            <i class="fa fa-check-square-o"></i>
+        </span>`;
+    } else if (status === false) {
+        return `<span class="badge badge-danger">
+            <i class="fa fa-remove"></i>
+        </span>`;
+    } else {
+        return `<span class="badge badge-warning">
+            <i class="fa fa-minus"></i>
+        </span>`;
+    }
+}
+
+function getDisplayBadge(displayText, state) {
+
+    if (isNullOrUndefined(displayText)) {
+        displayText = '---';
+    }
+
+    let badgeColor = '';
+
+    if (state === 'COMPLETE') {
+        badgeColor = 'badge-success';
+    } else if (state === 'CREATED' || state === 'PENDING'
+        || state === 'PROCESSING') {
+        badgeColor = 'badge-info';
+    } else if (state === 'ERROR' || state === 'FAILED') {
+        badgeColor = 'badge-danger';
+    } else {
+        badgeColor = 'badge-primary';
+    }
+
+    return `<span class="badge ${badgeColor}">${displayText}</span>`;
+}
+
+function getDisplayText(text) {
+
+    return !isNullOrUndefined(text) ? text : '- - -';
+}
+
+function getStatementAmountDisplay(amount, type) {
+    const formattedAmount = formatAmount(amount);
+    if (formattedAmount === '---') {
+        return '<span class="badge badge-dark">---</span>'
+    }
+
+    if (type === 'DEPOSIT') {
+        type = 'CR'
+    } else if (type === 'WITHDRAWAL') {
+        type = 'DR'
+    }
+
+    if (!isNullOrUndefined(type) && (type === 'CR' || type === 'B2W')) {
+        return `<span class="badge badge-success">${formattedAmount} - ${type}</span>`
+    } else {
+        return `<span class="badge badge-warning">${formattedAmount} - ${type}</span>`
+    }
+}
+
+function addUrlQueryParam(key, value) {
+    const url = new URL(window.location.href);
+    url.searchParams.set(key, value);
+    window.history.pushState({path: url.href}, '', url.href);
+}
+
+function removeUrlQueryParam(key) {
+    let url = new URL(window.location.href);
+    url.searchParams.delete(key);
+    window.history.pushState({path: url.href}, '', url.href);
+}
+
+function clearQueryParams() {
+    window.history.pushState(null, null, window.location.pathname);
+}
+
+function removeNullAndEmptyField(data) {
+    return Object.fromEntries(Object.entries(data).filter(([_, v]) => v != null));
+}
+
+function capitalizeFirstLetter(string) {
+
+    if (!isNullOrUndefined(string)) {
+        return string.charAt(0).toUpperCase() + string.slice(1).toLowerCase();
+    }
+
+    return string;
+}
+
+function disableFormSubmit(shouldDisable, buttonElement) {
+    if (!isNullOrUndefined(shouldDisable) && !isNullOrUndefined(buttonElement)) {
+        if (shouldDisable === true) {
+            buttonElement.addClass('disabled');
+            buttonElement.attr('data-original-text', buttonElement.textContent);
+            buttonElement.html('Processing...');
+        } else {
+            let text = buttonElement.attr('data-original-text');
+            text = isNullOrUndefined(text) ? 'Save' : text;
+            buttonElement.html(text)
+            buttonElement.removeClass('disabled');
+            buttonElement.removeData("original-text");
+        }
+    }
+}
+
+function displayAlert(message, alertType, alertContainer) {
+
+    if (!isNullOrUndefined(message) && !isNullOrUndefined(alertType)
+        && !isNullOrUndefined(alertContainer)) {
+
+        let alertClass;
+        switch (alertType) {
+            case 'primary':
+                alertClass = 'alert-primary';
+                break;
+            case 'success':
+                alertClass = 'alert-success';
+                break;
+            case 'danger':
+                alertClass = 'alert-danger';
+                break;
+            case 'warning':
+                alertClass = 'alert-warning';
+                break;
+            default:
+                alertClass = 'alert-info';
+
+        }
+
+        alertContainer.html(`<div class="alert ${alertClass} alert-dismissible fade show text-center" role="alert">
+                <p class="mb-0">${message}</p>
+                <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>`);
+    }
+}
+
+function getExportOptions() {
+    return {
+        columns: ':visible',
+        format: {
+            header: function (data, column, row) {
+                return data.replace(/<div.*?>.*?<\/div>/ig, '').replace(/<[^>]*>?/gm, '');
+            }
+        }
+    };
+}
+
+function displayToaster(heading, message, toastType) {
+
+    if (isNullOrUndefined(message) && toastType === 'error') {
+        message = 'There was a problem processing your request, please try again later';
+    }
+
+    if (!isNullOrUndefined(heading) && !isNullOrUndefined(message)
+        && !isNullOrUndefined(toastType)) {
+
+        const appToastElement = document.getElementById('appToast');
+        appToastElement.querySelector('.toast-title').innerHTML = heading;
+        appToastElement.querySelector('.toast-body').innerHTML = message;
+        appToastElement.classList.remove('bg-primary', 'bg-success', 'bg-danger', "bg-warning", 'text-white', 'text-dark');
+        const visibleToast = new bootstrap.Toast(appToastElement, {'autohide': true, 'delay': 5000});
+
+        switch (toastType) {
+            case 'success':
+                appToastElement.classList.add('bg-success');
+                appToastElement.classList.add('text-white');
+                visibleToast.show();
+                break;
+            case 'info':
+                appToastElement.classList.add('bg-primary');
+                appToastElement.classList.add('text-white');
+                visibleToast.show();
+                break;
+            case 'warning':
+                appToastElement.classList.add('bg-warning');
+                appToastElement.classList.add('text-dark');
+                visibleToast.show();
+                break;
+            case 'error':
+                appToastElement.classList.add('bg-danger');
+                appToastElement.classList.add('text-white');
+                visibleToast.show();
+                break;
+            default:
+                console.log(`Invalid toast type ${toastType}`);
+        }
+    }
+}
+
+function toggleElementsVisibility(elementIds, showHidden = false) {
+    if (!Array.isArray(elementIds)) {
+        console.error("Element IDs must be provided as an array.");
+        return;
+    }
+
+    elementIds.forEach(function (elementId) {
+        toggleElementVisibility(elementId, showHidden);
+    });
+}
+
+function toggleElementVisibility(elementId, showHidden = false) {
+    const element = $('#' + elementId);
+    if (!element.length) {
+        console.error("Element with ID " + elementId + " not found.");
+        return;
+    }
+
+    if (showHidden) {
+        element.removeClass('d-none');
+    } else {
+        if (!element.hasClass('d-none')) {
+            element.addClass('d-none');
+        }
+    }
+}
+
+function isSuccessfulResponse(response) {
+    if (isNullOrUndefined(response) || isNullOrUndefined(response.responseCode)) {
+        return false;
+    }
+
+    return response.responseCode === "00";
+}
+
+function getDefaultDatatableOptions(){
+    return {
+        dom: 'Bfrtip',
+        buttons: [
+            {
+                extend: 'copy',
+                className: 'd-none'
+            },
+            {
+                extend: 'excel',
+                className: 'd-none'
+            },
+            {
+                extend: 'csv',
+                className: 'd-none'
+            },
+            {
+                extend: 'pdf',
+                className: 'd-none'
+            },
+            {
+                extend: 'print',
+                className: 'd-none'
+            },
+        ],
+        order: [],
+        isResponsive: false,
+        search: "#datatableSearch",
+        entries: "#datatableEntries",
+        language: {
+            zeroRecords: `<div class="text-center p-4">
+                <img class="mb-3" src="/svg/illustrations/oc-error.svg" alt="Image Description" style="width: 10rem;" data-hs-theme-appearance="default">
+                <img class="mb-3" src="/svg/illustrations-light/oc-error.svg" alt="Image Description" style="width: 10rem;" data-hs-theme-appearance="dark">
+                <p class="mb-0">No data to show</p>
+            </div>`
+        },
+        destroy: true
+    };
+}
+
+function dateFilterDisplayCallBack(
+    start, end) {
+    $(`#js-daterangepicker-predefined .js-daterangepicker-predefined-preview`).html(start.format('MMM D') + ' - ' + end.format('MMM D, YYYY'));
+}

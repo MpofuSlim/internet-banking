@@ -1,0 +1,48 @@
+package zw.co.innbucks.web.banking.service;
+
+import jakarta.transaction.Transactional;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.stereotype.Service;
+import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.web.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.web.banking.domain.model.Permission;
+import zw.co.innbucks.web.banking.repository.PermissionsRepository;
+
+import java.util.Objects;
+import java.util.Optional;
+
+@Slf4j
+@Service
+@Transactional
+public class PermissionServiceImpl extends AbstractJpaCrudService<Permission> implements PermissionService {
+
+	final PermissionsRepository repository;
+
+	public PermissionServiceImpl(PermissionsRepository repository) {
+
+		this.repository = repository;
+	}
+
+	@Override
+	public JpaCrudRepository<Permission> getRepository() {
+
+		return repository;
+	}
+
+	@Override
+	public Permission postIfNotFound(Permission permission) {
+
+		Optional<Permission> roleOptional = getPermissionByName(permission.getName());
+		return roleOptional.orElseGet(() -> repository.saveAndFlush(permission));
+	}
+
+	@Override
+	@Cacheable(value = "permissionsCache")
+	public Optional<Permission> getPermissionByName(SystemPermission permissionName) {
+
+		Permission permission = repository.findFirstByName(permissionName);
+		return Objects.isNull(permission) ? Optional.empty() : Optional.of(permission);
+	}
+}

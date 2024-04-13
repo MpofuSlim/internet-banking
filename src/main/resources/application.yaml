@@ -3,3 +3,75 @@ spring:
     name: web-banking
   config:
     import: 'optional:configserver:'
+  datasource:
+    username: postgres
+    url: jdbc:postgresql://web-console-test.cscl4hlgfk1n.us-east-1.rds.amazonaws.com/web-banking
+    password: consoleTestPassword
+    tomcat:
+      test-on-borrow: true
+      validation-query: SELECT 1;
+      validation-interval: 30000
+  jpa:
+    generate-ddl: 'true'
+    properties:
+      hibernate:
+        format_sql: true
+    hibernate:
+      naming:
+        implicit-strategy: org.springframework.boot.orm.jpa.hibernate.SpringImplicitNamingStrategy
+        physical-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
+      ddl-auto: update
+  lifecycle:
+    timeout-per-shutdown-phase: 2m
+  mail:
+    properties:
+      mail:
+        smtp:
+          starttls:
+            enable: 'true'
+            required: 'true'
+          auth: 'true'
+          port: '587'
+        transport:
+          protocol: smtp
+    host: email-smtp.us-east-2.amazonaws.com
+    username: AKIAYU5NUNKBQQYCFLDZ
+    password: BMgKu5wlapLo30XIf2/4DY40GGLEHf4JYIpZA1XgPudW
+  task:
+    scheduling:
+      pool:
+        size: 5
+
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: ${EUREKA_URI:http://localhost:8761/eureka}
+  instance:
+    preferIpAddress: true
+
+server:
+#  port: 0
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: '*'
+  endpoint:
+    health:
+      show-details: always
+
+feign:
+  client:
+    config:
+      default:
+        connect-timeout: 10000
+        read-timeout: 60000
+        requestInterceptors:
+          - zw.co.innbucks.core.config.FeignInterceptor
+
+service-config:
+  rememberMeToken: 'Prin4rSlgmx2odMfuLB4E1MDAC8bOL'
+  rememberMeTokenValidity: 900
+  userMaxConcurrentSessions: 2

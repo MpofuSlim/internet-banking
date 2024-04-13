@@ -1,0 +1,130 @@
+<div class="card-body" th:fragment="tranferForm(transferType)">
+  <div class="row mb-4">
+    <label for="transferSourceAccount"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Source Account
+    </label>
+    <div class="col-sm-6 tom-select-custom">
+      <select class="js-select form-select" id="transferSourceAccount">
+        <option value="AF">
+          0063******21 - USD
+        </option>
+        <option value="AX">
+          0045******86 - ZWL
+        </option>
+        <option value="AL">
+          0067******90 - ZIG
+        </option>
+      </select>
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label for="transferCurrency"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Currency
+    </label>
+    <div class="col-sm-6">
+      <input type="text" class="form-control" name="transferCurrency"
+             id="transferCurrency" placeholder="Currency of the transaction" readonly
+             aria-label="Currency of the transaction">
+      <span class="form-text">Based on selected source account</span>
+    </div>
+  </div>
+  <div class="row mb-4" th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
+    <label for="transferDestinationBank"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Destination Bank
+    </label>
+    <div class="col-sm-6 tom-select-custom">
+      <select class="js-select form-select"
+              id="transferDestinationBank">
+        <option value="AF">
+          CABS
+        </option>
+        <option value="AX">
+          CBZ
+        </option>
+        <option value="AL">
+          FBC
+        </option>
+      </select>
+    </div>
+  </div>
+  <div class="row mb-4" th:if="${transferType eq 'Own Account'}">
+    <label for="transferDestinationAccount"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Destination Account
+    </label>
+    <div class="col-sm-6 tom-select-custom">
+      <select class="js-select form-select"
+              id="transferDestinationAccount">
+        <option value="AF">
+          0063******21 - USD
+        </option>
+        <option value="AX">
+          0045******86 - ZWL
+        </option>
+        <option value="AL">
+          0067******90 - ZIG
+        </option>
+      </select>
+    </div>
+  </div>
+  <div class="row mb-4" th:if="${transferType eq 'RTGS'}">
+    <label for="transferDestinationBranch"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Destination Branch
+    </label>
+    <div class="col-sm-6">
+      <input type="text" class="form-control" name="transferDestinationBranch"
+             id="transferDestinationBranch"
+             placeholder="Destination branch name or code"
+             aria-label="Destination branch name or code">
+    </div>
+  </div>
+  <div class="row mb-4" th:if="${transferType ne 'Own Account'}">
+    <label for="transferDestinationAccount"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Destination Account
+    </label>
+    <div class="col-sm-6">
+      <input type="text" class="form-control" name="transferDestinationAccount"
+             id="transferDestinationAccount" placeholder="Destination account"
+             aria-label="Destination account">
+    </div>
+  </div>
+  <div class="row mb-4" th:if="${transferType eq 'RTGS'}">
+    <label for="transferBeneficiaryName"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Beneficiary Name
+    </label>
+    <div class="col-sm-6">
+      <input type="text" class="form-control" name="transferBeneficiaryName"
+             id="transferBeneficiaryName" placeholder="Beneficiary name"
+             aria-label="Beneficiary name">
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label for="transferAmount"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Amount
+    </label>
+    <div class="col-sm-6">
+      <input type="text" class="form-control" name="transferAmount"
+             id="transferAmount" placeholder="Amount to transfer"
+             aria-label="Amount to transfer">
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label for="transferNarration"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Narration
+    </label>
+    <div class="col-sm-6">
+      <input type="text" class="form-control" name="transferNarration"
+             id="transferNarration"
+             placeholder="Narration of the transfer"
+             aria-label="Narration of the transfer">
+    </div>
+  </div>
+</div>

@@ -1,0 +1,151 @@
+<!-- JS Global Compulsory  -->
+<script src="/vendor/jquery/dist/jquery.min.js"></script>
+<script src="/vendor/jquery-migrate/dist/jquery-migrate.min.js"></script>
+<script src="/vendor/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+
+<!-- JS Front -->
+<script src="/js/theme.min.js"></script>
+<script src="/js/hs.theme-appearance-charts.js"></script>
+<script src="/js/hs.tom-select.js"></script>
+<script src="/vendor/hs-toggle-password/dist/js/hs-toggle-password.js"></script>
+
+<!-- JS Plugins Init. -->
+<!-- JS Implementing Plugins -->
+<script src="/vendor/hs-navbar-vertical-aside/dist/hs-navbar-vertical-aside.min.js"></script>
+<script src="/vendor/chart.js/dist/Chart.min.js"></script>
+<script src="/vendor/chartjs-chart-matrix/dist/chartjs-chart-matrix.min.js"></script>
+<script src="/vendor/chartjs-plugin-datalabels/dist/chartjs-plugin-datalabels.min.js"></script>
+<script src="/vendor/daterangepicker/moment.min.js"></script>
+<script src="/vendor/daterangepicker/daterangepicker.js"></script>
+<script src="/vendor/clipboard/dist/clipboard.min.js"></script>
+<script src="/vendor/datatables/media/js/jquery.dataTables.min.js"></script>
+<script src="/vendor/datatables.net.extensions/select/select.min.js"></script>
+<script src="/vendor/datatables.net-buttons/js/dataTables.buttons.min.js"></script>
+<script src="/vendor/datatables.net-buttons/js/buttons.flash.min.js"></script>
+<script src="/vendor/jszip/dist/jszip.min.js"></script>
+<script src="/vendor/pdfmake/build/pdfmake.min.js"></script>
+<script src="/vendor/pdfmake/build/vfs_fonts.js"></script>
+<script src="/vendor/datatables.net-buttons/js/buttons.html5.min.js"></script>
+<script src="/vendor/datatables.net-buttons/js/buttons.print.min.js"></script>
+<script src="/vendor/datatables.net-buttons/js/buttons.colVis.min.js"></script>
+<script src="/vendor/tom-select/dist/js/tom-select.complete.min.js"></script>
+
+<script>
+    $(document).on('ready', function () {
+        // INITIALIZATION OF DATERANGEPICKER
+        // =======================================================
+        $('.js-daterangepicker').daterangepicker();
+
+        $('.js-daterangepicker-times').daterangepicker({
+            timePicker: true,
+            startDate: moment().startOf('hour'),
+            endDate: moment().startOf('hour').add(32, 'hour'),
+            locale: {
+                format: 'M/DD hh:mm A'
+            }
+        });
+
+        // var start = moment();
+        // var end = moment();
+        //
+        // function cb(start, end) {
+        //     $('#js-daterangepicker-predefined .js-daterangepicker-predefined-preview').html(start.format('MMM D') + ' - ' + end.format('MMM D, YYYY'));
+        // }
+        //
+        // $('#js-daterangepicker-predefined').daterangepicker({
+        //     startDate: start,
+        //     endDate: end,
+        //     ranges: {
+        //         'Today': [moment(), moment()],
+        //         'Yesterday': [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
+        //         'Last 7 Days': [moment().subtract(6, 'days'), moment()],
+        //         'Last 30 Days': [moment().subtract(29, 'days'), moment()],
+        //         'This Month': [moment().startOf('month'), moment().endOf('month')],
+        //         'Last Month': [moment().subtract(1, 'month').startOf('month'), moment().subtract(1, 'month').endOf('month')]
+        //     }
+        // }, cb);
+        //
+        // cb(start, end);
+
+        // INITIALIZATION OF SELECT
+        // =======================================================
+        HSCore.components.HSTomSelect.init('.js-select')
+
+        document.querySelectorAll('.js-datatable-filter').forEach(function (item) {
+            item.addEventListener('change', function(e) {
+                const elVal = e.target.value,
+                    targetColumnIndex = e.target.getAttribute('data-target-column-index'),
+                    targetTable = e.target.getAttribute('data-target-table');
+
+                HSCore.components.HSDatatables.getItem(targetTable).column(targetColumnIndex).search(elVal !== 'null' ? elVal : '').draw()
+            })
+        })
+
+    HSBsValidation.init('.js-validate', {
+    onSubmit: data => {
+        }
+        });
+
+    new HSTogglePassword('.js-toggle-password')
+    });
+</script>
+
+<!-- JS Plugins Init. -->
+<script>
+    (function() {
+        localStorage.removeItem('hs_theme')
+
+        window.onload = function () {
+
+            // INITIALIZATION OF NAVBAR VERTICAL ASIDE
+            // =======================================================
+            new HSSideNav('.js-navbar-vertical-aside').init()
+
+            // INITIALIZATION OF BOOTSTRAP DROPDOWN
+            // =======================================================
+            HSBsDropdown.init()
+
+            // INITIALIZATION OF CLIPBOARD
+            // =======================================================
+            HSCore.components.HSClipboard.init('.js-clipboard')
+        }
+    })()
+</script>
+
+<!-- Style Switcher JS -->
+<script>
+    (function () {
+        // STYLE SWITCHER
+        // =======================================================
+        const $dropdownBtn = document.getElementById('selectThemeDropdown') // Dropdowon trigger
+        const $variants = document.querySelectorAll(`[aria-labelledby="selectThemeDropdown"] [data-icon]`) // All items of the dropdown
+
+        // Function to set active style in the dorpdown menu and set icon for dropdown trigger
+        const setActiveStyle = function () {
+            $variants.forEach($item => {
+                if ($item.getAttribute('data-value') === HSThemeAppearance.getOriginalAppearance()) {
+                    $dropdownBtn.innerHTML = `<i class="${$item.getAttribute('data-icon')}" />`
+                    return $item.classList.add('active')
+                }
+
+                $item.classList.remove('active')
+            })
+        }
+
+        // Add a click event to all items of the dropdown to set the style
+        $variants.forEach(function ($item) {
+            $item.addEventListener('click', function () {
+                HSThemeAppearance.setAppearance($item.getAttribute('data-value'))
+            })
+        })
+
+        // Call the setActiveStyle on load page
+        setActiveStyle()
+
+        // Add event listener on change style to call the setActiveStyle function
+        window.addEventListener('on-hs-appearance-change', function () {
+            setActiveStyle()
+        })
+    })()
+</script>
+<!-- End Style Switcher JS -->

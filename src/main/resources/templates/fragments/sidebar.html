@@ -1,0 +1,154 @@
+<aside class="js-navbar-vertical-aside navbar navbar-vertical-aside navbar-vertical navbar-vertical-fixed navbar-expand-xl navbar-bordered bg-white">
+  <div class="navbar-vertical-container">
+    <div class="navbar-vertical-footer-offset">
+      <!-- Logo -->
+      <a class="navbar-brand" th:href="@{/}" aria-label="Front">
+        <img class="navbar-brand-logo" src="/svg/logos/logo.svg" alt="Logo" data-hs-theme-appearance="default">
+        <img class="navbar-brand-logo" src="/svg/logos-light/logo.svg" alt="Logo" data-hs-theme-appearance="dark">
+        <img class="navbar-brand-logo-mini" src="/svg/logos/logo-short.svg" alt="Logo"
+             data-hs-theme-appearance="default">
+        <img class="navbar-brand-logo-mini" src="/svg/logos-light/logo-short.svg" alt="Logo"
+             data-hs-theme-appearance="dark">
+      </a>
+      <!-- End Logo -->
+      <!-- Navbar Vertical Toggle -->
+      <button type="button" class="js-navbar-vertical-aside-toggle-invoker navbar-aside-toggler">
+        <i class="bi-arrow-bar-left navbar-toggler-short-align"
+           data-bs-template='<div class="tooltip d-none d-md-block" role="tooltip"><div class="arrow"></div><div class="tooltip-inner"></div></div>'
+           data-bs-toggle="tooltip" data-bs-placement="right" title="Collapse"></i>
+        <i class="bi-arrow-bar-right navbar-toggler-full-align"
+           data-bs-template='<div class="tooltip d-none d-md-block" role="tooltip"><div class="arrow"></div><div class="tooltip-inner"></div></div>'
+           data-bs-toggle="tooltip" data-bs-placement="right" title="Expand"></i>
+      </button>
+      <!-- End Navbar Vertical Toggle -->
+      <!-- Content -->
+      <div class="navbar-vertical-content">
+        <div id="navbarVerticalMenu" class="nav nav-pills nav-vertical card-navbar-nav">
+          <div class="nav-item">
+            <a class="nav-link" th:href="@{/}" data-placement="left">
+              <i class="bi bi-house-door nav-icon"></i>
+              <span class="nav-link-title">Home</span>
+            </a>
+          </div>
+          <div class="nav-item">
+            <a class="nav-link" th:href="@{/accounts}" data-placement="left">
+              <i class="bi bi-credit-card-2-front nav-icon"></i>
+              <span class="nav-link-title">Accounts</span>
+            </a>
+          </div>
+          <div class="nav-item">
+            <a class="nav-link dropdown-toggle " href="#navbarVerticalMenuPagesTransactionsMenu" role="button"
+               data-bs-toggle="collapse" data-bs-target="#navbarVerticalMenuPagesTransactionsMenu" aria-expanded="false"
+               aria-controls="navbarVerticalMenuPagesTransactionsMenu">
+              <i class="bi bi-send-plus nav-icon"></i>
+              <span class="nav-link-title">Transfers</span>
+            </a>
+            <div id="navbarVerticalMenuPagesTransactionsMenu" class="nav-collapse collapse "
+                 data-bs-parent="#navbarVerticalMenuPagesMenu">
+              <a class="nav-link " th:href="@{/transfer/zipit}">ZIPIT Transfer</a>
+              <a class="nav-link " th:href="@{/transfer/rtgs}">RTGS Transfer</a>
+              <a class="nav-link " th:href="@{/transfer/internal}">Internal Transfer</a>
+              <a class="nav-link " th:href="@{/transfer/telegraphic}">Telegraphic Transfer</a>
+              <a class="nav-link " th:href="@{/transfer/own}">Own Account Transfer</a>
+            </div>
+          </div>
+          <div class="nav-item">
+            <a class="nav-link" th:href="@{/transactions}" data-placement="left">
+              <i class="bi bi-list-ul nav-icon"></i>
+              <span class="nav-link-title">Transactions</span>
+            </a>
+          </div>
+          <div class="nav-item">
+            <a class="nav-link" th:href="@{/authorizations}" data-placement="left">
+              <i class="bi bi-ui-checks-grid nav-icon"></i>
+              <span class="nav-link-title">Authorizations</span>
+            </a>
+          </div>
+          <div class="nav-item">
+            <a class="nav-link" th:href="@{/exchange-rates}" data-placement="left">
+              <i class="bi bi-currency-exchange nav-icon"></i>
+              <span class="nav-link-title">Exchange rates</span>
+            </a>
+          </div>
+
+          <span class="dropdown-header mt-4">Back Office</span>
+          <small class="bi-three-dots nav-subtitle-replacer"></small>
+
+          <div class="nav-item">
+            <a class="nav-link" th:href="@{/back-office/clients/individuals}" data-placement="left">
+              <i class="bi-file-earmark-person nav-icon"></i>
+              <span class="nav-link-title">Individuals</span>
+            </a>
+          </div>
+          <div class="nav-item">
+            <a class="nav-link" th:href="@{/back-office/clients/corporates}" data-placement="left">
+              <i class="bi-buildings nav-icon"></i>
+              <span class="nav-link-title">Corporates</span>
+            </a>
+          </div>
+          <div class="nav-item">
+            <a class="nav-link" th:href="@{/back-office/authorizations}" data-placement="left">
+              <i class="bi-ui-checks-grid nav-icon"></i>
+              <span class="nav-link-title">Authorizations</span>
+            </a>
+          </div>
+
+          <span class="dropdown-header mt-4">Admin</span>
+          <small class="bi-three-dots nav-subtitle-replacer"></small>
+
+          <div class="nav-item">
+            <a class="nav-link" th:href="@{/admin/users}" data-placement="left">
+              <i class="bi-people nav-icon"></i>
+              <span class="nav-link-title">Users</span>
+            </a>
+          </div>
+          <div class="nav-item">
+            <a class="nav-link" th:href="@{/admin/roles}" data-placement="left">
+              <i class="bi-shield-lock nav-icon"></i>
+              <span class="nav-link-title">Roles</span>
+            </a>
+          </div>
+          <div class="nav-item">
+            <a class="nav-link" th:href="@{/admin/audit}" data-placement="left">
+              <i class="bi bi-upc-scan nav-icon"></i>
+              <span class="nav-link-title">Audit</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <!-- End Content -->
+      <!-- Footer -->
+      <div class="navbar-vertical-footer">
+        <ul class="navbar-vertical-footer-list">
+          <li class="navbar-vertical-footer-list-item">
+            <!-- Style Switcher -->
+            <div class="dropdown dropup">
+              <button type="button" class="btn btn-ghost-secondary btn-icon rounded-circle" id="selectThemeDropdown"
+                      data-bs-toggle="dropdown" aria-expanded="false" data-bs-dropdown-animation>
+
+              </button>
+
+              <div class="dropdown-menu navbar-dropdown-menu navbar-dropdown-menu-borderless"
+                   aria-labelledby="selectThemeDropdown">
+                <a class="dropdown-item" href="#" data-icon="bi-moon-stars" data-value="auto">
+                  <i class="bi-moon-stars me-2"></i>
+                  <span class="text-truncate" title="Auto (system default)">Auto (system default)</span>
+                </a>
+                <a class="dropdown-item" href="#" data-icon="bi-brightness-high" data-value="default">
+                  <i class="bi-brightness-high me-2"></i>
+                  <span class="text-truncate" title="Default (light mode)">Default (light mode)</span>
+                </a>
+                <a class="dropdown-item active" href="#" data-icon="bi-moon" data-value="dark">
+                  <i class="bi-moon me-2"></i>
+                  <span class="text-truncate" title="Dark">Dark</span>
+                </a>
+              </div>
+            </div>
+            <!-- End Style Switcher -->
+          </li>
+        </ul>
+      </div>
+      <!-- End Footer -->
+    </div>
+  </div>
+</aside>
