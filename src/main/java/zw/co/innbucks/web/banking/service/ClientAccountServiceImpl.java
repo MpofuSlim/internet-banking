@@ -86,16 +86,16 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 		String referenceKey = String.format("%s:%s:%s", account.getAccountNumber(), startDate, endDate);
 
 		//check if parameters are cached
-		Optional<String> referenceOptional = cacheService.getStatementReference(referenceKey);
-		if (referenceOptional.isPresent()) {
-			Optional<StatementDto> optionalStatement = cacheService.getFullStatement(referenceOptional.get());
-
-			if (optionalStatement.isPresent()) {
-				return optionalStatement.get();
-			} else {
-				cacheService.removeStatementReference(referenceKey);
-			}
-		}
+//		Optional<String> referenceOptional = cacheService.getStatementReference(referenceKey);
+//		if (referenceOptional.isPresent()) {
+//			Optional<StatementDto> optionalStatement = cacheService.getFullStatement(referenceOptional.get());
+//
+//			if (optionalStatement.isPresent()) {
+//				return optionalStatement.get();
+//			} else {
+//				cacheService.removeStatementReference(referenceKey);
+//			}
+//		}
 
 		TransactionDto request = TransactionDto.builder()
 				.sourceAccount(account.getAccountNumber())
@@ -130,10 +130,10 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 			statementResponseDto.setReference(UUID.randomUUID().toString());
 
 			//cache statement by reference
-			//cacheService.cacheFullStatement(statementResponseDto.getReference(), statementResponseDto);
+			cacheService.cacheFullStatement(statementResponseDto.getReference(), statementResponseDto);
 
 			//cache statement by parameters
-			//cacheService.cacheStatementReference(referenceKey, statementResponseDto.getReference());
+			cacheService.cacheStatementReference(referenceKey, statementResponseDto.getReference());
 			return statementResponseDto;
 		}
 

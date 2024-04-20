@@ -31,7 +31,7 @@
         <!-- End Page Header -->
 
         <div class="row justify-content-lg-center">
-            <div class="col-lg-10">
+            <div class="col-lg-11">
                 <div class="d-grid gap-3 gap-lg-5">
                     <div class="card">
                         <!-- Header -->
@@ -81,7 +81,7 @@
                                                  alt="Image Description">
                                             CSV
                                         </a>
-                                        <a id="export-pdf" class="dropdown-item" href="#">
+                                        <a id="export-pdf" class="dropdown-item exportPdfStatement" href="#">
                                             <img class="avatar avatar-xss avatar-4x3 me-2"
                                                  src="/svg/brands/pdf-icon.svg"
                                                  alt="Image Description">
@@ -100,7 +100,7 @@
                                    class="table table-hover table-thead-bordered table-text-center card-table w-100">
                                 <thead class="thead-light">
                                 <tr>
-                                    <th class="table-column-pe-0">Date</th>
+                                    <th>Date</th>
                                     <th>Description</th>
                                     <th>Reference</th>
                                     <th>Debit</th>
@@ -111,6 +111,7 @@
                                 <tbody>
                                 </tbody>
                             </table>
+                            <input type="hidden" id="statementReference">
                         </div>
                         <!-- End Table -->
 

@@ -2,7 +2,11 @@ package zw.co.innbucks.web.banking.controller.api.client;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -10,11 +14,16 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
 import zw.co.innbucks.core.dto.profile.StatementDto;
+import zw.co.innbucks.web.banking.domain.enums.ReportType;
 import zw.co.innbucks.web.banking.service.ClientAccountService;
+import zw.co.innbucks.web.banking.service.FileExportService;
 
+import java.io.ByteArrayInputStream;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
+import static org.springframework.http.ResponseEntity.ok;
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 
 @Slf4j
@@ -23,6 +32,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RequestMapping(BASE_URI + "/client/{clientId}/account/")
 public class ClientAccountApiController {
 
+	final FileExportService    fileExportService;
 	final ClientAccountService clientAccountService;
 
 	@GetMapping(value = "{accountId}/balance")
@@ -44,6 +54,24 @@ public class ClientAccountApiController {
 		//todo validate clientId if user is client and return error if client does not match
 		var accountStatement = clientAccountService.getAccountStatement(clientId, accountId, startDate, endDate);
 		return ResponseEntity.ok(accountStatement);
+	}
+
+	@GetMapping(value = "{accountId}/statement/{reference}/download/{reportType}")
+	public ResponseEntity<Resource> downloadAccountStatement(@PathVariable String clientId,
+	                                                         @PathVariable String accountId,
+	                                                         @PathVariable String reference,
+	                                                         @PathVariable ReportType reportType) {
+
+		ByteArrayInputStream stream = fileExportService.downloadAccountStatement(accountId, reference, reportType);
+		InputStreamResource file = new InputStreamResource(stream);
+		String filename = String.format("Account-Statement-%s.%s", LocalDateTime.now(),
+				reportType.toString().toLowerCase());
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.parseMediaType(String.format("application/%s",
+						reportType.toString().toLowerCase())))
+				.body(file);
 	}
 
 }

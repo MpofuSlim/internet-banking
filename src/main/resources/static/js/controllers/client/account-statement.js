@@ -1,8 +1,10 @@
 let statementDataTable;
+let statementReferenceInput;
 
 const setup = {
     bindUI: () => {
         statementDataTable = $('#statementDataTable');
+        statementReferenceInput = $('#statementReference');
     },
     dateTimeFilter: () => {
         $('#js-daterangepicker-predefined').daterangepicker({
@@ -24,6 +26,14 @@ const setup = {
             }
         }, helpers.dateFilterCallBack);
         helpers.dateFilterCallBack(moment().subtract(6, 'days'), moment());
+    },
+    onClickEvents: () => {
+        $(document).on('click', '.exportPdfStatement', function () {
+            events.downloadStatementReport('PDF')
+        });
+        $(document).on('click', '.exportCsvStatement', function () {
+            events.downloadStatementReport('CSV')
+        });
     }
 }
 
@@ -40,7 +50,7 @@ const events = {
             url: url,
             success: function (response) {
                 if (!isNullOrUndefined(response)) {
-
+                    statementReferenceInput.val(response.reference);
                     const customOptions = {
                         data: response.transactions,
                         columns: [
@@ -98,6 +108,7 @@ const events = {
                         datatable.column(targetColumnIndex).search(elVal).draw();
                     });
                 } else {
+                    HSCore.components.HSDatatables.init($('#statementDataTable'), getDefaultDatatableOptions());
                 }
             },
             error: function (xhr, status, error) {
@@ -107,7 +118,7 @@ const events = {
         });
     },
     downloadStatementReport: (reportType) => {
-        let url = `/api/accounts/${accountId}/statement/${statementReferenceInput.val()}/download/${reportType}`;
+        let url = `/api/client/${clientId}/account/${accountId}/statement/${statementReferenceInput.val()}/download/${reportType}`;
         const win = window.open(url, '_blank');
         if (win) {
             win.focus();
@@ -132,4 +143,5 @@ const helpers = {
 $(document).ready(function () {
     setup.bindUI();
     setup.dateTimeFilter();
+    setup.onClickEvents();
 });

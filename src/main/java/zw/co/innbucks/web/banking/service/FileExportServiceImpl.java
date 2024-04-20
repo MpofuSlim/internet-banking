@@ -1,0 +1,80 @@
+package zw.co.innbucks.web.banking.service;
+
+import com.itextpdf.text.Document;
+import com.itextpdf.text.DocumentException;
+import com.itextpdf.text.pdf.PdfWriter;
+import lombok.AllArgsConstructor;
+import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+import zw.co.innbucks.core.dto.profile.StatementDto;
+import zw.co.innbucks.web.banking.domain.enums.ReportType;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+
+import static zw.co.innbucks.web.banking.util.FileUtils.addDocTitle;
+import static zw.co.innbucks.web.banking.util.FileUtils.addFooter;
+import static zw.co.innbucks.web.banking.util.FileUtils.addLogo;
+import static zw.co.innbucks.web.banking.util.FileUtils.createTable;
+import static zw.co.innbucks.web.banking.util.FileUtils.getFile;
+
+@Slf4j
+@Service
+@AllArgsConstructor
+public class FileExportServiceImpl implements FileExportService {
+
+	final CacheService cacheService;
+
+	@Override
+	public ByteArrayInputStream downloadAccountStatement(String accountId, String reference, ReportType reportType) {
+
+		Optional<StatementDto> optionalStatementDto = cacheService.getFullStatement(reference);
+
+		if (optionalStatementDto.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					String.format("Failed to locate requested statement: %s for accountId: %s", reference, accountId));
+		}
+
+		if (reportType == ReportType.PDF) {
+			return generatePdfReport(optionalStatementDto.get());
+		}
+
+		throw new ResponseStatusException(HttpStatus.BAD_REQUEST, String.format("Requested report type: %s is not " +
+				"supported", reportType));
+	}
+
+	@SneakyThrows
+	public ByteArrayInputStream generatePdfReport(StatementDto statementDto) {
+
+		ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+		Document document = new Document();
+		String fileName = "Account Statement";
+		Float[] logoImageScale = new Float[]{22.5F, 22.5F};
+		List<String> columnNames = Arrays.asList("Date", "Description", "Reference", "Debit", "Credit", "Balance");
+
+		try {
+			PdfWriter.getInstance(document, outputStream);
+			document.open();
+			addLogo(document, getFile("static/img/bank-logo.jpeg"), logoImageScale);
+			addDocTitle(document, statementDto.getAccountDetails(), statementDto.getStartDate(),
+					statementDto.getEndDate());
+			createTable(document, columnNames, statementDto.getTransactions());
+			addFooter(document, fileName);
+			document.close();
+
+			return new ByteArrayInputStream(outputStream.toByteArray());
+
+		} catch (DocumentException e) {
+			log.error("Error generating pdf report ", e);
+			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Service currently not available, " +
+					"please try again later");
+		}
+	}
+
+}
