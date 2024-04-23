@@ -62,15 +62,6 @@ management:
     health:
       show-details: always
 
-feign:
-  client:
-    config:
-      default:
-        connect-timeout: 10000
-        read-timeout: 60000
-        requestInterceptors:
-          - zw.co.innbucks.core.config.FeignInterceptor
-
 service-config:
   rememberMeToken: 'Prin4rSlgmx2odMfuLB4E1MDAC8bOL'
   rememberMeTokenValidity: 900
