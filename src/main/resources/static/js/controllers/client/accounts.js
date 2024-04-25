@@ -5,7 +5,7 @@ const setup = {
         $(document).on('click', '.refresh-balance', function () {
             const buttonId = $(this).attr('id');
             const accountId = buttonId.substring(0, buttonId.indexOf('-refresh-balance'));
-            events.getAccountBalance(accountId)
+            events.getAccountBalance(accountId, false)
         });
     },
     loadAccountBalances: () => {
@@ -16,7 +16,7 @@ const setup = {
 }
 
 const events = {
-    getAccountBalance: (accountId) => {
+    getAccountBalance: (accountId, initialLoad = true) => {
         if (!isNullOrUndefined(accountId)) {
 
             //bind ui for elements linked to accountId
@@ -38,6 +38,10 @@ const events = {
                     if (isSuccessfulResponse(response)) {
                         $(`#${ledgerBalanceDisplay}`).text(`${formatAmount(response.balance.ledgerBalance)} ${response.balance.currency} `);
                         $(`#${availableBalanceDisplay}`).text(`${formatAmount(response.balance.availableBalance)} ${response.balance.currency} `);
+
+                        if (!initialLoad) {
+                            displayToaster('Request processed', "Latest account balance retrieved", 'success');
+                        }
                     } else {
                         helper.getAccountBalanceError();
                     }
@@ -46,7 +50,6 @@ const events = {
                     helper.getAccountBalanceError();
                 },
                 complete: function () {
-                    console.log("AJAX call completed");
                     toggleElementsVisibility([ledgerBalanceSpinner, availableBalanceSpinner, refreshBalanceSpinner]);
                     toggleElementsVisibility([ledgerBalanceDisplay, availableBalanceDisplay, refreshBalance], true);
                 }

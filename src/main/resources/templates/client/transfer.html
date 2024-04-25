@@ -34,11 +34,11 @@
             <div class="col-lg-8">
                 <!-- Step Form -->
                 <form class="js-step-form" data-hs-step-form-options='{
-              "progressSelector": "#transferStepFormProgress",
-              "stepsSelector": "#transferStepFormContent",
-              "endSelector": "#transferFinishBtn",
-              "isValidate": false
-            }'>
+                  "progressSelector": "#transferStepFormProgress",
+                  "stepsSelector": "#transferStepFormContent",
+                  "endSelector": "#transferFinishBtn",
+                  "isValidate": false
+                }'>
                     <div class="w-md-75 mx-md-auto">
                         <!-- Step -->
                         <ul id="transferStepFormProgress"
@@ -90,7 +90,10 @@
                                         <!-- End Header -->
 
                                         <!-- Body -->
-                                        <div th:replace="~{fragments/tranfer-form :: tranferForm(${transferType})}"></div>
+                                        <div
+                                                th:replace="~{fragments/tranfer-form ::
+                                                tranferForm(${transferType}, ${accounts})}">
+                                        </div>
                                         <!-- Body -->
                                     </div>
                                     <!-- End Card -->
@@ -127,13 +130,7 @@
                                                 <li class="list-group-item text-dark">
                                                     <div class="d-flex justify-content-between align-items-center">
                                                         <span>Source Account</span>
-                                                        <span>0063******21</span>
-                                                    </div>
-                                                </li>
-                                                <li class="list-group-item text-dark">
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <span>Transaction Currency</span>
-                                                        <span>USD</span>
+                                                        <span id="sourceAccountSpan">0063******21</span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark" th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
@@ -151,19 +148,22 @@
                                                 <li class="list-group-item text-dark">
                                                     <div class="d-flex justify-content-between align-items-center">
                                                         <span>Destination Account</span>
-                                                        <span>12458700128433</span>
+                                                        <span id="destinationAccountSpan">12458700128433</span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark">
                                                     <div class="d-flex justify-content-between align-items-center">
                                                         <span>Narration</span>
-                                                        <span>yet another test</span>
+                                                        <span id="narrationSpan">yet another test</span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item list-group-item-light text-dark">
                                                     <div class="d-flex justify-content-between align-items-center">
                                                         <strong>Amount</strong>
-                                                        <strong>$452.25</strong>
+                                                        <strong>
+                                                            <span id="currencySpan">USD</span>
+                                                            <span id="amountSpan">$452.25</span>
+                                                        </strong>
                                                     </div>
                                                 </li>
                                             </ul>
@@ -339,45 +339,18 @@
 </div>
 
 <section layout:fragment="optional">
+
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        transferType = /*[[${transferType}]]*/ 'NONE';
+        accounts = /*[[${accounts}]]*/ 'default';
+        /*]]>*/
+    </script>
+
     <script src="/vendor/hs-step-form/dist/hs-step-form.min.js"></script>
     <script src="/vendor/tom-select/dist/js/tom-select.complete.min.js"></script>
-
-    <script>
-        (function () {
-            window.onload = function () {
-
-                // INITIALIZATION OF BOOTSTRAP DROPDOWN
-                // =======================================================
-                HSBsDropdown.init()
-
-                // INITIALIZATION OF STEP FORM
-                // =======================================================
-                new HSStepForm('.js-step-form', {
-                    finish: () => {
-                        document.getElementById("transferStepFormProgress").style.display = 'none'
-                        document.getElementById("transferStepFormContent").style.display = 'none'
-                        document.getElementById("transferStepSuccessMessage").style.display = 'block'
-                        const formContainer = document.getElementById('formContainer')
-                    },
-                    onNextStep: function () {
-                        scrollToTop()
-                    },
-                    onPrevStep: function () {
-                        scrollToTop()
-                    }
-                })
-
-                function scrollToTop(el = '.js-step-form') {
-                    el = document.querySelector(el)
-                    window.scrollTo({
-                        top: (el.getBoundingClientRect().top + window.scrollY) - 30,
-                        left: 0,
-                        behavior: 'smooth'
-                    })
-                }
-            }
-        })()
-    </script>
+    <script src="/js/controllers/utils/helper.js"></script>
+    <script src="/js/controllers/client/transfers.js"></script>
 </section>
 </body>
 </html>

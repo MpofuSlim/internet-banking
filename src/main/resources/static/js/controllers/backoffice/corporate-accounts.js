@@ -34,6 +34,12 @@ const setup = {
             events.getAccountDetails(accountNumberInput.val())
         });
     },
+    accountModalEvents: () => {
+        linkClientAccountModal.on('hidden.bs.modal', function (e) {
+            accountNumberInput.val('');
+            helpers.displayAccountDetail(false);
+        })
+    }
 }
 
 const events = {
@@ -43,53 +49,17 @@ const events = {
             url: `/api/back-office/client/${clientId}/account/all`,
             success: function (response) {
                 if (!isNullOrUndefined(response)) {
-                    HSCore.components.HSDatatables.init($('#clientAccountsDataTable'), {
-                        dom: 'Bfrtip',
-                        buttons: [
-                            {
-                                extend: 'copy',
-                                className: 'd-none'
-                            },
-                            {
-                                extend: 'excel',
-                                className: 'd-none'
-                            },
-                            {
-                                extend: 'csv',
-                                className: 'd-none'
-                            },
-                            {
-                                extend: 'pdf',
-                                className: 'd-none'
-                            },
-                            {
-                                extend: 'print',
-                                className: 'd-none'
-                            },
-                        ],
-                        "order": [],
-                        "isResponsive": false,
-                        "isShowPaging": false,
-                        "pageLength": 10,
-                        "search": "#datatableSearch",
-                        "entries": "#datatableEntries",
-                        "pagination": "datatablePagination",
+
+                    const customOptions = {
+                        data: response,
+                        pagination: "datatablePagination",
+                        "info": {
+                            "totalQty": "#datatablePaginationTotalQty"
+                        },
                         "columnDefs": [{
                             "targets": [5],
                             "orderable": false
                         }],
-                        "info": {
-                            "totalQty": "#datatableWithPaginationInfoTotalQty"
-                        },
-                        language: {
-                            zeroRecords: `<div class="text-center p-4">
-              <img class="mb-3" src="/svg/illustrations/oc-error.svg" alt="Image Description" style="width: 10rem;" data-hs-theme-appearance="default">
-              <img class="mb-3" src="/svg/illustrations-light/oc-error.svg" alt="Image Description" style="width: 10rem;" data-hs-theme-appearance="dark">
-            <p class="mb-0">No data to show</p>
-            </div>`
-                        },
-                        destroy: true,
-                        data: response,
                         columns: [
                             {
                                 "data": "name",
@@ -102,6 +72,9 @@ const events = {
                             },
                             {
                                 "data": "defaultAccount"
+                            },
+                            {
+                                "data": "accountType"
                             },
                             {
                                 "data": "created",
@@ -121,7 +94,9 @@ const events = {
                                 }
                             }
                         ]
-                    });
+                    };
+                    const dataTableOptions = $.extend(true, {}, getDefaultDatatableOptions(), customOptions);
+                    HSCore.components.HSDatatables.init($('#statementDataTable'), dataTableOptions);
 
                     const datatable = HSCore.components.HSDatatables.getItem(0)
 
@@ -244,6 +219,7 @@ const helpers = {
 
 $(document).ready(function () {
     setup.bindUI();
+    setup.accountModalEvents();
     setup.onClickEvents();
     setup.onFormSubmit();
     setup.loadData();

@@ -71,6 +71,9 @@ public class TransactionServiceImpl implements TransactionService {
 					Util.fromJsonMap((LinkedHashMap) tranResponse.getAdditionalData().
 							get(AdditionalDataTag.BALANCE), BalanceDto.class);
 
+			balanceDto.setAvailableBalance(TransactionUtil.getAmountInMajorCurrency(balanceDto.getAvailableBalance()));
+			balanceDto.setLedgerBalance(TransactionUtil.getAmountInMajorCurrency(balanceDto.getLedgerBalance()));
+
 			return BalanceInquiryResponse.builder()
 					.responseCode("00")
 					.responseDescription("Approved or completed successfully")

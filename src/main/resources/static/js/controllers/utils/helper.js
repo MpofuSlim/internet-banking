@@ -329,6 +329,7 @@ function getDefaultDatatableOptions(){
         ],
         order: [],
         isResponsive: false,
+        isShowPaging: false,
         search: "#datatableSearch",
         entries: "#datatableEntries",
         language: {

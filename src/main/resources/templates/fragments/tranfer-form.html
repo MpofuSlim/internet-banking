@@ -1,33 +1,18 @@
-<div class="card-body" th:fragment="tranferForm(transferType)">
+<div class="card-body" th:fragment="tranferForm(transferType, accounts)">
   <div class="row mb-4">
-    <label for="transferSourceAccount"
+    <label for="tranSourceAccount"
            class="col-sm-3 offset-sm-1 col-form-label form-label">
       Source Account
     </label>
     <div class="col-sm-6 tom-select-custom">
-      <select class="js-select form-select" id="transferSourceAccount">
-        <option value="AF">
-          0063******21 - USD
-        </option>
-        <option value="AX">
-          0045******86 - ZWL
-        </option>
-        <option value="AL">
-          0067******90 - ZIG
+      <select class="js-select form-select" id="tranSourceAccount"
+              data-hs-tom-select-options='{"placeholder": "Select an account..."}'>
+        <option value="">Select an account...</option>
+        <option th:each="account : ${accounts}"
+                th:value="${account.id}"
+                th:text="${account.mask} + ' - ' + ${account.currency}">
         </option>
       </select>
-    </div>
-  </div>
-  <div class="row mb-4">
-    <label for="transferCurrency"
-           class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Currency
-    </label>
-    <div class="col-sm-6">
-      <input type="text" class="form-control" name="transferCurrency"
-             id="transferCurrency" placeholder="Currency of the transaction" readonly
-             aria-label="Currency of the transaction">
-      <span class="form-text">Based on selected source account</span>
     </div>
   </div>
   <div class="row mb-4" th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
@@ -57,7 +42,7 @@
     </label>
     <div class="col-sm-6 tom-select-custom">
       <select class="js-select form-select"
-              id="transferDestinationAccount">
+              id="tranDestinationAccount">
         <option value="AF">
           0063******21 - USD
         </option>
@@ -83,13 +68,13 @@
     </div>
   </div>
   <div class="row mb-4" th:if="${transferType ne 'Own Account'}">
-    <label for="transferDestinationAccount"
+    <label for="tranDestinationAccount"
            class="col-sm-3 offset-sm-1 col-form-label form-label">
       Destination Account
     </label>
     <div class="col-sm-6">
       <input type="text" class="form-control" name="transferDestinationAccount"
-             id="transferDestinationAccount" placeholder="Destination account"
+             id="tranDestinationAccount" placeholder="Destination account"
              aria-label="Destination account">
     </div>
   </div>
@@ -105,24 +90,24 @@
     </div>
   </div>
   <div class="row mb-4">
-    <label for="transferAmount"
+    <label for="tranAmount"
            class="col-sm-3 offset-sm-1 col-form-label form-label">
       Amount
     </label>
     <div class="col-sm-6">
-      <input type="text" class="form-control" name="transferAmount"
-             id="transferAmount" placeholder="Amount to transfer"
+      <input type="text" class="form-control" name="tranAmount"
+             id="tranAmount" placeholder="Amount to transfer"
              aria-label="Amount to transfer">
     </div>
   </div>
   <div class="row mb-4">
-    <label for="transferNarration"
+    <label for="tranNarration"
            class="col-sm-3 offset-sm-1 col-form-label form-label">
       Narration
     </label>
     <div class="col-sm-6">
-      <input type="text" class="form-control" name="transferNarration"
-             id="transferNarration"
+      <input type="text" class="form-control" name="tranNarration"
+             id="tranNarration"
              placeholder="Narration of the transfer"
              aria-label="Narration of the transfer">
     </div>

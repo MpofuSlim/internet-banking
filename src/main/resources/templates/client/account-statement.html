@@ -69,18 +69,6 @@
                                          aria-labelledby="usersExportDropdown">
                                         <span class="dropdown-header">Download Options</span>
                                         <div class="dropdown-divider"></div>
-                                        <a id="export-excel" class="dropdown-item" href="#">
-                                            <img class="avatar avatar-xss avatar-4x3 me-2"
-                                                 src="/svg/brands/excel-icon.svg"
-                                                 alt="Image Description">
-                                            Excel
-                                        </a>
-                                        <a id="export-csv" class="dropdown-item" href="#">
-                                            <img class="avatar avatar-xss avatar-4x3 me-2"
-                                                 src="/svg/components/placeholder-csv-format.svg"
-                                                 alt="Image Description">
-                                            CSV
-                                        </a>
                                         <a id="export-pdf" class="dropdown-item exportPdfStatement" href="#">
                                             <img class="avatar avatar-xss avatar-4x3 me-2"
                                                  src="/svg/brands/pdf-icon.svg"
@@ -125,14 +113,13 @@
                                         <!-- Select -->
                                         <div class="tom-select-custom">
                                             <select id="datatableEntries"
-                                                    class="js-select form-select form-select-borderless w-auto"
+                                                    class="js-select form-select form-select-borderless"
                                                     autocomplete="off"
                                                     data-hs-tom-select-options='{
                                             "searchInDropdown": false,
                                             "hideSearch": true
                                           }'>
-                                                <option value="10" selected>10</option>
-                                                <option value="25">25</option>
+                                                <option value="25" selected>25</option>
                                                 <option value="50">50</option>
                                                 <option value="100">100</option>
                                                 <option value="-1">All</option>
@@ -143,7 +130,7 @@
                                         <span class="text-secondary me-2">of</span>
 
                                         <!-- Pagination Quantity -->
-                                        <span id="datatableWithPaginationInfoTotalQty"></span>
+                                        <span id="datatablePaginationTotalQty"></span>
                                     </div>
                                 </div>
                                 <!-- End Col -->
