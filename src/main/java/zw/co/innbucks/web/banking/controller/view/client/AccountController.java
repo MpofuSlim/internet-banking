@@ -33,9 +33,23 @@ public class AccountController {
 		return modelView;
 	}
 
+	@GetMapping(value = "/{accountId}/details")
+	public ModelAndView accountDetails(@PathVariable String accountId) {
+
+		var modelView = new ModelAndView("client/account-details");
+		addAccountToModel(accountId, modelView);
+		return modelView;
+	}
+
 	@GetMapping(value = "/{accountId}/statement")
 	public ModelAndView accountStatement(@PathVariable String accountId) {
 
+		var modelView = new ModelAndView("client/account-statement");
+		addAccountToModel(accountId, modelView);
+		return modelView;
+	}
+
+	private void addAccountToModel(String accountId, ModelAndView modelView) {
 		//get account details
 		Optional<ClientAccount> accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(),
 				accountId);
@@ -45,9 +59,7 @@ public class AccountController {
 			//todo invalid request, turn around and warn user
 		}
 
-		var modelView = new ModelAndView("client/account-statement");
 		modelView.addObject("account", accountMapper.mapFromDomain(accountOptional.get()));
-		return modelView;
 	}
 
 }

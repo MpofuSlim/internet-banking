@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title>Accounts</title>
+    <title th:text="${#authentication.getPrincipal().getParticipantName() + '  - Accounts'}">Accounts</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -18,13 +18,16 @@
                             <li class="breadcrumb-item active" aria-current="page">Accounts</li>
                         </ol>
                     </nav>
-                    <h1 class="page-header-title">Client Accounts</h1>
+                    <h1 class="page-header-title"
+                        th:text="${#authentication.getPrincipal().getParticipantName() + '  - Accounts'}">
+                        Client Accounts
+                    </h1>
                 </div>
             </div>
         </div>
         <!-- End Page Header -->
         <div class="row justify-content-lg-center">
-            <div class="col-lg-10">
+            <div class="col-lg-11">
                 <div class="d-grid gap-3 gap-lg-5">
                     <!-- Card -->
                     <div class="card">
@@ -62,7 +65,7 @@
                                                            th:text="${account.accountType}"></small>
                                                 </div>
                                                 <!-- End Col -->
-                                                <div class="col-sm-5 mx-auto">
+                                                <div class="col-sm-4 mx-auto">
                                                     <div class="d-flex gap-6">
                                                         <div>
                                                             <span class="card-subtitle">Ledger Balance</span>
@@ -74,10 +77,10 @@
                                                                     <span class="visually-hidden">Loading...</span>
                                                                 </div>
                                                             </div>
-                                                            <h1 class="text-primary text-center"
+                                                            <h5 class="text-primary text-center"
                                                                 th:id="${account.id} + '-ledger-balance-display'">
                                                                 - - -
-                                                            </h1>
+                                                            </h5>
                                                         </div>
                                                         <div>
                                                             <span class="card-subtitle">Available Balance</span>
@@ -89,10 +92,10 @@
                                                                     <span class="visually-hidden">Loading...</span>
                                                                 </div>
                                                             </div>
-                                                            <h1 class="text-primary text-center"
+                                                            <h5 class="text-primary text-center"
                                                                 th:id="${account.id} + '-available-balance-display'">
                                                                 - - -
-                                                            </h1>
+                                                            </h5>
                                                         </div>
                                                     </div>
                                                 </div>
@@ -109,6 +112,10 @@
                                                                   aria-hidden="true"></span>
                                                             Processing...
                                                         </button>
+                                                        <a class="btn btn-white btn-sm"
+                                                           th:href="@{/accounts/{accountdId}/details(accountdId=${account.id})}">
+                                                            <i class="bi-list-check me-1"></i> Details
+                                                        </a>
                                                         <a class="btn btn-white btn-sm"
                                                            th:href="@{/accounts/{accountdId}/statement(accountdId=${account.id})}">
                                                             <i class="bi-list-check me-1"></i> Statement
