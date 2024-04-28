@@ -1,4 +1,5 @@
-<aside class="js-navbar-vertical-aside navbar navbar-vertical-aside navbar-vertical navbar-vertical-fixed navbar-expand-xl navbar-bordered bg-white">
+<aside class="js-navbar-vertical-aside navbar navbar-vertical-aside navbar-vertical navbar-vertical-fixed navbar-expand-xl navbar-bordered bg-white"
+       xmlns:sec="http://www.w3.org/1999/xhtml">
   <div class="navbar-vertical-container">
     <div class="navbar-vertical-footer-offset">
       <!-- Logo -->
@@ -30,90 +31,98 @@
               <span class="nav-link-title">Home</span>
             </a>
           </div>
-          <div class="nav-item">
-            <a class="nav-link" th:href="@{/accounts}" data-placement="left">
-              <i class="bi bi-credit-card-2-front nav-icon"></i>
-              <span class="nav-link-title">Accounts</span>
-            </a>
-          </div>
-          <div class="nav-item">
-            <a class="nav-link dropdown-toggle " href="#navbarVerticalMenuPagesTransactionsMenu" role="button"
-               data-bs-toggle="collapse" data-bs-target="#navbarVerticalMenuPagesTransactionsMenu" aria-expanded="false"
-               aria-controls="navbarVerticalMenuPagesTransactionsMenu">
-              <i class="bi bi-send-plus nav-icon"></i>
-              <span class="nav-link-title">Transfers</span>
-            </a>
-            <div id="navbarVerticalMenuPagesTransactionsMenu" class="nav-collapse collapse "
-                 data-bs-parent="#navbarVerticalMenuPagesMenu">
-              <a class="nav-link " th:href="@{/transfer/zipit}">ZIPIT Transfer</a>
-              <a class="nav-link " th:href="@{/transfer/rtgs}">RTGS Transfer</a>
-              <a class="nav-link " th:href="@{/transfer/internal}">Internal Transfer</a>
-              <a class="nav-link " th:href="@{/transfer/telegraphic}">Telegraphic Transfer</a>
-              <a class="nav-link " th:href="@{/transfer/own}">Own Account Transfer</a>
+
+          <section sec:authorize="hasAnyRole('ROLE_CLIENT')">
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/accounts}" data-placement="left">
+                <i class="bi bi-credit-card-2-front nav-icon"></i>
+                <span class="nav-link-title">Accounts</span>
+              </a>
             </div>
-          </div>
-          <div class="nav-item">
-            <a class="nav-link" th:href="@{/transactions}" data-placement="left">
-              <i class="bi bi-list-ul nav-icon"></i>
-              <span class="nav-link-title">Transactions</span>
-            </a>
-          </div>
-          <div class="nav-item">
-            <a class="nav-link" th:href="@{/authorizations}" data-placement="left">
-              <i class="bi bi-ui-checks-grid nav-icon"></i>
-              <span class="nav-link-title">Authorizations</span>
-            </a>
-          </div>
-          <div class="nav-item">
-            <a class="nav-link" th:href="@{/exchange-rates}" data-placement="left">
-              <i class="bi bi-currency-exchange nav-icon"></i>
-              <span class="nav-link-title">Exchange rates</span>
-            </a>
-          </div>
+            <div class="nav-item">
+              <a class="nav-link dropdown-toggle " href="#navbarVerticalMenuPagesTransactionsMenu" role="button"
+                 data-bs-toggle="collapse" data-bs-target="#navbarVerticalMenuPagesTransactionsMenu"
+                 aria-expanded="false"
+                 aria-controls="navbarVerticalMenuPagesTransactionsMenu">
+                <i class="bi bi-send-plus nav-icon"></i>
+                <span class="nav-link-title">Transfers</span>
+              </a>
+              <div id="navbarVerticalMenuPagesTransactionsMenu" class="nav-collapse collapse "
+                   data-bs-parent="#navbarVerticalMenuPagesMenu">
+                <a class="nav-link " th:href="@{/transfer/zipit}">ZIPIT Transfer</a>
+                <a class="nav-link " th:href="@{/transfer/rtgs}">RTGS Transfer</a>
+                <a class="nav-link " th:href="@{/transfer/internal}">Internal Transfer</a>
+                <a class="nav-link " th:href="@{/transfer/telegraphic}">Telegraphic Transfer</a>
+                <a class="nav-link " th:href="@{/transfer/own}">Own Account Transfer</a>
+              </div>
+            </div>
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/transactions}" data-placement="left">
+                <i class="bi bi-list-ul nav-icon"></i>
+                <span class="nav-link-title">Transactions</span>
+              </a>
+            </div>
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/authorizations}" data-placement="left">
+                <i class="bi bi-ui-checks-grid nav-icon"></i>
+                <span class="nav-link-title">Authorizations</span>
+              </a>
+            </div>
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/exchange-rates}" data-placement="left">
+                <i class="bi bi-currency-exchange nav-icon"></i>
+                <span class="nav-link-title">Exchange rates</span>
+              </a>
+            </div>
+          </section>
 
-          <span class="dropdown-header mt-4">Back Office</span>
-          <small class="bi-three-dots nav-subtitle-replacer"></small>
+          <section sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE', 'ROLE_BACK_OFFICE_SUPERVISOR')">
+            <span class="dropdown-header mt-4">Back Office</span>
+            <small class="bi-three-dots nav-subtitle-replacer"></small>
 
-          <div class="nav-item">
-            <a class="nav-link" th:href="@{/back-office/clients/individuals}" data-placement="left">
-              <i class="bi-file-earmark-person nav-icon"></i>
-              <span class="nav-link-title">Individuals</span>
-            </a>
-          </div>
-          <div class="nav-item">
-            <a class="nav-link" th:href="@{/back-office/clients/corporates}" data-placement="left">
-              <i class="bi-buildings nav-icon"></i>
-              <span class="nav-link-title">Corporates</span>
-            </a>
-          </div>
-          <div class="nav-item">
-            <a class="nav-link" th:href="@{/back-office/authorizations}" data-placement="left">
-              <i class="bi-ui-checks-grid nav-icon"></i>
-              <span class="nav-link-title">Authorizations</span>
-            </a>
-          </div>
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/back-office/clients/individuals}" data-placement="left">
+                <i class="bi-file-earmark-person nav-icon"></i>
+                <span class="nav-link-title">Individuals</span>
+              </a>
+            </div>
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/back-office/clients/corporates}" data-placement="left">
+                <i class="bi-buildings nav-icon"></i>
+                <span class="nav-link-title">Corporates</span>
+              </a>
+            </div>
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/back-office/authorizations}" data-placement="left">
+                <i class="bi-ui-checks-grid nav-icon"></i>
+                <span class="nav-link-title">Authorizations</span>
+              </a>
+            </div>
+          </section>
 
-          <span class="dropdown-header mt-4">Admin</span>
-          <small class="bi-three-dots nav-subtitle-replacer"></small>
+          <section sec:authorize="hasAnyRole('ROLE_ADMIN')">
+            <span class="dropdown-header mt-4">Admin</span>
+            <small class="bi-three-dots nav-subtitle-replacer"></small>
 
-          <div class="nav-item">
-            <a class="nav-link" th:href="@{/admin/users}" data-placement="left">
-              <i class="bi-people nav-icon"></i>
-              <span class="nav-link-title">Users</span>
-            </a>
-          </div>
-          <div class="nav-item">
-            <a class="nav-link" th:href="@{/admin/roles}" data-placement="left">
-              <i class="bi-shield-lock nav-icon"></i>
-              <span class="nav-link-title">Roles</span>
-            </a>
-          </div>
-          <div class="nav-item">
-            <a class="nav-link" th:href="@{/admin/audit}" data-placement="left">
-              <i class="bi bi-upc-scan nav-icon"></i>
-              <span class="nav-link-title">Audit</span>
-            </a>
-          </div>
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/admin/users}" data-placement="left">
+                <i class="bi-people nav-icon"></i>
+                <span class="nav-link-title">Users</span>
+              </a>
+            </div>
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/admin/roles}" data-placement="left">
+                <i class="bi-shield-lock nav-icon"></i>
+                <span class="nav-link-title">Roles</span>
+              </a>
+            </div>
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/admin/audit}" data-placement="left">
+                <i class="bi bi-upc-scan nav-icon"></i>
+                <span class="nav-link-title">Audit</span>
+              </a>
+            </div>
+          </section>
         </div>
       </div>
       <!-- End Content -->
