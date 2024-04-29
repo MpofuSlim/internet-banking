@@ -30,6 +30,10 @@ function formatAmount(amount, currency) {
 
     if (!isNaNOrUndefined(amount)) {
 
+        if (!Number.isInteger(amount)) {
+            amount = parseInt(amount);
+        }
+
         let isAmountNegative = amount < 0;
         amount = isAmountNegative ? Math.abs(amount) : amount;
         amount = amount.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,');

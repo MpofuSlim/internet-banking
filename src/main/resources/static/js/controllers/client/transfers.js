@@ -1,13 +1,15 @@
-let sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput;
-let sourceAccountCurrency;
+let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput,
+    tranConfirmationSwitch;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan;
 
 const setup = {
     bindUI: () => {
+        transferForm = $('#transferForm');
         sourceAccountInput = $('#tranSourceAccount');
         destinationAccountInput = $('#tranDestinationAccount');
         tranAmountInput = $('#tranAmount');
         tranNarrationInput = $('#tranNarration');
+        tranConfirmationSwitch = $('#tranConfirmationSwitch');
         sourceAccountSpan = $('#sourceAccountSpan');
         destinationAccountSpan = $('#destinationAccountSpan');
         narrationSpan = $('#narrationSpan');
@@ -17,16 +19,26 @@ const setup = {
     initializeStepForm: () => {
         HSBsDropdown.init()
         new HSStepForm('.js-step-form', {
+            validator: HSBsValidation.init('.js-validate'),
             finish: () => {
                 document.getElementById("transferStepFormProgress").style.display = 'none'
                 document.getElementById("transferStepFormContent").style.display = 'none'
                 document.getElementById("transferStepSuccessMessage").style.display = 'block'
             },
             onNextStep: function () {
-                helper.populateSummary();
+                //check if form is valid
+                if (transferForm[0].checkValidity()) {
+                    //if valid initiate tran else proceed
+                    console.log("Form is valid, proceed to initiate tran");
+                } else {
+                    helper.populateSummary();
+                    console.log("Form is not yet ready to initiate tran");
+                }
+
                 helper.scrollToTop();
             },
             onPrevStep: function () {
+                tranConfirmationSwitch.prop('checked', false);
                 helper.scrollToTop();
             }
         })

@@ -5,14 +5,17 @@
       Source Account
     </label>
     <div class="col-sm-6 tom-select-custom">
-      <select class="js-select form-select" id="tranSourceAccount"
-              data-hs-tom-select-options='{"placeholder": "Select an account..."}'>
-        <option value="">Select an account...</option>
-        <option th:each="account : ${accounts}"
-                th:value="${account.id}"
-                th:text="${account.mask} + ' - ' + ${account.currency}">
-        </option>
-      </select>
+      <div class="js-form-message">
+        <select class="js-select form-select" id="tranSourceAccount" required
+                data-hs-tom-select-options='{"placeholder": "Select an account..."}'>
+          <option value="">Select an account...</option>
+          <option th:each="account : ${accounts}"
+                  th:value="${account.id}"
+                  th:text="${account.mask} + ' - ' + ${account.currency}">
+          </option>
+        </select>
+        <span class="invalid-feedback">Please select an account</span>
+      </div>
     </div>
   </div>
   <div class="row mb-4" th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
@@ -73,9 +76,13 @@
       Destination Account
     </label>
     <div class="col-sm-6">
-      <input type="text" class="form-control" name="transferDestinationAccount"
-             id="tranDestinationAccount" placeholder="Destination account"
-             aria-label="Destination account">
+      <div class="js-form-message">
+        <input type="text" class="form-control" name="transferDestinationAccount"
+               id="tranDestinationAccount" placeholder="Destination account"
+               required data-msg="Please enter a destination account"
+               aria-label="Destination account">
+        <span class="invalid-feedback">Please enter a destination account</span>
+      </div>
     </div>
   </div>
   <div class="row mb-4" th:if="${transferType eq 'RTGS'}">
@@ -95,9 +102,13 @@
       Amount
     </label>
     <div class="col-sm-6">
-      <input type="text" class="form-control" name="tranAmount"
-             id="tranAmount" placeholder="Amount to transfer"
-             aria-label="Amount to transfer">
+      <div class="js-form-message">
+        <input type="text" class="form-control" name="tranAmount"
+               id="tranAmount" placeholder="Amount to transfer"
+               required data-msg="Please enter amount"
+               aria-label="Amount to transfer">
+        <span class="invalid-feedback">Please enter an amount</span>
+      </div>
     </div>
   </div>
   <div class="row mb-4">
@@ -106,10 +117,13 @@
       Narration
     </label>
     <div class="col-sm-6">
-      <input type="text" class="form-control" name="tranNarration"
-             id="tranNarration"
-             placeholder="Narration of the transfer"
-             aria-label="Narration of the transfer">
+      <div class="js-form-message">
+        <input type="text" class="form-control" name="tranNarration"
+               id="tranNarration" required data-msg="Please enter a narration"
+               placeholder="Narration of the transfer"
+               aria-label="Narration of the transfer">
+        <span class="invalid-feedback">Please enter a narration</span>
+      </div>
     </div>
   </div>
 </div>

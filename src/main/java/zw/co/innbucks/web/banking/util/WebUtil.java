@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import zw.co.innbucks.web.banking.domain.model.AuthenticatedUser;
@@ -161,5 +162,10 @@ public class WebUtil {
         }
 
         return getCurrentUser().getParticipantId();
+    }
+
+    public static String getDisplayText(String value) {
+
+        return StringUtils.hasText(value) ? value : "- - -";
     }
 }

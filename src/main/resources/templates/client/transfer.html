@@ -33,12 +33,12 @@
         <div class="row justify-content-lg-center">
             <div class="col-lg-8">
                 <!-- Step Form -->
-                <form class="js-step-form" data-hs-step-form-options='{
-                  "progressSelector": "#transferStepFormProgress",
-                  "stepsSelector": "#transferStepFormContent",
-                  "endSelector": "#transferFinishBtn",
-                  "isValidate": false
-                }'>
+                <form class="js-step-form js-validate" id="transferForm" data-hs-step-form-options='{
+                          "progressSelector": "#transferStepFormProgress",
+                          "stepsSelector": "#transferStepFormContent",
+                          "endSelector": "#transferFinishBtn",
+                          "isValidate": true
+                        }'>
                     <div class="w-md-75 mx-md-auto">
                         <!-- Step -->
                         <ul id="transferStepFormProgress"
@@ -126,47 +126,66 @@
 
                                         <!-- Body -->
                                         <div class="card-body">
-                                            <ul class="list-group mb-4">
-                                                <li class="list-group-item text-dark">
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <span>Source Account</span>
-                                                        <span id="sourceAccountSpan">0063******21</span>
+                                            <div class="row">
+                                                <div class="col-sm-9 offset-sm-1">
+                                                    <ul class="list-group mb-4">
+                                                        <li class="list-group-item text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Source Account</span>
+                                                                <span id="sourceAccountSpan">0063******21</span>
+                                                            </div>
+                                                        </li>
+                                                        <li class="list-group-item text-dark"
+                                                            th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Destination Bank</span>
+                                                                <span>CABS</span>
+                                                            </div>
+                                                        </li>
+                                                        <li class="list-group-item text-dark"
+                                                            th:if="${transferType eq 'RTGS'}">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Destination Branch / Code</span>
+                                                                <span>Mbuya Nehanda</span>
+                                                            </div>
+                                                        </li>
+                                                        <li class="list-group-item text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Destination Account</span>
+                                                                <span id="destinationAccountSpan">destination
+                                                                    account</span>
+                                                            </div>
+                                                        </li>
+                                                        <li class="list-group-item text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Narration</span>
+                                                                <span id="narrationSpan">narration</span>
+                                                            </div>
+                                                        </li>
+                                                        <li class="list-group-item list-group-item-light text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <strong>Amount</strong>
+                                                                <strong>
+                                                                    <span id="currencySpan">currency</span>
+                                                                    <span id="amountSpan">amount</span>
+                                                                </strong>
+                                                            </div>
+                                                        </li>
+                                                    </ul>
+                                                    <div class="js-form-message form-check form-switch mb-4">
+                                                        <label for="tranConfirmationSwitch" class="form-check-valid">
+                                                            I have checked and can confirm that the transaction
+                                                            details are correct
+                                                        </label>
+                                                        <input type="checkbox" required
+                                                               class="form-check-input is-valid"
+                                                               id="tranConfirmationSwitch">
+                                                        <span class="invalid-feedback">
+                                                            Please confirm that the transaction details are correct
+                                                        </span>
                                                     </div>
-                                                </li>
-                                                <li class="list-group-item text-dark" th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <span>Destination Bank</span>
-                                                        <span>CABS</span>
-                                                    </div>
-                                                </li>
-                                                <li class="list-group-item text-dark" th:if="${transferType eq 'RTGS'}">
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <span>Destination Branch / Code</span>
-                                                        <span>Mbuya Nehanda</span>
-                                                    </div>
-                                                </li>
-                                                <li class="list-group-item text-dark">
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <span>Destination Account</span>
-                                                        <span id="destinationAccountSpan">12458700128433</span>
-                                                    </div>
-                                                </li>
-                                                <li class="list-group-item text-dark">
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <span>Narration</span>
-                                                        <span id="narrationSpan">yet another test</span>
-                                                    </div>
-                                                </li>
-                                                <li class="list-group-item list-group-item-light text-dark">
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <strong>Amount</strong>
-                                                        <strong>
-                                                            <span id="currencySpan">USD</span>
-                                                            <span id="amountSpan">$452.25</span>
-                                                        </strong>
-                                                    </div>
-                                                </li>
-                                            </ul>
+                                                </div>
+                                            </div>
                                         </div>
                                         <!-- Body -->
                                     </div>
@@ -174,7 +193,7 @@
                                     <!-- Footer -->
                                     <div class="d-flex align-items-center">
                                         <button type="button" class="btn btn-ghost-secondary"
-                                                data-hs-step-form-next-options='{
+                                                data-hs-step-form-prev-options='{
                                                     "targetSelector": "#transferDetailsStep"}'>
                                             <i class="bi-chevron-left"></i> Return to Transfer Details
                                         </button>
@@ -299,11 +318,14 @@
                                     <!-- Footer -->
                                     <div class="d-flex align-items-center">
                                         <button type="button" class="btn btn-ghost-secondary"
-                                                data-hs-step-form-next-options='{
+                                                data-hs-step-form-prev-options='{
                                                 "targetSelector": "#transferConfirmationStep"}'>
                                             <i class="bi-chevron-left"></i> Return to Transfer Summary
                                         </button>
                                         <div class="ms-auto">
+<!--                                            <button id="transferCancelBtn" type="button" class="btn btn-soft-danger">-->
+<!--                                                <i class="bi-x-octagon-fill me-1"></i>Cancel-->
+<!--                                            </button>-->
                                             <button id="transferFinishBtn" type="button" class="btn btn-primary">
                                                 <i class="bi-cursor-fill me-1"></i>Submit Transaction
                                             </button>
