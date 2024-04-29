@@ -11,10 +11,14 @@ import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
 import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
+import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.web.banking.domain.model.ClientAccount;
+import zw.co.innbucks.web.banking.domain.model.Transaction;
+import zw.co.innbucks.web.banking.repository.TransactionRepository;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -24,9 +28,10 @@ import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class TransactionServiceImpl implements TransactionService {
+public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> implements TransactionService {
 
-	final BankersRealmClient bankersRealmClient;
+	final BankersRealmClient    bankersRealmClient;
+	final TransactionRepository transactionRepository;
 
 	@Override
 	public AccountDetailsDto getAccountDetails(String accountNumber) {
@@ -83,5 +88,11 @@ public class TransactionServiceImpl implements TransactionService {
 		}
 
 		return BalanceInquiryResponse.builder().responseCode("02").responseCode("Request failed").build();
+	}
+
+	@Override
+	public JpaCrudRepository<Transaction> getRepository() {
+
+		return transactionRepository;
 	}
 }
