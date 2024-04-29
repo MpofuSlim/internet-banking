@@ -12,7 +12,15 @@ public class HomeController {
 	@GetMapping
 	public ModelAndView index() {
 
-		return new ModelAndView("home/default");
+		return getClientIndex();
+//		return new ModelAndView("home/default");
+	}
+
+
+	private ModelAndView getClientIndex() {
+
+		return new ModelAndView("client/index");
+
 	}
 
 }
