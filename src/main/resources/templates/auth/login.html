@@ -180,7 +180,7 @@
   <!-- Content -->
   <div class="container py-5 py-sm-7">
     <a class="d-flex justify-content-center mb-5" href="#">
-      <img class="zi-2" src="/svg/logos/logo.svg" alt="Pink River Fuel Logo" style="width: 8rem;">
+      <img class="zi-2" src="/svg/logos/logo.png" alt="InnBucks Logo" style="width: 18rem;">
     </a>
 
     <div class="mx-auto" style="max-width: 30rem;">
@@ -188,8 +188,7 @@
       <div class="card card-lg mb-5">
         <div class="card-body">
           <div class="alert alert-soft-danger font-weight-bold text-center mr-2 ml-2" role="alert"
-               th:if="${!#strings.isEmpty(errorMessage)}" th:text="${errorMessage}"
-          >
+               th:if="${!#strings.isEmpty(errorMessage)}" th:text="${errorMessage}">
             Error
           </div>
           <form class="js-validate needs-validation" novalidate method="POST" th:action="@{/auth/login}">
@@ -241,12 +240,6 @@
         </div>
       </div>
       <!-- End Card -->
-
-      <!-- Footer -->
-      <div class="position-relative text-center zi-1">
-        <small class="text-cap text-body mb-4">Trusted by the world's best teams</small>
-      </div>
-      <!-- End Footer -->
     </div>
   </div>
   <!-- End Content -->
@@ -268,16 +261,10 @@
 <script>
   (function () {
     window.onload = function () {
-      // INITIALIZATION OF BOOTSTRAP VALIDATION
-      // =======================================================
       HSBsValidation.init('.js-validate', {
         onSubmit: data => {
         }
       })
-
-
-      // INITIALIZATION OF TOGGLE PASSWORD
-      // =======================================================
       new HSTogglePassword('.js-toggle-password')
     }
   })()
