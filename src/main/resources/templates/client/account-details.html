@@ -71,7 +71,8 @@
                                             <div class="col">
                                                 <span class="card-subtitle">Account Branch:</span>
                                             </div>
-                                            <div class="col-auto" th:text="${account.branchName}">
+                                            <div class="col-auto"
+                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.branchName)}">
                                                 account branch
                                             </div>
                                         </div>
@@ -81,7 +82,8 @@
                                             <div class="col">
                                                 <span class="card-subtitle">Account Opened:</span>
                                             </div>
-                                            <div class="col-auto">
+                                            <div class="col-auto"
+                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.accountOpenedDate)}">
                                                 account opened
                                             </div>
                                         </div>
@@ -102,7 +104,8 @@
                                             <div class="col">
                                                 <span class="card-subtitle">Account Type:</span>
                                             </div>
-                                            <div class="col-auto" th:text="${account.accountType}">
+                                            <div class="col-auto"
+                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.accountType)}">
                                                 account type
                                             </div>
                                         </div>
@@ -112,7 +115,8 @@
                                             <div class="col">
                                                 <span class="card-subtitle">Account Status:</span>
                                             </div>
-                                            <div class="col-auto">
+                                            <div class="col-auto"
+                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.accountStatus)}">
                                                 account status
                                             </div>
                                         </div>
@@ -122,7 +126,8 @@
                                             <div class="col">
                                                 <span class="card-subtitle">Account Product:</span>
                                             </div>
-                                            <div class="col-auto">
+                                            <div class="col-auto"
+                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.productName)}">
                                                 account product
                                             </div>
                                         </div>
@@ -132,7 +137,8 @@
                                             <div class="col">
                                                 <span class="card-subtitle">Minimum balance:</span>
                                             </div>
-                                            <div class="col-auto">
+                                            <div class="col-auto"
+                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.minimumBalance)}">
                                                 minimum balance
                                             </div>
                                         </div>
@@ -153,7 +159,8 @@
                                             <div class="col">
                                                 <span class="card-subtitle">Last Credit Amount:</span>
                                             </div>
-                                            <div class="col-auto">
+                                            <div class="col-auto"
+                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.lastCreditAmount)}">
                                                 last credit amount
                                             </div>
                                         </div>
@@ -163,7 +170,8 @@
                                             <div class="col">
                                                 <span class="card-subtitle">Last Credit Date:</span>
                                             </div>
-                                            <div class="col-auto">
+                                            <div class="col-auto"
+                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.lastCreditDate)}">
                                                 last credit date
                                             </div>
                                         </div>
@@ -173,7 +181,8 @@
                                             <div class="col">
                                                 <span class="card-subtitle">Last Debit Amount:</span>
                                             </div>
-                                            <div class="col-auto">
+                                            <div class="col-auto"
+                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.lastDebitAmount)}">
                                                 last debit amount
                                             </div>
                                         </div>
@@ -183,7 +192,8 @@
                                             <div class="col">
                                                 <span class="card-subtitle">Last Debit Date:</span>
                                             </div>
-                                            <div class="col-auto">
+                                            <div class="col-auto"
+                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.lastDebitDate)}">
                                                 last debit date
                                             </div>
                                         </div>
