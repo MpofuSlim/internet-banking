@@ -100,9 +100,9 @@
                     <thead class="thead-light">
                     <tr>
                         <th class="table-column-pe-0">Name</th>
-                        <th>Email</th>
-                        <th># of Accounts</th>
-                        <th># of Users</th>
+                        <th>Auth Type</th>
+                        <th>Accounts</th>
+                        <th>Users</th>
                         <th>Status</th>
                         <th>Created</th>
                         <th></th>
@@ -176,16 +176,37 @@
                         <div class="mb-4">
                             <label class="form-label" for="corporateName">Corporate Name</label>
                             <input type="text" class="form-control form-control-light" name="corporateName"
-                                   id="corporateName"
-                                   placeholder="ABC Holdings" aria-label="ABC Holdings" required>
+                                   id="corporateName" placeholder="ABC Holdings" aria-label="ABC Holdings" required>
                             <span class="invalid-feedback">Please enter a valid corporate name.</span>
                         </div>
                         <div class="mb-4">
                             <label class="form-label" for="corporateEmail">Corporate Email</label>
                             <input type="email" class="form-control form-control-light" name="corporateEmail"
-                                   id="corporateEmail"
-                                   placeholder="email@address.com" aria-label="email@address.com" required>
+                                   id="corporateEmail" placeholder="email@address.com"
+                                   aria-label="email@address.com" required>
                             <span class="invalid-feedback">Please enter a valid email address.</span>
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label" for="corporateAuthType">Transaction Authorization Type</label>
+                            <div class="tom-select-custom tom-select-custom-with-tags">
+                                <select class="js-select form-select" required id="corporateAuthType"
+                                        autocomplete="off"
+                                        data-hs-tom-select-options='{"placeholder": "Select transaction authorization type ..."}'>
+                                    <option value="SIMPLE"
+                                            data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-send"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Simple</span><span class="tom-select-custom-hide small">One user can initiate and authorize a transaction</span></div></div>'>
+                                        Simple
+                                    </option>
+                                    <option value="BASIC"
+                                            data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-check2-all"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Basic</span><span class="tom-select-custom-hide small">One user can initiate and requires a different user to authorize the transaction</span></div></div>'>
+                                        Basic
+                                    </option>
+                                    <option value="EXTENDED"
+                                            data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-list-check"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Extended</span><span class="tom-select-custom-hide small">One user can initiate and requires two different users to authorize the transaction</span></div></div>'>
+                                        Extended
+                                    </option>
+                                </select>
+                                <span class="invalid-feedback">Please select transaction authorization type</span>
+                            </div>
                         </div>
                     </div>
                     <div class="modal-footer">

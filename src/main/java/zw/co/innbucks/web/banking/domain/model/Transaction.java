@@ -30,7 +30,7 @@ import java.math.BigDecimal;
 				@Index(name = "transaction_deleted_index", columnList = "deleted"),
 				@Index(name = "transaction_created_index", columnList = "created"),
 				@Index(name = "transaction_destination_account_index", columnList = "destinationAccount"),
-				@Index(name = "transaction_source_account_index", columnList = "sourceAccount")
+				@Index(name = "transaction_source_account_id_index", columnList = "sourceAccountId")
 		})
 @Where(clause = "deleted is null")
 public class Transaction extends AbstractEntity {
@@ -46,5 +46,4 @@ public class Transaction extends AbstractEntity {
 	private String       destinationAccount;
 	private TranType     type;
 	private ExtendedType extendedType;
-
 }

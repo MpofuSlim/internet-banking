@@ -12,6 +12,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
+import zw.co.innbucks.web.banking.domain.enums.AuthType;
 import zw.co.innbucks.web.banking.domain.enums.ParticipantType;
 
 @Getter
@@ -34,5 +35,7 @@ public class Participant extends AbstractEntity {
 	@Enumerated(EnumType.STRING)
 	private ParticipantType participantType;
 	private boolean         active;
+	@Enumerated(EnumType.STRING)
+	private AuthType        authType;
 
 }

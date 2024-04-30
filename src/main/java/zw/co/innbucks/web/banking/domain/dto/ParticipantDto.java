@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import zw.co.innbucks.core.dto.BaseDto;
+import zw.co.innbucks.web.banking.domain.enums.AuthType;
 import zw.co.innbucks.web.banking.domain.enums.ParticipantType;
 
 @Getter
@@ -28,4 +29,6 @@ public class ParticipantDto extends BaseDto {
 	@Enumerated(EnumType.STRING)
 	private ParticipantType participantType;
 	private boolean         isActive;
+	@Enumerated(EnumType.STRING)
+	private AuthType        authType;
 }

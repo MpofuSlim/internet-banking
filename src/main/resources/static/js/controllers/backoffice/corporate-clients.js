@@ -1,6 +1,6 @@
 let corporatesDataTable;
 let corporateForm, newCorporateClientModal, formResetBtn, formSubmitBtn;
-let corporateNameInput, corporateEmailInput;
+let corporateNameInput, corporateEmailInput, corporateAuthTypeSelect;
 
 const setup = {
     bindUI: () => {
@@ -8,6 +8,7 @@ const setup = {
         corporateForm = $('#corporateForm');
         corporateNameInput = $('#corporateName');
         corporateEmailInput = $('#corporateEmail');
+        corporateAuthTypeSelect = $('#corporateAuthType');
         corporatesDataTable = $('#corporatesDataTable');
         formResetBtn = $('#formResetBtn');
         formSubmitBtn = $('#formSubmitBtn');
@@ -86,7 +87,7 @@ const events = {
                                 "data": "name",
                             },
                             {
-                                "data": "email",
+                                "data": "authType",
                             },
                             {
                                 "data": "numberOfAccounts"
@@ -194,6 +195,7 @@ const helpers = {
         return {
             name: corporateNameInput.val(),
             email: corporateEmailInput.val(),
+            authType: corporateAuthTypeSelect.val(),
             type: "CORPORATE"
         }
     }
