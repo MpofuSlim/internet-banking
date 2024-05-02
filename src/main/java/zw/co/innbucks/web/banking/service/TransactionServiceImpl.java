@@ -16,9 +16,15 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
+import zw.co.innbucks.web.banking.domain.enums.Action;
+import zw.co.innbucks.web.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.web.banking.domain.model.ClientAccount;
+import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 import zw.co.innbucks.web.banking.domain.model.Transaction;
 import zw.co.innbucks.web.banking.repository.TransactionRepository;
+import zw.co.innbucks.web.banking.util.WebUtil;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -30,8 +36,47 @@ import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
 @RequiredArgsConstructor
 public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> implements TransactionService {
 
+	final TokenService          tokenService;
+	final ActionService         actionService;
 	final BankersRealmClient    bankersRealmClient;
+	final AuthorizationService  authorizationService;
 	final TransactionRepository transactionRepository;
+
+	@Override
+	public QueuedActionResponseDto initiate(Transaction transaction) {
+
+		validateTransaction(transaction);
+
+		//new request
+		transaction = post(transaction);
+
+		//save action for authorization
+		var queuedAction = QueuedAction.builder()
+				.action(Action.TRANSACTION)
+				.status(ActionStatus.PENDING)
+				.actionId(transaction.getId())
+				.clientId(WebUtil.getParticipantId())
+				.createdBy(WebUtil.getUserId())
+				.build();
+
+		return authorizationService.initiateAction(queuedAction);
+	}
+
+	@Override
+	public Transaction processApproval(ActionApprovalRequest approvalRequest) {
+
+		//authorize request
+
+		//if authorized, process transaction
+
+		//if not send failure response back
+
+		return null;
+	}
+
+	private void validateTransaction(Transaction transaction) {
+		//todo validate transaction details and thresholds
+	}
 
 	@Override
 	public AccountDetailsDto getAccountDetails(String accountNumber) {

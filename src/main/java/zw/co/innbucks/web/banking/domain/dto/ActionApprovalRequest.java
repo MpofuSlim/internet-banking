@@ -1,0 +1,24 @@
+package zw.co.innbucks.web.banking.domain.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import lombok.Data;
+
+@Data
+public class ActionApprovalRequest {
+
+	@NotBlank(message = "Action Id is required")
+	@Pattern(regexp = "[a-f0-9]{8}(?:-[a-f0-9]{4}){4}[a-f0-9]{8}", message = "Invalid action id")
+	private String actionId;
+
+	@NotBlank(message = "Reference is required")
+	@Pattern(regexp = "^[a-zA-Z0-9]{4,8}$", message = "Invalid reference")
+	private String reference;
+
+	@NotBlank(message = "Token is required")
+	@Pattern(regexp = "^\\d{2,8}$", message = "Invalid token")
+	private String token;
+
+	private String message;
+
+}

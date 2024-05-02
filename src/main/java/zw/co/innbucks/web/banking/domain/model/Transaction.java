@@ -1,6 +1,8 @@
 package zw.co.innbucks.web.banking.domain.model;
 
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
@@ -30,20 +32,26 @@ import java.math.BigDecimal;
 				@Index(name = "transaction_deleted_index", columnList = "deleted"),
 				@Index(name = "transaction_created_index", columnList = "created"),
 				@Index(name = "transaction_destination_account_index", columnList = "destinationAccount"),
-				@Index(name = "transaction_source_account_id_index", columnList = "sourceAccountId")
+				@Index(name = "transaction_source_account_index", columnList = "sourceAccount")
 		})
 @Where(clause = "deleted is null")
 public class Transaction extends AbstractEntity {
 
+	@Enumerated(EnumType.STRING)
+	private TranType     type;
 	private BigDecimal   amount;
+	@Enumerated(EnumType.STRING)
 	private TranStatus   status;
+	private String       clientId;
+	@Enumerated(EnumType.STRING)
 	private Currency     currency;
 	private String       reference;
 	private String       narration;
-	private String       clientId;
 	private String       initiatedBy;
-	private String       sourceAccountId;
-	private String       destinationAccount;
-	private TranType     type;
+	@Enumerated(EnumType.STRING)
 	private ExtendedType extendedType;
+	private String       sourceAccount;
+	private String       destinationAccount;
+	private String       responseCode;
+	private String       responseDescription;
 }

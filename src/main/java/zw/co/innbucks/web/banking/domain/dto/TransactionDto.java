@@ -1,6 +1,8 @@
 package zw.co.innbucks.web.banking.domain.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -22,16 +24,22 @@ import java.math.BigDecimal;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class TransactionDto extends BaseDto {
 
+	@Enumerated(EnumType.STRING)
 	private TranType     type;
 	private BigDecimal   amount;
+	@Enumerated(EnumType.STRING)
 	private TranStatus   status;
 	private String       clientId;
+	@Enumerated(EnumType.STRING)
 	private Currency     currency;
 	private String       reference;
 	private String       narration;
 	private String       initiatedBy;
+	@Enumerated(EnumType.STRING)
 	private ExtendedType extendedType;
-	private String       sourceAccountId;
+	private String       sourceAccount;
 	private String       destinationAccount;
+	private String       responseCode;
+	private String       responseDescription;
 
 }

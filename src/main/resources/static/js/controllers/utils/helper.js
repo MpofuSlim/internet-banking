@@ -351,3 +351,15 @@ function dateFilterDisplayCallBack(
     start, end) {
     $(`#js-daterangepicker-predefined .js-daterangepicker-predefined-preview`).html(start.format('MMM D') + ' - ' + end.format('MMM D, YYYY'));
 }
+
+function areInputsValid(inputArray) {
+    let isValid = true;
+    inputArray.forEach(function(inputId) {
+        const inputElement = $(inputId)[0];
+        if (!inputElement.checkValidity()) {
+            isValid = false;
+            return false; // Exit loop early if any input is invalid
+        }
+    });
+    return isValid;
+}

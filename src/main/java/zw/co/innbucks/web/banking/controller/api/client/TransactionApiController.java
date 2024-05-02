@@ -3,11 +3,14 @@ package zw.co.innbucks.web.banking.controller.api.client;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
 import zw.co.innbucks.web.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.web.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.web.banking.service.TransactionService;
@@ -19,13 +22,23 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping(BASE_URI + "/transaction/")
-public class TransactionController {
+public class TransactionApiController {
 
-	TransactionService service;
-	TransactionMapper  mapper;
+	final TransactionMapper  mapper;
+	final TransactionService service;
 
 	@PostMapping(value = "initiate")
-	void initiateTransaction(@RequestBody @Valid TransactionDto request) {
+	ResponseEntity<QueuedActionResponseDto> initiateTransaction(@RequestBody @Valid TransactionDto request) {
 
+		var response = service.initiate(mapper.mapToDomain(request));
+		return ResponseEntity.ok(response);
+
+	}
+
+	@PostMapping(value = "approve")
+	ResponseEntity<TransactionDto> approveTransaction(@RequestBody @Valid ActionApprovalRequest request) {
+
+		var response = service.processApproval(request);
+		return ResponseEntity.ok(mapper.mapFromDomain(response));
 	}
 }

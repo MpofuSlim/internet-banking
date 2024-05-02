@@ -11,6 +11,10 @@ public class ServiceConfig {
 
 	String rememberMeToken;
 	int    rememberMeTokenValidity;
-	int    userMaxConcurrentSessions;
+	int    userMaxConcurrentSessions = 2;
+	int    maxUserPendingActions = 5;
+	private long    tokenExpiry = 15;
+	private boolean logClearToken = true;
+	private String  notificationSourceEmail;
 
 }

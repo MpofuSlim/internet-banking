@@ -1,0 +1,19 @@
+package zw.co.innbucks.web.banking.service;
+
+import zw.co.innbucks.web.banking.domain.model.AuthToken;
+import zw.co.innbucks.web.banking.domain.model.QueuedAction;
+
+import java.time.LocalDateTime;
+
+public interface TokenService {
+
+	void deleteExpiredToken(LocalDateTime dateTime);
+
+	void invalidateToken(AuthToken authToken);
+
+	AuthToken generateAndSaveToken(QueuedAction queuedAction, int resendAttempts);
+
+	AuthToken getAndValidateToken(String actionId, String userId, String reference);
+
+
+}
