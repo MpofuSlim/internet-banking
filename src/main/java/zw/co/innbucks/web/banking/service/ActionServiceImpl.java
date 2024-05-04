@@ -27,6 +27,12 @@ public class ActionServiceImpl extends AbstractJpaCrudService<QueuedAction> impl
 	}
 
 	@Override
+	public void updateAsync(QueuedAction queuedAction) {
+
+		put(queuedAction);
+	}
+
+	@Override
 	public JpaCrudRepository<QueuedAction> getRepository() {
 
 		return repository;

@@ -1,8 +1,9 @@
 let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput,
-    tranConfirmationSwitch;
+    tranConfirmationSwitch, transferFinishBtn;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
 let actionIdHiddenInput, tokenReferenceHiddenInput;
 let twoStepCodeInput1, twoStepCodeInput2, twoStepCodeInput3, twoStepCodeInput4, twoStepCodeInput5, twoStepCodeInput6;
+let authSpinnerText;
 
 const setup = {
     bindUI: () => {
@@ -12,6 +13,7 @@ const setup = {
         tranAmountInput = $('#tranAmount');
         tranNarrationInput = $('#tranNarration');
         tranConfirmationSwitch = $('#tranConfirmationSwitch');
+        transferFinishBtn = $('#transferFinishBtn');
         sourceAccountSpan = $('#sourceAccountSpan');
         destinationAccountSpan = $('#destinationAccountSpan');
         narrationSpan = $('#narrationSpan');
@@ -26,6 +28,7 @@ const setup = {
         twoStepCodeInput4 = $('#twoStepCodeInput4');
         twoStepCodeInput5 = $('#twoStepCodeInput5');
         twoStepCodeInput6 = $('#twoStepCodeInput6');
+        authSpinnerText = $('#authSpinnerText');
     },
     initializeStepForm: () => {
         HSBsDropdown.init()
@@ -53,6 +56,13 @@ const setup = {
             },
             onPrevStep: function () {
                 tranConfirmationSwitch.prop('checked', false);
+                toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+                toggleElementVisibility('authProcessingDisplayDiv', true);
+                toggleProperty('transferFinishBtn', 'disabled', 'disabled', true);
+                toggleElementVisibility('authSpinnerDiv', true);
+                manageElementClass(authSpinnerText, 'text-primary', true);
+                manageElementClass(authSpinnerText, 'text-danger');
+                authSpinnerText.text("Processing...");
                 helper.scrollToTop();
             }
         })
@@ -61,7 +71,6 @@ const setup = {
 
 const events = {
     initiateTransaction: () => {
-        const successNote = 'Transaction was successfully initiated';
         let URL = '/api/transaction/initiate';
         let httpMethod = 'POST';
         const tranRequest = helper.getTransactionRequest();
@@ -75,19 +84,23 @@ const events = {
                 beforeSend: function (msg) {
                 },
                 success: function (response) {
-                    displayToaster('Request processed', successNote, 'success');
-
                     if (isSuccessfulResponse(response)) {
                         verificationCodeSpan.text(response.reference);
                         actionIdHiddenInput.val(response.actionId);
                         tokenReferenceHiddenInput.val(response.reference);
+                        toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                        toggleElementVisibility('authProcessingDisplayDiv');
+                        toggleProperty('transferFinishBtn', 'disabled');
                     } else {
                         displayToaster('Request failed', response.responseDescription, 'error');
                     }
                 },
                 error: function (response) {
                     //find a way to move back or show error to user
-                    displayToaster('Request failed', null, 'error');
+                    toggleElementVisibility('authSpinnerDiv');
+                    manageElementClass(authSpinnerText, 'text-primary');
+                    manageElementClass(authSpinnerText, 'text-danger', true);
+                    authSpinnerText.text(response.responseText);
                 }
             });
         }

@@ -7,6 +7,7 @@ import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.dto.BalanceDto;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.enums.AdditionalDataTag;
+import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
 import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
@@ -20,6 +21,7 @@ import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
 import zw.co.innbucks.web.banking.domain.enums.Action;
 import zw.co.innbucks.web.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.web.banking.domain.enums.TranStatus;
 import zw.co.innbucks.web.banking.domain.model.ClientAccount;
 import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 import zw.co.innbucks.web.banking.domain.model.Transaction;
@@ -46,36 +48,102 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	public QueuedActionResponseDto initiate(Transaction transaction) {
 
 		validateTransaction(transaction);
-
-		//new request
 		transaction = post(transaction);
 
-		//save action for authorization
 		var queuedAction = QueuedAction.builder()
 				.action(Action.TRANSACTION)
 				.status(ActionStatus.PENDING)
-				.actionId(transaction.getId())
+				.resourceId(transaction.getId())
 				.clientId(WebUtil.getParticipantId())
 				.createdBy(WebUtil.getUserId())
 				.build();
 
-		return authorizationService.initiateAction(queuedAction);
+		var actionResponse = authorizationService.initiateAction(queuedAction);
+
+		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+			transaction.setStatus(TranStatus.INITIATED);
+		} else {
+			transaction.setStatus(TranStatus.COMPLETED);
+		}
+
+		transaction.setResponseCode(actionResponse.getResponseCode());
+		transaction.setResponseDescription(actionResponse.getResponseDescription());
+
+		put(transaction);
+
+		return actionResponse;
 	}
 
 	@Override
-	public Transaction processApproval(ActionApprovalRequest approvalRequest) {
+	public Transaction processApproval(ActionApprovalRequest request) {
 
 		//authorize request
+		var authResponse = authorizationService.authorizeAction(request);
 
-		//if authorized, process transaction
+		//not approved, send bank the response description
+		if (!authResponse.getResponseCode().equalsIgnoreCase("00")) {
+			return Transaction.builder()
+					.responseCode(authResponse.getResponseCode())
+					.responseDescription(authResponse.getResponseDescription())
+					.build();
+		}
 
-		//if not send failure response back
+		//proceed with processing request, all approval requested
+		var queuedActionOptional = actionService.get(request.getActionId());
+		if (queuedActionOptional.isEmpty()) {
+			return Transaction.builder()
+					.responseCode("6")
+					.responseDescription("Something went wrong processing your request")
+					.build();
+		}
 
-		return null;
+		var transactionOptional = get(queuedActionOptional.get().getResourceId());
+
+		if (transactionOptional.isEmpty()) {
+			return Transaction.builder()
+					.responseCode("6")
+					.responseDescription("Something went wrong processing your request")
+					.build();
+		}
+
+		var transaction = transactionOptional.get();
+		return processTransaction(transaction);
 	}
 
 	private void validateTransaction(Transaction transaction) {
 		//todo validate transaction details and thresholds
+	}
+
+	private Transaction processTransaction(Transaction transaction) {
+
+		try {
+			var tranRequest = TransactionDto.builder()
+					.sourceAccount(transaction.getSourceAccount())
+					.destinationAccount(transaction.getDestinationAccount())
+					.paymentType(PaymentTypeDto.ACCOUNT)
+					.messageType(MessageType.REQUEST)
+					.reference(TransactionUtil.getStan())
+					.transactionType(TransactionTypeDto.valueOf(transaction.getType().name()))
+					.extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType().name()))
+					.additionalData(new HashMap<>())
+					.build();
+
+			var tranResponse = bankersRealmClient.postTransaction(tranRequest);
+
+			transaction.setStatus(TranStatus.COMPLETED);
+			transaction.setResponseCode(tranResponse.getResponseCode());
+			transaction.setResponseCode(tranResponse.getResponseCode());
+		} catch (Exception e) {
+			log.error("Error occurred processing request", e);
+
+			transaction.setStatus(TranStatus.ERROR);
+			transaction.setResponseDescription("96");
+			transaction.setResponseDescription("Unexpected error occurred processing request");
+		} finally {
+			put(transaction);
+		}
+
+		return transaction;
 	}
 
 	@Override
@@ -97,6 +165,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					get(AdditionalDataTag.ACCOUNT_DETAIL), AccountDetailsDto.class);
 		}
 
+		//todo send proper response here
 		return null;
 	}
 

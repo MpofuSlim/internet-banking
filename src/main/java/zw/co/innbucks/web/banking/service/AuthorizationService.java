@@ -1,5 +1,6 @@
 package zw.co.innbucks.web.banking.service;
 
+import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
 import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 
@@ -7,5 +8,5 @@ public interface AuthorizationService {
 
 	QueuedActionResponseDto initiateAction(QueuedAction actionRequest);
 
-	QueuedActionResponseDto authorizeAction(QueuedAction actionRequest);
+	QueuedActionResponseDto authorizeAction(ActionApprovalRequest request);
 }

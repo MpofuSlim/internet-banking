@@ -290,10 +290,44 @@ function toggleElementVisibility(elementId, showHidden = false) {
     }
 
     if (showHidden) {
-        element.removeClass('d-none');
+        manageElementClass(element, 'd-none')
     } else {
-        if (!element.hasClass('d-none')) {
-            element.addClass('d-none');
+        manageElementClass(element, 'd-none', true)
+    }
+}
+
+
+function manageElementClass(element, className, addClass = false) {
+    if (!element.length) {
+        console.error("Invalid element provided:  " + element);
+        return;
+    }
+
+    if (isNullOrUndefined(className)) {
+        console.error("Invalid class name provided " + className);
+    }
+
+
+    if (addClass) {
+        if (!element.hasClass(className)) {
+            element.addClass(className);
+        }
+    } else {
+        element.removeClass(className);
+    }
+}
+
+function toggleProperty(elementId, propertyName, propertyValue = '', addProperty = false) {
+    const element = document.getElementById(elementId);
+
+    if (element) {
+        if (addProperty) {
+            if (element.hasAttribute(propertyName)) {
+                element.removeAttribute(propertyName);
+            }
+            element.setAttribute(propertyName, propertyValue);
+        } else if (element.hasAttribute(propertyName)) {
+            element.removeAttribute(propertyName);
         }
     }
 }
@@ -306,7 +340,7 @@ function isSuccessfulResponse(response) {
     return response.responseCode === "00";
 }
 
-function getDefaultDatatableOptions(){
+function getDefaultDatatableOptions() {
     return {
         dom: 'Bfrtip',
         buttons: [

@@ -214,103 +214,122 @@
                                             <div class="card-body text-center">
                                                 <div class="mb-4">
                                                     <img class="avatar avatar-xxl avatar-4x3"
-                                                         src="/svg/illustrations/oc-unlock.svg" alt="Image Description"
+                                                         src="/svg/illustrations/oc-unlock.svg"
+                                                         alt="Image Description"
                                                          data-hs-theme-appearance="default">
                                                     <img class="avatar avatar-xxl avatar-4x3"
                                                          src="/svg/illustrations-light/oc-unlock.svg"
                                                          alt="Image Description" data-hs-theme-appearance="dark">
                                                 </div>
                                                 <div class="mb-5">
-                                                    <h1 class="display-5">2-step Verification</h1>
-                                                    <p class="mb-0">We sent a verification code to your email with
-                                                        reference
-                                                        <span class="h4" id="verificationCodeSpan"></span>
-                                                    </p>
-                                                    <p>Enter the code from the email in the field below</p>
-                                                </div>
-                                                <div class="row gx-2 gx-sm-3">
-                                                    <div class="col">
-                                                        <!-- Form -->
-                                                        <div class="mb-4">
-                                                            <input type="text"
-                                                                   class="form-control form-control-single-number"
-                                                                   name="code1" id="twoStepCodeInput1" required
-                                                                   placeholder="" aria-label="" maxlength="1"
-                                                                   autocomplete="off" autocapitalize="off"
-                                                                   spellcheck="false" autofocus>
+                                                    <h1 class="display-5">2-Step Verification</h1>
+
+                                                    <div id="authProcessingDisplayDiv">
+                                                        <div id="authSpinnerDiv" class="d-flex justify-content-center">
+                                                            <div class="spinner-border text-primary" role="status"
+                                                                 style="width: 3rem; height: 3rem;">
+                                                                <span class="visually-hidden">Loading...</span>
+                                                            </div>
                                                         </div>
-                                                        <!-- End Form -->
+                                                        <h3 id="authSpinnerText" class="mt-2 text-primary">
+                                                            Processing...
+                                                        </h3>
                                                     </div>
 
-                                                    <div class="col">
-                                                        <!-- Form -->
-                                                        <div class="mb-4">
-                                                            <input type="text"
-                                                                   class="form-control form-control-single-number"
-                                                                   name="code2" id="twoStepCodeInput2" required
-                                                                   placeholder="" aria-label="" maxlength="1"
-                                                                   autocomplete="off" autocapitalize="off"
-                                                                   spellcheck="false">
-                                                        </div>
-                                                        <!-- End Form -->
-                                                    </div>
-
-                                                    <div class="col">
-                                                        <!-- Form -->
-                                                        <div class="mb-4">
-                                                            <input type="text"
-                                                                   class="form-control form-control-single-number"
-                                                                   name="code3" id="twoStepCodeInput3" required
-                                                                   placeholder="" aria-label="" maxlength="1"
-                                                                   autocomplete="off" autocapitalize="off"
-                                                                   spellcheck="false">
-                                                        </div>
-                                                        <!-- End Form -->
-                                                    </div>
-
-                                                    <div class="col">
-                                                        <!-- Form -->
-                                                        <div class="mb-4">
-                                                            <input type="text"
-                                                                   class="form-control form-control-single-number"
-                                                                   name="code4" id="twoStepCodeInput4" required
-                                                                   placeholder="" aria-label="" maxlength="1"
-                                                                   autocomplete="off" autocapitalize="off"
-                                                                   spellcheck="false">
-                                                        </div>
-                                                        <!-- End Form -->
-                                                    </div>
-
-                                                    <div class="col">
-                                                        <!-- Form -->
-                                                        <div class="mb-4">
-                                                            <input type="text"
-                                                                   class="form-control form-control-single-number"
-                                                                   name="code5" id="twoStepCodeInput5" required
-                                                                   placeholder="" aria-label="" maxlength="1"
-                                                                   autocomplete="off" autocapitalize="off"
-                                                                   spellcheck="false">
-                                                        </div>
-                                                        <!-- End Form -->
-                                                    </div>
-
-                                                    <div class="col">
-                                                        <!-- Form -->
-                                                        <div class="mb-4">
-                                                            <input type="text"
-                                                                   class="form-control form-control-single-number"
-                                                                   name="code6" id="twoStepCodeInput6" required
-                                                                   placeholder="" aria-label="" maxlength="1"
-                                                                   autocomplete="off" autocapitalize="off"
-                                                                   spellcheck="false">
-                                                        </div>
-                                                        <!-- End Form -->
+                                                    <div id="authReferenceDisplayDiv" class="d-none">
+                                                        <p class="mb-0">We sent a verification code to your email
+                                                            with
+                                                            reference
+                                                            <span class="h4" id="verificationCodeSpan"></span>
+                                                        </p>
+                                                        <p>Enter the code from the email in the field below</p>
                                                     </div>
                                                 </div>
+                                                <div id="authInputDisplayDiv" class="d-none">
+                                                    <div class="row gx-2 gx-sm-3">
+                                                        <div class="col">
+                                                            <!-- Form -->
+                                                            <div class="mb-4">
+                                                                <input type="text"
+                                                                       class="form-control form-control-single-number"
+                                                                       name="code1" id="twoStepCodeInput1" required
+                                                                       placeholder="" aria-label="" maxlength="1"
+                                                                       autocomplete="off" autocapitalize="off"
+                                                                       spellcheck="false" autofocus>
+                                                            </div>
+                                                            <!-- End Form -->
+                                                        </div>
 
-                                                <div class="text-center">
-                                                    <p>Haven't received it? <a href="#">Resend a new code</a></p>
-                                                    <p><a href="#">Or receive the code as an sms</a></p>
+                                                        <div class="col">
+                                                            <!-- Form -->
+                                                            <div class="mb-4">
+                                                                <input type="text"
+                                                                       class="form-control form-control-single-number"
+                                                                       name="code2" id="twoStepCodeInput2" required
+                                                                       placeholder="" aria-label="" maxlength="1"
+                                                                       autocomplete="off" autocapitalize="off"
+                                                                       spellcheck="false">
+                                                            </div>
+                                                            <!-- End Form -->
+                                                        </div>
+
+                                                        <div class="col">
+                                                            <!-- Form -->
+                                                            <div class="mb-4">
+                                                                <input type="text"
+                                                                       class="form-control form-control-single-number"
+                                                                       name="code3" id="twoStepCodeInput3" required
+                                                                       placeholder="" aria-label="" maxlength="1"
+                                                                       autocomplete="off" autocapitalize="off"
+                                                                       spellcheck="false">
+                                                            </div>
+                                                            <!-- End Form -->
+                                                        </div>
+
+                                                        <div class="col">
+                                                            <!-- Form -->
+                                                            <div class="mb-4">
+                                                                <input type="text"
+                                                                       class="form-control form-control-single-number"
+                                                                       name="code4" id="twoStepCodeInput4" required
+                                                                       placeholder="" aria-label="" maxlength="1"
+                                                                       autocomplete="off" autocapitalize="off"
+                                                                       spellcheck="false">
+                                                            </div>
+                                                            <!-- End Form -->
+                                                        </div>
+
+                                                        <div class="col">
+                                                            <!-- Form -->
+                                                            <div class="mb-4">
+                                                                <input type="text"
+                                                                       class="form-control form-control-single-number"
+                                                                       name="code5" id="twoStepCodeInput5" required
+                                                                       placeholder="" aria-label="" maxlength="1"
+                                                                       autocomplete="off" autocapitalize="off"
+                                                                       spellcheck="false">
+                                                            </div>
+                                                            <!-- End Form -->
+                                                        </div>
+
+                                                        <div class="col">
+                                                            <!-- Form -->
+                                                            <div class="mb-4">
+                                                                <input type="text"
+                                                                       class="form-control form-control-single-number"
+                                                                       name="code6" id="twoStepCodeInput6" required
+                                                                       placeholder="" aria-label="" maxlength="1"
+                                                                       autocomplete="off" autocapitalize="off"
+                                                                       spellcheck="false">
+                                                            </div>
+                                                            <!-- End Form -->
+                                                        </div>
+                                                    </div>
+
+                                                    <div class="text-center">
+                                                        <p>Haven't received it? <a href="#">Resend a new code</a></p>
+                                                        <p><a href="#">Or receive the code as an sms</a></p>
+                                                    </div>
                                                 </div>
                                             </div>
                                         </div>
@@ -325,7 +344,7 @@
                                             <i class="bi-chevron-left"></i> Return to Transfer Summary
                                         </button>
                                         <div class="ms-auto">
-                                            <button id="transferFinishBtn" type="button" class="btn btn-primary">
+                                            <button id="transferFinishBtn" type="button" class="btn btn-primary" disabled>
                                                 <i class="bi-cursor-fill me-1"></i>Submit Transaction
                                             </button>
                                         </div>

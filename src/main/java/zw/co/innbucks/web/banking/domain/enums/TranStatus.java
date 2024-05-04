@@ -7,5 +7,6 @@ public enum TranStatus {
 	APPROVED,
 	REJECTED,
 	COMPLETED,
+	ERROR,
 
 }
