@@ -110,14 +110,15 @@ function getDisplayBadge(displayText, state) {
         legendColor = 'bg-secondary';
         badgeColor = 'bg-soft-secondary text-secondary';
     }else if (state === 'INITIATED') {
-        legendColor = 'bg-info';
-        badgeColor = 'bg-soft-info text-info';
+        displayText = displayText + ' - Pending Approval'
+        legendColor = 'bg-primary';
+        badgeColor = 'bg-soft-primary text-primary';
     } else if (state === 'ERROR' || state === 'FAILED') {
         legendColor = 'bg-danger';
         badgeColor = 'bg-soft-danger text-danger';
     }else if (state === 'EXPIRED') {
-        legendColor = 'bg-danger';
-        badgeColor = 'bg-soft-danger text-danger';
+        legendColor = 'bg-warning';
+        badgeColor = 'badge bg-soft-warning text-dark';
     } else {
         legendColor = 'bg-primary';
         badgeColor = 'bg-soft-primary text-primary';
