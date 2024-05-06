@@ -1,5 +1,6 @@
 package zw.co.innbucks.web.banking.service;
 
+import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.web.banking.domain.model.AuthToken;
 import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 
@@ -13,7 +14,7 @@ public interface TokenService {
 
 	AuthToken generateAndSaveToken(QueuedAction queuedAction, int resendAttempts);
 
-	AuthToken getAndValidateToken(String actionId, String userId, String reference);
+	void verifyAndValidateActionToken(ActionApprovalRequest request);
 
 
 }

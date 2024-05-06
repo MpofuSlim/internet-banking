@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.web.banking.domain.enums.Action;
+import zw.co.innbucks.web.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 import zw.co.innbucks.web.banking.repository.QueuedActionRepository;
 
@@ -21,15 +22,9 @@ public class ActionServiceImpl extends AbstractJpaCrudService<QueuedAction> impl
 	final QueuedActionRepository repository;
 
 	@Override
-	public List<QueuedAction> getPendingQueuedActions(String userId, Action action) {
+	public List<QueuedAction> getQueuedActionsByStatus(String userId, Action action, ActionStatus status) {
 
-		return repository.findAllByCreatedByAndAction(userId, action);
-	}
-
-	@Override
-	public void updateAsync(QueuedAction queuedAction) {
-
-		put(queuedAction);
+		return repository.findAllByCreatedByAndActionAndStatus(userId, action, status);
 	}
 
 	@Override

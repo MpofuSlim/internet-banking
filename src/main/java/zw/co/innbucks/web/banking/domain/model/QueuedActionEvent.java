@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
+import zw.co.innbucks.web.banking.domain.enums.ApprovalState;
 import zw.co.innbucks.web.banking.domain.enums.ApprovalStatus;
 
 @Getter
@@ -30,7 +31,10 @@ public class QueuedActionEvent extends AbstractEntity {
 	@Enumerated(EnumType.STRING)
 	private ApprovalStatus status;
 	private String         reference;
+	@Enumerated(EnumType.STRING)
+	private ApprovalState  state;
 	private String         token;
 	private String         message;
+	private String         responseDescription;
 
 }

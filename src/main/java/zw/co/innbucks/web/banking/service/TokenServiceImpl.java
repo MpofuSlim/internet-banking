@@ -2,13 +2,17 @@ package zw.co.innbucks.web.banking.service;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.web.banking.config.ServiceConfig;
+import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.web.banking.domain.model.AuthToken;
 import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 import zw.co.innbucks.web.banking.repository.TokenRepository;
+import zw.co.innbucks.web.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
 
@@ -21,9 +25,10 @@ import static zw.co.innbucks.core.util.Util.getRandomText;
 @RequiredArgsConstructor
 public class TokenServiceImpl implements TokenService {
 
-	final ServiceConfig         serviceConfig;
-	final TokenRepository       tokenRepository;
-	final BCryptPasswordEncoder bCryptPasswordEncoder;
+	final               ServiceConfig         serviceConfig;
+	final               TokenRepository       tokenRepository;
+	final               BCryptPasswordEncoder bCryptPasswordEncoder;
+	public static final String                INVALID_TOKEN_ERROR = "Token expired or invalid";
 
 	@Override
 	public void deleteExpiredToken(LocalDateTime dateTime) {
@@ -57,9 +62,57 @@ public class TokenServiceImpl implements TokenService {
 		return tokenRepository.saveAndFlush(authToken);
 	}
 
+	@SneakyThrows
 	@Override
-	public AuthToken getAndValidateToken(String actionId, String userId, String reference) {
+	public void verifyAndValidateActionToken(ActionApprovalRequest request) {
 
-		return null;
+		AuthToken actionAuthToken = getAndValidateToken(request.getActionId(), WebUtil.getUserId(),
+				request.getReference());
+
+		incrementAttempts(actionAuthToken);
+		validateToken(actionAuthToken, "Action", request.getReference());
+
+		boolean tokenMatches = bCryptPasswordEncoder.matches(request.getToken(), actionAuthToken.getToken());
+
+		if (!tokenMatches) {
+			log.warn("Received invalid actionToken for reference {}", request.getReference());
+			throw new ValidationException(INVALID_TOKEN_ERROR);
+		}
+
+	}
+
+	@SneakyThrows
+	private AuthToken getAndValidateToken(String actionId, String userid, String reference) {
+
+		var authTokenOptional = tokenRepository.findFirstByActionIdAndUserIdAndReference(actionId, userid, reference);
+
+		if (authTokenOptional.isEmpty()) {
+			log.warn("Failed to locate requested token for actionId: {} with reference {}", actionId, reference);
+			throw new ValidationException(INVALID_TOKEN_ERROR);
+		}
+
+		return authTokenOptional.get();
+
+	}
+
+	@SneakyThrows
+	private void validateToken(AuthToken authToken, String type, String reference) {
+
+		if (authToken.getVerifyAttempts() >= serviceConfig.getMaxTokenVerificationAttempts()) {
+			log.warn("Received {} token validation with reference {} but max verification attempts {} reached", type,
+					reference, serviceConfig.getMaxTokenVerificationAttempts());
+			throw new ValidationException(INVALID_TOKEN_ERROR);
+		}
+
+		if (LocalDateTime.now().isAfter(authToken.getExpiryDate())) {
+			log.warn("Received {} token validation for expired token reference {}", type, reference);
+			throw new ValidationException(INVALID_TOKEN_ERROR);
+		}
+	}
+
+	private void incrementAttempts(AuthToken authToken) {
+
+		authToken.setVerifyAttempts(authToken.getVerifyAttempts() + 1);
+		tokenRepository.saveAndFlush(authToken);
 	}
 }

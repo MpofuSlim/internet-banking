@@ -3,7 +3,7 @@ let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, 
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
 let actionIdHiddenInput, tokenReferenceHiddenInput;
 let twoStepCodeInput1, twoStepCodeInput2, twoStepCodeInput3, twoStepCodeInput4, twoStepCodeInput5, twoStepCodeInput6;
-let authSpinnerText;
+let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader;
 
 const setup = {
     bindUI: () => {
@@ -29,6 +29,8 @@ const setup = {
         twoStepCodeInput5 = $('#twoStepCodeInput5');
         twoStepCodeInput6 = $('#twoStepCodeInput6');
         authSpinnerText = $('#authSpinnerText');
+        tranResponseMessageHeader = $('#tranResponseMessageHeader');
+        tranReferenceHeader = $('#tranReferenceHeader');
     },
     initializeStepForm: () => {
         HSBsDropdown.init()
@@ -37,19 +39,15 @@ const setup = {
             finish: () => {
                 document.getElementById("transferStepFormProgress").style.display = 'none'
                 document.getElementById("transferStepFormContent").style.display = 'none'
-
-                //submit request, approved and process tran or reject and display failure message
-                //maybe
                 document.getElementById("transferStepSuccessMessage").style.display = 'block'
+                events.approveTransaction();
             },
             onNextStep: function () {
                 //check if tran is ready to initiate
                 if (helper.isTransactionReady()) {
-                    console.log("Form is valid, proceed to initiate tran");
                     events.initiateTransaction();
                 } else {
                     helper.populateSummary();
-                    console.log("Form is not yet ready to initiate tran");
                 }
 
                 helper.scrollToTop();
@@ -106,7 +104,6 @@ const events = {
         }
     },
     approveTransaction: () => {
-        const successNote = 'Transaction was successfully approved';
         let URL = '/api/transaction/approve';
         let httpMethod = 'POST';
         const approveTranRequest = helper.getTransactionApprovalRequest();
@@ -120,16 +117,21 @@ const events = {
                 beforeSend: function (msg) {
                 },
                 success: function (response) {
-                    displayToaster('Request processed', successNote, 'success');
-
                     if (isSuccessfulResponse(response)) {
-                        verificationCodeSpan.text(response.reference);
+                        tranReferenceHeader.text(`Reference: ${response.reference}`);
+                        tranResponseMessageHeader.text("Your transfer was successful!")
+                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
+                        toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else {
-                        displayToaster('Request failed', response.responseDescription, 'error');
+                        tranResponseMessageHeader.text(`Your transfer failed: ${response.responseDescription}`)
+                        toggleElementVisibility('tranResponseDisplayDiv', true);
+                        toggleElementVisibility('tranProcessingDisplayDiv');
                     }
                 },
                 error: function (response) {
-                    displayToaster('Request failed', null, 'error');
+                    toggleElementsVisibility(['tranResponseDisplayDiv'], true);
+                    toggleElementVisibility('tranProcessingDisplayDiv');
+                    tranResponseMessageHeader.text(response.responseText)
                 }
             });
         }
@@ -179,9 +181,10 @@ const helper = {
     },
     getTransactionApprovalRequest: () => {
         return {
-            reference: actionIdHiddenInput.val(),
+            reference: tokenReferenceHiddenInput.val(),
             actionId: actionIdHiddenInput.val(),
-            token: `${twoStepCodeInput1.val()}${twoStepCodeInput2.val()}${twoStepCodeInput3.val()}${twoStepCodeInput4.val()}${twoStepCodeInput5.val()}${twoStepCodeInput6.val()}`
+            token: `${twoStepCodeInput1.val()}${twoStepCodeInput2.val()}${twoStepCodeInput3.val()}${twoStepCodeInput4.val()}${twoStepCodeInput5.val()}${twoStepCodeInput6.val()}`,
+            status: 'APPROVED'
         }
     },
     isTransactionReady: () => {

@@ -10,6 +10,7 @@ import zw.co.innbucks.web.banking.config.ServiceConfig;
 import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
 import zw.co.innbucks.web.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.web.banking.domain.enums.ApprovalState;
 import zw.co.innbucks.web.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 import zw.co.innbucks.web.banking.domain.model.QueuedActionEvent;
@@ -26,11 +27,17 @@ import static zw.co.innbucks.web.banking.domain.enums.SystemPermission.ROLE_CLIE
 @RequiredArgsConstructor
 public class AuthorizationServiceImpl implements AuthorizationService {
 
-	final TokenService        tokenService;
-	final ActionService       actionService;
-	final ServiceConfig       serviceConfig;
-	final ParticipantService  participantService;
-	final NotificationService notificationService;
+	public static final String              SAME_INITIATOR_AND_APPROVER_ERROR  = "User unauthorized to initiate and " +
+			"approved / reject same request";
+	public static final String              REQUEST_APPROVED_MESSAGE           = "Request approved";
+	public static final String              REQUEST_PARTIALLY_APPROVED_MESSAGE = "Request has been partially approved";
+	public static final String              REQUEST_REJECTED_MESSAGE           = "Request has successfully been " +
+			"rejected";
+	final               TokenService        tokenService;
+	final               ActionService       actionService;
+	final               ServiceConfig       serviceConfig;
+	final               ParticipantService  participantService;
+	final               NotificationService notificationService;
 
 	@Override
 	public QueuedActionResponseDto initiateAction(QueuedAction actionRequest) {
@@ -146,16 +153,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				.build();
 
 		queuedAction.getActionEvents().add(queuedActionEvent);
-		actionService.updateAsync(queuedAction);
-
-		//if rejected then return
-		if (ApprovalStatus.REJECTED == queuedActionEvent.getStatus()) {
-			//todo send notification to stakeholders
-			return QueuedActionResponseDto.builder()
-					.responseCode("02")
-					.responseCode("Request has successfully been rejected")
-					.build();
-		}
+		queuedAction = actionService.put(queuedAction);
 
 		//based on auth type, work out approval and return approved/partially approved
 		var participantOptional = participantService.findById(queuedAction.getClientId());
@@ -163,7 +161,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		if (participantOptional.isEmpty()) {
 			return QueuedActionResponseDto.builder()
 					.responseCode("06")
-					.responseCode("Invalid client id provided")
+					.responseDescription("Invalid client id provided")
 					.build();
 		}
 
@@ -172,66 +170,118 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		//todo send notification to stakeholders for all cases
 		switch (participant.getAuthType()) {
 			case SIMPLE -> {
-				return QueuedActionResponseDto.builder()
-						.responseCode("00")
-						.responseCode("Request approved")
-						.build();
-
+				return processSimpleApproval(request, queuedAction, queuedActionEvent);
 			}
 			case BASIC -> {
-				// if user is not the initiator then approve otherwise reject
-				return !queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()) ?
-						QueuedActionResponseDto.builder()
-								.responseCode("00")
-								.responseCode("Request approved")
-								.build() :
-						QueuedActionResponseDto.builder()
-								.responseCode("03")
-								.responseCode("User unauthorized to initiate and approved same request")
-								.build();
+				return processBasicApproval(request, queuedAction, queuedActionEvent);
 			}
 			case EXTENDED -> {
-				// reject if user is the initiator
-				if (queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
-					return QueuedActionResponseDto.builder()
-							.responseCode("03")
-							.responseCode("User unauthorized to initiate and approved same request")
-							.build();
-				}
+				return processExtendedApproval(request, queuedAction, queuedActionEvent);
+			}
+			default -> {
+				return QueuedActionResponseDto.builder()
+						.responseCode("03")
+						.responseCode("User unauthorized to initiate and approved same request")
+						.build();
+			}
+		}
+	}
 
+	private QueuedActionResponseDto processSimpleApproval(ActionApprovalRequest request,
+	                                                      QueuedAction queuedAction,
+	                                                      QueuedActionEvent queuedActionEvent) {
+
+		tokenService.verifyAndValidateActionToken(request);
+		var response = QueuedActionResponseDto.builder().build();
+
+		if (ApprovalStatus.APPROVED == request.getStatus()) {
+			queuedAction.setStatus(ActionStatus.APPROVED);
+			queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+			response.setResponseCode("00");
+			response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+		} else {
+			queuedAction.setStatus(ActionStatus.REJECTED);
+			queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
+			response.setResponseCode("02");
+			response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
+		}
+
+		queuedActionEvent.setState(ApprovalState.COMPLETED);
+		actionService.put(queuedAction);
+		return response;
+	}
+
+	private QueuedActionResponseDto processBasicApproval(ActionApprovalRequest request,
+	                                                     QueuedAction queuedAction,
+	                                                     QueuedActionEvent queuedActionEvent) {
+		//validate if user is not the current user
+		if (queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+			queuedActionEvent.setState(ApprovalState.FAILED);
+			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
+			actionService.put(queuedAction);
+			return QueuedActionResponseDto.builder()
+					.responseCode("03")
+					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
+					.build();
+		}
+
+		return processSimpleApproval(request, queuedAction, queuedActionEvent);
+	}
+
+	private QueuedActionResponseDto processExtendedApproval(ActionApprovalRequest request, QueuedAction queuedAction,
+	                                                        QueuedActionEvent queuedActionEvent) {
+
+		var response = QueuedActionResponseDto.builder().build();
+
+		//validate if user is not the current user
+		if (queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+			queuedActionEvent.setState(ApprovalState.FAILED);
+			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
+			response.setResponseCode("03");
+			response.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
+		} else {
+			queuedActionEvent.setState(ApprovalState.COMPLETED);
+
+			if (ApprovalStatus.APPROVED == request.getStatus()) {
 				// get partially approval status
 				var isPartiallyApproved = queuedAction.getActionEvents()
 						.stream().anyMatch(event -> ApprovalStatus.APPROVED == event.getStatus());
 
-
-				// if partially approved then approve, otherwise partially approve
-				return isPartiallyApproved ?
-						QueuedActionResponseDto.builder()
-								.responseCode("00")
-								.responseCode("Request approved")
-								.build() :
-						QueuedActionResponseDto.builder()
-								.responseCode("01")
-								.responseCode("Request has been partially approved")
-								.build();
+				if (isPartiallyApproved) {
+					queuedAction.setStatus(ActionStatus.APPROVED);
+					queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+					response.setResponseCode("00");
+					response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+				} else {
+					queuedAction.setStatus(ActionStatus.PARTIALLY_APPROVED);
+					queuedActionEvent.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
+					response.setResponseCode("01");
+					response.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
+					queuedActionEvent.setResponseDescription(
+							REQUEST_PARTIALLY_APPROVED_MESSAGE);
+				}
+			} else {
+				queuedAction.setStatus(ActionStatus.REJECTED);
+				queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
+				response.setResponseCode("02");
+				response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 			}
 		}
 
-		return QueuedActionResponseDto.builder()
-				.responseCode("03")
-				.responseCode("User unauthorized to initiate and approved same request")
-				.build();
+		actionService.put(queuedAction);
+		return response;
 	}
 
 	@SneakyThrows
 	private void validateQueuedAction(QueuedAction actionRequest) {
 
 		List<QueuedAction> pendingQueuedActions =
-				actionService.getPendingQueuedActions(actionRequest.getCreatedBy(),
-						actionRequest.getAction());
+				actionService.getQueuedActionsByStatus(actionRequest.getCreatedBy(),
+						actionRequest.getAction(), ActionStatus.PENDING);
 
 		if (pendingQueuedActions.size() >= serviceConfig.getMaxUserPendingActions()) {
-			throw new ValidationException("Your account has many pending authorization requests. Please contact support for help or try again later");
+			throw new ValidationException("Your account has many pending authorization requests. Please contact " +
+					"support for help or try again later");
 		}
 	}
 }

@@ -118,11 +118,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		try {
 			var tranRequest = TransactionDto.builder()
+					.currency(transaction.getCurrency())
+					.amount(TransactionUtil.getAmountInMinorCurrency(transaction.getAmount()))
 					.sourceAccount(transaction.getSourceAccount())
 					.destinationAccount(transaction.getDestinationAccount())
-					.paymentType(PaymentTypeDto.ACCOUNT)
 					.messageType(MessageType.REQUEST)
-					.reference(TransactionUtil.getStan())
+					.paymentType(PaymentTypeDto.ACCOUNT)
+					.reference(TransactionUtil.getStan("IB"))
 					.transactionType(TransactionTypeDto.valueOf(transaction.getType().name()))
 					.extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType().name()))
 					.additionalData(new HashMap<>())
@@ -132,12 +134,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			transaction.setStatus(TranStatus.COMPLETED);
 			transaction.setResponseCode(tranResponse.getResponseCode());
-			transaction.setResponseCode(tranResponse.getResponseCode());
+			transaction.setResponseDescription(tranResponse.getResponseDescription());
 		} catch (Exception e) {
 			log.error("Error occurred processing request", e);
-
 			transaction.setStatus(TranStatus.ERROR);
-			transaction.setResponseDescription("96");
+			transaction.setResponseCode("96");
 			transaction.setResponseDescription("Unexpected error occurred processing request");
 		} finally {
 			put(transaction);

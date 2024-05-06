@@ -238,11 +238,10 @@
 
                                                     <div id="authReferenceDisplayDiv" class="d-none">
                                                         <p class="mb-0">We sent a verification code to your email
-                                                            with
-                                                            reference
+                                                            with reference
                                                             <span class="h4" id="verificationCodeSpan"></span>
                                                         </p>
-                                                        <p>Enter the code from the email in the field below</p>
+                                                        <p>Enter the code from the email below</p>
                                                     </div>
                                                 </div>
                                                 <div id="authInputDisplayDiv" class="d-none">
@@ -338,13 +337,12 @@
 
                                     <!-- Footer -->
                                     <div class="d-flex align-items-center">
-                                        <button type="button" class="btn btn-ghost-secondary"
-                                                data-hs-step-form-prev-options='{
-                                                "targetSelector": "#transferConfirmationStep"}'>
-                                            <i class="bi-chevron-left"></i> Return to Transfer Summary
+                                        <button id="cancelTransferBtn" type="button" class="btn btn btn-soft-danger">
+                                            <i class="bi-x-octagon-fill"></i> Cancel Transaction
                                         </button>
                                         <div class="ms-auto">
-                                            <button id="transferFinishBtn" type="button" class="btn btn-primary" disabled>
+                                            <button id="transferFinishBtn" type="button" class="btn btn-primary"
+                                                    disabled>
                                                 <i class="bi-cursor-fill me-1"></i>Submit Transaction
                                             </button>
                                         </div>
@@ -364,13 +362,35 @@
                 <!-- Message Body -->
                 <div id="transferStepSuccessMessage" style="display: none;">
                     <div class="text-center">
-                        <img class="img-fluid mb-3" src="/svg/illustrations/oc-hi-five.svg" alt="Image Description" data-hs-theme-appearance="default" style="max-width: 15rem;">
-                        <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-hi-five.svg" alt="Image Description" data-hs-theme-appearance="dark" style="max-width: 15rem;">
-
-                        <div class="mb-4">
-                            <h2>Your transfer was successful!</h2>
-                            <h3>Reference #72712</h3>
-                            <p>You will receive an email confirmation with a proof of payment</p>
+                        <div id="tranProcessingDisplayDiv">
+                            <div class="d-flex justify-content-center">
+                                <div class="spinner-border text-primary" role="status"
+                                     style="width: 8rem; height: 8rem;">
+                                    <span class="visually-hidden">Loading...</span>
+                                </div>
+                            </div>
+                            <h3 class="mt-2 text-primary">
+                                Processing transaction...
+                            </h3>
+                        </div>
+                        <div id="tranResponseDisplayDiv" class="mb-4 d-none">
+                            <div id="tranSuccessImageDiv" class="d-none">
+                                <img class="img-fluid mb-3" src="/svg/illustrations/oc-hi-five.svg" alt="Image Description"
+                                     data-hs-theme-appearance="default" style="max-width: 25rem;">
+                                <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-hi-five.svg"
+                                     alt="Image Description" data-hs-theme-appearance="dark" style="max-width: 25rem;">
+                            </div>
+                            <div id="tranErrorImageDiv">
+                                <img class="img-fluid mb-3" src="/svg/illustrations/oc-error.svg" alt="Image Description"
+                                     data-hs-theme-appearance="default" style="max-width: 25rem;">
+                                <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-error.svg"
+                                     alt="Image Description" data-hs-theme-appearance="dark" style="max-width: 25rem;">
+                            </div>
+                            <h2 id="tranResponseMessageHeader"></h2>
+                            <h3 id="tranReferenceHeader" class="d-none"></h3>
+                            <p id="tranProofOfPaymentParagraph" class="d-none">
+                                You will receive an email confirmation with a proof of payment
+                            </p>
                         </div>
                     </div>
                 </div>

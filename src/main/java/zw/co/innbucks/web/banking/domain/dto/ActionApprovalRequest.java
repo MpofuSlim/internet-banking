@@ -1,5 +1,7 @@
 package zw.co.innbucks.web.banking.domain.dto;
 
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -21,6 +23,7 @@ public class ActionApprovalRequest {
 	@Pattern(regexp = "^\\d{2,8}$", message = "Invalid token")
 	private String token;
 
+	@Enumerated(EnumType.STRING)
 	@NotNull(message = "Status is required")
 	private ApprovalStatus status;
 
