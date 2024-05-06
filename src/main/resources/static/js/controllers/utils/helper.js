@@ -337,7 +337,7 @@ function isSuccessfulResponse(response) {
         return false;
     }
 
-    return response.responseCode === "00";
+    return response.responseCode === "00" || response.responseCode === "000";
 }
 
 function getDefaultDatatableOptions() {

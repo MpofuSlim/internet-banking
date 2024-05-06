@@ -123,7 +123,7 @@ const events = {
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else {
-                        tranResponseMessageHeader.text(`Your transfer failed: ${response.responseDescription}`)
+                        tranResponseMessageHeader.text(`Your transfer failed with: ${response.responseDescription}`)
                         toggleElementVisibility('tranResponseDisplayDiv', true);
                         toggleElementVisibility('tranProcessingDisplayDiv');
                     }
