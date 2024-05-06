@@ -8,6 +8,8 @@ import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
 import zw.co.innbucks.web.banking.domain.model.ClientAccount;
 import zw.co.innbucks.web.banking.domain.model.Transaction;
 
+import java.util.List;
+
 public interface TransactionService extends JpaCrudService<Transaction> {
 
 	QueuedActionResponseDto initiate(Transaction transaction);
@@ -17,5 +19,7 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	Transaction processApproval(ActionApprovalRequest approvalRequest);
 
 	BalanceInquiryResponse getAccountBalance(ClientAccount clientAccount);
+
+	List<Transaction> getClientTransactions(String clientId);
 
 }

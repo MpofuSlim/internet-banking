@@ -100,7 +100,7 @@
 
                                     <!-- Footer -->
                                     <div class="d-flex align-items-center">
-                                        <a class="btn btn-ghost-secondary" th:href="@{/}">
+                                        <a class="btn btn-ghost-secondary" th:href="@{/transactions}">
                                             <i class="bi-chevron-left"></i> Cancel
                                         </a>
                                         <div class="ms-auto">
@@ -391,6 +391,11 @@
                             <p id="tranProofOfPaymentParagraph" class="d-none">
                                 You will receive an email confirmation with a proof of payment
                             </p>
+                            <div class="mx-auto">
+                                <a class="btn btn-outline-primary" th:href="@{/transactions}">
+                                    View Transactions
+                                </a>
+                            </div>
                         </div>
                     </div>
                 </div>

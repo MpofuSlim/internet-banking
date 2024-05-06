@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -14,6 +15,9 @@ import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
 import zw.co.innbucks.web.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.web.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.web.banking.service.TransactionService;
+import zw.co.innbucks.web.banking.util.WebUtil;
+
+import java.util.List;
 
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 
@@ -40,5 +44,12 @@ public class TransactionApiController {
 
 		var response = service.processApproval(request);
 		return ResponseEntity.ok(mapper.mapFromDomain(response));
+	}
+
+	@GetMapping("all")
+	ResponseEntity<List<TransactionDto>> getClientTransactions() {
+
+		var transactions = service.getClientTransactions(WebUtil.getParticipantId());
+		return ResponseEntity.ok(mapper.mapFromDomainList(transactions));
 	}
 }

@@ -2,11 +2,12 @@ package zw.co.innbucks.web.banking.domain.enums;
 
 public enum TranStatus {
 
+	ERROR,
 	PENDING,
-	INITIATED,
+	EXPIRED,
 	APPROVED,
 	REJECTED,
 	COMPLETED,
-	ERROR,
+	INITIATED,
 
 }

@@ -30,6 +30,7 @@ import zw.co.innbucks.web.banking.util.WebUtil;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
 
@@ -38,11 +39,11 @@ import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
 @RequiredArgsConstructor
 public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> implements TransactionService {
 
+	final TransactionRepository repository;
 	final TokenService          tokenService;
 	final ActionService         actionService;
 	final BankersRealmClient    bankersRealmClient;
 	final AuthorizationService  authorizationService;
-	final TransactionRepository transactionRepository;
 
 	@Override
 	public QueuedActionResponseDto initiate(Transaction transaction) {
@@ -206,8 +207,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	public List<Transaction> getClientTransactions(String clientId) {
+
+		return repository.findAllByClientId(clientId);
+	}
+
+	@Override
 	public JpaCrudRepository<Transaction> getRepository() {
 
-		return transactionRepository;
+		return repository;
 	}
 }

@@ -101,19 +101,32 @@ function getDisplayBadge(displayText, state) {
     }
 
     let badgeColor = '';
+    let legendColor = '';
 
-    if (state === 'COMPLETE') {
-        badgeColor = 'badge-success';
-    } else if (state === 'CREATED' || state === 'PENDING'
-        || state === 'PROCESSING') {
-        badgeColor = 'badge-info';
+    if (state === 'COMPLETED') {
+        legendColor = 'bg-success';
+        badgeColor = 'bg-soft-success text-success';
+    } else if (state === 'PENDING') {
+        legendColor = 'bg-secondary';
+        badgeColor = 'bg-soft-secondary text-secondary';
+    }else if (state === 'INITIATED') {
+        legendColor = 'bg-info';
+        badgeColor = 'bg-soft-info text-info';
     } else if (state === 'ERROR' || state === 'FAILED') {
-        badgeColor = 'badge-danger';
+        legendColor = 'bg-danger';
+        badgeColor = 'bg-soft-danger text-danger';
+    }else if (state === 'EXPIRED') {
+        legendColor = 'bg-danger';
+        badgeColor = 'bg-soft-danger text-danger';
     } else {
-        badgeColor = 'badge-primary';
+        legendColor = 'bg-primary';
+        badgeColor = 'bg-soft-primary text-primary';
     }
 
-    return `<span class="badge ${badgeColor}">${displayText}</span>`;
+    return `<span class="badge ${badgeColor}">
+            <span class="legend-indicator ${legendColor}"></span>
+            ${displayText}
+            </span>`;
 }
 
 function getDisplayText(text) {
