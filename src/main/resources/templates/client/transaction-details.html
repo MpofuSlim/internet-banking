@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Transaction Details</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header d-print-none">
+            <div class="row align-items-center">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" th:href="@{/transactions}">Transactions</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">Transaction Details</li>
+                        </ol>
+                    </nav>
+                    <div class="d-sm-flex align-items-sm-center">
+                        <h1 class="page-header-title">Reference #32543</h1>
+                        <span class="badge bg-soft-success text-success ms-sm-3">
+                            <span class="legend-indicator bg-success"></span>TRAN SUCCESSFUL
+                        </span>
+                        <span class="badge bg-soft-info text-info ms-2 ms-sm-3">
+                            <span class="legend-indicator bg-info"></span>AUTH APPROVED
+                        </span>
+                        <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3">
+                            <span class="legend-indicator bg-primary"></span>AUTH APPROVAL PENDING
+                        </span>
+                        <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3">
+                            <span class="legend-indicator bg-danger"></span>AUTH REJECTED
+                        </span>
+                        <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3">
+                            <span class="legend-indicator bg-danger"></span>TRAN FAILED
+                        </span>
+                        <span class="ms-2 ms-sm-3">
+                            <i class="bi-calendar-week"></i> Aug 17, 2020, 5:48 (ET)
+                        </span>
+                    </div>
+                </div>
+                <!-- End Col -->
+            </div>
+            <!-- End Row -->
+        </div>
+        <!-- End Page Header -->
+
+        <div class="row justify-content-lg-center">
+            <div class="col-lg-10">
+                <div class="row">
+                    <div class="col-md-8 mb-3 mb-lg-0">
+                        <!-- Card -->
+                        <div class="card mb-lg-5">
+                            <!-- Header -->
+                            <div class="card-header card-header-content-between">
+                                <h4 class="card-header-title">Transaction details</h4>
+                            </div>
+                            <!-- End Header -->
+
+                            <!-- Body -->
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col mx-auto">
+                                        <ul class="list-group mb-4">
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Source Account</span>
+                                                    <span id="sourceAccountSpan">0063******21</span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Destination Bank</span>
+                                                    <span>CABS</span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Destination Branch / Code</span>
+                                                    <span>Mbuya Nehanda</span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Destination Account</span>
+                                                    <span id="destinationAccountSpan">destination
+                                                                    account</span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Narration</span>
+                                                    <span id="narrationSpan">narration</span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item list-group-item-light text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <strong>Amount</strong>
+                                                    <strong>
+                                                        <span id="currencySpan">currency</span>
+                                                        <span id="amountSpan">amount</span>
+                                                    </strong>
+                                                </div>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                            <!-- End Body -->
+                        </div>
+                        <!-- End Card -->
+
+                        <!-- Card -->
+                        <div class="card mb-3 mb-lg-5">
+                            <!-- Header -->
+                            <div class="card-header card-header-content-sm-between">
+                                <div class="d-grid gap-2 mb-2 mb-sm-0">
+                                    <h4 class="card-header-title">Authorizations</h4>
+                                </div>
+                                <!-- End Header -->
+
+                                <!-- Body -->
+                                <div class="card-body">
+                                </div>
+                                <!-- End Body -->
+
+                                <!-- Footer -->
+                                <div class="card-footer">
+                                </div>
+                                <!-- End Footer -->
+                            </div>
+                            <!-- End Card -->
+
+                            <!-- Sticky Block End Point -->
+                            <div id="stickyBlockEndPoint"></div>
+                        </div>
+                    </div>
+                    <div class="col-lg-3">
+                        <div id="stickyBlockStartPoint">
+                            <div class="js-sticky-block" data-hs-sticky-block-options='{
+                                   "parentSelector": "#stickyBlockStartPoint",
+                                   "breakpoint": "lg",
+                                   "startPoint": "#stickyBlockStartPoint",
+                                   "endPoint": "#stickyBlockEndPoint",
+                                   "stickyOffsetTop": 20
+                                 }'>
+                                <div class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3">
+                                    <a class="btn btn-primary" href="javascript:;">
+                                        <i class="bi-cursor-fill me-1"></i> Send POP
+                                    </a>
+
+                                    <a class="btn btn-white" href="javascript:;">
+                                        <i class="bi-download me-1"></i> Download POP
+                                    </a>
+                                </div>
+
+                                <div class="row gx-3">
+                                    <div class="col-sm mb-2 mb-sm-0">
+                                        <div class="d-grid">
+                                            <a class="btn btn-white" href="javascript:;">Approve</a>
+                                        </div>
+                                    </div>
+                                    <!-- End Col -->
+
+                                    <div class="col-sm">
+                                        <div class="d-grid">
+                                            <a class="btn btn-white" href="javascript:;">Reject</a>
+                                        </div>
+                                    </div>
+                                    <!-- End Col -->
+                                </div>
+                                <!-- End Row -->
+
+                                <hr class="my-4">
+                                <div class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3">
+                                    <a class="btn btn-soft-info" href="javascript:;">
+                                        <i class="bi-copy"></i> Copy Transaction
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script src="/vendor/hs-sticky-block/dist/hs-sticky-block.min.js"></script>
+    <script src="/js/controllers/client/transaction-details.js"></script>
+</section>
+</body>
+</html>
