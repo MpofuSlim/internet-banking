@@ -28,6 +28,7 @@ import zw.co.innbucks.web.banking.domain.model.Transaction;
 import zw.co.innbucks.web.banking.repository.TransactionRepository;
 import zw.co.innbucks.web.banking.util.WebUtil;
 
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -134,6 +135,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			var tranResponse = bankersRealmClient.postTransaction(tranRequest);
 
 			transaction.setStatus(TranStatus.COMPLETED);
+			transaction.setUpstreamReference(transaction.getUpstreamReference());
 			transaction.setResponseCode(tranResponse.getResponseCode());
 			transaction.setResponseDescription(tranResponse.getResponseDescription());
 		} catch (Exception e) {
@@ -142,6 +144,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setResponseCode("96");
 			transaction.setResponseDescription("Unexpected error occurred processing request");
 		} finally {
+			transaction.setProcessed(LocalDateTime.now());
 			put(transaction);
 		}
 

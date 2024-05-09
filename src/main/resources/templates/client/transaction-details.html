@@ -22,29 +22,39 @@
                         </ol>
                     </nav>
                     <div class="d-sm-flex align-items-sm-center">
-                        <h1 class="page-header-title">Reference #32543</h1>
-                        <span class="badge bg-soft-success text-success ms-sm-3"
-                              th:if="${transaction.status eq 'COMPLETED' and transaction.responseCode eq '000'}">
-                            <span class="legend-indicator bg-success"></span>TRAN SUCCESSFUL
-                        </span>
-                        <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
-                              th:if="${transaction.status eq 'COMPLETED'}">
-                            <span class="legend-indicator bg-info"></span>AUTH APPROVED
-                        </span>
+                        <h1 class="page-header-title" th:if="${transaction.upstreamReference != null}">
+                            Reference
+                            <span th:text="${transaction.upstreamReference}"></span></h1>
                         <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
-                              th:if="${transaction.status eq 'INITIATED'}">
+                              th:if="${transaction.status.name() eq 'INITIATED'}">
                             <span class="legend-indicator bg-primary"></span>AUTH APPROVAL PENDING
                         </span>
-                        <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
-                              th:if="${transaction.status eq 'REJECTED'}">
-                            <span class="legend-indicator bg-danger"></span>AUTH REJECTED
+                        <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                              th:if="${transaction.status.name() eq 'COMPLETED'}">
+                            <span class="legend-indicator bg-info"></span>AUTH APPROVED
                         </span>
                         <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
-                              th:if="${transaction.status eq 'COMPLETED' and transaction.responseCode ne '000'}">
+                              th:if="${transaction.status.name() eq 'REJECTED'}">
+                            <span class="legend-indicator bg-danger"></span>AUTH REJECTED
+                        </span>
+                        <span class="badge bg-soft-success text-success ms-sm-3"
+                              th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}">
+                            <span class="legend-indicator bg-success"></span>TRAN SUCCESSFUL
+                        </span>
+                        <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                              th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode ne '000'}">
                             <span class="legend-indicator bg-danger"></span>TRAN FAILED
                         </span>
                         <span class="ms-2 ms-sm-3">
-                            <i class="bi-calendar-week"></i> Aug 17, 2020, 5:48 (ET)
+                            <i class="bi-calendar-week"></i>
+                            <span th:if="${transaction.processed != null}"
+                                  th:text="${#temporals.format(transaction.processed, 'MMM dd, yyyy, HH:mm')}">
+                               May 03, 2024, 5:48
+                            </span>
+                            <span th:if="${transaction.processed == null}"
+                                  th:text="${#temporals.format(transaction.updated, 'MMM dd, yyyy, HH:mm')}">
+                                May 03, 2024, 5:48
+                            </span>
                         </span>
                     </div>
                 </div>
@@ -71,6 +81,14 @@
                                 <div class="row">
                                     <div class="col mx-auto">
                                         <ul class="list-group mb-4">
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Tran Type</span>
+                                                    <span th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.getType())}">
+                                                        tran type
+                                                    </span>
+                                                </div>
+                                            </li>
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Source Account</span>
@@ -102,6 +120,14 @@
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Narration</span>
                                                     <span th:text="${transaction.narration}">narration</span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Response Description</span>
+                                                    <span th:text="${transaction.responseDescription}">
+                                                        responseDescription
+                                                    </span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item list-group-item-light text-dark">
@@ -157,37 +183,34 @@
                                    "endPoint": "#stickyBlockEndPoint",
                                    "stickyOffsetTop": 20
                                  }'>
-                                <div class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3">
-                                    <a class="btn btn-primary" href="javascript:;">
-                                        <i class="bi-cursor-fill me-1"></i> Send POP
-                                    </a>
 
-                                    <a class="btn btn-white" href="javascript:;">
-                                        <i class="bi-download me-1"></i> Download POP
+                                <div id="popDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
+                                     th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}">
+                                    <a class="btn btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
+                                       data-bs-target="#accountInvoiceReceiptModal">
+                                        <i class="bi-receipt-cutoff me-1"></i> Proof Of Payment
                                     </a>
                                 </div>
 
-                                <hr class="my-4">
-                                <div class="row gx-3">
-                                    <div class="col-sm mb-2 mb-sm-0">
-                                        <div class="d-grid">
-                                            <a class="btn btn-soft-success" href="javascript:;">
-                                                <i class="bi-check2-circle"></i> Approve</a>
+                                <div id="approvalDiv"
+                                     th:if="${transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED'}">
+                                    <hr class="my-4">
+                                    <div class="row gx-3">
+                                        <div class="col-sm mb-2 mb-sm-0">
+                                            <div class="d-grid">
+                                                <a class="btn btn-soft-success" href="javascript:;">
+                                                    <i class="bi-check2-circle"></i> Approve</a>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm">
+                                            <div class="d-grid">
+                                                <a class="btn btn-soft-danger" href="javascript:;">
+                                                    <i class="bi-x-octagon"></i> Reject</a>
+                                            </div>
                                         </div>
                                     </div>
-                                    <!-- End Col -->
-
-                                    <div class="col-sm">
-                                        <div class="d-grid">
-                                            <a class="btn btn-soft-danger" href="javascript:;">
-                                                <i class="bi-x-octagon"></i> Reject</a>
-                                        </div>
-                                    </div>
-                                    <!-- End Col -->
+                                    <hr class="my-4">
                                 </div>
-                                <!-- End Row -->
-
-                                <hr class="my-4">
                                 <div class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3">
                                     <a class="btn btn-soft-info" href="javascript:;">
                                         <i class="bi-copy"></i> Copy Transaction
@@ -200,6 +223,126 @@
             </div>
         </div>
     </div>
+
+    <!-- Invoice Modal -->
+    <div class="modal fade" data-bs-backdrop="static" id="accountInvoiceReceiptModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <!-- Header -->
+                <div class="modal-top-cover bg-dark text-center">
+                    <figure class="position-absolute end-0 bottom-0 start-0">
+                        <svg preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" x="0px" y="0px"
+                             viewBox="0 0 1920 100.1">
+                            <path fill="#fff" d="M0,0c0,0,934.4,93.4,1920,0v100.1H0L0,0z"/>
+                        </svg>
+                    </figure>
+
+                    <div class="modal-close">
+                        <button type="button" class="btn-close btn-close-light" data-bs-dismiss="modal"
+                                aria-label="Close"></button>
+                    </div>
+                </div>
+                <!-- End Header -->
+
+                <div class="modal-top-cover-icon">
+          <span class="icon icon-lg icon-light icon-circle icon-centered shadow-sm">
+            <i class="bi-receipt fs-2"></i>
+          </span>
+                </div>
+
+                <!-- Body -->
+                <div class="modal-body">
+                    <div class="text-center mb-3">
+                        <h3 class="mb-1">Proof of Payment</h3>
+                        <span class="d-block">POP #3682303</span>
+                    </div>
+
+                    <div class="row mb-3">
+                        <div class="col-md-4 mb-3 mb-md-0">
+                            <small class="text-cap text-secondary mb-0">Tran Type:</small>
+                            <span class="text-dark"
+                                  th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.getType())}">
+                                tran type
+                            </span>
+                        </div>
+
+                        <div class="col-md-4 mb-3 mb-md-0">
+                            <small class="text-cap text-secondary mb-0">Amount:</small>
+                            <span class="text-dark"
+                                  th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
+                                $1.00</span>
+                        </div>
+
+                        <div class="col-md-4 mb-3 mb-md-0">
+                            <small class="text-cap text-secondary mb-0">Date processed:</small>
+                            <span class="text-dark"
+                                  th:text="${#temporals.format(transaction.updated, 'MMM dd, yyyy')}">
+                                May 03, 2024
+                            </span>
+                        </div>
+                    </div>
+
+                    <small class="text-cap mb-2">Summary</small>
+
+                    <ul class="list-group mb-2">
+                        <li class="list-group-item text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span>Source account</span>
+                                <span th:text="${transaction.sourceAccount}"></span>
+                            </div>
+                        </li>
+                        <li class="list-group-item text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span>Destination account</span>
+                                <span th:text="${transaction.destinationAccount}"></span>
+                            </div>
+                        </li>
+                        <li class="list-group-item text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span>Narration</span>
+                                <span th:text="${transaction.narration}"></span>
+                            </div>
+                        </li>
+                        <li class="list-group-item text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span>Response</span>
+                                <span th:text="${transaction.responseDescription}"></span>
+                            </div>
+                        </li>
+                        <li class="list-group-item list-group-item-light text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <strong>Amount sent</strong>
+                                <strong>
+                                    <span th:text="${transaction.currency}">currency</span>
+                                    <span
+                                            th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
+                                                            amount</span>
+                                </strong>
+                            </div>
+                        </li>
+                    </ul>
+
+                    <div class="d-flex justify-content-end gap-3">
+                        <a class="btn btn-white btn-sm" href="#"><i class="bi-file-earmark-arrow-down-fill me-1"></i>
+                            Download PDF
+                        </a>
+                        <a class="btn btn-white btn-sm" href="#"><i class="bi-cursor-fill me-1"></i>
+                            Send POP
+                        </a>
+                        <a class="btn btn-white btn-sm" href="#"><i class="bi-printer-fill me-1"></i> Print Details</a>
+                    </div>
+
+                    <hr class="my-3">
+
+                    <p class="modal-footer-text">If you have any questions, please contact us at
+                        <a class="link" href="mailto:info@innbucks.co.zw">info@innbucks.co.zw</a> or call at
+                        <a class="link text-nowrap" href="#">+263 569</a></p>
+                </div>
+                <!-- End Body -->
+            </div>
+        </div>
+    </div>
+    <!-- End Invoice Modal -->
 </div>
 
 <section layout:fragment="optional">

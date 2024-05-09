@@ -3,6 +3,7 @@ package zw.co.innbucks.web.banking.util;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang.WordUtils;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.util.CollectionUtils;
@@ -167,7 +168,7 @@ public class WebUtil {
 
     public static String getDisplayText(String value) {
 
-        return StringUtils.hasText(value) ? value : "- - -";
+        return StringUtils.hasText(value) ? WordUtils.capitalizeFully(value) : "- - -";
     }
 
     public static String formatAmount(BigDecimal amount, String currency) {

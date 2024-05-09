@@ -17,6 +17,7 @@ import zw.co.innbucks.web.banking.domain.enums.TranStatus;
 import zw.co.innbucks.web.banking.domain.enums.TranType;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Data
 @Entity
@@ -38,20 +39,22 @@ import java.math.BigDecimal;
 public class Transaction extends AbstractEntity {
 
 	@Enumerated(EnumType.STRING)
-	private TranType     type;
-	private BigDecimal   amount;
+	private TranType      type;
+	private BigDecimal    amount;
 	@Enumerated(EnumType.STRING)
-	private TranStatus   status;
-	private String       clientId;
+	private TranStatus    status;
+	private String        clientId;
 	@Enumerated(EnumType.STRING)
-	private Currency     currency;
-	private String       reference;
-	private String       narration;
-	private String       initiatedBy;
+	private Currency      currency;
+	private String        reference;
+	private String        upstreamReference;
+	private String        narration;
+	private String        initiatedBy;
+	private LocalDateTime processed;
 	@Enumerated(EnumType.STRING)
-	private ExtendedType extendedType;
-	private String       sourceAccount;
-	private String       destinationAccount;
-	private String       responseCode;
-	private String       responseDescription;
+	private ExtendedType  extendedType;
+	private String        sourceAccount;
+	private String        destinationAccount;
+	private String        responseCode;
+	private String        responseDescription;
 }

@@ -9,5 +9,6 @@ public enum TranStatus {
 	REJECTED,
 	COMPLETED,
 	INITIATED,
+	PARTIALLY_APPROVED,
 
 }
