@@ -4,6 +4,7 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang.WordUtils;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.exception.ValidationException;
@@ -15,9 +16,11 @@ import zw.co.innbucks.web.banking.repository.TokenRepository;
 import zw.co.innbucks.web.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 import static zw.co.innbucks.core.util.Util.getRandomNumber;
 import static zw.co.innbucks.core.util.Util.getRandomText;
+import static zw.co.innbucks.web.banking.util.ServiceUtils.getOtpEmailNotification;
 
 @Slf4j
 @Service
@@ -27,6 +30,7 @@ public class TokenServiceImpl implements TokenService {
 
 	final               ServiceConfig         serviceConfig;
 	final               TokenRepository       tokenRepository;
+	final               NotificationService   notificationService;
 	final               BCryptPasswordEncoder bCryptPasswordEncoder;
 	public static final String                INVALID_TOKEN_ERROR = "Token expired or invalid";
 
@@ -58,6 +62,13 @@ public class TokenServiceImpl implements TokenService {
 					queuedAction.getId(), queuedAction.getAction().toString(), clearToken, authToken.getReference());
 			authToken.setClearToken(clearToken);
 		}
+
+		//send token to logged in user
+		var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,
+				authToken.getReference());
+		var subject = WordUtils.capitalizeFully(String.format("%s Verification Details", queuedAction.getAction()));
+		notificationService.sendEmail(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail(), subject,
+				notificationContent, false);
 
 		return tokenRepository.saveAndFlush(authToken);
 	}

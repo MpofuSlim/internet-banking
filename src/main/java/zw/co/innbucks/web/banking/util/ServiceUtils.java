@@ -3,46 +3,23 @@ package zw.co.innbucks.web.banking.util;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import zw.co.innbucks.core.dto.TransactionDto;
-import zw.co.innbucks.core.dto.console.enums.LoanStatus;
-import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
-import zw.co.innbucks.core.dto.enums.MessageType;
-import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
-import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
 import zw.co.innbucks.core.dto.messenger.NotificationDto;
 import zw.co.innbucks.core.exception.ValidationException;
-import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.web.banking.domain.enums.Action;
 import zw.co.innbucks.web.banking.domain.model.AuthToken;
 import zw.co.innbucks.web.banking.domain.model.Permission;
 import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
-
-import static zw.co.innbucks.web.banking.domain.enums.Action.TRANSACTION;
 
 @Slf4j
 public class ServiceUtils {
 
 	private ServiceUtils() {
 
-	}
-
-	public static TransactionDto getAccountInquiryRequest(String account, String msisdn) {
-
-		return TransactionDto.builder()
-				.sourceAccount(account)
-				.msisdn(msisdn)
-				.paymentType(PaymentTypeDto.ACCOUNT)
-				.messageType(MessageType.REQUEST)
-				.reference(TransactionUtil.getStan())
-				.transactionType(TransactionTypeDto.ACCOUNT_ENQUIRY)
-				.additionalData(new HashMap<>())
-				.build();
 	}
 
 	public static List<SimpleGrantedAuthority> getAuthorities(Set<Permission> permissions) {
@@ -82,5 +59,19 @@ public class ServiceUtils {
 				.message(sb.toString())
 				//.destination(queuedAction.getMsisdn())
 				.build();
+	}
+
+	public static String getOtpEmailNotification(Action action, String token, String tokenReference) {
+
+		StringBuilder messageBuilder = new StringBuilder(
+				String.format("Please use the below verification details to authorize your %s%n%n",
+						action.name().toLowerCase()));
+		messageBuilder.append(String.format("OTP: %s%n", token));
+		messageBuilder.append(String.format("Reference: %s%n%n", tokenReference));
+		messageBuilder.append("Please keep this OTP private and do not share it with anyone.%n");
+		messageBuilder.append("If you requested it by mistake, you can disregard this message.%n");
+		messageBuilder.append("If this was not you, please contact us and change your password immediately.");
+
+		return messageBuilder.toString();
 	}
 }

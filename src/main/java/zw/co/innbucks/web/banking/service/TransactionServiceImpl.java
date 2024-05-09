@@ -65,7 +65,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 			transaction.setStatus(TranStatus.INITIATED);
 		} else {
-			transaction.setStatus(TranStatus.COMPLETED);
+			transaction.setStatus(TranStatus.ERROR);
 		}
 
 		transaction.setResponseCode(actionResponse.getResponseCode());
