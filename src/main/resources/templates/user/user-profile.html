@@ -40,7 +40,9 @@
                     </li>
                     <li class="list-inline-item">
                         <i class="bi-calendar-week me-1"></i>
-                        <span>Joined March 2013</span>
+                        <span th:text="${#temporals.format(#authentication.getPrincipal().getCreated(), 'MMM yyyy')}">
+                            Joined March 2024
+                        </span>
                     </li>
                 </ul>
                 <!-- End List -->
@@ -95,11 +97,11 @@
                                         <i class="bi-key nav-icon"></i> Password
                                     </a>
                                 </li>
-                                <li class="nav-item">
-                                    <a class="nav-link" href="#twoStepVerificationSection">
-                                        <i class="bi-shield-lock nav-icon"></i> Two-step verification
-                                    </a>
-                                </li>
+<!--                                <li class="nav-item">-->
+<!--                                    <a class="nav-link" href="#twoStepVerificationSection">-->
+<!--                                        <i class="bi-shield-lock nav-icon"></i> Two-step verification-->
+<!--                                    </a>-->
+<!--                                </li>-->
                                 <li class="nav-item">
                                     <a class="nav-link" href="#recentDevicesSection">
                                         <i class="bi-phone nav-icon"></i> Recent devices
@@ -159,14 +161,14 @@
                                     <!-- End Form -->
 
                                     <!-- Form -->
-                                    <div class="row mb-4">
-                                        <label for="phoneLabel" class="col-sm-3 col-form-label form-label">Phone
-                                        </label>
-                                        <div class="col-sm-9">
-                                            <input type="text" class="js-input-mask form-control" name="phone"
-                                                   id="phoneLabel" readonly>
-                                        </div>
-                                    </div>
+<!--                                    <div class="row mb-4">-->
+<!--                                        <label for="phoneLabel" class="col-sm-3 col-form-label form-label">Phone-->
+<!--                                        </label>-->
+<!--                                        <div class="col-sm-9">-->
+<!--                                            <input type="text" class="js-input-mask form-control" name="phone"-->
+<!--                                                   id="phoneLabel" readonly>-->
+<!--                                        </div>-->
+<!--                                    </div>-->
                                     <!-- End Form -->
 
                                     <!-- Form -->
@@ -265,45 +267,45 @@
                         </div>
                         <!-- End Card -->
                         <!-- Card -->
-                        <div id="twoStepVerificationSection" class="card">
-                            <div class="card-header">
-                                <div class="d-flex align-items-center">
-                                    <h4 class="mb-0">Two-step verification</h4>
-                                    <span class="badge bg-soft-danger text-danger ms-2">Disabled</span>
-                                </div>
-                            </div>
+<!--                        <div id="twoStepVerificationSection" class="card">-->
+<!--                            <div class="card-header">-->
+<!--                                <div class="d-flex align-items-center">-->
+<!--                                    <h4 class="mb-0">Two-step verification</h4>-->
+<!--                                    <span class="badge bg-soft-danger text-danger ms-2">Disabled</span>-->
+<!--                                </div>-->
+<!--                            </div>-->
 
-                            <!-- Body -->
-                            <div class="card-body">
-                                <p class="card-text">Start by entering your password so that we know it's you. Then
-                                    we'll
-                                    walk you through two more simple steps.</p>
+<!--                            &lt;!&ndash; Body &ndash;&gt;-->
+<!--                            <div class="card-body">-->
+<!--                                <p class="card-text">Start by entering your password so that we know it's you. Then-->
+<!--                                    we'll-->
+<!--                                    walk you through two more simple steps.</p>-->
 
-                                <form>
-                                    <!-- Form -->
-                                    <div class="row mb-4">
-                                        <label for="accountPasswordLabel"
-                                               class="col-sm-3 col-form-label form-label">Account
-                                            password</label>
+<!--                                <form>-->
+<!--                                    &lt;!&ndash; Form &ndash;&gt;-->
+<!--                                    <div class="row mb-4">-->
+<!--                                        <label for="accountPasswordLabel"-->
+<!--                                               class="col-sm-3 col-form-label form-label">Account-->
+<!--                                            password</label>-->
 
-                                        <div class="col-sm-9">
-                                            <input type="password" class="form-control" name="currentPassword"
-                                                   id="accountPasswordLabel" placeholder="Enter current password"
-                                                   aria-label="Enter current password">
-                                            <small class="form-text">This is the password you use to log in to your
-                                                Front
-                                                account.</small>
-                                        </div>
-                                    </div>
-                                    <!-- End Form -->
+<!--                                        <div class="col-sm-9">-->
+<!--                                            <input type="password" class="form-control" name="currentPassword"-->
+<!--                                                   id="accountPasswordLabel" placeholder="Enter current password"-->
+<!--                                                   aria-label="Enter current password">-->
+<!--                                            <small class="form-text">This is the password you use to log in to your-->
+<!--                                                Front-->
+<!--                                                account.</small>-->
+<!--                                        </div>-->
+<!--                                    </div>-->
+<!--                                    &lt;!&ndash; End Form &ndash;&gt;-->
 
-                                    <div class="d-flex justify-content-end">
-                                        <button type="submit" class="btn btn-primary">Set up</button>
-                                    </div>
-                                </form>
-                            </div>
-                            <!-- End Body -->
-                        </div>
+<!--                                    <div class="d-flex justify-content-end">-->
+<!--                                        <button type="submit" class="btn btn-primary">Set up</button>-->
+<!--                                    </div>-->
+<!--                                </form>-->
+<!--                            </div>-->
+<!--                            &lt;!&ndash; End Body &ndash;&gt;-->
+<!--                        </div>-->
                         <!-- End Card -->
 
                         <!-- Card -->
