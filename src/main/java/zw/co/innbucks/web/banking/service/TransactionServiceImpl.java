@@ -127,6 +127,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					.messageType(MessageType.REQUEST)
 					.paymentType(PaymentTypeDto.ACCOUNT)
 					.reference(TransactionUtil.getStan("IB"))
+					.narration(transaction.getNarration())
 					.transactionType(TransactionTypeDto.valueOf(transaction.getType().name()))
 					.extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType().name()))
 					.additionalData(new HashMap<>())
