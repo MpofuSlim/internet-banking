@@ -96,7 +96,7 @@ const events = {
                         ]
                     };
                     const dataTableOptions = $.extend(true, {}, getDefaultDatatableOptions(), customOptions);
-                    HSCore.components.HSDatatables.init($('#statementDataTable'), dataTableOptions);
+                    HSCore.components.HSDatatables.init($('#clientAccountsDataTable'), dataTableOptions);
 
                     const datatable = HSCore.components.HSDatatables.getItem(0)
 

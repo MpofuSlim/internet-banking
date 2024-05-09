@@ -183,6 +183,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		Credential credential = user.getCredential();
 		return AuthenticatedUser.builder()
 				.id(user.getId())
+				.created(user.getCreated())
 				.participantId(user.getParticipantId())
 				.participantName(participantOptional.get().getName())
 				.firstName(user.getFirstName())

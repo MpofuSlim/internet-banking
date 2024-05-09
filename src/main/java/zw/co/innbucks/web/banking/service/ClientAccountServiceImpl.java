@@ -2,16 +2,19 @@ package zw.co.innbucks.web.banking.service;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
+import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.enums.AdditionalDataTag;
 import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
 import zw.co.innbucks.core.dto.profile.StatementDto;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
@@ -144,6 +147,19 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 	public Optional<ClientAccount> getClientAccount(String clientId, String accountId) {
 
 		return repository.findFirstByParticipantIdAndId(clientId, accountId);
+	}
+
+	@Override
+	@SneakyThrows
+	public AccountDetailsDto getClientAccountDetails(String clientId, String accountId) {
+
+		var accountOptional = repository.findFirstByParticipantIdAndId(clientId, accountId);
+
+		if (accountOptional.isEmpty()) {
+			throw new ValidationException("Failed to locate requested account");
+		}
+
+		return transactionService.getAccountDetails(accountOptional.get().getAccountNumber());
 	}
 
 	@Override

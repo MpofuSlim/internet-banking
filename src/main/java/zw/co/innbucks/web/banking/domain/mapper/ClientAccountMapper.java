@@ -10,6 +10,7 @@ import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.mapper.BaseMapper;
 import zw.co.innbucks.web.banking.domain.dto.ClientAccountDto;
+import zw.co.innbucks.web.banking.domain.enums.AccountStatus;
 import zw.co.innbucks.web.banking.domain.model.ClientAccount;
 
 import java.util.List;
@@ -20,6 +21,7 @@ import static zw.co.innbucks.core.util.Util.maskAccountNumber;
 public abstract class ClientAccountMapper extends BaseMapper<ClientAccountDto, ClientAccount> {
 
 	@Mapping(source = "type", target = "accountType")
+	@Mapping(source = "dateOpened", target = "accountOpenedDate")
 	public abstract ClientAccountDto mapFromDomain(AccountDetailsDto accountDetailsDto);
 
 	@AfterMapping
@@ -35,6 +37,15 @@ public abstract class ClientAccountMapper extends BaseMapper<ClientAccountDto, C
 		}
 
 		clientAccountDto.setName(WordUtils.capitalizeFully(sb.toString()));
+
+		if (!StringUtils.hasText(clientAccountDto.getMask()) && StringUtils.hasText(accountDetailsDto.getAccountNumber())) {
+			clientAccountDto.setMask(maskAccountNumber(clientAccountDto.getAccountNumber(), '*'));
+		}
+
+		if (StringUtils.hasText(accountDetailsDto.getStatus())) {
+			var optionalStatus = AccountStatus.fromDescription(accountDetailsDto.getStatus());
+			optionalStatus.ifPresent(clientAccountDto::setAccountStatus);
+		}
 	}
 
 	@AfterMapping

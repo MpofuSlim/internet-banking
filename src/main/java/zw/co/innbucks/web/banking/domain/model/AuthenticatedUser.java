@@ -9,6 +9,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Data
@@ -20,6 +21,7 @@ public class AuthenticatedUser implements UserDetails {
 	private String                       id;
 	private String                       clientIpAddress;
 	private String                       userAgent;
+	private LocalDateTime                created;
 	private String                       firstName;
 	private String                       lastName;
 	private String                       email;

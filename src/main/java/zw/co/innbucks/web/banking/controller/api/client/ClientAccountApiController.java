@@ -14,7 +14,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
 import zw.co.innbucks.core.dto.profile.StatementDto;
+import zw.co.innbucks.web.banking.domain.dto.ClientAccountDto;
 import zw.co.innbucks.web.banking.domain.enums.ReportType;
+import zw.co.innbucks.web.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.web.banking.service.ClientAccountService;
 import zw.co.innbucks.web.banking.service.FileExportService;
 
@@ -32,6 +34,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RequestMapping(BASE_URI + "/client/{clientId}/account/")
 public class ClientAccountApiController {
 
+	final ClientAccountMapper  mapper;
 	final FileExportService    fileExportService;
 	final ClientAccountService clientAccountService;
 
@@ -54,6 +57,16 @@ public class ClientAccountApiController {
 		//todo validate clientId if user is client and return error if client does not match
 		var accountStatement = clientAccountService.getAccountStatement(clientId, accountId, startDate, endDate);
 		return ResponseEntity.ok(accountStatement);
+	}
+
+	@GetMapping(value = "{accountId}/details")
+	ResponseEntity<ClientAccountDto> getAccountDetails(@PathVariable String clientId,
+	                                                   @PathVariable String accountId) {
+
+
+		//todo validate clientId if user is client and return error if client does not match
+		var accountDetailsDto = clientAccountService.getClientAccountDetails(clientId, accountId);
+		return ResponseEntity.ok(mapper.mapFromDomain(accountDetailsDto));
 	}
 
 	@GetMapping(value = "{accountId}/statement/{reference}/download/{reportType}")

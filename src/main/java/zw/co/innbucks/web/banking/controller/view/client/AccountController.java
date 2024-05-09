@@ -37,6 +37,7 @@ public class AccountController {
 	public ModelAndView accountDetails(@PathVariable String accountId) {
 
 		var modelView = new ModelAndView("client/account-details");
+		modelView.addObject("clientId", WebUtil.getParticipantId());
 		addAccountToModel(accountId, modelView);
 		return modelView;
 	}

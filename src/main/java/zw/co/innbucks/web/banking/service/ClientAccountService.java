@@ -1,8 +1,10 @@
 package zw.co.innbucks.web.banking.service;
 
+import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
 import zw.co.innbucks.core.dto.profile.StatementDto;
 import zw.co.innbucks.core.jpa.JpaCrudService;
+import zw.co.innbucks.web.banking.domain.dto.ClientAccountDto;
 import zw.co.innbucks.web.banking.domain.model.ClientAccount;
 
 import java.time.LocalDate;
@@ -19,6 +21,8 @@ public interface ClientAccountService extends JpaCrudService<ClientAccount> {
 	                                 Optional<LocalDate> endDateOptional);
 
 	Optional<ClientAccount> getClientAccount(String clientId, String accountId);
+
+	AccountDetailsDto getClientAccountDetails(String clientId, String accountId);
 
 	long getNumberOfAccounts(String client);
 

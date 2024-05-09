@@ -11,6 +11,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import zw.co.innbucks.web.banking.domain.model.AuthenticatedUser;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -167,5 +168,31 @@ public class WebUtil {
     public static String getDisplayText(String value) {
 
         return StringUtils.hasText(value) ? value : "- - -";
+    }
+
+    public static String formatAmount(BigDecimal amount, String currency) {
+
+        if (!Objects.isNull(amount)) {
+
+            boolean isAmountNegative = amount.compareTo(BigDecimal.ZERO) < 0;
+            amount = amount.abs();
+
+            String formattedAmount = String.format("%.2f", amount);
+
+            StringBuilder sb = new StringBuilder(formattedAmount);
+            for (int i = formattedAmount.indexOf('.') - 3; i > 0; i -= 3) {
+                sb.insert(i, ',');
+            }
+
+            if (StringUtils.hasText(currency)) {
+                return isAmountNegative ? String.format("(-%s%s)", currency, sb) :
+                        String.format("%s%s", currency, sb);
+            }
+
+            return isAmountNegative ? String.format("(-$%s)", sb) :
+                    String.format("$%s", sb);
+        }
+
+        return "- - -";
     }
 }

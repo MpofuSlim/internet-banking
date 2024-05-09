@@ -72,8 +72,8 @@
                                                 <span class="card-subtitle">Account Branch:</span>
                                             </div>
                                             <div class="col-auto"
-                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.branchName)}">
-                                                account branch
+                                                 id="accountBranchDiv">
+                                                - - -
                                             </div>
                                         </div>
                                     </div>
@@ -83,8 +83,8 @@
                                                 <span class="card-subtitle">Account Opened:</span>
                                             </div>
                                             <div class="col-auto"
-                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.accountOpenedDate)}">
-                                                account opened
+                                                 id="accountDateOpenedDiv">
+                                                 - - -
                                             </div>
                                         </div>
                                     </div>
@@ -105,8 +105,8 @@
                                                 <span class="card-subtitle">Account Type:</span>
                                             </div>
                                             <div class="col-auto"
-                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.accountType)}">
-                                                account type
+                                                 id="accountTypeDiv">
+                                                - - -
                                             </div>
                                         </div>
                                     </div>
@@ -116,8 +116,8 @@
                                                 <span class="card-subtitle">Account Status:</span>
                                             </div>
                                             <div class="col-auto"
-                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.accountStatus)}">
-                                                account status
+                                                 id="accountStatusDiv">
+                                                - - -
                                             </div>
                                         </div>
                                     </div>
@@ -127,8 +127,8 @@
                                                 <span class="card-subtitle">Account Product:</span>
                                             </div>
                                             <div class="col-auto"
-                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.productName)}">
-                                                account product
+                                                 id="accountProductDiv">
+                                                - - -
                                             </div>
                                         </div>
                                     </div>
@@ -138,7 +138,7 @@
                                                 <span class="card-subtitle">Minimum balance:</span>
                                             </div>
                                             <div class="col-auto"
-                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(account.minimumBalance)}">
+                                            id="accountMinimumBalanceDiv">
                                                 minimum balance
                                             </div>
                                         </div>
@@ -209,7 +209,15 @@
 </div>
 
 <section layout:fragment="optional">
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        clientId = /*[[${clientId}]]*/ 'default';
+        accountId = /*[[${account.id}]]*/ 'default';
+        /*]]>*/
+    </script>
 
+    <script src="/js/controllers/utils/helper.js"></script>
+    <script src="/js/controllers/client/account-details.js"></script>
 </section>
 </body>
 </html>
