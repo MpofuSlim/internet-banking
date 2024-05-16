@@ -63,6 +63,7 @@
                                                     <small class="d-block text-muted"
                                                            th:text="${account.accountType}"></small>
                                                     <small class="d-block text-muted"
+                                                           th:id="${account.id} + '-balance-date-text'"
                                                            th:text="${#dates.format(#dates.createNow(), 'dd MMM yyyy HH:mm')}">
                                                     </small>
                                                 </div>

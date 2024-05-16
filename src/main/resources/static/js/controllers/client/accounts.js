@@ -26,6 +26,7 @@ const events = {
             let availableBalanceDisplay = `${accountId}-available-balance-display`;
             let refreshBalance = `${accountId}-refresh-balance`;
             let refreshBalanceSpinner = `${accountId}-refresh-balance-spinner`;
+            let balanceDateText = `${accountId}-balance-date-text`;
 
             toggleElementsVisibility([ledgerBalanceSpinner, availableBalanceSpinner, refreshBalanceSpinner], true);
             toggleElementsVisibility([ledgerBalanceDisplay, availableBalanceDisplay, refreshBalance]);
@@ -38,6 +39,7 @@ const events = {
                     if (isSuccessfulResponse(response)) {
                         $(`#${ledgerBalanceDisplay}`).text(`${formatAmount(response.balance.ledgerBalance)} ${response.balance.currency} `);
                         $(`#${availableBalanceDisplay}`).text(`${formatAmount(response.balance.availableBalance)} ${response.balance.currency} `);
+                        $(`#${balanceDateText}`).text(`${moment(response.balance.balanceAsAt).format("DD MMM YYYY HH:mm")}`);
 
                         if (!initialLoad) {
                             displayToaster('Request processed', "Latest account balance retrieved", 'success');
