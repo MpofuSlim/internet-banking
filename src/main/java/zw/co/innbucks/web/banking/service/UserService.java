@@ -16,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.web.banking.config.ServiceConfig;
 import zw.co.innbucks.web.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.web.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.web.banking.domain.model.Credential;
@@ -46,18 +47,13 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	final   ParticipantService           participantService;
 	final   NotificationService          notificationService;
 	final   PasswordResetTokenRepository resetTokenRepository;
-	@Value("${console.app.name:InnBucks Web Banking}")
-	private String                       appName;
-	@Value("${console.app.baseUrl:http://localhost:8070/}")
-	private String                       appBaseUrl;
-	@Value("${console.security.password.resetTokenExpiry:60}")
-	private long                         passwordResetTokenExpiry;
+	final   ServiceConfig                serviceConfig;
 
 	public UserService(UserRepository userRepository,
 	                   PermissionService permissionService, @Lazy CredentialService credentialService,
 	                   NotificationService notificationService,
 	                   ParticipantService participantService,
-	                   PasswordResetTokenRepository resetTokenRepository) {
+	                   PasswordResetTokenRepository resetTokenRepository, ServiceConfig serviceConfig) {
 
 		this.userRepository = userRepository;
 		this.permissionService = permissionService;
@@ -65,6 +61,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		this.notificationService = notificationService;
 		this.participantService = participantService;
 		this.resetTokenRepository = resetTokenRepository;
+		this.serviceConfig = serviceConfig;
 	}
 
 	public List<User> getClientUsers(String clientId) {
@@ -232,19 +229,19 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		PasswordResetToken passwordResetToken = PasswordResetToken.builder()
 				.userId(user.getId())
 				.token(UUID.randomUUID().toString())
-				.expiryDate(LocalDateTime.now().plusMinutes(passwordResetTokenExpiry))
+				.expiryDate(LocalDateTime.now().plusMinutes(serviceConfig.getPasswordResetTokenExpiry()))
 				.build();
 
 		resetTokenRepository.saveAndFlush(passwordResetToken);
 
 		StringBuilder messageBuilder = new StringBuilder(String.format("<h4>Hi %s,</h4>", user.getFirstName()));
-		messageBuilder.append(String.format("Welcome to %s!<br/><br/>", appName));
+		messageBuilder.append(String.format("Welcome to %s!<br/><br/>", serviceConfig.getAppName()));
 		messageBuilder.append("Please use the details below to access the platform: <br/><br/>");
 		messageBuilder.append(String.format("Username: %s <br/><br/>", user.getCredential().getUsername()));
 		messageBuilder.append("Click the link below to reset your password: <br/>");
-		messageBuilder.append(String.format("%s%s%s", appBaseUrl, "auth/change-password/",
+		messageBuilder.append(String.format("%s%s%s", serviceConfig.getAppBaseUrl(), "auth/change-password/",
 				passwordResetToken.getToken()));
-		String subject = String.format("Welcome to %s", appName);
+		String subject = String.format("Welcome to %s", serviceConfig.getAppName());
 		notificationService.sendEmail(user.getEmail(), subject, messageBuilder.toString(), true);
 	}
 

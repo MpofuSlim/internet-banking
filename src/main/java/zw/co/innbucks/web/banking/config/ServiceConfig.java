@@ -9,13 +9,17 @@ import org.springframework.context.annotation.Configuration;
 @ConfigurationProperties("service-config")
 public class ServiceConfig {
 
-	String rememberMeToken;
-	int    rememberMeTokenValidity;
-	int    userMaxConcurrentSessions    = 2;
-	int    maxUserPendingActions        = 5;
-	int    maxTokenVerificationAttempts = 5;
-	private long    tokenExpiry             = 15;
-	private boolean logClearToken           = true;
-	private String  notificationSourceEmail = "help@ndorobank.com";
+	private String  rememberMeToken;
+	private String  appName                      = "InnBucks Web Banking";
+	private String  appBaseUrl                   = "http://3.214.51.211:8099/";
+	private int     rememberMeTokenValidity;
+	private int     userMaxConcurrentSessions    = 2;
+	private int     maxUserPendingActions        = 5;
+	private int     maxTokenVerificationAttempts = 5;
+	private int     maxStatementDays             = 365;
+	private long    tokenExpiry                  = 15;
+	private long    passwordResetTokenExpiry     = 60;
+	private boolean logClearToken                = true;
+	private String  notificationSourceEmail      = "help@ndorobank.com";
 
 }

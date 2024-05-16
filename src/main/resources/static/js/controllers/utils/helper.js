@@ -94,7 +94,7 @@ function getDisplayStatus(status) {
     }
 }
 
-function getDisplayBadge(displayText, state) {
+function getTranDisplayBadge(displayText, state, responseCode) {
 
     if (isNullOrUndefined(displayText)) {
         displayText = '---';
@@ -103,9 +103,14 @@ function getDisplayBadge(displayText, state) {
     let badgeColor = '';
     let legendColor = '';
 
-    if (state === 'COMPLETED') {
+    if (state === 'COMPLETED' && responseCode === "000") {
+        displayText = "TRAN SUCCESSFUL";
         legendColor = 'bg-success';
         badgeColor = 'bg-soft-success text-success';
+    }else if (state === 'COMPLETED' && responseCode !== "000") {
+        displayText = "TRAN FAILED";
+        legendColor = 'bg-danger';
+        badgeColor = 'bg-soft-danger text-danger';
     } else if (state === 'PENDING') {
         legendColor = 'bg-secondary';
         badgeColor = 'bg-soft-secondary text-secondary';

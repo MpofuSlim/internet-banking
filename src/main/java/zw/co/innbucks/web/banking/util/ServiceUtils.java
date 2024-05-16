@@ -68,8 +68,8 @@ public class ServiceUtils {
 						action.name().toLowerCase()));
 		messageBuilder.append(String.format("OTP: %s%n", token));
 		messageBuilder.append(String.format("Reference: %s%n%n", tokenReference));
-		messageBuilder.append("Please keep this OTP private and do not share it with anyone.%n");
-		messageBuilder.append("If you requested it by mistake, you can disregard this message.%n");
+		messageBuilder.append(String.format("Please keep this OTP private and do not share it with anyone.%n"));
+		messageBuilder.append(String.format("If you requested it by mistake, you can disregard this message.%n"));
 		messageBuilder.append("If this was not you, please contact us and change your password immediately.");
 
 		return messageBuilder.toString();

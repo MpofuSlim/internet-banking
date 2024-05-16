@@ -207,8 +207,10 @@
               <label class="form-label w-100" for="password" tabindex="0">
                   <span class="d-flex justify-content-between align-items-center">
                     <span>Your Password</span>
-                    <a class="form-label-link mb-0"
-                       th:href="@{/auth/forgot-password}">Forgot Password?</a>
+                    <a class="d-block text-center form-label-link mb-0" href="#" data-bs-container="body" data-bs-toggle="popover"
+                       data-bs-placement="top" data-bs-content="Please contact support team for assistance">
+                      <h4 class="text-primary">Forgot Password?</h4>
+                    </a>
                   </span>
               </label>
               <div class="input-group input-group-merge" data-hs-validation-validate-class>
@@ -240,6 +242,13 @@
         </div>
       </div>
       <!-- End Card -->
+
+      <!-- Footer -->
+      <div class="position-relative text-center zi-1">
+        <small class="text-cap text-body mb-4">Trusted innovation anytime, anywhere</small>
+      </div>
+      <!-- End Footer -->
+
     </div>
   </div>
   <!-- End Content -->

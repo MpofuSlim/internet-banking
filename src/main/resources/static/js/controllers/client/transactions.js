@@ -87,7 +87,7 @@ const events = {
                             {
                                 "data": "status",
                                 fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(getDisplayBadge(oData.status, oData.status));
+                                    $(nTd).html(getTranDisplayBadge(oData.status, oData.status, oData.responseCode));
                                 }
                             },
                             {

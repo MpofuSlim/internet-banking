@@ -128,6 +128,29 @@
                                         <div class="card-body">
                                             <div class="row">
                                                 <div class="col-sm-9 offset-sm-1">
+                                                    <!-- Alert -->
+                                                    <div class="alert alert-soft-warning d-none" role="alert"
+                                                         id="tranAlertDiv">
+                                                        <div class="d-flex align-items-center">
+                                                            <div class="flex-shrink-0">
+                                                                <img class="avatar avatar-xl"
+                                                                     src="/svg/illustrations/oc-megaphone.svg"
+                                                                     alt="Image Description"
+                                                                     data-hs-theme-appearance="default">
+                                                                <img class="avatar avatar-xl"
+                                                                     src="/svg/illustrations-light/oc-megaphone.svg"
+                                                                     alt="Image Description"
+                                                                     data-hs-theme-appearance="dark">
+                                                            </div>
+                                                            <div class="flex-grow-1 ms-3">
+                                                                <h3 class="alert-heading mb-1 text-dark"
+                                                                    id="tranAlertHeader">Destination
+                                                                    Account Not Found</h3>
+                                                                <p class="mb-0 text-dark" id="tranAlertText"></p>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <!-- End Alert -->
                                                     <ul class="list-group mb-4">
                                                         <li class="list-group-item text-dark">
                                                             <div class="d-flex justify-content-between align-items-center">
@@ -356,6 +379,7 @@
                     <!-- End Step Form -->
                     <input type="hidden" id="actionIdHiddenInput">
                     <input type="hidden" id="tokenReferenceHiddenInput">
+                    <input type="hidden" id="beneficiaryNameHiddenInput">
                 </form>
                 <!-- End Step Form -->
 

@@ -27,12 +27,6 @@ public class AuthController {
 		return new ModelAndView("auth/login");
 	}
 
-	@GetMapping(value = "/forgot-password")
-	public ModelAndView forgotPassword() {
-
-		return new ModelAndView("auth/forgot-password");
-	}
-
 	@GetMapping(value = "/change-password/{token}")
 	public ModelAndView changePassword(@PathVariable String token, HttpServletRequest request) {
 

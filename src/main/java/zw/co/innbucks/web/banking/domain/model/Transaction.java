@@ -55,6 +55,7 @@ public class Transaction extends AbstractEntity {
 	private ExtendedType  extendedType;
 	private String        sourceAccount;
 	private String        destinationAccount;
+	private String        beneficiaryName;
 	private String        responseCode;
 	private String        responseDescription;
 }

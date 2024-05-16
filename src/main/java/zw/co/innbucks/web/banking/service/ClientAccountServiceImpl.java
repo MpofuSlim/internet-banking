@@ -20,6 +20,7 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.web.banking.config.ServiceConfig;
 import zw.co.innbucks.web.banking.domain.model.ClientAccount;
 import zw.co.innbucks.web.banking.repository.ClientAccountRepository;
 
@@ -47,6 +48,7 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 
 	final ClientAccountRepository repository;
 	final CacheService            cacheService;
+	final ServiceConfig           serviceConfig;
 	final TransactionService      transactionService;
 	final BankersRealmClient      bankersRealmClient;
 
@@ -116,9 +118,10 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 				endDate.minusDays(1).atTime(LocalTime.MAX);
 		long daysBetween = ChronoUnit.DAYS.between(startDateTime, endDateTime);
 
-		if (daysBetween > 31) {
-			endDateTime = startDate.plusDays(31).atTime(LocalTime.MAX);
-			log.warn("Invalid statement date range [{} days] provided, defaulting to 31 days", daysBetween);
+		if (daysBetween > serviceConfig.getMaxStatementDays()) {
+			endDateTime = startDate.plusDays(serviceConfig.getMaxStatementDays()).atTime(LocalTime.MAX);
+			log.warn("Invalid statement date range [{} days] provided, defaulting to {} days", daysBetween,
+					serviceConfig.getMaxStatementDays());
 		}
 
 		request.getAdditionalData().put(STATEMENT_START_DATE_TIME, startDateTime);

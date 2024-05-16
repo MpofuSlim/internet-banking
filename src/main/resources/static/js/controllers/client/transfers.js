@@ -1,9 +1,9 @@
 let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput,
     tranConfirmationSwitch, transferFinishBtn;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
-let actionIdHiddenInput, tokenReferenceHiddenInput;
+let actionIdHiddenInput, tokenReferenceHiddenInput, beneficiaryNameHiddenInput;
 let twoStepCodeInput1, twoStepCodeInput2, twoStepCodeInput3, twoStepCodeInput4, twoStepCodeInput5, twoStepCodeInput6;
-let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader;
+let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
 
 const setup = {
     bindUI: () => {
@@ -22,6 +22,7 @@ const setup = {
         verificationCodeSpan = $('#verificationCodeSpan');
         actionIdHiddenInput = $('#actionIdHiddenInput');
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
+        beneficiaryNameHiddenInput = $('#beneficiaryNameHiddenInput');
         twoStepCodeInput1 = $('#twoStepCodeInput1');
         twoStepCodeInput2 = $('#twoStepCodeInput2');
         twoStepCodeInput3 = $('#twoStepCodeInput3');
@@ -31,6 +32,8 @@ const setup = {
         authSpinnerText = $('#authSpinnerText');
         tranResponseMessageHeader = $('#tranResponseMessageHeader');
         tranReferenceHeader = $('#tranReferenceHeader');
+        tranAlertText = $('#tranAlertText');
+        tranAlertHeader = $('#tranAlertHeader');
     },
     initializeStepForm: () => {
         HSBsDropdown.init()
@@ -56,6 +59,7 @@ const setup = {
                 tranConfirmationSwitch.prop('checked', false);
                 toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
                 toggleElementVisibility('authProcessingDisplayDiv', true);
+                toggleElementVisibility('tranAlertDiv');
                 toggleProperty('transferFinishBtn', 'disabled', 'disabled', true);
                 toggleElementVisibility('authSpinnerDiv', true);
                 manageElementClass(authSpinnerText, 'text-primary', true);
@@ -135,6 +139,41 @@ const events = {
                 }
             });
         }
+    },
+    getAccountName: (accountNumber) => {
+        let accountName = "";
+        if (!isNullOrUndefined(accountNumber)) {
+            $.ajax({
+                type: "GET",
+                url: `/api/back-office/client/123456789/account/${accountNumber}/details`,
+                success: function (response) {
+                    if (!isNullOrUndefined(response)) {
+                        beneficiaryNameHiddenInput.val(`${response.name} (${response.currency})`);
+                        destinationAccountSpan.text(`${response.name} (${response.currency}) -  ${accountNumber}`);
+                    } else {
+                        destinationAccountSpan.text(`${accountNumber}`);
+                        tranAlertHeader.text("Destination Account Not Found");
+                        tranAlertText.text("Destination account was not found, please verify details and try again.");
+                        toggleElementVisibility('tranAlertDiv', true);
+                    }
+                },
+                error: function (response) {
+                    destinationAccountSpan.text(`${accountNumber}`);
+                    tranAlertHeader.text("Failed to get destination account details");
+                    tranAlertText.text("Something went wrong looking up destination account details, please try" +
+                        " again later");
+                    toggleElementVisibility('tranAlertDiv', true);
+                }
+            });
+        } else {
+            destinationAccountSpan.text(`${accountNumber}`);
+            tranAlertHeader.text("Failed to get destination account details");
+            tranAlertText.text("Something went wrong looking up destination account details, please try" +
+                " again later");
+            toggleElementVisibility('tranAlertDiv', true);
+        }
+
+        return accountName;
     }
 }
 
@@ -144,8 +183,8 @@ const helper = {
 
         switch (transferType) {
             case 'Internal':
+                events.getAccountName(destinationAccountInput.val());
                 sourceAccountSpan.text(selectedAccount.mask);
-                destinationAccountSpan.text(destinationAccountInput.val());
                 narrationSpan.text(tranNarrationInput.val());
                 currencySpan.text(selectedAccount.currency);
                 amountSpan.text(formatAmount(tranAmountInput.val()));
@@ -175,7 +214,8 @@ const helper = {
                     currency: selectedAccount.currency,
                     narration: tranNarrationInput.val(),
                     sourceAccount: selectedAccount.accountNumber,
-                    destinationAccount: destinationAccountInput.val()
+                    destinationAccount: destinationAccountInput.val(),
+                    beneficiaryName: beneficiaryNameHiddenInput.val()
                 }
         }
     },

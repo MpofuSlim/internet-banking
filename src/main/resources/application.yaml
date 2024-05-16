@@ -50,7 +50,7 @@ eureka:
     preferIpAddress: true
 
 server:
-#  port: 0
+  port: 7095
   shutdown: graceful
 
 management:
