@@ -115,7 +115,7 @@ function getTranDisplayBadge(displayText, state, responseCode) {
         legendColor = 'bg-secondary';
         badgeColor = 'bg-soft-secondary text-secondary';
     }else if (state === 'INITIATED') {
-        displayText = displayText + ' - Pending Approval'
+        displayText = 'PENDING APPROVAL'
         legendColor = 'bg-primary';
         badgeColor = 'bg-soft-primary text-primary';
     } else if (state === 'ERROR' || state === 'FAILED') {
@@ -138,6 +138,14 @@ function getTranDisplayBadge(displayText, state, responseCode) {
 function getDisplayText(text) {
 
     return !isNullOrUndefined(text) ? text : '- - -';
+}
+
+function toTitleCase(text) {
+
+    text = getDisplayText(text);
+    return text.toLowerCase().split(' ').map(word => {
+        return word.charAt(0).toUpperCase() + word.slice(1);
+    }).join(' ');
 }
 
 function getStatementAmountDisplay(amount, type) {

@@ -1,6 +1,7 @@
 let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput,
-    tranConfirmationSwitch, transferFinishBtn;
-let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
+    tranConfirmationSwitch, transferFinishBtn, destinationBankInput, beneficiaryNameInput, destinationBranchInput;
+let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan,
+    destinationBankSpan, destinationBranchSpan, beneficiarySpan;
 let actionIdHiddenInput, tokenReferenceHiddenInput, beneficiaryNameHiddenInput;
 let twoStepCodeInput1, twoStepCodeInput2, twoStepCodeInput3, twoStepCodeInput4, twoStepCodeInput5, twoStepCodeInput6;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
@@ -10,6 +11,9 @@ const setup = {
         transferForm = $('#transferForm');
         sourceAccountInput = $('#tranSourceAccount');
         destinationAccountInput = $('#tranDestinationAccount');
+        destinationBankInput = $('#transferDestinationBank');
+        destinationBranchInput = $('#transferDestinationBranch');
+        beneficiaryNameInput = $('#transferBeneficiaryName');
         tranAmountInput = $('#tranAmount');
         tranNarrationInput = $('#tranNarration');
         tranConfirmationSwitch = $('#tranConfirmationSwitch');
@@ -19,6 +23,9 @@ const setup = {
         narrationSpan = $('#narrationSpan');
         currencySpan = $('#currencySpan');
         amountSpan = $('#amountSpan');
+        destinationBankSpan = $('#destinationBankSpan');
+        destinationBranchSpan = $('#destinationBranchSpan');
+        beneficiarySpan = $('#beneficiarySpan');
         verificationCodeSpan = $('#verificationCodeSpan');
         actionIdHiddenInput = $('#actionIdHiddenInput');
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
@@ -188,6 +195,16 @@ const helper = {
                 narrationSpan.text(tranNarrationInput.val());
                 currencySpan.text(selectedAccount.currency);
                 amountSpan.text(formatAmount(tranAmountInput.val()));
+                break;
+            case 'RTGS':
+                sourceAccountSpan.text(selectedAccount.mask);
+                narrationSpan.text(tranNarrationInput.val());
+                destinationBankSpan.text(destinationBankInput.find('option:selected').text());
+                destinationBranchSpan.text(destinationBranchInput.val());
+                destinationAccountSpan.text(destinationAccountInput.val());
+                beneficiarySpan.text(beneficiaryNameInput.val());
+                currencySpan.text(selectedAccount.currency);
+                amountSpan.text(formatAmount(tranAmountInput.val()));
         }
     },
     scrollToTop: (el = '.js-step-form') => {
@@ -217,6 +234,20 @@ const helper = {
                     destinationAccount: destinationAccountInput.val(),
                     beneficiaryName: beneficiaryNameHiddenInput.val()
                 }
+            case 'RTGS':
+                return {
+                    type: "TRANSFER",
+                    extendedType: "RTGS",
+                    amount: tranAmountInput.val(),
+                    currency: selectedAccount.currency,
+                    narration: tranNarrationInput.val(),
+                    sourceAccount: selectedAccount.accountNumber,
+                    destinationBank: destinationBankInput.val(),
+                    beneficiaryBankName: destinationBankInput.find('option:selected').text(),
+                    destinationBranch: destinationBranchInput.val(),
+                    destinationAccount: destinationAccountInput.val(),
+                    beneficiaryName: beneficiaryNameInput.val()
+                }
         }
     },
     getTransactionApprovalRequest: () => {
@@ -231,6 +262,9 @@ const helper = {
         switch (transferType) {
             case 'Internal':
                 return areInputsValid([sourceAccountInput, destinationAccountInput, tranNarrationInput,
+                    tranAmountInput, tranConfirmationSwitch]);
+            case 'RTGS':
+                return areInputsValid([sourceAccountInput, destinationBankInput, destinationBranchInput, destinationAccountInput, beneficiaryNameInput, tranNarrationInput,
                     tranAmountInput, tranConfirmationSwitch]);
             default:
                 return false;

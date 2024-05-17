@@ -41,8 +41,11 @@ public class TransactionDto extends BaseDto {
 	@Enumerated(EnumType.STRING)
 	private ExtendedType  extendedType;
 	private String        sourceAccount;
+	private String        destinationBank;
+	private String        destinationBranch;
 	private String        destinationAccount;
 	private String        beneficiaryName;
+	private String        beneficiaryBankName;
 	private String        responseCode;
 	private String        responseDescription;
 

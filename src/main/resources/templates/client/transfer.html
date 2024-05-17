@@ -162,14 +162,15 @@
                                                             th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
                                                             <div class="d-flex justify-content-between align-items-center">
                                                                 <span>Destination Bank</span>
-                                                                <span>CABS</span>
+                                                                <span id="destinationBankSpan">destination bank</span>
                                                             </div>
                                                         </li>
                                                         <li class="list-group-item text-dark"
                                                             th:if="${transferType eq 'RTGS'}">
                                                             <div class="d-flex justify-content-between align-items-center">
                                                                 <span>Destination Branch / Code</span>
-                                                                <span>Mbuya Nehanda</span>
+                                                                <span id="destinationBranchSpan">destination
+                                                                    branch</span>
                                                             </div>
                                                         </li>
                                                         <li class="list-group-item text-dark">
@@ -177,6 +178,14 @@
                                                                 <span>Destination Account</span>
                                                                 <span id="destinationAccountSpan">destination
                                                                     account</span>
+                                                            </div>
+                                                        </li>
+                                                        <li class="list-group-item text-dark"
+                                                            th:if="${transferType eq 'RTGS'}">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Beneficiary Name</span>
+                                                                <span id="beneficiarySpan">beneficiary
+                                                                    name</span>
                                                             </div>
                                                         </li>
                                                         <li class="list-group-item text-dark">

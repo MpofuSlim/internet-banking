@@ -3,15 +3,20 @@ package zw.co.innbucks.web.banking.service;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import zw.co.innbucks.core.dto.profile.BankDto;
 import zw.co.innbucks.core.dto.profile.ExchangeRateDto;
+import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.core.rest.client.AuthProfileInterfaceClient;
 
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 @AllArgsConstructor
-public class AuthProfileServiceImpl implements AuthProfileService{
+public class AuthProfileServiceImpl implements AuthProfileService {
 
 	final AuthProfileInterfaceClient authProfileClient;
 
@@ -19,5 +24,16 @@ public class AuthProfileServiceImpl implements AuthProfileService{
 	public List<ExchangeRateDto> getExchangeRates() {
 
 		return authProfileClient.getExchangeRates();
+	}
+
+	@Override
+	public List<BankDto> getBanksByTranType(Optional<BankTranType> optionalTranType) {
+
+		List<BankDto> banks = authProfileClient.getBanks();
+		return banks.stream()
+				.filter(bank -> optionalTranType.map(tt -> bank.getTranTypes().contains(tt)).orElse(true))
+				.sorted(Comparator.comparing(BankDto::getName))
+				.collect(Collectors.toList());
+
 	}
 }

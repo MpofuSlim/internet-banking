@@ -6,9 +6,13 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
+import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.web.banking.domain.mapper.ClientAccountMapper;
+import zw.co.innbucks.web.banking.service.AuthProfileService;
 import zw.co.innbucks.web.banking.service.ClientAccountService;
 import zw.co.innbucks.web.banking.util.WebUtil;
+
+import java.util.Optional;
 
 @Slf4j
 @Controller
@@ -16,8 +20,9 @@ import zw.co.innbucks.web.banking.util.WebUtil;
 @RequestMapping(path = "/transfer/")
 public class TransferController {
 
-	protected final ClientAccountService accountService;
 	protected final ClientAccountMapper  accountMapper;
+	protected final ClientAccountService accountService;
+	protected final AuthProfileService   authProfileService;
 
 	@GetMapping(value = "internal")
 	public ModelAndView getInternalTransfer() {
@@ -28,7 +33,10 @@ public class TransferController {
 	@GetMapping(value = "rtgs")
 	public ModelAndView getRtgsTransfer() {
 
-		return getModelView("RTGS");
+		var modelView = getModelView("RTGS");
+		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
+		modelView.addObject("banks", rtgsBanks);
+		return modelView;
 	}
 
 	@GetMapping(value = "own")

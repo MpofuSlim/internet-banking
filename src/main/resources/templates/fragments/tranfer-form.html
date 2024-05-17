@@ -24,38 +24,17 @@
       Destination Bank
     </label>
     <div class="col-sm-6 tom-select-custom">
-      <select class="js-select form-select"
-              id="transferDestinationBank">
-        <option value="AF">
-          CABS
-        </option>
-        <option value="AX">
-          CBZ
-        </option>
-        <option value="AL">
-          FBC
-        </option>
-      </select>
-    </div>
-  </div>
-  <div class="row mb-4" th:if="${transferType eq 'Own Account'}">
-    <label for="transferDestinationAccount"
-           class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Destination Account
-    </label>
-    <div class="col-sm-6 tom-select-custom">
-      <select class="js-select form-select"
-              id="tranDestinationAccount">
-        <option value="AF">
-          0063******21 - USD
-        </option>
-        <option value="AX">
-          0045******86 - ZWL
-        </option>
-        <option value="AL">
-          0067******90 - ZIG
-        </option>
-      </select>
+      <div class="js-form-message">
+        <select class="js-select form-select" required id="transferDestinationBank"
+                data-hs-tom-select-options='{"placeholder": "Select destination bank..."}'>
+          <option value="">Select destination bank...</option>
+          <option th:each="bank : ${banks}"
+                  th:value="${bank.bin}"
+                  th:text="${bank.name}">
+          </option>
+        </select>
+        <span class="invalid-feedback">Please select destination bank</span>
+      </div>
     </div>
   </div>
   <div class="row mb-4" th:if="${transferType eq 'RTGS'}">
@@ -64,10 +43,13 @@
       Destination Branch
     </label>
     <div class="col-sm-6">
-      <input type="text" class="form-control" name="transferDestinationBranch"
-             id="transferDestinationBranch"
-             placeholder="Destination branch name or code"
-             aria-label="Destination branch name or code">
+      <div class="js-form-message">
+        <input type="text" class="form-control" name="transferDestinationBranch"
+               id="transferDestinationBranch" required
+               placeholder="Destination branch name or code"
+               aria-label="Destination branch name or code">
+        <span class="invalid-feedback">Please enter a destination branch or code</span>
+      </div>
     </div>
   </div>
   <div class="row mb-4" th:if="${transferType ne 'Own Account'}">
@@ -91,9 +73,12 @@
       Beneficiary Name
     </label>
     <div class="col-sm-6">
-      <input type="text" class="form-control" name="transferBeneficiaryName"
-             id="transferBeneficiaryName" placeholder="Beneficiary name"
-             aria-label="Beneficiary name">
+      <div class="js-form-message">
+        <input type="text" class="form-control" name="transferBeneficiaryName"
+               id="transferBeneficiaryName" placeholder="Beneficiary name"
+               aria-label="Beneficiary name" required>
+        <span class="invalid-feedback">Please enter a beneficiary name</span>
+      </div>
     </div>
   </div>
   <div class="row mb-4">

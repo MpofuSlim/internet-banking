@@ -73,6 +73,9 @@ const events = {
                             },
                             {
                                 "data": "type",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    $(nTd).html(toTitleCase(`${oData.extendedType} ${oData.type}`));
+                                }
                             },
                             {
                                 "data": "amount",
