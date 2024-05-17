@@ -26,6 +26,10 @@ function appendUrlParam(url, fieldName, fieldValue) {
     return url;
 }
 
+function formatDate(strDate){
+    return moment(strDate).format("DD MMM YYYY HH:mm")
+}
+
 function formatAmount(amount, currency) {
 
     if (!isNaNOrUndefined(amount)) {

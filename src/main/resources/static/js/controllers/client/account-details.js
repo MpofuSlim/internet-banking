@@ -1,5 +1,6 @@
 let accountDateOpenedDiv, accountBranchDiv, accountTypeDiv, accountStatusDiv, accountProductDiv,
-    accountMinimumBalanceDiv;
+    accountMinimumBalanceDiv, accountLastCreditAmountDiv, accountLastDebitAmountDiv,
+    accountLastCreditDateDiv, accountLastDebitDateDiv;
 
 const setup = {
     bindUI: () => {
@@ -9,6 +10,10 @@ const setup = {
         accountStatusDiv = $('#accountStatusDiv');
         accountProductDiv = $('#accountProductDiv');
         accountMinimumBalanceDiv = $('#accountMinimumBalanceDiv');
+        accountLastCreditAmountDiv = $('#accountLastCreditAmountDiv');
+        accountLastDebitAmountDiv = $('#accountLastDebitAmountDiv');
+        accountLastCreditDateDiv = $('#accountLastCreditDateDiv');
+        accountLastDebitDateDiv = $('#accountLastDebitDateDiv');
     },
     loadAccountDetails: () => {
         events.getAccountDetails();
@@ -30,6 +35,10 @@ const events = {
                     accountStatusDiv.text(getDisplayText(response.accountStatus));
                     accountProductDiv.text(getDisplayText(response.productId));
                     accountMinimumBalanceDiv.text(formatAmount(response.minimumBalance));
+                    accountLastCreditAmountDiv.text(formatAmount(response.lastCreditAmount));
+                    accountLastDebitAmountDiv.text(formatAmount(response.lastDebitAmount));
+                    accountLastCreditDateDiv.text(formatDate(response.lastCreditDate));
+                    accountLastDebitDateDiv.text(formatDate(response.lastDebitDate));
                 } else {
                     helper.getAccountDetailsError();
                 }
