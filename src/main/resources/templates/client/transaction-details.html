@@ -96,17 +96,21 @@
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
-                                                th:if="${transaction.extendedType eq 'RTGS' or transaction.extendedType eq 'ZIPIT'}">
+                                                th:if="${transaction.extendedType.name() eq 'RTGS' or transaction.extendedType.name() eq 'ZIPIT'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Destination Bank</span>
-                                                    <span>CABS</span>
+                                                    <span th:text="${transaction.beneficiaryBankName}">
+                                                        destination bank
+                                                    </span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
-                                                th:if="${transaction.extendedType eq 'RTGS'}">
+                                                th:if="${transaction.extendedType.name() eq 'RTGS'}">
                                                 <div class="d-flex justify-content-between align-items-center">
-                                                    <span>Destination Branch / Code</span>
-                                                    <span>Mbuya Nehanda</span>
+                                                    <span>Destination Branch</span>
+                                                    <span th:text="${transaction.destinationBranch}">
+                                                        destination branch
+                                                    </span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark">
@@ -116,10 +120,28 @@
                                                         destination account</span>
                                                 </div>
                                             </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.extendedType.name() eq 'RTGS'}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Beneficiary Name</span>
+                                                    <span th:text="${transaction.beneficiaryName}">
+                                                        beneficiary name
+                                                    </span>
+                                                </div>
+                                            </li>
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Narration</span>
                                                     <span th:text="${transaction.narration}">narration</span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Processed On</span>
+                                                    <span
+                                                            th:text="${#temporals.format(transaction.processed,'dd MMM yyyy HH:mm')}">
+                                                        processed date
+                                                    </span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark">
