@@ -23,4 +23,11 @@ public class HomeController {
 
 	}
 
+	@GetMapping(value = "/support")
+	public ModelAndView login() {
+
+		return new ModelAndView("home/support");
+	}
+
+
 }
