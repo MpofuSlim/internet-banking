@@ -20,4 +20,5 @@ public class QueuedActionResponseDto extends AuthInterfaceResponseDto {
 	private Action action;
 	private String actionId;
 	private String reference;
+	private String resourceId;
 }

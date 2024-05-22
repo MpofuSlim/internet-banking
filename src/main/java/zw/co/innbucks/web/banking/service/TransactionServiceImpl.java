@@ -1,6 +1,7 @@
 package zw.co.innbucks.web.banking.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.AccountDetailsDto;
@@ -12,6 +13,8 @@ import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
 import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
+import zw.co.innbucks.core.exception.ResourceNotFoundException;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
@@ -32,6 +35,7 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
 
@@ -110,6 +114,29 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var transaction = transactionOptional.get();
 		return processTransaction(transaction);
+	}
+
+	@SneakyThrows
+	@Override
+	public Transaction cancelTransaction(String transactionId) {
+
+		//get transaction
+		Optional<Transaction> transactionOptional = get(transactionId);
+
+		if (transactionOptional.isEmpty()) {
+			throw new ResourceNotFoundException(String.format("Failed to locate transaction with id: %s",
+					transactionId));
+		}
+		var transaction = transactionOptional.get();
+
+		//check if status is valid to be canceled
+		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()) {
+			throw new ValidationException("The transaction is no longer eligible for cancellation");
+		}
+
+		transaction.setStatus(TranStatus.CANCELLED);
+		transaction.setResponseDescription("Request cancelled by initiator");
+		return put(transaction);
 	}
 
 	private void validateTransaction(Transaction transaction) {

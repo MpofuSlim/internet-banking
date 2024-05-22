@@ -1,7 +1,7 @@
-let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput,
-    tranConfirmationSwitch, transferFinishBtn, destinationBankInput, beneficiaryNameInput, destinationBranchInput;
-let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan,
-    destinationBankSpan, destinationBranchSpan, beneficiarySpan;
+let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput, viewTransactionBtn;
+let tranConfirmationSwitch, transferFinishBtn, destinationBankInput, beneficiaryNameInput, destinationBranchInput;
+let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
+let destinationBankSpan, destinationBranchSpan, beneficiarySpan;
 let actionIdHiddenInput, tokenReferenceHiddenInput, beneficiaryNameHiddenInput;
 let twoStepCodeInput1, twoStepCodeInput2, twoStepCodeInput3, twoStepCodeInput4, twoStepCodeInput5, twoStepCodeInput6;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
@@ -18,6 +18,7 @@ const setup = {
         tranNarrationInput = $('#tranNarration');
         tranConfirmationSwitch = $('#tranConfirmationSwitch');
         transferFinishBtn = $('#transferFinishBtn');
+        viewTransactionBtn = $('#viewTransactionBtn');
         sourceAccountSpan = $('#sourceAccountSpan');
         destinationAccountSpan = $('#destinationAccountSpan');
         narrationSpan = $('#narrationSpan');
@@ -97,6 +98,7 @@ const events = {
                         verificationCodeSpan.text(response.reference);
                         actionIdHiddenInput.val(response.actionId);
                         tokenReferenceHiddenInput.val(response.reference);
+                        viewTransactionBtn.attr('href', `/transactions/${response.resourceId}`);
                         toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
                         toggleElementVisibility('authProcessingDisplayDiv');
                         toggleProperty('transferFinishBtn', 'disabled');

@@ -65,16 +65,14 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		// generate token
 		var actionAuthToken = tokenService.generateAndSaveToken(actionRequest, 0);
 
-		// send notification
-		notificationService.sendActionNotification();
-
 		//returned queued action response
 		return QueuedActionResponseDto.builder()
 				.action(actionRequest.getAction())
 				.actionId(actionRequest.getId())
+				.resourceId(actionRequest.getResourceId())
 				.reference(actionAuthToken.getReference())
 				.responseCode("00")
-				.responseDescription("Action queued and now pending verification")
+				.responseDescription("Request initiated and now pending authorization")
 				.build();
 	}
 

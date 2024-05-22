@@ -168,7 +168,7 @@
                                                         <li class="list-group-item text-dark"
                                                             th:if="${transferType eq 'RTGS'}">
                                                             <div class="d-flex justify-content-between align-items-center">
-                                                                <span>Destination Branch / Code</span>
+                                                                <span>Destination Branch</span>
                                                                 <span id="destinationBranchSpan">destination
                                                                     branch</span>
                                                             </div>
@@ -369,9 +369,10 @@
 
                                     <!-- Footer -->
                                     <div class="d-flex align-items-center">
-                                        <button id="cancelTransferBtn" type="button" class="btn btn btn-soft-danger">
+                                        <a id="cancelTransferBtn" class="btn btn btn-soft-danger"
+                                           th:href="@{/transactions}">
                                             <i class="bi-x-octagon-fill"></i> Cancel Transaction
-                                        </button>
+                                        </a>
                                         <div class="ms-auto">
                                             <button id="transferFinishBtn" type="button" class="btn btn-primary"
                                                     disabled>
@@ -425,8 +426,8 @@
                                 You will receive an email confirmation with a proof of payment
                             </p>
                             <div class="mx-auto">
-                                <a class="btn btn-outline-primary" th:href="@{/transactions}">
-                                    View Transactions
+                                <a class="btn btn-outline-primary" id="viewTransactionBtn">
+                                    View Transaction
                                 </a>
                             </div>
                         </div>

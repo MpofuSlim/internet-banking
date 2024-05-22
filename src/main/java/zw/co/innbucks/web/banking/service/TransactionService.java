@@ -18,6 +18,8 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	Transaction processApproval(ActionApprovalRequest approvalRequest);
 
+	Transaction cancelTransaction(String transactionId);
+
 	BalanceInquiryResponse getAccountBalance(ClientAccount clientAccount);
 
 	List<Transaction> getClientTransactions(String clientId);
