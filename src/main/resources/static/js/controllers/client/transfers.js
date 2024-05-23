@@ -2,7 +2,7 @@ let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, 
 let tranConfirmationSwitch, transferFinishBtn, destinationBankInput, beneficiaryNameInput, destinationBranchInput;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
 let destinationBankSpan, destinationBranchSpan, beneficiarySpan;
-let actionIdHiddenInput, tokenReferenceHiddenInput, beneficiaryNameHiddenInput;
+let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput, beneficiaryNameHiddenInput;
 let twoStepCodeInput1, twoStepCodeInput2, twoStepCodeInput3, twoStepCodeInput4, twoStepCodeInput5, twoStepCodeInput6;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
 
@@ -29,6 +29,7 @@ const setup = {
         beneficiarySpan = $('#beneficiarySpan');
         verificationCodeSpan = $('#verificationCodeSpan');
         actionIdHiddenInput = $('#actionIdHiddenInput');
+        tranIdHiddenInput = $('#tranIdHiddenInput');
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
         beneficiaryNameHiddenInput = $('#beneficiaryNameHiddenInput');
         twoStepCodeInput1 = $('#twoStepCodeInput1');
@@ -88,6 +89,10 @@ const setup = {
         $(document).on('click', '.resentTokenBtn', function () {
             events.resendAuthToken();
         });
+
+        $(document).on('click', '.transferCancelBtn', function () {
+            events.cancelTransaction();
+        });
     }
 }
 
@@ -109,11 +114,13 @@ const events = {
                     if (isSuccessfulResponse(response)) {
                         verificationCodeSpan.text(response.reference);
                         actionIdHiddenInput.val(response.actionId);
+                        tranIdHiddenInput.val(response.resourceId);
                         tokenReferenceHiddenInput.val(response.reference);
                         viewTransactionBtn.attr('href', `/transactions/${response.resourceId}`);
                         toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
                         toggleElementVisibility('authProcessingDisplayDiv');
                         toggleProperty('transferFinishBtn', 'disabled');
+                        toggleProperty('transferCancelBtn', 'disabled');
                         twoStepCodeInput1.focus();
                     } else {
                         displayToaster('Request failed', response.responseDescription, 'error');
@@ -149,7 +156,7 @@ const events = {
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else {
-                        tranResponseMessageHeader.text(`Your transfer failed with: ${response.responseDescription}`)
+                        tranResponseMessageHeader.text(`Request failed: ${response.responseDescription}`)
                         toggleElementVisibility('tranResponseDisplayDiv', true);
                         toggleElementVisibility('tranProcessingDisplayDiv');
                     }
@@ -157,7 +164,7 @@ const events = {
                 error: function (response) {
                     toggleElementsVisibility(['tranResponseDisplayDiv'], true);
                     toggleElementVisibility('tranProcessingDisplayDiv');
-                    tranResponseMessageHeader.text(response.responseText)
+                    tranResponseMessageHeader.text(`Request failed: ${response.responseText}`);
                 }
             });
         }
@@ -231,6 +238,26 @@ const events = {
                     toggleElementVisibility('authProcessingDisplayDiv');
                     toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
                     twoStepCodeInput1.focus();
+                }
+            });
+        }
+    },
+    cancelTransaction: () => {
+        let URL = '/api/transaction/cancel';
+        let httpMethod = 'POST';
+        const cancelTranRequest = helper.getTranCancelRequest();
+
+        if (!isNullOrUndefined(cancelTranRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(cancelTranRequest),
+                success: function () {
+                    window.location.href = `/transactions/${tranIdHiddenInput.val()}`;
+                },
+                error: function (response) {
+                    displayToaster('Request failed', response.responseText, 'error');
                 }
             });
         }
@@ -327,6 +354,11 @@ const helper = {
         return {
             actionId: actionIdHiddenInput.val(),
             reference: tokenReferenceHiddenInput.val()
+        }
+    },
+    getTranCancelRequest: () => {
+        return {
+            requestId: tranIdHiddenInput.val()
         }
     }
 }

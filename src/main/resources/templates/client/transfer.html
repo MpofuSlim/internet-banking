@@ -391,10 +391,10 @@
 
                                     <!-- Footer -->
                                     <div class="d-flex align-items-center">
-                                        <a id="cancelTransferBtn" class="btn btn btn-soft-danger"
-                                           th:href="@{/transactions}">
+                                        <button id="transferCancelBtn" type="button" disabled
+                                                class="btn btn btn-danger transferCancelBtn">
                                             <i class="bi-x-octagon-fill"></i> Cancel Transaction
-                                        </a>
+                                        </button>
                                         <div class="ms-auto">
                                             <button id="transferFinishBtn" type="button" class="btn btn-primary"
                                                     disabled>
@@ -402,60 +402,68 @@
                                             </button>
                                         </div>
                                     </div>
-                                    <!-- End Footer -->
+                                        <!-- End Footer -->
+                                    </div>
                                 </div>
                             </div>
+                            <!-- End Col -->
                         </div>
-                        <!-- End Col -->
+                        <!-- End Step Form -->
+                        <input type="hidden" id="actionIdHiddenInput">
+                        <input type="hidden" id="tranIdHiddenInput">
+                        <input type="hidden" id="tokenReferenceHiddenInput">
+                        <input type="hidden" id="beneficiaryNameHiddenInput">
                     </div>
-                    <!-- End Step Form -->
-                    <input type="hidden" id="actionIdHiddenInput">
-                    <input type="hidden" id="tokenReferenceHiddenInput">
-                    <input type="hidden" id="beneficiaryNameHiddenInput">
                 </form>
                 <!-- End Step Form -->
-
-                <!-- Message Body -->
-                <div id="transferStepSuccessMessage" style="display: none;">
-                    <div class="text-center">
-                        <div id="tranProcessingDisplayDiv">
-                            <div class="d-flex justify-content-center">
-                                <div class="spinner-border text-primary" role="status"
-                                     style="width: 8rem; height: 8rem;">
-                                    <span class="visually-hidden">Loading...</span>
+                <div class="mx-auto" style="display: none; max-width: 40rem;" id="transferStepSuccessMessage">
+                    <div class="card card-lg mb-5">
+                        <div class="card-body text-center">
+                            <div class="mb-5">
+                                <div id="tranProcessingDisplayDiv">
+                                    <div class="d-flex justify-content-center">
+                                        <div class="spinner-border text-primary" role="status"
+                                             style="width: 10rem; height: 10rem;">
+                                            <span class="visually-hidden">Loading...</span>
+                                        </div>
+                                    </div>
+                                    <h1 class="display-5 mt-2 text-primary">
+                                        Processing transaction...
+                                    </h1>
+                                </div>
+                                <div id="tranResponseDisplayDiv" class="mb-4 d-none">
+                                    <div id="tranSuccessImageDiv" class="d-none">
+                                        <img class="img-fluid mb-3" src="/svg/illustrations/oc-hi-five.svg"
+                                             alt="Image Description"
+                                             data-hs-theme-appearance="default" style="max-width: 30rem;">
+                                        <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-hi-five.svg"
+                                             alt="Image Description" data-hs-theme-appearance="dark"
+                                             style="max-width: 30rem;">
+                                    </div>
+                                    <div id="tranErrorImageDiv">
+                                        <img class="img-fluid mb-3" src="/svg/illustrations/oc-error.svg"
+                                             alt="Image Description"
+                                             data-hs-theme-appearance="default" style="max-width: 30rem;">
+                                        <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-error.svg"
+                                             alt="Image Description" data-hs-theme-appearance="dark"
+                                             style="max-width: 30rem;">
+                                    </div>
+                                    <h3 id="tranResponseMessageHeader"></h3>
+                                    <h3 id="tranReferenceHeader" class="d-none"></h3>
+                                    <p id="tranProofOfPaymentParagraph" class="d-none">
+                                        You will receive an email confirmation with a proof of payment
+                                    </p>
+                                    <div class="mx-auto">
+                                        <a class="btn btn-soft-primary" id="viewTransactionBtn">
+                                            View Transaction Details
+                                        </a>
+                                    </div>
                                 </div>
                             </div>
-                            <h3 class="mt-2 text-primary">
-                                Processing transaction...
-                            </h3>
                         </div>
-                        <div id="tranResponseDisplayDiv" class="mb-4 d-none">
-                            <div id="tranSuccessImageDiv" class="d-none">
-                                <img class="img-fluid mb-3" src="/svg/illustrations/oc-hi-five.svg" alt="Image Description"
-                                     data-hs-theme-appearance="default" style="max-width: 30rem;">
-                                <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-hi-five.svg"
-                                     alt="Image Description" data-hs-theme-appearance="dark" style="max-width: 30rem;">
-                            </div>
-                            <div id="tranErrorImageDiv">
-                                <img class="img-fluid mb-3" src="/svg/illustrations/oc-error.svg" alt="Image Description"
-                                     data-hs-theme-appearance="default" style="max-width: 30rem;">
-                                <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-error.svg"
-                                     alt="Image Description" data-hs-theme-appearance="dark" style="max-width: 30rem;">
-                            </div>
-                            <h2 id="tranResponseMessageHeader"></h2>
-                            <h3 id="tranReferenceHeader" class="d-none"></h3>
-                            <p id="tranProofOfPaymentParagraph" class="d-none">
-                                You will receive an email confirmation with a proof of payment
-                            </p>
-                            <div class="mx-auto">
-                                <a class="btn btn-outline-primary" id="viewTransactionBtn">
-                                    View Transaction
-                                </a>
-                            </div>
-                        </div>
+                        <!-- End Card -->
                     </div>
                 </div>
-                <!-- End Message Body -->
             </div>
         </div>
     </div>

@@ -33,7 +33,7 @@ public class TokenServiceImpl implements TokenService {
 	final               TokenRepository       tokenRepository;
 	final               NotificationService   notificationService;
 	final               BCryptPasswordEncoder bCryptPasswordEncoder;
-	public static final String                INVALID_TOKEN_ERROR = "Token expired or invalid";
+	public static final String                INVALID_TOKEN_ERROR = "Token expired or invalid, please try again";
 
 	@Override
 	public void deleteExpiredToken(LocalDateTime dateTime) {
