@@ -16,5 +16,7 @@ public interface TokenService {
 
 	void verifyAndValidateActionToken(ActionApprovalRequest request);
 
+	AuthToken getAndValidateToken(String actionId, String reference);
+
 
 }

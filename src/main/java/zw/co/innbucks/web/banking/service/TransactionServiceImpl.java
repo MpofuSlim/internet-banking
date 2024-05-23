@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.dto.BalanceDto;
 import zw.co.innbucks.core.dto.TransactionDto;
+import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.core.dto.enums.AdditionalDataTag;
 import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.MessageType;
@@ -78,6 +79,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		put(transaction);
 
 		return actionResponse;
+	}
+
+	@Override
+	public QueuedActionResponseDto resendToken(ActionTokenRequestDto request) {
+
+		return authorizationService.resendActionToken(request);
 	}
 
 	@Override

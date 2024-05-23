@@ -2,8 +2,10 @@ package zw.co.innbucks.web.banking.service;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.web.banking.domain.enums.Action;
@@ -12,6 +14,9 @@ import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 import zw.co.innbucks.web.banking.repository.QueuedActionRepository;
 
 import java.util.List;
+import java.util.Optional;
+
+import static zw.co.innbucks.web.banking.service.TokenServiceImpl.INVALID_TOKEN_ERROR;
 
 @Slf4j
 @Service
@@ -20,6 +25,21 @@ import java.util.List;
 public class ActionServiceImpl extends AbstractJpaCrudService<QueuedAction> implements ActionService {
 
 	final QueuedActionRepository repository;
+
+	@Override
+	@SneakyThrows
+	public QueuedAction getAndValidateAction(String actionId, String clientId) {
+
+		Optional<QueuedAction> queuedActionOptional = repository.findFirstByIdAndClientId(actionId, clientId);
+
+		if (queuedActionOptional.isPresent()) {
+			return queuedActionOptional.get();
+		}
+
+		log.warn("Failed to locate requested action with id: {}", actionId);
+		throw new ValidationException(INVALID_TOKEN_ERROR);
+
+	}
 
 	@Override
 	public List<QueuedAction> getQueuedActionsByStatus(String userId, Action action, ActionStatus status) {

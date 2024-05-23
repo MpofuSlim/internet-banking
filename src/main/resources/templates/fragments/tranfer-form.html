@@ -59,9 +59,10 @@
     </label>
     <div class="col-sm-6">
       <div class="js-form-message">
-        <input type="text" class="form-control" name="transferDestinationAccount"
+        <input type="text" class="form-control js-input-mask" name="transferDestinationAccount"
                id="tranDestinationAccount" placeholder="Destination account"
                required data-msg="Please enter a destination account"
+               data-hs-mask-options='{"mask": "00000000000000000000"}'
                aria-label="Destination account">
         <span class="invalid-feedback">Please enter a destination account</span>
       </div>
@@ -82,21 +83,6 @@
     </div>
   </div>
   <div class="row mb-4">
-    <label for="tranAmount"
-           class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Amount
-    </label>
-    <div class="col-sm-6">
-      <div class="js-form-message">
-        <input type="text" class="form-control" name="tranAmount"
-               id="tranAmount" placeholder="Amount to transfer"
-               required data-msg="Please enter amount"
-               aria-label="Amount to transfer">
-        <span class="invalid-feedback">Please enter an amount</span>
-      </div>
-    </div>
-  </div>
-  <div class="row mb-4">
     <label for="tranNarration"
            class="col-sm-3 offset-sm-1 col-form-label form-label">
       Narration
@@ -108,6 +94,22 @@
                placeholder="Narration of the transfer"
                aria-label="Narration of the transfer">
         <span class="invalid-feedback">Please enter a narration</span>
+      </div>
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label for="tranAmount"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Amount
+    </label>
+    <div class="col-sm-6">
+      <div class="js-form-message">
+        <input type="text" class="form-control js-input-mask" name="tranAmount"
+               id="tranAmount" placeholder="Amount to transfer"
+               data-hs-mask-options='{"mask": "0000 0000 0000 0000 0000.00"}'
+               required data-msg="Please enter amount"
+               aria-label="Amount to transfer">
+        <span class="invalid-feedback">Please enter an amount</span>
       </div>
     </div>
   </div>

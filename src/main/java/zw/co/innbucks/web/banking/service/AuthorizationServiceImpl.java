@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.web.banking.config.ServiceConfig;
 import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
@@ -20,6 +21,7 @@ import java.util.List;
 
 import static zw.co.innbucks.web.banking.domain.enums.SystemPermission.ROLE_BACK_OFFICE_SUPERVISOR;
 import static zw.co.innbucks.web.banking.domain.enums.SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION;
+import static zw.co.innbucks.web.banking.util.ServiceUtils.validateResendAttempts;
 
 @Slf4j
 @Service
@@ -183,6 +185,32 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 						.build();
 			}
 		}
+	}
+
+	@Override
+	public QueuedActionResponseDto resendActionToken(ActionTokenRequestDto request) {
+
+		//get action and current token
+		var queuedAction = actionService.getAndValidateAction(request.getActionId(), WebUtil.getParticipantId());
+		var currentAuthToken = tokenService.getAndValidateToken(queuedAction.getId(), request.getReference());
+		validateResendAttempts(currentAuthToken.getResendAttempts(), serviceConfig.getMaxTokenResendAttempts(),
+				currentAuthToken.getUserId());
+
+		// generate new token
+		var newAuthToken = tokenService.generateAndSaveToken(queuedAction,
+				currentAuthToken.getResendAttempts() + 1);
+
+		// invalidate previous token
+		tokenService.invalidateToken(currentAuthToken);
+
+		//respond
+		return QueuedActionResponseDto.builder()
+				.action(queuedAction.getAction())
+				.actionId(queuedAction.getId())
+				.reference(newAuthToken.getReference())
+				.responseCode("000")
+				.responseDescription("Request authorization token regenerated")
+				.build();
 	}
 
 	private QueuedActionResponseDto processSimpleApproval(ActionApprovalRequest request,

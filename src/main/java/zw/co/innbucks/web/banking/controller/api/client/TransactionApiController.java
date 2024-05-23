@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.web.banking.domain.dto.CancelRequestDto;
 import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
@@ -52,6 +53,13 @@ public class TransactionApiController {
 
 		var response = service.cancelTransaction(request.getRequestId());
 		return ResponseEntity.ok(mapper.mapFromDomain(response));
+	}
+
+	@PostMapping("resendToken")
+	public ResponseEntity<QueuedActionResponseDto> resendToken(@RequestBody @Valid ActionTokenRequestDto request) {
+
+		var response = service.resendToken(request);
+		return ResponseEntity.ok(response);
 	}
 
 	@GetMapping("all")

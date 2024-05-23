@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang.WordUtils;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.exception.ValidationException;
@@ -39,9 +40,11 @@ public class TokenServiceImpl implements TokenService {
 
 	}
 
+	@Async
 	@Override
 	public void invalidateToken(AuthToken deviceAuthToken) {
 
+		tokenRepository.delete(deviceAuthToken);
 	}
 
 	@Override
@@ -90,6 +93,20 @@ public class TokenServiceImpl implements TokenService {
 			throw new ValidationException(INVALID_TOKEN_ERROR);
 		}
 
+	}
+
+	@Override
+	@SneakyThrows
+	public AuthToken getAndValidateToken(String actionId, String reference) {
+
+		AuthToken authToken = tokenRepository.findFirstByActionIdAndReference(actionId, reference);
+
+		if (Objects.isNull(authToken)) {
+			log.warn("Failed to locate requested token for actionId: {} with reference: {}", actionId, reference);
+			throw new ValidationException(INVALID_TOKEN_ERROR);
+		}
+
+		return authToken;
 	}
 
 	@SneakyThrows

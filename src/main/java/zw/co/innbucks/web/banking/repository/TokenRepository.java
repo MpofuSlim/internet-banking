@@ -12,6 +12,8 @@ public interface TokenRepository extends JpaCrudRepository<AuthToken> {
 
 	void deleteTokenByExpiryDateBefore(LocalDateTime localDateTime);
 
+	AuthToken findFirstByActionIdAndReference(String actionId, String reference);
+
 	Optional<AuthToken> findFirstByActionIdAndUserIdAndReference(String actionId, String userId, String reference);
 
 }

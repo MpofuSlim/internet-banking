@@ -282,9 +282,10 @@
                                                             <!-- Form -->
                                                             <div class="mb-4">
                                                                 <input type="text"
-                                                                       class="form-control form-control-single-number"
+                                                                       class="form-control form-control-single-number js-input-mask"
                                                                        name="code1" id="twoStepCodeInput1" required
                                                                        placeholder="" aria-label="" maxlength="1"
+                                                                       data-hs-mask-options='{"mask": "0"}'
                                                                        autocomplete="off" autocapitalize="off"
                                                                        spellcheck="false" autofocus>
                                                             </div>
@@ -295,9 +296,10 @@
                                                             <!-- Form -->
                                                             <div class="mb-4">
                                                                 <input type="text"
-                                                                       class="form-control form-control-single-number"
+                                                                       class="form-control form-control-single-number js-input-mask"
                                                                        name="code2" id="twoStepCodeInput2" required
                                                                        placeholder="" aria-label="" maxlength="1"
+                                                                       data-hs-mask-options='{"mask": "0"}'
                                                                        autocomplete="off" autocapitalize="off"
                                                                        spellcheck="false">
                                                             </div>
@@ -308,9 +310,10 @@
                                                             <!-- Form -->
                                                             <div class="mb-4">
                                                                 <input type="text"
-                                                                       class="form-control form-control-single-number"
+                                                                       class="form-control form-control-single-number js-input-mask"
                                                                        name="code3" id="twoStepCodeInput3" required
                                                                        placeholder="" aria-label="" maxlength="1"
+                                                                       data-hs-mask-options='{"mask": "0"}'
                                                                        autocomplete="off" autocapitalize="off"
                                                                        spellcheck="false">
                                                             </div>
@@ -321,9 +324,10 @@
                                                             <!-- Form -->
                                                             <div class="mb-4">
                                                                 <input type="text"
-                                                                       class="form-control form-control-single-number"
+                                                                       class="form-control form-control-single-number js-input-mask"
                                                                        name="code4" id="twoStepCodeInput4" required
                                                                        placeholder="" aria-label="" maxlength="1"
+                                                                       data-hs-mask-options='{"mask": "0"}'
                                                                        autocomplete="off" autocapitalize="off"
                                                                        spellcheck="false">
                                                             </div>
@@ -334,9 +338,10 @@
                                                             <!-- Form -->
                                                             <div class="mb-4">
                                                                 <input type="text"
-                                                                       class="form-control form-control-single-number"
+                                                                       class="form-control form-control-single-number js-input-mask"
                                                                        name="code5" id="twoStepCodeInput5" required
                                                                        placeholder="" aria-label="" maxlength="1"
+                                                                       data-hs-mask-options='{"mask": "0"}'
                                                                        autocomplete="off" autocapitalize="off"
                                                                        spellcheck="false">
                                                             </div>
@@ -347,9 +352,10 @@
                                                             <!-- Form -->
                                                             <div class="mb-4">
                                                                 <input type="text"
-                                                                       class="form-control form-control-single-number"
+                                                                       class="form-control form-control-single-number js-input-mask"
                                                                        name="code6" id="twoStepCodeInput6" required
                                                                        placeholder="" aria-label="" maxlength="1"
+                                                                       data-hs-mask-options='{"mask": "0"}'
                                                                        autocomplete="off" autocapitalize="off"
                                                                        spellcheck="false">
                                                             </div>
@@ -358,10 +364,26 @@
                                                     </div>
 
                                                     <div class="text-center">
-                                                        <p>Haven't received it? <a href="#">Resend a new code</a></p>
-                                                        <p><a href="#">Or receive the code as an sms</a></p>
+                                                        <h5>Haven't received it?</h5>
+                                                        <div class="row gx-3">
+                                                            <div class="col-sm mb-2 mb-sm-0">
+                                                                <div class="d-grid">
+                                                                    <button type="button"
+                                                                            class="btn btn-sm btn-ghost-primary resentTokenBtn">
+                                                                        Resend a new code
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                            <div class="col-sm">
+                                                                <div class="d-grid">
+                                                                    <button type="button"
+                                                                            class="btn btn-sm btn-ghost-primary alternativeTokenChannelBtn">
+                                                                        Receive the code another way
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                        </div>
                                                     </div>
-                                                </div>
                                             </div>
                                         </div>
                                         <!-- End Card -->
@@ -448,6 +470,7 @@
         /*]]>*/
     </script>
 
+    <script src="/vendor/imask/dist/imask.min.js"></script>
     <script src="/vendor/hs-step-form/dist/hs-step-form.min.js"></script>
     <script src="/vendor/tom-select/dist/js/tom-select.complete.min.js"></script>
     <script src="/js/controllers/utils/helper.js"></script>

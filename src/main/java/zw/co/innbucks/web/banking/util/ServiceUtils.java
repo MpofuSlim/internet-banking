@@ -74,4 +74,15 @@ public class ServiceUtils {
 
 		return messageBuilder.toString();
 	}
+
+	@SneakyThrows
+	public static void validateResendAttempts(int currentAttempts, int maxAttempts, String userId) {
+
+		if (currentAttempts >= maxAttempts) {
+		//todo change this message
+			String errorMessage = String.format("Too many token resend attempts for userId %s", userId);
+			log.warn(errorMessage);
+			throw new ValidationException(String.format("%s, please contact support", errorMessage));
+		}
+	}
 }

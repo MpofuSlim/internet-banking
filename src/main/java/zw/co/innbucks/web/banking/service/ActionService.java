@@ -9,6 +9,8 @@ import java.util.List;
 
 public interface ActionService extends JpaCrudService<QueuedAction> {
 
+	QueuedAction getAndValidateAction(String actionId, String clientId);
+
 	List<QueuedAction> getQueuedActionsByStatus(String userId, Action action, ActionStatus status);
 
 }

@@ -16,6 +16,7 @@ public class ServiceConfig {
 	private int     userMaxConcurrentSessions    = 2;
 	private int     maxUserPendingActions        = 5;
 	private int     maxTokenVerificationAttempts = 5;
+	private int     maxTokenResendAttempts       = 5;
 	private int     maxStatementDays             = 365;
 	private long    tokenExpiry                  = 15;
 	private long    passwordResetTokenExpiry     = 60;

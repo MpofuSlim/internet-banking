@@ -44,7 +44,7 @@ const setup = {
         tranAlertHeader = $('#tranAlertHeader');
     },
     initializeStepForm: () => {
-        HSBsDropdown.init()
+        HSBsDropdown.init();
         new HSStepForm('.js-step-form', {
             validator: HSBsValidation.init('.js-validate'),
             finish: () => {
@@ -75,7 +75,19 @@ const setup = {
                 authSpinnerText.text("Processing...");
                 helper.scrollToTop();
             }
-        })
+        });
+    },
+    initializeInputMask: () => {
+        HSCore.components.HSMask.init('.js-input-mask');
+    },
+    onClickEvents: () => {
+        $(document).on('click', '.resentTokenBtn', function () {
+            events.resendAuthToken();
+        });
+
+        $(document).on('click', '.resentTokenBtn', function () {
+            events.resendAuthToken();
+        });
     }
 }
 
@@ -102,6 +114,7 @@ const events = {
                         toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
                         toggleElementVisibility('authProcessingDisplayDiv');
                         toggleProperty('transferFinishBtn', 'disabled');
+                        twoStepCodeInput1.focus();
                     } else {
                         displayToaster('Request failed', response.responseDescription, 'error');
                     }
@@ -183,7 +196,45 @@ const events = {
         }
 
         return accountName;
-    }
+    },
+    resendAuthToken: () => {
+        let URL = '/api/transaction/resendToken';
+        let httpMethod = 'POST';
+        const resendAuthTokenRequest = helper.getResendAuthTokenRequest();
+
+        if (!isNullOrUndefined(resendAuthTokenRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(resendAuthTokenRequest),
+                beforeSend: function (msg) {
+                    toggleElementVisibility('authProcessingDisplayDiv', true);
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+                    toggleProperty('transferFinishBtn', 'disabled', 'disabled', true);
+                },
+                success: function (response) {
+                    if (isSuccessfulResponse(response)) {
+                        verificationCodeSpan.text(response.reference);
+                        actionIdHiddenInput.val(response.actionId);
+                        tokenReferenceHiddenInput.val(response.reference);
+                        displayToaster('Request processed', response.responseDescription, 'success');
+                    } else {
+                        displayToaster('Request failed', response.responseDescription, 'error');
+                    }
+                },
+                error: function (response) {
+                    displayToaster('Request failed', response.responseText, 'error');
+                },
+                complete: function (response) {
+                    toggleProperty('transferFinishBtn', 'disabled');
+                    toggleElementVisibility('authProcessingDisplayDiv');
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                    twoStepCodeInput1.focus();
+                }
+            });
+        }
+    },
 }
 
 const helper = {
@@ -271,10 +322,18 @@ const helper = {
             default:
                 return false;
         }
+    },
+    getResendAuthTokenRequest: () => {
+        return {
+            actionId: actionIdHiddenInput.val(),
+            reference: tokenReferenceHiddenInput.val()
+        }
     }
 }
 
 $(document).ready(function () {
     setup.bindUI();
+    setup.onClickEvents();
     setup.initializeStepForm();
+    setup.initializeInputMask();
 });
