@@ -310,8 +310,9 @@ const helper = {
                     amount: tranAmountInput.val(),
                     currency: selectedAccount.currency,
                     narration: tranNarrationInput.val(),
+                    //todo use account token here and validate in backend
                     sourceAccount: selectedAccount.accountNumber,
-                    destinationAccount: destinationAccountInput.val(),
+                    beneficiaryAccount: destinationAccountInput.val(),
                     beneficiaryName: beneficiaryNameHiddenInput.val()
                 }
             case 'RTGS':
@@ -322,10 +323,10 @@ const helper = {
                     currency: selectedAccount.currency,
                     narration: tranNarrationInput.val(),
                     sourceAccount: selectedAccount.accountNumber,
-                    destinationBank: destinationBankInput.val(),
+                    beneficiaryBankId: destinationBankInput.val(),
                     beneficiaryBankName: destinationBankInput.find('option:selected').text(),
-                    destinationBranch: destinationBranchInput.val(),
-                    destinationAccount: destinationAccountInput.val(),
+                    beneficiaryBranch: destinationBranchInput.val(),
+                    beneficiaryAccount: destinationAccountInput.val(),
                     beneficiaryName: beneficiaryNameInput.val()
                 }
         }

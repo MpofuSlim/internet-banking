@@ -54,11 +54,12 @@ public class Transaction extends AbstractEntity {
 	@Enumerated(EnumType.STRING)
 	private ExtendedType  extendedType;
 	private String        sourceAccount;
-	private String        destinationBank;
-	private String        destinationBranch;
-	private String        destinationAccount;
+	private String        sourceAccountDetails;
+	private String        beneficiaryAccount;
 	private String        beneficiaryName;
 	private String        beneficiaryBankName;
+	private String        beneficiaryBankId;
+	private String        beneficiaryBranch;
 	private String        responseCode;
 	private String        responseDescription;
 }

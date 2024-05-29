@@ -109,7 +109,7 @@
                                                 th:if="${transaction.extendedType.name() eq 'RTGS'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Destination Branch</span>
-                                                    <span th:text="${transaction.destinationBranch}">
+                                                    <span th:text="${transaction.beneficiaryBranch}">
                                                         destination branch
                                                     </span>
                                                 </div>
@@ -117,7 +117,7 @@
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Destination Account</span>
-                                                    <span th:text="${transaction.destinationAccount}">
+                                                    <span th:text="${transaction.beneficiaryAccount}">
                                                         destination account</span>
                                                 </div>
                                             </li>
@@ -347,7 +347,7 @@
                         <li class="list-group-item text-dark">
                             <div class="d-flex justify-content-between align-items-center">
                                 <span>Destination account</span>
-                                <span th:text="${transaction.destinationAccount}"></span>
+                                <span th:text="${transaction.beneficiaryAccount}"></span>
                             </div>
                         </li>
                         <li class="list-group-item text-dark">

@@ -157,7 +157,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					.currency(transaction.getCurrency())
 					.amount(TransactionUtil.getAmountInMinorCurrency(transaction.getAmount()))
 					.sourceAccount(transaction.getSourceAccount())
-					.destinationAccount(transaction.getDestinationAccount())
+					.destinationAccount(transaction.getBeneficiaryAccount())
 					.messageType(MessageType.REQUEST)
 					.paymentType(PaymentTypeDto.ACCOUNT)
 					.reference(TransactionUtil.getStan("IB"))

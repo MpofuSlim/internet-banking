@@ -170,7 +170,7 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(new Phrase("Beneficiary Account", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(new Phrase(String.format(":%s", transaction.getDestinationAccount()), NORMAL_TEXT));
+		paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryAccount()), NORMAL_TEXT));
 
 		paragraph.setAlignment(Element.ALIGN_LEFT);
 		document.add(paragraph);
