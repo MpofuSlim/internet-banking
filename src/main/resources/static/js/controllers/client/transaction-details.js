@@ -1,9 +1,4 @@
-let downloadPdfBtn;
-
 const setup = {
-    bindUI: () => {
-        downloadPdfBtn = $('#downloadPdfBtn');
-    },
     initializeStickyBlock: () => {
         new HSStickyBlock('.js-sticky-block', {
             targetSelector: document.getElementById('header').classList.contains('navbar-fixed') ? '#header' : null
@@ -14,7 +9,7 @@ const setup = {
             events.cancelTransaction();
         });
 
-        $(document).on('click', '.downloadPdfBtn', function () {
+        $(document).on('click', '.downloadTranConfirmationBtn', function () {
             events.downloadTranConfirmation();
         });
     },

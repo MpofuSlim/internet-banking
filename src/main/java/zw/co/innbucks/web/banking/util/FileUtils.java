@@ -116,7 +116,11 @@ public class FileUtils {
 		paragraph.add(new Phrase("Payer Details", NORMAL_BOLD_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
-		paragraph.add(new Phrase(String.format("Paid By: %s", transaction.getInitiatedBy()), NORMAL_TEXT));
+		paragraph.add(new Phrase("Paid By", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", transaction.getInitiatedBy()), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(Chunk.NEWLINE);
 

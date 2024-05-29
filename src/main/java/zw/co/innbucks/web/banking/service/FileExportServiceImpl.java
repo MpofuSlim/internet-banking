@@ -64,6 +64,8 @@ public class FileExportServiceImpl implements FileExportService {
 					String.format("Failed to locate requested transaction with reference: %s", transactionId));
 		}
 
+		//todo validate if tran is completed and successfully
+
 		ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
 		Document document = new Document();
 		Float[] logoImageScale = new Float[]{22.5F, 22.5F};
