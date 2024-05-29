@@ -37,6 +37,7 @@ public class TransactionDto extends BaseDto {
 	private String        upstreamReference;
 	private String        narration;
 	private String        initiatedBy;
+	private String        initiatorName;
 	private LocalDateTime processed;
 	@Enumerated(EnumType.STRING)
 	private ExtendedType  extendedType;

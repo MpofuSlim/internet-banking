@@ -170,7 +170,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			var tranResponse = bankersRealmClient.postTransaction(tranRequest);
 
 			transaction.setStatus(TranStatus.COMPLETED);
-			transaction.setUpstreamReference(transaction.getUpstreamReference());
+			transaction.setReference(tranRequest.getReference());
+			transaction.setUpstreamReference(tranResponse.getUpstreamReference());
 			transaction.setResponseCode(tranResponse.getResponseCode());
 			transaction.setResponseDescription(tranResponse.getResponseDescription());
 		} catch (Exception e) {

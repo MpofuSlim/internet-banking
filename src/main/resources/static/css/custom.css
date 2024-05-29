@@ -2,3 +2,8 @@
     min-width: unset;
     max-width: unset;
 }
+
+.svg-illustrator {
+    max-height: 15rem;
+    max-width: 30rem;
+}

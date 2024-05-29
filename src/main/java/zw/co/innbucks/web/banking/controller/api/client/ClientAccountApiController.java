@@ -75,7 +75,7 @@ public class ClientAccountApiController {
 	                                                         @PathVariable String reference,
 	                                                         @PathVariable ReportType reportType) {
 
-		ByteArrayInputStream stream = fileExportService.downloadAccountStatement(accountId, reference, reportType);
+		ByteArrayInputStream stream = fileExportService.generateAccountStatement(accountId, reference, reportType);
 		InputStreamResource file = new InputStreamResource(stream);
 		String filename = String.format("Account-Statement-%s.%s", LocalDateTime.now(),
 				reportType.toString().toLowerCase());

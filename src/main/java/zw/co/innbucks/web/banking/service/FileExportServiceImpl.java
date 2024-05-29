@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.dto.profile.StatementDto;
 import zw.co.innbucks.web.banking.domain.enums.ReportType;
+import zw.co.innbucks.web.banking.domain.model.Transaction;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -21,6 +22,8 @@ import java.util.Optional;
 import static zw.co.innbucks.web.banking.util.FileUtils.addDocTitle;
 import static zw.co.innbucks.web.banking.util.FileUtils.addFooter;
 import static zw.co.innbucks.web.banking.util.FileUtils.addLogo;
+import static zw.co.innbucks.web.banking.util.FileUtils.addTransactionDetails;
+import static zw.co.innbucks.web.banking.util.FileUtils.addTransactionFooter;
 import static zw.co.innbucks.web.banking.util.FileUtils.createTable;
 import static zw.co.innbucks.web.banking.util.FileUtils.getFile;
 
@@ -29,10 +32,11 @@ import static zw.co.innbucks.web.banking.util.FileUtils.getFile;
 @AllArgsConstructor
 public class FileExportServiceImpl implements FileExportService {
 
-	final CacheService cacheService;
+	final CacheService       cacheService;
+	final TransactionService transactionService;
 
 	@Override
-	public ByteArrayInputStream downloadAccountStatement(String accountId, String reference, ReportType reportType) {
+	public ByteArrayInputStream generateAccountStatement(String accountId, String reference, ReportType reportType) {
 
 		Optional<StatementDto> optionalStatementDto = cacheService.getFullStatement(reference);
 
@@ -47,6 +51,38 @@ public class FileExportServiceImpl implements FileExportService {
 
 		throw new ResponseStatusException(HttpStatus.BAD_REQUEST, String.format("Requested report type: %s is not " +
 				"supported", reportType));
+	}
+
+	@SneakyThrows
+	@Override
+	public ByteArrayInputStream generateTransactionConfirmation(String transactionId) {
+
+		Optional<Transaction> transactionOptional = transactionService.get(transactionId);
+
+		if (transactionOptional.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					String.format("Failed to locate requested transaction with reference: %s", transactionId));
+		}
+
+		ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+		Document document = new Document();
+		Float[] logoImageScale = new Float[]{22.5F, 22.5F};
+
+		try {
+			PdfWriter.getInstance(document, outputStream);
+			document.open();
+			addLogo(document, getFile("static/img/bank-logo.jpeg"), logoImageScale);
+			addTransactionDetails(document, transactionOptional.get());
+			addTransactionFooter(document);
+			document.close();
+
+			return new ByteArrayInputStream(outputStream.toByteArray());
+
+		} catch (DocumentException e) {
+			log.error("Error generating pdf report ", e);
+			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Service currently not available, " +
+					"please try again later");
+		}
 	}
 
 	@SneakyThrows

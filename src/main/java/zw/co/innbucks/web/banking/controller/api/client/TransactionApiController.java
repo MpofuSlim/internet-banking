@@ -3,9 +3,14 @@ package zw.co.innbucks.web.banking.controller.api.client;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -16,11 +21,15 @@ import zw.co.innbucks.web.banking.domain.dto.CancelRequestDto;
 import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
 import zw.co.innbucks.web.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.web.banking.domain.mapper.TransactionMapper;
+import zw.co.innbucks.web.banking.service.FileExportService;
 import zw.co.innbucks.web.banking.service.TransactionService;
 import zw.co.innbucks.web.banking.util.WebUtil;
 
+import java.io.ByteArrayInputStream;
+import java.time.LocalDateTime;
 import java.util.List;
 
+import static org.springframework.http.ResponseEntity.ok;
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 
 @Slf4j
@@ -30,13 +39,14 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RequestMapping(BASE_URI + "/transaction/")
 public class TransactionApiController {
 
-	final TransactionMapper  mapper;
-	final TransactionService service;
+	final TransactionMapper  transactionMapper;
+	final TransactionService transactionService;
+	final FileExportService  fileExportService;
 
 	@PostMapping(value = "initiate")
 	ResponseEntity<QueuedActionResponseDto> initiateTransaction(@RequestBody @Valid TransactionDto request) {
 
-		var response = service.initiate(mapper.mapToDomain(request));
+		var response = transactionService.initiate(transactionMapper.mapToDomain(request));
 		return ResponseEntity.ok(response);
 
 	}
@@ -44,28 +54,41 @@ public class TransactionApiController {
 	@PostMapping(value = "approve")
 	ResponseEntity<TransactionDto> approveTransaction(@RequestBody @Valid ActionApprovalRequest request) {
 
-		var response = service.processApproval(request);
-		return ResponseEntity.ok(mapper.mapFromDomain(response));
+		var response = transactionService.processApproval(request);
+		return ResponseEntity.ok(transactionMapper.mapFromDomain(response));
 	}
 
 	@PostMapping(value = "cancel")
 	ResponseEntity<TransactionDto> cancelTransaction(@RequestBody @Valid CancelRequestDto request) {
 
-		var response = service.cancelTransaction(request.getRequestId());
-		return ResponseEntity.ok(mapper.mapFromDomain(response));
+		var response = transactionService.cancelTransaction(request.getRequestId());
+		return ResponseEntity.ok(transactionMapper.mapFromDomain(response));
 	}
 
 	@PostMapping("resendToken")
 	public ResponseEntity<QueuedActionResponseDto> resendToken(@RequestBody @Valid ActionTokenRequestDto request) {
 
-		var response = service.resendToken(request);
+		var response = transactionService.resendToken(request);
 		return ResponseEntity.ok(response);
 	}
 
 	@GetMapping("all")
 	ResponseEntity<List<TransactionDto>> getClientTransactions() {
 
-		var transactions = service.getClientTransactions(WebUtil.getParticipantId());
-		return ResponseEntity.ok(mapper.mapFromDomainList(transactions));
+		var transactions = transactionService.getClientTransactions(WebUtil.getParticipantId());
+		return ResponseEntity.ok(transactionMapper.mapFromDomainList(transactions));
+	}
+
+	@GetMapping(value = "{reference}")
+	public ResponseEntity<Resource> downloadConfirmation(@PathVariable String reference) {
+
+		ByteArrayInputStream stream = fileExportService.generateTransactionConfirmation(reference);
+		InputStreamResource file = new InputStreamResource(stream);
+		String filename = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.parseMediaType(String.format("application/%s", "pdf")))
+				.body(file);
 	}
 }

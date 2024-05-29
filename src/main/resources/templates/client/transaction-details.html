@@ -22,9 +22,6 @@
                         </ol>
                     </nav>
                     <div class="d-sm-flex align-items-sm-center">
-                        <h1 class="page-header-title" th:if="${transaction.upstreamReference != null}">
-                            Reference
-                            <span th:text="${transaction.upstreamReference}"></span></h1>
                         <span class="badge bg-secondary ms-2 ms-sm-3"
                               th:if="${transaction.status.name() eq 'CANCELLED'}">
                             <span class="legend-indicator bg-white"></span>TRAN CANCELLED
@@ -69,14 +66,14 @@
         <!-- End Page Header -->
 
         <div class="row justify-content-lg-center">
-            <div class="col-lg-11">
+            <div class="col-lg-9">
                 <div class="row">
                     <div class="col-md-8 mb-3 mb-lg-0">
                         <!-- Card -->
                         <div class="card mb-lg-5">
                             <!-- Header -->
                             <div class="card-header card-header-content-between">
-                                <h4 class="card-header-title">Transaction details</h4>
+                                <h4 class="card-header-title">Transaction Details</h4>
                             </div>
                             <!-- End Header -->
 
@@ -149,6 +146,15 @@
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
+                                                th:if="${transaction.upstreamReference != null}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Reference</span>
+                                                    <span th:text="${transaction.upstreamReference}">
+                                                        reference
+                                                    </span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
                                                 th:if="${transaction.processed != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Processed On</span>
@@ -186,24 +192,22 @@
                         <!-- End Card -->
 
                         <!-- Card -->
-                        <div class="card mb-3 mb-lg-5">
+                        <div class="card mb-3">
                             <!-- Header -->
-                            <div class="card-header card-header-content-sm-between">
-                                <div class="d-grid gap-2 mb-2 mb-sm-0">
-                                    <h4 class="card-header-title">Authorizations</h4>
-                                </div>
-                                <!-- End Header -->
-
-                                <!-- Body -->
-                                <div class="card-body">
-                                </div>
-                                <!-- End Body -->
-
-                                <!-- Footer -->
-                                <div class="card-footer">
-                                </div>
-                                <!-- End Footer -->
+                            <div class="card-header card-header-content-between">
+                                <h4 class="card-header-title">Transaction Authorizations</h4>
                             </div>
+                            <!-- End Header -->
+
+                            <!-- Body -->
+                            <div class="card-body">
+                            </div>
+                            <!-- End Body -->
+
+                            <!-- Footer -->
+                            <div class="card-footer">
+                            </div>
+                            <!-- End Footer -->
                             <!-- End Card -->
 
                             <!-- Sticky Block End Point -->
@@ -224,7 +228,7 @@
                                      th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}">
                                     <a class="btn btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
                                        data-bs-target="#accountInvoiceReceiptModal">
-                                        <i class="bi-receipt-cutoff me-1"></i> Proof Of Payment
+                                        <i class="bi-receipt-cutoff me-1"></i> Payment Confirmation
                                     </a>
                                 </div>
 
@@ -300,12 +304,13 @@
 
                 <!-- Body -->
                 <div class="modal-body">
-                    <div class="text-center mb-3">
-                        <h3 class="mb-1">Proof of Payment</h3>
-                        <span class="d-block">POP #3682303</span>
+                    <div class="text-center mb-1">
+                        <h3 class="mb-1">Payment Confirmation</h3>
+                        <span class="d-block" th:text="'Reference #' + ${transaction.upstreamReference}">POP
+                            #1234567</span>
                     </div>
 
-                    <div class="row mb-3">
+                    <div class="row mb-3 text-center">
                         <div class="col-md-4 mb-3 mb-md-0">
                             <small class="text-cap text-secondary mb-0">Tran Type:</small>
                             <span class="text-dark"
@@ -322,9 +327,9 @@
                         </div>
 
                         <div class="col-md-4 mb-3 mb-md-0">
-                            <small class="text-cap text-secondary mb-0">Date processed:</small>
+                            <small class="text-cap text-secondary mb-0">Processed On:</small>
                             <span class="text-dark"
-                                  th:text="${#temporals.format(transaction.updated, 'MMM dd, yyyy')}">
+                                  th:text="${#temporals.format(transaction.updated, 'HH:mm, MMM dd, yyyy')}">
                                 May 03, 2024
                             </span>
                         </div>
@@ -371,9 +376,10 @@
                     </ul>
 
                     <div class="d-flex justify-content-end gap-3">
-                        <a class="btn btn-white btn-sm" href="#"><i class="bi-file-earmark-arrow-down-fill me-1"></i>
+                        <button type="button" class="btn btn-white btn-sm downloadPdfBtn">
+                            <i class="bi-file-earmark-arrow-down-fill me-1"></i>
                             Download PDF
-                        </a>
+                        </button>
                         <a class="btn btn-white btn-sm" href="#"><i class="bi-cursor-fill me-1"></i>
                             Send POP
                         </a>
@@ -382,9 +388,9 @@
 
                     <hr class="my-3">
 
-                    <p class="modal-footer-text">If you have any questions, please contact us at
-                        <a class="link" href="mailto:info@innbucks.co.zw">info@innbucks.co.zw</a> or call at
-                        <a class="link text-nowrap" href="#">+263 569</a></p>
+                    <p class="modal-footer-text">For any queries, contact us on
+                        <a class="link" href="mailto:info@innbucks.co.zw">info@innbucks.co.zw</a> or call
+                        <a class="link text-nowrap" href="#">+263569</a></p>
                 </div>
                 <!-- End Body -->
             </div>

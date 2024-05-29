@@ -1,4 +1,9 @@
+let downloadPdfBtn;
+
 const setup = {
+    bindUI: () => {
+        downloadPdfBtn = $('#downloadPdfBtn');
+    },
     initializeStickyBlock: () => {
         new HSStickyBlock('.js-sticky-block', {
             targetSelector: document.getElementById('header').classList.contains('navbar-fixed') ? '#header' : null
@@ -7,6 +12,10 @@ const setup = {
     onClickEvents: () => {
         $(document).on('click', '.cancelTranBtn', function () {
             events.cancelTransaction();
+        });
+
+        $(document).on('click', '.downloadPdfBtn', function () {
+            events.downloadTranConfirmation();
         });
     },
 }
@@ -39,6 +48,15 @@ const events = {
             });
         }
     },
+    downloadTranConfirmation: () => {
+        let url = `/api/transaction/${transactionId}`;
+        const win = window.open(url, '_blank');
+        if (win) {
+            win.focus();
+        } else {
+            alert('Please allow popups for this website');
+        }
+    }
 }
 
 const helper = {

@@ -2,7 +2,6 @@ package zw.co.innbucks.web.banking.service;
 
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
@@ -95,6 +94,11 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	public Optional<User> getUserByEmail(String email) {
 
 		return Optional.ofNullable(userRepository.findFirstByEmail(email));
+	}
+
+	public Optional<User> getUserById(String userId) {
+
+		return userRepository.findById(userId);
 	}
 
 	public User unAssignRoleToUser(String userId, String role) {

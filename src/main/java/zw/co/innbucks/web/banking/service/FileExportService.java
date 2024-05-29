@@ -7,6 +7,8 @@ import java.io.ByteArrayInputStream;
 
 public interface FileExportService {
 
-	ByteArrayInputStream downloadAccountStatement(String accountId, String reference, ReportType reportType);
+	ByteArrayInputStream generateAccountStatement(String accountId, String reference, ReportType reportType);
+
+	ByteArrayInputStream generateTransactionConfirmation(String transactionId);
 
 }

@@ -44,7 +44,7 @@ public class TokenServiceImpl implements TokenService {
 	@Override
 	public void invalidateToken(AuthToken deviceAuthToken) {
 
-		tokenRepository.delete(deviceAuthToken);
+		tokenRepository.deleteById(deviceAuthToken.getId());
 	}
 
 	@Override

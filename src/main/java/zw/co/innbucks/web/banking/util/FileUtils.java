@@ -19,6 +19,7 @@ import org.springframework.util.StreamUtils;
 import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.dto.profile.FullStatementDatumDto;
+import zw.co.innbucks.web.banking.domain.model.Transaction;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,17 +28,25 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
 
+import static zw.co.innbucks.web.banking.util.WebUtil.formatAmount;
+
 @Slf4j
 public class FileUtils {
 
-	private static final Font TABLE_HEADER     = new Font(Font.FontFamily.TIMES_ROMAN, 10.5f, Font.BOLD,
+	private static final Font TABLE_HEADER           = new Font(Font.FontFamily.TIMES_ROMAN, 10.5f, Font.BOLD,
 			BaseColor.WHITE);
-	private static final Font TABLE_DATA       = new Font(Font.FontFamily.TIMES_ROMAN, 9, Font.NORMAL,
+	private static final Font TABLE_DATA             = new Font(Font.FontFamily.TIMES_ROMAN, 9, Font.NORMAL,
 			new BaseColor(19, 41, 75));
-	private static final Font SMALL_BOLD_TEXT  = new Font(Font.FontFamily.TIMES_ROMAN, 9, Font.BOLD,
+	private static final Font SMALL_BOLD_TEXT        = new Font(Font.FontFamily.TIMES_ROMAN, 9, Font.BOLD,
 			new BaseColor(19, 41, 75));
-	private static final Font HEADER_BOLD_TEXT = new Font(Font.FontFamily.TIMES_ROMAN, 15, Font.BOLD, new BaseColor(19
-			, 41, 75));
+	private static final Font NORMAL_BOLD_TEXT       = new Font(Font.FontFamily.TIMES_ROMAN, 10.5f, Font.BOLD,
+			new BaseColor(19, 41, 75));
+	private static final Font NORMAL_TEXT            = new Font(Font.FontFamily.TIMES_ROMAN, 10, Font.NORMAL,
+			new BaseColor(19, 41, 75));
+	private static final Font HEADER_BOLD_TEXT       = new Font(Font.FontFamily.TIMES_ROMAN, 15, Font.BOLD,
+			new BaseColor(19, 41, 75));
+	private static final Font SMALL_HEADER_BOLD_TEXT = new Font(Font.FontFamily.TIMES_ROMAN, 12, Font.BOLD,
+			new BaseColor(19, 41, 75));
 
 	public static void addLogo(Document document, byte[] imageBytes, Float[] logoImageScale) {
 
@@ -80,6 +89,87 @@ public class FileUtils {
 		paragraph.setAlignment(Element.ALIGN_LEFT);
 		document.add(paragraph);
 
+	}
+
+	public static void addTransactionDetails(Document document, Transaction transaction) throws DocumentException {
+
+		var paragraph = new Paragraph();
+		paragraph.add(new Phrase("Payment Confirmation", SMALL_HEADER_BOLD_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase("Date", NORMAL_BOLD_TEXT));
+		var formatter = DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm:ss");
+		paragraph.add(new Phrase(String.format(": %s", LocalDateTime.now().format(formatter)),
+				NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("This is a notification from InnBucks MicroBank Limited confirming that the " +
+				"following payment has been processed", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Payer Details", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase(String.format("Paid By: %s", transaction.getInitiatedBy()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Transaction Details", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Payment Date", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		var tranDateFormatter = DateTimeFormatter.ofPattern("dd MMMM yyyy");
+		paragraph.add(new Phrase(String.format(":%s", transaction.getProcessed().format(tranDateFormatter)),
+				NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Payment Channel", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(":Internet Banking", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Payment Type", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(":" + WordUtils.capitalizeFully(String.format("%s %s", transaction.getExtendedType(),
+				transaction.getType())), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Payment Reference", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", transaction.getUpstreamReference()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Payment Narration", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", transaction.getNarration()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Payment Amount", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", formatAmount(transaction.getAmount(),
+				String.valueOf(transaction.getCurrency()))), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Beneficiary Details", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Phrase("Beneficiary Account", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", transaction.getDestinationAccount()), NORMAL_TEXT));
+
+		paragraph.setAlignment(Element.ALIGN_LEFT);
+		document.add(paragraph);
 	}
 
 	private static void addLineBreak(Paragraph paragraph, int number) {
@@ -146,6 +236,48 @@ public class FileUtils {
 		paragraph.add(new Chunk(new DottedLineSeparator()));
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.setAlignment(Element.ALIGN_CENTER);
+		document.add(paragraph);
+	}
+
+	public static void addTransactionFooter(Document document) throws DocumentException {
+
+		Paragraph paragraph = new Paragraph();
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Chunk(new DottedLineSeparator()));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Phrase("This payment notification is being sent to you by InnBucks MicroBank at the " +
+				"request of our customer (the Payer). Please reach out to the payer directly for any inquiries " +
+				"regarding " +
+				"the contents of this notification. For all other inquiries, please contact the InnBucks MicroBank " +
+				"Contact Centre at Tel: +263569.", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("InnBucks MicroBank assumes no responsibility for the accuracy of the information " +
+				"provided in this notification, and we disclaim all liability arising from its transmission and use," +
+				" as well as any claims, losses, damages, or expenses, whether direct, indirect, or consequential, " +
+				"resulting from the transmission of this notification. Payments may require up to three business " +
+				"days " +
+				"to process. Kindly verify the availability of funds by checking your account.", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("InnBucks MicroBank will never send you an email asking for your personal " +
+				"information or private identification and/or authentication details.", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+
+		paragraph.add(new Phrase("End of Payment Confirmation", SMALL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Chunk(new DottedLineSeparator()));
+		paragraph.setAlignment(Element.ALIGN_JUSTIFIED);
 		document.add(paragraph);
 	}
 

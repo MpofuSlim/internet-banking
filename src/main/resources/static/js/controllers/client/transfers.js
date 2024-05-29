@@ -151,7 +151,7 @@ const events = {
                 },
                 success: function (response) {
                     if (isSuccessfulResponse(response)) {
-                        tranReferenceHeader.text(`Reference: ${response.reference}`);
+                        tranReferenceHeader.text(`Reference: ${response.upstreamReference}`);
                         tranResponseMessageHeader.text("Your transfer was successful!")
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
