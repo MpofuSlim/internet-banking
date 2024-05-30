@@ -2,10 +2,14 @@ package zw.co.innbucks.web.banking.service;
 
 import org.springframework.scheduling.annotation.Async;
 
+import java.io.ByteArrayInputStream;
+
 public interface NotificationService {
 
 	@Async
-	void sendEmail(String destination, String subject, String message, boolean isHtml);
+	void sendEmail(String[] destinations, String subject, String message, boolean isHtml);
 
-	void sendActionNotification();
+	@Async
+	void sendEmail(String[] destinations, String subject, String message, ByteArrayInputStream attachmentData,
+	               String attachmentName);
 }

@@ -246,7 +246,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		messageBuilder.append(String.format("%s%s%s", serviceConfig.getAppBaseUrl(), "auth/change-password/",
 				passwordResetToken.getToken()));
 		String subject = String.format("Welcome to %s", serviceConfig.getAppName());
-		notificationService.sendEmail(user.getEmail(), subject, messageBuilder.toString(), true);
+		notificationService.sendEmail(new String[]{user.getEmail()}, subject, messageBuilder.toString(), true);
 	}
 
 	public User changeUserPassword(String userId, String password) throws ValidationException {

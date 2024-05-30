@@ -3,7 +3,7 @@ package zw.co.innbucks.web.banking.service;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
@@ -12,18 +12,20 @@ import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.rest.client.MessengerClient;
 import zw.co.innbucks.web.banking.config.ServiceConfig;
 
+import java.io.ByteArrayInputStream;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class NotificationServiceImpl implements NotificationService {
 
-	final   JavaMailSender  emailSender;
-	final   ServiceConfig   serviceConfig;
-	final   MessengerClient messengerClient;
+	final JavaMailSender  emailSender;
+	final ServiceConfig   serviceConfig;
+	final MessengerClient messengerClient;
 
 	@Async
 	@Override
-	public void sendEmail(String destination, String subject, String message, boolean isHtml) {
+	public void sendEmail(String[] destinations, String subject, String message, boolean isHtml) {
 
 		if (isHtml) {
 
@@ -31,7 +33,7 @@ public class NotificationServiceImpl implements NotificationService {
 				MimeMessage mimeMessage = emailSender.createMimeMessage();
 				MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, "utf-8");
 				helper.setText(message, true);
-				helper.setTo(destination);
+				helper.setTo(destinations);
 				helper.setSubject(subject);
 				helper.setFrom(serviceConfig.getNotificationSourceEmail());
 				emailSender.send(mimeMessage);
@@ -41,7 +43,7 @@ public class NotificationServiceImpl implements NotificationService {
 		} else {
 			SimpleMailMessage mailMessage = new SimpleMailMessage();
 			mailMessage.setFrom(serviceConfig.getNotificationSourceEmail());
-			mailMessage.setTo(destination);
+			mailMessage.setTo(destinations);
 			mailMessage.setSubject(subject);
 			mailMessage.setText(message);
 			emailSender.send(mailMessage);
@@ -49,11 +51,23 @@ public class NotificationServiceImpl implements NotificationService {
 
 	}
 
+	@Async
 	@Override
-	public void sendActionNotification() {
+	public void sendEmail(String[] destinations, String subject, String message, ByteArrayInputStream attachmentData,
+	                      String attachmentName) {
 
-		//todo implemenent logic
-		//check if we need to send sms or email
+		try {
+			MimeMessage mimeMessage = emailSender.createMimeMessage();
+			MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "utf-8");
+			helper.setText(message);
+			helper.setTo(destinations);
+			helper.setSubject(subject);
+			helper.setFrom(serviceConfig.getNotificationSourceEmail());
+			helper.addAttachment(attachmentName, new ByteArrayResource(attachmentData.readAllBytes()));
+			emailSender.send(mimeMessage);
+		} catch (Exception exception) {
+			log.error("Error sending notification", exception);
+		}
 
 	}
 }

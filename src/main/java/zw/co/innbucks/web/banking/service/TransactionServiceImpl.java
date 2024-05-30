@@ -36,9 +36,11 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
+import static zw.co.innbucks.web.banking.util.ServiceUtils.getTranEmailNotification;
 
 @Slf4j
 @Service
@@ -48,7 +50,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	final TransactionRepository repository;
 	final TokenService          tokenService;
 	final ActionService         actionService;
+	final FileExportService     fileExportService;
 	final BankersRealmClient    bankersRealmClient;
+	final NotificationService   notificationService;
 	final AuthorizationService  authorizationService;
 
 	@Override
@@ -174,6 +178,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setUpstreamReference(tranResponse.getUpstreamReference());
 			transaction.setResponseCode(tranResponse.getResponseCode());
 			transaction.setResponseDescription(tranResponse.getResponseDescription());
+			transaction.setProcessed(LocalDateTime.now());
+			put(transaction);
+
+			if (isSuccessful(tranResponse)) {
+				var notificationContent = getTranEmailNotification();
+				var subject = String.format("Payment Confirmation - Reference: %s",
+						tranResponse.getUpstreamReference());
+				String attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
+				var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
+				notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()},
+						subject, notificationContent, attachmentData, attachmentName);
+			}
 		} catch (Exception e) {
 			log.error("Error occurred processing request", e);
 			transaction.setStatus(TranStatus.ERROR);

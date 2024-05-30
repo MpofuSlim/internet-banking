@@ -75,11 +75,21 @@ public class ServiceUtils {
 		return messageBuilder.toString();
 	}
 
+	public static String getTranEmailNotification() {
+
+		StringBuilder messageBuilder = new StringBuilder(String.format("Dear Customer, %n%n"));
+		messageBuilder.append(String.format("Thank you for your payment.%n"));
+		messageBuilder.append(String.format("Please find the payment confirmation details attached.%n%n"));
+		messageBuilder.append(String.format("Best regards,%n"));
+		messageBuilder.append("InnBucks MicroBank");
+		return messageBuilder.toString();
+	}
+
 	@SneakyThrows
 	public static void validateResendAttempts(int currentAttempts, int maxAttempts, String userId) {
 
 		if (currentAttempts >= maxAttempts) {
-		//todo change this message
+			//todo change this message
 			String errorMessage = String.format("Too many token resend attempts for userId %s", userId);
 			log.warn(errorMessage);
 			throw new ValidationException(String.format("%s, please contact support", errorMessage));

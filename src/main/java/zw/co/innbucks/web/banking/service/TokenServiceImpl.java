@@ -70,7 +70,7 @@ public class TokenServiceImpl implements TokenService {
 		var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,
 				authToken.getReference());
 		var subject = WordUtils.capitalizeFully(String.format("%s Verification Details", queuedAction.getAction()));
-		notificationService.sendEmail(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail(), subject,
+		notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
 				notificationContent, false);
 
 		return tokenRepository.saveAndFlush(authToken);

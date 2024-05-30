@@ -3,9 +3,9 @@ package zw.co.innbucks.web.banking.service;
 import com.itextpdf.text.Document;
 import com.itextpdf.text.DocumentException;
 import com.itextpdf.text.pdf.PdfWriter;
-import lombok.AllArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -29,11 +29,16 @@ import static zw.co.innbucks.web.banking.util.FileUtils.getFile;
 
 @Slf4j
 @Service
-@AllArgsConstructor
 public class FileExportServiceImpl implements FileExportService {
 
 	final CacheService       cacheService;
 	final TransactionService transactionService;
+
+	public FileExportServiceImpl(CacheService cacheService, @Lazy TransactionService transactionService) {
+
+		this.cacheService = cacheService;
+		this.transactionService = transactionService;
+	}
 
 	@Override
 	public ByteArrayInputStream generateAccountStatement(String accountId, String reference, ReportType reportType) {

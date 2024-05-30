@@ -76,7 +76,7 @@ public class SecurityServiceImp implements SecurityService {
 		messageBuilder.append(String.format("%s%s%s %n%n", appBaseUrl, "auth/change-password/",
 				passwordResetToken.getToken()));
 		messageBuilder.append("If this was a mistake, just ignore this email and nothing will happen");
-		notificationService.sendEmail(user.getEmail(), "Password Reset", messageBuilder.toString(), false);
+		notificationService.sendEmail(new String[]{user.getEmail()}, "Password Reset", messageBuilder.toString(), false);
 
 		return response;
 	}
