@@ -5,7 +5,7 @@ import lombok.Data;
 
 @Data
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class CancelRequestDto {
+public class ActionRequestDto {
 
 	private String requestId;
 

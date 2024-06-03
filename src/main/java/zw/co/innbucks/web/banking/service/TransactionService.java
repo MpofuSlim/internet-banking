@@ -15,6 +15,8 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	QueuedActionResponseDto initiate(Transaction transaction);
 
+	QueuedActionResponseDto initiateApproval(String transactionId);
+
 	QueuedActionResponseDto resendToken(ActionTokenRequestDto request);
 
 	AccountDetailsDto getAccountDetails(String accountNumber);

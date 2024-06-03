@@ -3,6 +3,11 @@ spring:
     name: web-banking
   config:
     import: 'optional:configserver:'
+  cloud:
+    config:
+      discovery:
+        enabled: true
+        serviceId: config-server
   datasource:
     username: postgres
     url: jdbc:postgresql://web-console-test.cscl4hlgfk1n.us-east-1.rds.amazonaws.com/web-banking

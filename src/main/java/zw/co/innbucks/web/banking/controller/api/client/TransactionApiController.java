@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
-import zw.co.innbucks.web.banking.domain.dto.CancelRequestDto;
+import zw.co.innbucks.web.banking.domain.dto.ActionRequestDto;
 import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
 import zw.co.innbucks.web.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.web.banking.domain.mapper.TransactionMapper;
@@ -51,6 +51,14 @@ public class TransactionApiController {
 
 	}
 
+	@PostMapping(value = "initiate/approval")
+	ResponseEntity<QueuedActionResponseDto> initiateTransactionApproval(@RequestBody @Valid ActionRequestDto request) {
+
+		var response = transactionService.initiateApproval(request.getRequestId());
+		return ResponseEntity.ok(response);
+
+	}
+
 	@PostMapping(value = "approve")
 	ResponseEntity<TransactionDto> approveTransaction(@RequestBody @Valid ActionApprovalRequest request) {
 
@@ -59,7 +67,7 @@ public class TransactionApiController {
 	}
 
 	@PostMapping(value = "cancel")
-	ResponseEntity<TransactionDto> cancelTransaction(@RequestBody @Valid CancelRequestDto request) {
+	ResponseEntity<TransactionDto> cancelTransaction(@RequestBody @Valid ActionRequestDto request) {
 
 		var response = transactionService.cancelTransaction(request.getRequestId());
 		return ResponseEntity.ok(transactionMapper.mapFromDomain(response));

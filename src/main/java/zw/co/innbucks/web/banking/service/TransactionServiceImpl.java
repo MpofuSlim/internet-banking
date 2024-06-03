@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.dto.BalanceDto;
 import zw.co.innbucks.core.dto.TransactionDto;
@@ -40,6 +41,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
+import static zw.co.innbucks.web.banking.domain.enums.SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION;
 import static zw.co.innbucks.web.banking.util.ServiceUtils.getTranEmailNotification;
 
 @Slf4j
@@ -59,7 +61,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	public QueuedActionResponseDto initiate(Transaction transaction) {
 
 		validateTransaction(transaction);
-		transaction = post(transaction);
+
+		if (!StringUtils.hasText(transaction.getId())) {
+			transaction = post(transaction);
+		} else {
+			var tranOptional = get(transaction.getId());
+
+			if (tranOptional.isEmpty()) {
+				return QueuedActionResponseDto.builder()
+						.responseCode("06")
+						.responseCode("Failed to locate linked transaction")
+						.build();
+			} else {
+				transaction = tranOptional.get();
+			}
+		}
 
 		var queuedAction = QueuedAction.builder()
 				.action(Action.TRANSACTION)
@@ -83,6 +99,46 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		put(transaction);
 
 		return actionResponse;
+	}
+
+	@SneakyThrows
+	@Override
+	public QueuedActionResponseDto initiateApproval(String transactionId) {
+
+		var tranOptional = get(transactionId);
+
+		if (tranOptional.isEmpty()) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked transaction")
+					.build();
+		}
+
+		var transaction = tranOptional.get();
+
+		//validate tran status
+		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()
+				&& TranStatus.PARTIALLY_APPROVED != transaction.getStatus()) {
+			throw new ValidationException("The transaction is no longer eligible for approval");
+		}
+
+		//validate user permission
+		if (!WebUtil.hasPermission(String.valueOf(ROLE_CLIENT_APPROVE_TRANSACTION))) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("03")
+					.responseCode("User unauthorized for requested action")
+					.build();
+		}
+
+		var queuedAction = QueuedAction.builder()
+				.action(Action.TRANSACTION)
+				.status(ActionStatus.PENDING)
+				.resourceId(transaction.getId())
+				.clientId(WebUtil.getParticipantId())
+				.createdBy(WebUtil.getUserId())
+				.build();
+
+		return authorizationService.initiateAction(queuedAction);
 	}
 
 	@Override
@@ -141,7 +197,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var transaction = transactionOptional.get();
 
 		//check if status is valid to be canceled
-		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()) {
+		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()
+				&& TranStatus.PARTIALLY_APPROVED != transaction.getStatus()) {
 			throw new ValidationException("The transaction is no longer eligible for cancellation");
 		}
 
