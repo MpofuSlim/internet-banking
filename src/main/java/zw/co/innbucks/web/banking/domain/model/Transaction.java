@@ -32,7 +32,7 @@ import java.time.LocalDateTime;
 				@Index(name = "transaction_extended_type_index", columnList = "extendedType"),
 				@Index(name = "transaction_deleted_index", columnList = "deleted"),
 				@Index(name = "transaction_created_index", columnList = "created"),
-				@Index(name = "transaction_destination_account_index", columnList = "destinationAccount"),
+				@Index(name = "transaction_beneficiary_account_index", columnList = "beneficiaryAccount"),
 				@Index(name = "transaction_source_account_index", columnList = "sourceAccount")
 		})
 @Where(clause = "deleted is null")

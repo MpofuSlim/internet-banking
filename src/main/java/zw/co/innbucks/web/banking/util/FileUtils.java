@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Objects;
 
 import static zw.co.innbucks.web.banking.util.WebUtil.formatAmount;
+import static zw.co.innbucks.web.banking.util.WebUtil.getCurrentUser;
 
 @Slf4j
 public class FileUtils {
@@ -120,7 +121,8 @@ public class FileUtils {
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(new Phrase(String.format(":%s", transaction.getInitiatedBy()), NORMAL_TEXT));
+		paragraph.add(new Phrase(String.format(":%s",
+				Objects.requireNonNull(getCurrentUser()).getParticipantName()), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(Chunk.NEWLINE);
 
@@ -167,6 +169,14 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 
 		paragraph.add(new Phrase("Beneficiary Details", NORMAL_BOLD_TEXT));
+
+		if (StringUtils.hasText(transaction.getBeneficiaryName())){
+			paragraph.add(Chunk.NEWLINE);
+			paragraph.add(new Phrase("Beneficiary Name", NORMAL_TEXT));
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryName()), NORMAL_TEXT));
+		}
+
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(new Phrase("Beneficiary Account", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);

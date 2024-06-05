@@ -305,14 +305,20 @@
                 </div>
 
                 <!-- Body -->
-                <div class="modal-body">
-                    <div class="text-center mb-1">
-                        <h3 class="mb-1">Payment Confirmation</h3>
-                        <span class="d-block" th:text="'Reference #' + ${transaction.upstreamReference}">POP
+                <div class="modal-body pt-1">
+                    <div class="row mb-2 text-center">
+                        <div class="col-md-6">
+                            <img class="zi-2" src="/svg/logos/logo.png" alt="InnBucks Logo" style="width: 12rem;">
+                        </div>
+                        <div class="col-md-6">
+                            <div class="text-center mb-1 pt-2">
+                                <h3 class="mb-1">Payment Confirmation</h3>
+                                <span class="d-block" th:text="'Reference #' + ${transaction.upstreamReference}">POP
                             #1234567</span>
+                            </div>
+                        </div>
                     </div>
-
-                    <div class="row mb-3 text-center">
+                    <div class="row mb-2 text-center">
                         <div class="col-md-4 mb-3 mb-md-0">
                             <small class="text-cap text-secondary mb-0">Tran Type:</small>
                             <span class="text-dark"
