@@ -1,4 +1,4 @@
-let tranAuthorizationModal, verificationCodeSpan;
+let tranAuthorizationModal, verificationCodeSpan, approveTranForm;
 let authSpinnerText, actionIdHiddenInput, tokenReferenceHiddenInput;
 let twoStepCodeInput1, twoStepCodeInput2, twoStepCodeInput3, twoStepCodeInput4, twoStepCodeInput5, twoStepCodeInput6;
 
@@ -9,6 +9,7 @@ const setup = {
         actionIdHiddenInput = $('#actionIdHiddenInput');
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
         authSpinnerText = $('#authSpinnerText');
+        approveTranForm = $('#approveTranForm');
         twoStepCodeInput1 = $('#twoStepCodeInput1');
         twoStepCodeInput2 = $('#twoStepCodeInput2');
         twoStepCodeInput3 = $('#twoStepCodeInput3');
@@ -30,13 +31,21 @@ const setup = {
             events.downloadTranConfirmation();
         });
 
-        $(document).on('click', '.authorizeTranBtn', function () {
+        $(document).on('click', '.initiateAuthorizationTranBtn', function () {
             events.initiateTransaction();
             tranAuthorizationModal.modal('show');
         });
     },
+    onFormSubmit: () => {
+        approveTranForm.submit(function (e) {
+                e.preventDefault();
+                events.saveMerchant();
+            }
+        );
+    },
     modalEvents: () => {
         tranAuthorizationModal.on('hidden.bs.modal', function (e) {
+            toggleProperty('authorizeTranBtn', 'disabled', 'disabled', true);
             toggleElementVisibility('authProcessingDisplayDiv', true);
             toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
             toggleElementVisibility('authSpinnerDiv', true);
@@ -44,6 +53,14 @@ const setup = {
             manageElementClass(authSpinnerText, 'text-danger');
             authSpinnerText.text("Processing...");
         })
+    },
+    initializeUtils: () => {
+        HSBsValidation.init('.js-validate', {
+            onSubmit: data => {
+            }
+        });
+
+        HSCore.components.HSMask.init('.js-input-mask');
     }
 }
 
@@ -104,6 +121,7 @@ const events = {
                         tokenReferenceHiddenInput.val(response.reference);
                         toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
                         toggleElementVisibility('authProcessingDisplayDiv');
+                        toggleProperty('authorizeTranBtn', 'disabled');
                         twoStepCodeInput1.focus();
                     } else {
                         toggleElementVisibility('authSpinnerDiv');
@@ -135,6 +153,7 @@ const helper = {
 $(document).ready(function () {
     setup.bindUI();
     setup.modalEvents();
-    setup.initializeStickyBlock();
     setup.onClickEvents();
+    setup.initializeUtils();
+    setup.initializeStickyBlock();
 });

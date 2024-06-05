@@ -238,8 +238,9 @@
                                     <div class="row gx-3">
                                         <div class="col-sm mb-2 mb-sm-0">
                                             <div class="d-grid">
-                                                <button class="btn btn-soft-success authorizeTranBtn" type="button"
-                                                        id="authorizeTranBtn">
+                                                <button class="btn btn-soft-success initiateAuthorizationTranBtn"
+                                                        type="button"
+                                                        id="initiateAuthorizationTranBtn">
                                                     <i class="bi-check2-circle"></i> Approve
                                                 </button>
                                             </div>
@@ -407,154 +408,159 @@
          aria-hidden="true">
         <div class="modal-dialog" role="document">
             <div class="modal-content">
-                <div class="modal-header">
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body text-center">
-                    <div class="mb-4">
-                        <img class="avatar avatar-xxl avatar-4x3"
-                             src="/svg/illustrations/oc-unlock.svg"
-                             alt="Image Description"
-                             data-hs-theme-appearance="default">
-                        <img class="avatar avatar-xxl avatar-4x3"
-                             src="/svg/illustrations-light/oc-unlock.svg"
-                             alt="Image Description" data-hs-theme-appearance="dark">
+                <form id="approveTranForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
-                    <div class="mb-5">
-                        <h3 class="display-5">2-Step Transaction Verification</h3>
-                        <div id="authProcessingDisplayDiv">
-                            <div id="authSpinnerDiv" class="d-flex justify-content-center">
-                                <div class="spinner-border text-primary" role="status"
-                                     style="width: 3rem; height: 3rem;">
-                                    <span class="visually-hidden">Loading...</span>
-                                </div>
-                            </div>
-                            <h3 id="authSpinnerText" class="mt-2 text-primary">
-                                Processing...
-                            </h3>
+                    <div class="modal-body text-center">
+                        <div class="mb-4">
+                            <img class="avatar avatar-xxl avatar-4x3"
+                                 src="/svg/illustrations/oc-unlock.svg"
+                                 alt="Image Description"
+                                 data-hs-theme-appearance="default">
+                            <img class="avatar avatar-xxl avatar-4x3"
+                                 src="/svg/illustrations-light/oc-unlock.svg"
+                                 alt="Image Description" data-hs-theme-appearance="dark">
                         </div>
-                        <div id="authReferenceDisplayDiv" class="d-none">
-                            <p class="mb-0">We sent a verification code to your email with reference
-                                <span class="h4" id="verificationCodeSpan"></span>
-                            </p>
-                            <p>Enter the code from the email below</p>
-                        </div>
-                    </div>
-                    <div id="authInputDisplayDiv" class="d-none">
-                        <div class="row gx-2 gx-sm-3">
-                            <div class="col">
-                                <!-- Form -->
-                                <div class="mb-4">
-                                    <input type="text"
-                                           class="form-control form-control-single-number js-input-mask"
-                                           name="code1" id="twoStepCodeInput1" required
-                                           placeholder="" aria-label="" maxlength="1"
-                                           data-hs-mask-options='{"mask": "0"}'
-                                           autocomplete="off" autocapitalize="off"
-                                           spellcheck="false" autofocus>
-                                </div>
-                                <!-- End Form -->
-                            </div>
-
-                            <div class="col">
-                                <!-- Form -->
-                                <div class="mb-4">
-                                    <input type="text"
-                                           class="form-control form-control-single-number js-input-mask"
-                                           name="code2" id="twoStepCodeInput2" required
-                                           placeholder="" aria-label="" maxlength="1"
-                                           data-hs-mask-options='{"mask": "0"}'
-                                           autocomplete="off" autocapitalize="off"
-                                           spellcheck="false">
-                                </div>
-                                <!-- End Form -->
-                            </div>
-
-                            <div class="col">
-                                <!-- Form -->
-                                <div class="mb-4">
-                                    <input type="text"
-                                           class="form-control form-control-single-number js-input-mask"
-                                           name="code3" id="twoStepCodeInput3" required
-                                           placeholder="" aria-label="" maxlength="1"
-                                           data-hs-mask-options='{"mask": "0"}'
-                                           autocomplete="off" autocapitalize="off"
-                                           spellcheck="false">
-                                </div>
-                                <!-- End Form -->
-                            </div>
-
-                            <div class="col">
-                                <!-- Form -->
-                                <div class="mb-4">
-                                    <input type="text"
-                                           class="form-control form-control-single-number js-input-mask"
-                                           name="code4" id="twoStepCodeInput4" required
-                                           placeholder="" aria-label="" maxlength="1"
-                                           data-hs-mask-options='{"mask": "0"}'
-                                           autocomplete="off" autocapitalize="off"
-                                           spellcheck="false">
-                                </div>
-                                <!-- End Form -->
-                            </div>
-
-                            <div class="col">
-                                <!-- Form -->
-                                <div class="mb-4">
-                                    <input type="text"
-                                           class="form-control form-control-single-number js-input-mask"
-                                           name="code5" id="twoStepCodeInput5" required
-                                           placeholder="" aria-label="" maxlength="1"
-                                           data-hs-mask-options='{"mask": "0"}'
-                                           autocomplete="off" autocapitalize="off"
-                                           spellcheck="false">
-                                </div>
-                                <!-- End Form -->
-                            </div>
-
-                            <div class="col">
-                                <!-- Form -->
-                                <div class="mb-4">
-                                    <input type="text"
-                                           class="form-control form-control-single-number js-input-mask"
-                                           name="code6" id="twoStepCodeInput6" required
-                                           placeholder="" aria-label="" maxlength="1"
-                                           data-hs-mask-options='{"mask": "0"}'
-                                           autocomplete="off" autocapitalize="off"
-                                           spellcheck="false">
-                                </div>
-                                <!-- End Form -->
-                            </div>
-                        </div>
-                        <div class="text-center">
-                            <h5>Haven't received it?</h5>
-                            <div class="row gx-3">
-                                <div class="col-sm mb-2 mb-sm-0">
-                                    <div class="d-grid">
-                                        <button type="button"
-                                                class="btn btn-sm btn-ghost-primary resentTokenBtn">
-                                            Resend a new code
-                                        </button>
+                        <div class="mb-5">
+                            <h3 class="display-5">2-Step Transaction Authorization</h3>
+                            <div id="authProcessingDisplayDiv">
+                                <div id="authSpinnerDiv" class="d-flex justify-content-center">
+                                    <div class="spinner-border text-primary" role="status"
+                                         style="width: 3rem; height: 3rem;">
+                                        <span class="visually-hidden">Loading...</span>
                                     </div>
                                 </div>
-                                <div class="col-sm">
-                                    <div class="d-grid">
-                                        <button type="button"
-                                                class="btn btn-sm btn-ghost-primary alternativeTokenChannelBtn">
-                                            Receive the code another way
-                                        </button>
+                                <h3 id="authSpinnerText" class="mt-2 text-primary">
+                                    Processing...
+                                </h3>
+                            </div>
+                            <div id="authReferenceDisplayDiv" class="d-none">
+                                <p class="mb-0">We sent a verification code to your email with reference
+                                    <span class="h4" id="verificationCodeSpan"></span>
+                                </p>
+                                <p>Enter the code from the email below</p>
+                            </div>
+                        </div>
+                        <div id="authInputDisplayDiv" class="d-none">
+                            <div class="row gx-2 gx-sm-3">
+                                <div class="col">
+                                    <!-- Form -->
+                                    <div class="mb-4">
+                                        <input type="text"
+                                               class="form-control form-control-single-number js-input-mask"
+                                               name="code1" id="twoStepCodeInput1" required
+                                               placeholder="" aria-label="" maxlength="1"
+                                               data-hs-mask-options='{"mask": "0"}'
+                                               autocomplete="off" autocapitalize="off"
+                                               spellcheck="false" autofocus>
+                                    </div>
+                                    <!-- End Form -->
+                                </div>
+
+                                <div class="col">
+                                    <!-- Form -->
+                                    <div class="mb-4">
+                                        <input type="text"
+                                               class="form-control form-control-single-number js-input-mask"
+                                               name="code2" id="twoStepCodeInput2" required
+                                               placeholder="" aria-label="" maxlength="1"
+                                               data-hs-mask-options='{"mask": "0"}'
+                                               autocomplete="off" autocapitalize="off"
+                                               spellcheck="false">
+                                    </div>
+                                    <!-- End Form -->
+                                </div>
+
+                                <div class="col">
+                                    <!-- Form -->
+                                    <div class="mb-4">
+                                        <input type="text"
+                                               class="form-control form-control-single-number js-input-mask"
+                                               name="code3" id="twoStepCodeInput3" required
+                                               placeholder="" aria-label="" maxlength="1"
+                                               data-hs-mask-options='{"mask": "0"}'
+                                               autocomplete="off" autocapitalize="off"
+                                               spellcheck="false">
+                                    </div>
+                                    <!-- End Form -->
+                                </div>
+
+                                <div class="col">
+                                    <!-- Form -->
+                                    <div class="mb-4">
+                                        <input type="text"
+                                               class="form-control form-control-single-number js-input-mask"
+                                               name="code4" id="twoStepCodeInput4" required
+                                               placeholder="" aria-label="" maxlength="1"
+                                               data-hs-mask-options='{"mask": "0"}'
+                                               autocomplete="off" autocapitalize="off"
+                                               spellcheck="false">
+                                    </div>
+                                    <!-- End Form -->
+                                </div>
+
+                                <div class="col">
+                                    <!-- Form -->
+                                    <div class="mb-4">
+                                        <input type="text"
+                                               class="form-control form-control-single-number js-input-mask"
+                                               name="code5" id="twoStepCodeInput5" required
+                                               placeholder="" aria-label="" maxlength="1"
+                                               data-hs-mask-options='{"mask": "0"}'
+                                               autocomplete="off" autocapitalize="off"
+                                               spellcheck="false">
+                                    </div>
+                                    <!-- End Form -->
+                                </div>
+
+                                <div class="col">
+                                    <!-- Form -->
+                                    <div class="mb-4">
+                                        <input type="text"
+                                               class="form-control form-control-single-number js-input-mask"
+                                               name="code6" id="twoStepCodeInput6" required
+                                               placeholder="" aria-label="" maxlength="1"
+                                               data-hs-mask-options='{"mask": "0"}'
+                                               autocomplete="off" autocapitalize="off"
+                                               spellcheck="false">
+                                    </div>
+                                    <!-- End Form -->
+                                </div>
+                            </div>
+                            <div class="text-center">
+                                <h5>Haven't received it?</h5>
+                                <div class="row gx-3">
+                                    <div class="col-sm mb-2 mb-sm-0">
+                                        <div class="d-grid">
+                                            <button type="button"
+                                                    class="btn btn-sm btn-ghost-primary resentTokenBtn">
+                                                Resend a new code
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="col-sm">
+                                        <div class="d-grid">
+                                            <button type="button"
+                                                    class="btn btn-sm btn-ghost-primary alternativeTokenChannelBtn">
+                                                Receive the code another way
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
+                        <input type="hidden" id="actionIdHiddenInput">
+                        <input type="hidden" id="tokenReferenceHiddenInput">
                     </div>
-                    <input type="hidden" id="actionIdHiddenInput">
-                    <input type="hidden" id="tokenReferenceHiddenInput">
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-white" data-bs-dismiss="modal">Close</button>
-                    <button type="button" class="btn btn-primary">Understood</button>
-                </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">Cancel</button>
+                        <button id="authorizeTranBtn" type="submit" class="btn btn-primary authorizeTranBtn"
+                                disabled>
+                            <i class="bi-cursor-fill me-1"></i>Submit Transaction
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     </div>
@@ -568,6 +574,7 @@
         /*]]>*/
     </script>
 
+    <script src="/vendor/imask/dist/imask.min.js"></script>
     <script src="/vendor/hs-sticky-block/dist/hs-sticky-block.min.js"></script>
     <script src="/js/controllers/utils/helper.js"></script>
     <script src="/js/controllers/client/transaction-details.js"></script>
