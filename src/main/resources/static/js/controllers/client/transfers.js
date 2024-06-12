@@ -86,10 +86,6 @@ const setup = {
             events.resendAuthToken();
         });
 
-        $(document).on('click', '.resentTokenBtn', function () {
-            events.resendAuthToken();
-        });
-
         $(document).on('click', '.transferCancelBtn', function () {
             events.cancelTransaction();
         });
