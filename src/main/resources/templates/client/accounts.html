@@ -69,8 +69,8 @@
                                                 </div>
                                                 <!-- End Col -->
                                                 <div class="col-sm-5 mx-auto">
-                                                    <div class="d-flex gap-6">
-                                                        <div>
+                                                    <div class="d-flex">
+                                                        <div class="mx-auto">
                                                             <span class="card-subtitle">Ledger Balance</span>
                                                             <div class="d-flex justify-content-center d-none"
                                                                  th:id="${account.id} + '-ledger-balance-spinner'">
@@ -85,7 +85,7 @@
                                                                 - - -
                                                             </h6>
                                                         </div>
-                                                        <div>
+                                                        <div class="mx-auto">
                                                             <span class="card-subtitle">Available Balance</span>
                                                             <div class="d-flex justify-content-center d-none"
                                                                  th:id="${account.id} + '-available-balance-spinner'">
@@ -103,7 +103,7 @@
                                                     </div>
                                                 </div>
                                                 <div class="col-sm-auto">
-                                                    <div class="d-flex gap-3">
+                                                    <div class="d-flex gap-1">
                                                         <button class="btn btn-soft-primary btn-sm refresh-balance"
                                                                 th:id="${account.id} + '-refresh-balance'">
                                                             <i class="bi-bootstrap-reboot me-1"></i> Refresh
