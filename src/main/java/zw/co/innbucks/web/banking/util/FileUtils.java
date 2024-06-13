@@ -267,11 +267,8 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(Chunk.NEWLINE);
 
-		paragraph.add(new Phrase("InnBucks MicroBank assumes no responsibility for the accuracy of the information " +
-				"provided in this notification, and we disclaim all liability arising from its transmission and use," +
-				" as well as any claims, losses, damages, or expenses, whether direct, indirect, or consequential, " +
-				"resulting from the transmission of this notification. Payments may take up to three business " +
-				"days to complete. Kindly verify the availability of funds by checking your account.", NORMAL_TEXT));
+		paragraph.add(new Phrase("Payments may take up to three business days to complete. Kindly verify the " +
+				"availability of funds by checking your account.", NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(Chunk.NEWLINE);
 
