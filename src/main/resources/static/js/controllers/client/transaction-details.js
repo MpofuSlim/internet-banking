@@ -333,12 +333,11 @@ const events = {
                 },
                 error: function (response) {
                     helper.resetAuthInputTextBox();
-                    authSpinnerText.text(response.responseText);
-                    manageElementClass(authSpinnerText, 'text-primary');
-                    manageElementClass(authSpinnerText, 'text-danger', true);
-                    toggleElementVisibility('authSpinnerDiv');
+                    authInputText.text(response.responseText);
+                    manageElementClass(authInputText, 'text-danger', true);
                     toggleProperty('authorizeTranBtn', 'disabled');
-                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                    toggleElementVisibility('authProcessingDisplayDiv',);
+                    toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
                 }
             });
         }
@@ -367,7 +366,8 @@ const helper = {
     },
     resetAuthInputHelperText: () => {
         authInputText.text("");
-        toggleElementVisibility('authInputTextDiv');
+        authSpinnerText.text("");
+        toggleElementsVisibility(['authInputTextDiv', 'authSpinnerText']);
     },
     resetAuthInputTextBox: () => {
         $('.code-input').val('');

@@ -1,9 +1,9 @@
 let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput, viewTransactionBtn;
-let tranConfirmationSwitch, transferFinishBtn, destinationBankInput, beneficiaryNameInput, destinationBranchInput;
+let tranConfirmationSwitch, destinationBankInput, beneficiaryNameInput, destinationBranchInput;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
 let destinationBankSpan, destinationBranchSpan, beneficiarySpan;
 let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput, beneficiaryNameHiddenInput;
-let twoStepCodeInput1, twoStepCodeInput2, twoStepCodeInput3, twoStepCodeInput4, twoStepCodeInput5, twoStepCodeInput6;
+let twoStepCodeInput1, authCodeInput;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
 
 const setup = {
@@ -17,7 +17,6 @@ const setup = {
         tranAmountInput = $('#tranAmount');
         tranNarrationInput = $('#tranNarration');
         tranConfirmationSwitch = $('#tranConfirmationSwitch');
-        transferFinishBtn = $('#transferFinishBtn');
         viewTransactionBtn = $('#viewTransactionBtn');
         sourceAccountSpan = $('#sourceAccountSpan');
         destinationAccountSpan = $('#destinationAccountSpan');
@@ -33,11 +32,7 @@ const setup = {
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
         beneficiaryNameHiddenInput = $('#beneficiaryNameHiddenInput');
         twoStepCodeInput1 = $('#twoStepCodeInput1');
-        twoStepCodeInput2 = $('#twoStepCodeInput2');
-        twoStepCodeInput3 = $('#twoStepCodeInput3');
-        twoStepCodeInput4 = $('#twoStepCodeInput4');
-        twoStepCodeInput5 = $('#twoStepCodeInput5');
-        twoStepCodeInput6 = $('#twoStepCodeInput6');
+        authCodeInput = $('#authCodeInput');
         authSpinnerText = $('#authSpinnerText');
         tranResponseMessageHeader = $('#tranResponseMessageHeader');
         tranReferenceHeader = $('#tranReferenceHeader');
@@ -66,10 +61,9 @@ const setup = {
             },
             onPrevStep: function () {
                 tranConfirmationSwitch.prop('checked', false);
-                toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+                toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter']);
                 toggleElementVisibility('authProcessingDisplayDiv', true);
                 toggleElementVisibility('tranAlertDiv');
-                toggleProperty('transferFinishBtn', 'disabled', 'disabled', true);
                 toggleElementVisibility('authSpinnerDiv', true);
                 manageElementClass(authSpinnerText, 'text-primary', true);
                 manageElementClass(authSpinnerText, 'text-danger');
@@ -78,18 +72,114 @@ const setup = {
             }
         });
     },
-    initializeInputMask: () => {
-        HSCore.components.HSMask.init('.js-input-mask');
-    },
     onClickEvents: () => {
         $(document).on('click', '.resentTokenBtn', function () {
             events.resendAuthToken();
         });
 
-        $(document).on('click', '.transferCancelBtn', function () {
-            events.cancelTransaction();
+        $(document).on('click', '.tranDeferAuthBtn', function () {
+            window.location.href = `/transactions/${tranIdHiddenInput.val()}`;
         });
-    }
+    },
+    initializeOtp: () => {
+        const inputs = document.querySelectorAll("#otp-input input");
+        for (let i = 0; i < inputs.length; i++) {
+            const input = inputs[i];
+
+            input.addEventListener("input", function () {
+                // handling normal input
+                if (input.value.length === 1 && i + 1 < inputs.length) {
+                    inputs[i + 1].focus();
+                }
+
+                // if a value is pasted, put each character to each of the next input
+                if (input.value.length > 1) {
+                    // sanitise input
+                    if (isNaN(input.value)) {
+                        input.value = "";
+                        updateInput();
+                        return;
+                    }
+
+                    // split characters to array
+                    const chars = input.value.split('');
+
+                    for (let pos = 0; pos < chars.length; pos++) {
+                        // if length exceeded the number of inputs, stop
+                        if (pos + i >= inputs.length) break;
+
+                        // paste value
+                        let targetInput = inputs[pos + i];
+                        targetInput.value = chars[pos];
+                    }
+
+                    // focus the input next to the last pasted character
+                    let focus_index = Math.min(inputs.length - 1, i + chars.length);
+                    inputs[focus_index].focus();
+                }
+                updateInput();
+            });
+
+            input.addEventListener("keydown", function (e) {
+                // backspace button
+                if (e.keyCode === 8 && input.value === '' && i !== 0) {
+                    // shift next values towards the left
+                    for (let pos = i; pos < inputs.length - 1; pos++) {
+                        inputs[pos].value = inputs[pos + 1].value;
+                    }
+
+                    // clear previous box and focus on it
+                    inputs[i - 1].value = '';
+                    inputs[i - 1].focus();
+                    updateInput();
+                    return;
+                }
+
+                // delete button
+                if (e.keyCode === 46 && i !== inputs.length - 1) {
+                    // shift next values towards the left
+                    for (let pos = i; pos < inputs.length - 1; pos++) {
+                        inputs[pos].value = inputs[pos + 1].value;
+                    }
+
+                    // clear the last box
+                    inputs[inputs.length - 1].value = '';
+                    input.select();
+                    e.preventDefault();
+                    updateInput();
+                    return;
+                }
+
+                // left button
+                if (e.keyCode === 37) {
+                    if (i > 0) {
+                        e.preventDefault();
+                        inputs[i - 1].focus();
+                        inputs[i - 1].select();
+                    }
+                    return;
+                }
+
+                // right button
+                if (e.keyCode === 39) {
+                    if (i + 1 < inputs.length) {
+                        e.preventDefault();
+                        inputs[i + 1].focus();
+                        inputs[i + 1].select();
+                    }
+                }
+            });
+        }
+
+        function updateInput() {
+
+            document.querySelector("input[name=authCodeInput]").value = Array.from(inputs).reduce(
+                function (otp, input) {
+                    otp += (input.value.length) ? input.value : ' ';
+                    return otp;
+                }, "");
+        }
+    },
 }
 
 const events = {
@@ -113,10 +203,8 @@ const events = {
                         tranIdHiddenInput.val(response.resourceId);
                         tokenReferenceHiddenInput.val(response.reference);
                         viewTransactionBtn.attr('href', `/transactions/${response.resourceId}`);
-                        toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                        toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter'], true);
                         toggleElementVisibility('authProcessingDisplayDiv');
-                        toggleProperty('transferFinishBtn', 'disabled');
-                        toggleProperty('transferCancelBtn', 'disabled');
                         twoStepCodeInput1.focus();
                     } else {
                         displayToaster('Request failed', response.responseDescription, 'error');
@@ -213,8 +301,7 @@ const events = {
                 data: JSON.stringify(resendAuthTokenRequest),
                 beforeSend: function (msg) {
                     toggleElementVisibility('authProcessingDisplayDiv', true);
-                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
-                    toggleProperty('transferFinishBtn', 'disabled', 'disabled', true);
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter']);
                 },
                 success: function (response) {
                     if (isSuccessfulResponse(response)) {
@@ -230,34 +317,13 @@ const events = {
                     displayToaster('Request failed', response.responseText, 'error');
                 },
                 complete: function (response) {
-                    toggleProperty('transferFinishBtn', 'disabled');
                     toggleElementVisibility('authProcessingDisplayDiv');
-                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter'], true);
                     twoStepCodeInput1.focus();
                 }
             });
         }
-    },
-    cancelTransaction: () => {
-        let URL = '/api/transaction/cancel';
-        let httpMethod = 'POST';
-        const cancelTranRequest = helper.getTranCancelRequest();
-
-        if (!isNullOrUndefined(cancelTranRequest)) {
-            $.ajax({
-                type: httpMethod,
-                url: URL,
-                contentType: "application/json; charset=utf-8",
-                data: JSON.stringify(cancelTranRequest),
-                success: function () {
-                    window.location.href = `/transactions/${tranIdHiddenInput.val()}`;
-                },
-                error: function (response) {
-                    displayToaster('Request failed', response.responseText, 'error');
-                }
-            });
-        }
-    },
+    }
 }
 
 const helper = {
@@ -331,7 +397,7 @@ const helper = {
         return {
             reference: tokenReferenceHiddenInput.val(),
             actionId: actionIdHiddenInput.val(),
-            token: `${twoStepCodeInput1.val()}${twoStepCodeInput2.val()}${twoStepCodeInput3.val()}${twoStepCodeInput4.val()}${twoStepCodeInput5.val()}${twoStepCodeInput6.val()}`,
+            token: authCodeInput.val(),
             status: 'APPROVED'
         }
     },
@@ -353,16 +419,14 @@ const helper = {
             reference: tokenReferenceHiddenInput.val()
         }
     },
-    getTranCancelRequest: () => {
-        return {
-            requestId: tranIdHiddenInput.val()
-        }
+    resetAuthInputTextBox: () => {
+        $('.code-input').val('');
     }
 }
 
 $(document).ready(function () {
     setup.bindUI();
+    setup.initializeOtp();
     setup.onClickEvents();
     setup.initializeStepForm();
-    setup.initializeInputMask();
 });

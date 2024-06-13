@@ -277,15 +277,15 @@
                                                     </div>
                                                 </div>
                                                 <div id="authInputDisplayDiv" class="d-none">
-                                                    <div class="row gx-2 gx-sm-3">
+                                                    <div class="row gx-2 gx-sm-3" id="otp-input">
                                                         <div class="col">
                                                             <!-- Form -->
                                                             <div class="mb-4">
-                                                                <input type="text"
-                                                                       class="form-control form-control-single-number js-input-mask"
+                                                                <input type="number" step="1" min="0" max="9"
+                                                                       pattern="\d*"
+                                                                       class="form-control code-input form-control-single-number js-input-mask"
                                                                        name="code1" id="twoStepCodeInput1" required
-                                                                       placeholder="" aria-label="" maxlength="1"
-                                                                       data-hs-mask-options='{"mask": "0"}'
+                                                                       placeholder="" aria-label=""
                                                                        autocomplete="off" autocapitalize="off"
                                                                        spellcheck="false" autofocus>
                                                             </div>
@@ -295,11 +295,11 @@
                                                         <div class="col">
                                                             <!-- Form -->
                                                             <div class="mb-4">
-                                                                <input type="text"
-                                                                       class="form-control form-control-single-number js-input-mask"
+                                                                <input type="number" step="1" min="0" max="9"
+                                                                       pattern="\d*"
+                                                                       class="form-control code-input form-control-single-number js-input-mask"
                                                                        name="code2" id="twoStepCodeInput2" required
-                                                                       placeholder="" aria-label="" maxlength="1"
-                                                                       data-hs-mask-options='{"mask": "0"}'
+                                                                       placeholder="" aria-label=""
                                                                        autocomplete="off" autocapitalize="off"
                                                                        spellcheck="false">
                                                             </div>
@@ -309,11 +309,11 @@
                                                         <div class="col">
                                                             <!-- Form -->
                                                             <div class="mb-4">
-                                                                <input type="text"
-                                                                       class="form-control form-control-single-number js-input-mask"
+                                                                <input type="number" step="1" min="0" max="9"
+                                                                       pattern="\d*"
+                                                                       class="form-control code-input form-control-single-number js-input-mask"
                                                                        name="code3" id="twoStepCodeInput3" required
-                                                                       placeholder="" aria-label="" maxlength="1"
-                                                                       data-hs-mask-options='{"mask": "0"}'
+                                                                       placeholder="" aria-label=""
                                                                        autocomplete="off" autocapitalize="off"
                                                                        spellcheck="false">
                                                             </div>
@@ -323,11 +323,11 @@
                                                         <div class="col">
                                                             <!-- Form -->
                                                             <div class="mb-4">
-                                                                <input type="text"
-                                                                       class="form-control form-control-single-number js-input-mask"
+                                                                <input type="number" step="1" min="0" max="9"
+                                                                       pattern="\d*"
+                                                                       class="form-control code-input form-control-single-number js-input-mask"
                                                                        name="code4" id="twoStepCodeInput4" required
-                                                                       placeholder="" aria-label="" maxlength="1"
-                                                                       data-hs-mask-options='{"mask": "0"}'
+                                                                       placeholder="" aria-label=""
                                                                        autocomplete="off" autocapitalize="off"
                                                                        spellcheck="false">
                                                             </div>
@@ -337,11 +337,11 @@
                                                         <div class="col">
                                                             <!-- Form -->
                                                             <div class="mb-4">
-                                                                <input type="text"
-                                                                       class="form-control form-control-single-number js-input-mask"
+                                                                <input type="number" step="1" min="0" max="9"
+                                                                       pattern="\d*"
+                                                                       class="form-control code-input form-control-single-number js-input-mask"
                                                                        name="code5" id="twoStepCodeInput5" required
-                                                                       placeholder="" aria-label="" maxlength="1"
-                                                                       data-hs-mask-options='{"mask": "0"}'
+                                                                       placeholder="" aria-label=""
                                                                        autocomplete="off" autocapitalize="off"
                                                                        spellcheck="false">
                                                             </div>
@@ -351,18 +351,18 @@
                                                         <div class="col">
                                                             <!-- Form -->
                                                             <div class="mb-4">
-                                                                <input type="text"
-                                                                       class="form-control form-control-single-number js-input-mask"
+                                                                <input type="number" step="1" min="0" max="9"
+                                                                       pattern="\d*"
+                                                                       class="form-control code-input form-control-single-number js-input-mask"
                                                                        name="code6" id="twoStepCodeInput6" required
-                                                                       placeholder="" aria-label="" maxlength="1"
-                                                                       data-hs-mask-options='{"mask": "0"}'
+                                                                       placeholder="" aria-label=""
                                                                        autocomplete="off" autocapitalize="off"
                                                                        spellcheck="false">
                                                             </div>
                                                             <!-- End Form -->
                                                         </div>
                                                     </div>
-
+                                                    <input type="hidden" name="authCodeInput" id="authCodeInput">
                                                     <div class="text-center">
                                                         <h5>Haven't received it?</h5>
                                                         <div class="row gx-3">
@@ -384,24 +384,23 @@
                                                             </div>
                                                         </div>
                                                     </div>
+                                                </div>
+                                            </div>
+                                            <!-- End Card -->
+                                        </div>
+
+                                        <!-- Footer -->
+                                        <div class="d-flex align-items-center d-none" id="tranFinishFooter">
+                                            <button type="button" id="tranDeferAuthBtn"
+                                                    class="btn btn-soft-info tranDeferAuthBtn">
+                                                <i class="bi-skip-forward"></i> Authorize Later
+                                            </button>
+                                            <div class="ms-auto">
+                                                <button id="transferFinishBtn" type="button" class="btn btn-primary">
+                                                    <i class="bi-cursor-fill me-1"></i>Submit Transaction
+                                                </button>
                                             </div>
                                         </div>
-                                        <!-- End Card -->
-                                    </div>
-
-                                    <!-- Footer -->
-                                    <div class="d-flex align-items-center">
-                                        <button id="transferCancelBtn" type="button" disabled
-                                                class="btn btn btn-danger transferCancelBtn">
-                                            <i class="bi-x-octagon-fill"></i> Cancel Transaction
-                                        </button>
-                                        <div class="ms-auto">
-                                            <button id="transferFinishBtn" type="button" class="btn btn-primary"
-                                                    disabled>
-                                                <i class="bi-cursor-fill me-1"></i>Submit Transaction
-                                            </button>
-                                        </div>
-                                    </div>
                                         <!-- End Footer -->
                                     </div>
                                 </div>
