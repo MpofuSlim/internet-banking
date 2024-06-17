@@ -66,7 +66,7 @@
         <!-- End Page Header -->
 
         <div class="row justify-content-lg-center">
-            <div class="col-lg-9">
+            <div class="col-lg-10">
                 <div class="row">
                     <div class="col-md-8 mb-3 mb-lg-0">
                         <!-- Card -->
@@ -86,54 +86,46 @@
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Tran Type</span>
                                                     <span th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.getType())}">
-                                                        tran type
                                                     </span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Source Account</span>
-                                                    <span th:text="${transaction.sourceAccount}">source account</span>
+                                                    <span th:text="${transaction.sourceAccount}"></span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
                                                 th:if="${transaction.extendedType.name() eq 'RTGS' or transaction.extendedType.name() eq 'ZIPIT'}">
                                                 <div class="d-flex justify-content-between align-items-center">
-                                                    <span>Destination Bank</span>
-                                                    <span th:text="${transaction.beneficiaryBankName}">
-                                                        destination bank
-                                                    </span>
+                                                    <span>Beneficiary Bank</span>
+                                                    <span th:text="${transaction.beneficiaryBankName}"></span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
                                                 th:if="${transaction.extendedType.name() eq 'RTGS'}">
                                                 <div class="d-flex justify-content-between align-items-center">
-                                                    <span>Destination Branch</span>
-                                                    <span th:text="${transaction.beneficiaryBranch}">
-                                                        destination branch
-                                                    </span>
+                                                    <span>Beneficiary Branch</span>
+                                                    <span th:text="${transaction.beneficiaryBranch}"></span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
-                                                    <span>Destination Account</span>
-                                                    <span th:text="${transaction.beneficiaryAccount}">
-                                                        destination account</span>
+                                                    <span>Beneficiary Account</span>
+                                                    <span th:text="${transaction.beneficiaryAccount}"></span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
                                                 th:if="${transaction.extendedType.name() eq 'RTGS'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Beneficiary Name</span>
-                                                    <span th:text="${transaction.beneficiaryName}">
-                                                        beneficiary name
-                                                    </span>
+                                                    <span th:text="${transaction.beneficiaryName}"></span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Narration</span>
-                                                    <span th:text="${transaction.narration}">narration</span>
+                                                    <span th:text="${transaction.narration}"></span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark">
@@ -141,7 +133,6 @@
                                                     <span>Initiated On</span>
                                                     <span
                                                             th:text="${#temporals.format(transaction.created,'dd MMM yyyy HH:mm')}">
-                                                        processed date
                                                     </span>
                                                 </div>
                                             </li>
@@ -149,9 +140,7 @@
                                                 th:if="${transaction.upstreamReference != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Reference</span>
-                                                    <span th:text="${transaction.upstreamReference}">
-                                                        reference
-                                                    </span>
+                                                    <span th:text="${transaction.upstreamReference}"></span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
@@ -160,7 +149,6 @@
                                                     <span>Processed On</span>
                                                     <span
                                                             th:text="${#temporals.format(transaction.processed,'dd MMM yyyy HH:mm')}">
-                                                        processed date
                                                     </span>
                                                 </div>
                                             </li>
@@ -168,7 +156,6 @@
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Response Description</span>
                                                     <span th:text="${transaction.responseDescription}">
-                                                        responseDescription
                                                     </span>
                                                 </div>
                                             </li>
@@ -179,7 +166,7 @@
                                                         <span th:text="${transaction.currency}">currency</span>
                                                         <span
                                                                 th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
-                                                            amount</span>
+                                                        </span>
                                                     </strong>
                                                 </div>
                                             </li>
@@ -227,7 +214,7 @@
                                 <div id="popDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
                                      th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}">
                                     <a class="btn btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
-                                       data-bs-target="#accountInvoiceReceiptModal">
+                                       data-bs-target="#paymentConfirmationModal">
                                         <i class="bi-receipt-cutoff me-1"></i> Payment Confirmation
                                     </a>
                                 </div>
@@ -278,8 +265,10 @@
         </div>
     </div>
 
-    <!-- Invoice Modal -->
-    <div class="modal fade" data-bs-backdrop="static" id="accountInvoiceReceiptModal" tabindex="-1" role="dialog" aria-hidden="true">
+    <!-- Payment Confirmation Modal -->
+    <div th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}"
+         class="modal fade" data-bs-backdrop="static" id="paymentConfirmationModal" tabindex="-1" role="dialog"
+         aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered" role="document">
             <div class="modal-content">
                 <!-- Header -->
@@ -354,7 +343,7 @@
                         </li>
                         <li class="list-group-item text-dark">
                             <div class="d-flex justify-content-between align-items-center">
-                                <span>Destination account</span>
+                                <span>Beneficiary account</span>
                                 <span th:text="${transaction.beneficiaryAccount}"></span>
                             </div>
                         </li>
@@ -383,18 +372,10 @@
                         </li>
                     </ul>
 
-                    <div class="d-flex justify-content-end gap-6">
+                    <div class="d-flex justify-content-end">
                         <button type="button" class="btn btn-white btn-sm downloadTranConfirmationBtn">
                             <i class="bi-file-earmark-arrow-down-fill me-1"></i>
                             Download PDF
-                        </button>
-                        <button type="button" class="btn btn-white btn-sm sendTranConfirmationBtn">
-                            <i class="bi-cursor-fill me-1"></i>
-                            Send POP
-                        </button>
-                        <button class="btn btn-white btn-sm printTranConfirmationBtn">
-                            <i class="bi-printer-fill me-1"></i>
-                            Print Details
                         </button>
                     </div>
 
@@ -408,7 +389,7 @@
             </div>
         </div>
     </div>
-    <!-- End Invoice Modal -->
+    <!-- End Payment Confirmation Modal -->
 
     <div class="modal fade" data-bs-backdrop="static" id="tranAuthorizationModal" tabindex="-1" role="dialog"
          aria-hidden="true">
@@ -604,8 +585,6 @@
         transactionId = /*[[${transaction.id}]]*/ 'default';
         /*]]>*/
     </script>
-
-    <script src="/vendor/imask/dist/imask.min.js"></script>
     <script src="/vendor/hs-sticky-block/dist/hs-sticky-block.min.js"></script>
     <script src="/js/controllers/utils/helper.js"></script>
     <script src="/js/controllers/client/transaction-details.js"></script>

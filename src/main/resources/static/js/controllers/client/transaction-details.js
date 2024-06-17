@@ -201,8 +201,9 @@ const events = {
                 beforeSend: function (msg) {
                     toggleProperty('cancelTranBtn', 'disabled', true);
                 },
-                success: function (response) {
+                success: function () {
                     displayToaster('Request processed', successNote, 'success');
+                    helper.reloadPage();
                 },
                 error: function (response) {
                     displayToaster('Request failed', response.responseText, 'error');
@@ -327,9 +328,7 @@ const events = {
                         toggleElementVisibility('tranProcessingDisplayDiv');
                     }
 
-                    setTimeout(function () {
-                        location.reload();
-                    }, 4000);
+                    helper.reloadPage();
                 },
                 error: function (response) {
                     helper.resetAuthInputTextBox();
@@ -371,6 +370,11 @@ const helper = {
     },
     resetAuthInputTextBox: () => {
         $('.code-input').val('');
+    },
+    reloadPage: (waitPeriod = 4000) => {
+        setTimeout(function () {
+            location.reload();
+        }, waitPeriod);
     }
 }
 

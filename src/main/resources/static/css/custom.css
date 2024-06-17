@@ -7,3 +7,7 @@
     max-height: 15rem;
     max-width: 30rem;
 }
+
+.tom-select-custom{
+    min-width: 95px;
+}

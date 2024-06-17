@@ -70,9 +70,6 @@ public class FileUtils {
 				WordUtils.capitalizeFully(accountDetails.getFirstName()),
 				WordUtils.capitalizeFully(accountDetails.getLastName())), SMALL_BOLD_TEXT));
 		paragraph.add(Chunk.NEWLINE);
-		paragraph.add(new Phrase(String.format("Mobile Number: %s", accountDetails.getMobileNumber()),
-				SMALL_BOLD_TEXT));
-		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(new Phrase(String.format("Account Number: %s", accountDetails.getAccountNumber()),
 				SMALL_BOLD_TEXT));
 		paragraph.add(Chunk.NEWLINE);

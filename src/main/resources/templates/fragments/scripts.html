@@ -5,86 +5,16 @@
 
 <!-- JS Front -->
 <script src="/js/theme.min.js"></script>
-<script src="/js/hs.theme-appearance-charts.js"></script>
-<script src="/js/hs.tom-select.js"></script>
-<script src="/vendor/hs-toggle-password/dist/js/hs-toggle-password.js"></script>
 
 <!-- JS Plugins Init. -->
-<!-- JS Implementing Plugins -->
 <script src="/vendor/hs-navbar-vertical-aside/dist/hs-navbar-vertical-aside.min.js"></script>
-<script src="/vendor/chart.js/dist/Chart.min.js"></script>
-<script src="/vendor/chartjs-chart-matrix/dist/chartjs-chart-matrix.min.js"></script>
-<script src="/vendor/chartjs-plugin-datalabels/dist/chartjs-plugin-datalabels.min.js"></script>
 <script src="/vendor/daterangepicker/moment.min.js"></script>
-<script src="/vendor/daterangepicker/daterangepicker.js"></script>
-<script src="/vendor/clipboard/dist/clipboard.min.js"></script>
-<script src="/vendor/datatables/media/js/jquery.dataTables.min.js"></script>
-<script src="/vendor/datatables.net.extensions/select/select.min.js"></script>
-<script src="/vendor/datatables.net-buttons/js/dataTables.buttons.min.js"></script>
-<script src="/vendor/datatables.net-buttons/js/buttons.flash.min.js"></script>
-<script src="/vendor/jszip/dist/jszip.min.js"></script>
-<script src="/vendor/pdfmake/build/pdfmake.min.js"></script>
-<script src="/vendor/pdfmake/build/vfs_fonts.js"></script>
-<script src="/vendor/datatables.net-buttons/js/buttons.html5.min.js"></script>
-<script src="/vendor/datatables.net-buttons/js/buttons.print.min.js"></script>
-<script src="/vendor/datatables.net-buttons/js/buttons.colVis.min.js"></script>
-<script src="/vendor/tom-select/dist/js/tom-select.complete.min.js"></script>
 
-<script>
-    $(document).on('ready', function () {
-        // INITIALIZATION OF DATERANGEPICKER
-        // =======================================================
-        $('.js-daterangepicker').daterangepicker();
-
-        $('.js-daterangepicker-times').daterangepicker({
-            timePicker: true,
-            startDate: moment().startOf('hour'),
-            endDate: moment().startOf('hour').add(32, 'hour'),
-            locale: {
-                format: 'M/DD hh:mm A'
-            }
-        });
-
-
-        HSCore.components.HSTomSelect.init('.js-select')
-
-        document.querySelectorAll('.js-datatable-filter').forEach(function (item) {
-            item.addEventListener('change', function(e) {
-                const elVal = e.target.value,
-                    targetColumnIndex = e.target.getAttribute('data-target-column-index'),
-                    targetTable = e.target.getAttribute('data-target-table');
-
-                HSCore.components.HSDatatables.getItem(targetTable).column(targetColumnIndex).search(elVal !== 'null' ? elVal : '').draw()
-            })
-        })
-
-    HSBsValidation.init('.js-validate', {
-    onSubmit: data => {
-        }
-        });
-
-    new HSTogglePassword('.js-toggle-password')
-    });
-</script>
-
-<!-- JS Plugins Init. -->
 <script>
     (function() {
         localStorage.removeItem('hs_theme')
-
         window.onload = function () {
-
-            // INITIALIZATION OF NAVBAR VERTICAL ASIDE
-            // =======================================================
             new HSSideNav('.js-navbar-vertical-aside').init()
-
-            // INITIALIZATION OF BOOTSTRAP DROPDOWN
-            // =======================================================
-            HSBsDropdown.init()
-
-            // INITIALIZATION OF CLIPBOARD
-            // =======================================================
-            HSCore.components.HSClipboard.init('.js-clipboard')
         }
     })()
 </script>

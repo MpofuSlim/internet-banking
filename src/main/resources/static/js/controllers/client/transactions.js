@@ -11,37 +11,9 @@ const events = {
             url: "/api/transaction/all",
             success: function (response) {
                 if (!isNullOrUndefined(response)) {
-                    HSCore.components.HSDatatables.init($('#clientTransactionDataTable'), {
-                        dom: 'Bfrtip',
-                        buttons: [
-                            {
-                                extend: 'copy',
-                                className: 'd-none'
-                            },
-                            {
-                                extend: 'excel',
-                                className: 'd-none'
-                            },
-                            {
-                                extend: 'csv',
-                                className: 'd-none'
-                            },
-                            {
-                                extend: 'pdf',
-                                className: 'd-none'
-                            },
-                            {
-                                extend: 'print',
-                                className: 'd-none'
-                            },
-                        ],
-                        "order": [],
-                        "isResponsive": false,
-                        "isShowPaging": false,
-                        "pageLength": 10,
-                        "search": "#datatableSearch",
-                        "entries": "#datatableEntries",
-                        "pagination": "datatablePagination",
+                    const customOptions = {
+                        data: response,
+                        pagination: "datatablePagination",
                         "columnDefs": [{
                             "targets": [6],
                             "orderable": false
@@ -49,15 +21,6 @@ const events = {
                         "info": {
                             "totalQty": "#datatableWithPaginationInfoTotalQty"
                         },
-                        language: {
-                            zeroRecords: `<div class="text-center p-4">
-              <img class="mb-3" src="/svg/illustrations/oc-error.svg" alt="Image Description" style="width: 10rem;" data-hs-theme-appearance="default">
-              <img class="mb-3" src="/svg/illustrations-light/oc-error.svg" alt="Image Description" style="width: 10rem;" data-hs-theme-appearance="dark">
-            <p class="mb-0">No data to show</p>
-            </div>`
-                        },
-                        destroy: true,
-                        data: response,
                         columns: [
                             {
                                 "data": "created",
@@ -102,36 +65,11 @@ const events = {
                                 }
                             }
                         ]
-                    });
-
-                    const datatable = HSCore.components.HSDatatables.getItem(0)
-
-                    $('#export-copy').click(function () {
-                        datatable.button('.buttons-copy').trigger()
-                    });
-
-                    $('#export-excel').click(function () {
-                        datatable.button('.buttons-excel').trigger()
-                    });
-
-                    $('#export-csv').click(function () {
-                        datatable.button('.buttons-csv').trigger()
-                    });
-
-                    $('#export-print').click(function () {
-                        datatable.button('.buttons-print').trigger()
-                    });
-
-                    $('.js-datatable-filter').on('change', function () {
-                        var $this = $(this),
-                            elVal = $this.val(),
-                            targetColumnIndex = $this.data('target-column-index');
-
-                        if (elVal === 'null') elVal = ''
-
-                        datatable.column(targetColumnIndex).search(elVal).draw();
-                    });
+                    };
+                    const dataTableOptions = $.extend(true, {}, getDefaultDatatableOptions(), customOptions);
+                    HSCore.components.HSDatatables.init($('#clientTransactionDataTable'), dataTableOptions);
                 } else {
+                    HSCore.components.HSDatatables.init($('#clientTransactionDataTable'), {});
                 }
             },
             error: function (response) {

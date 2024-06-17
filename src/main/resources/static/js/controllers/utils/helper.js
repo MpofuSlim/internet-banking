@@ -115,9 +115,6 @@ function getTranDisplayBadge(displayText, state, responseCode) {
         displayText = "TRAN FAILED";
         legendColor = 'bg-danger';
         badgeColor = 'bg-soft-danger text-danger';
-    } else if (state === 'PENDING') {
-        legendColor = 'bg-secondary';
-        badgeColor = 'bg-soft-secondary text-secondary';
     }else if (state === 'INITIATED') {
         displayText = 'PENDING APPROVAL'
         legendColor = 'bg-primary';
@@ -125,12 +122,9 @@ function getTranDisplayBadge(displayText, state, responseCode) {
     } else if (state === 'ERROR' || state === 'FAILED') {
         legendColor = 'bg-danger';
         badgeColor = 'bg-soft-danger text-danger';
-    }else if (state === 'EXPIRED') {
-        legendColor = 'bg-warning';
-        badgeColor = 'badge bg-soft-warning text-dark';
     } else {
-        legendColor = 'bg-primary';
-        badgeColor = 'bg-soft-primary text-primary';
+        legendColor = 'bg-dark';
+        badgeColor = 'bg-soft-primary text-dark';
     }
 
     return `<span class="badge ${badgeColor}">
@@ -399,6 +393,7 @@ function getDefaultDatatableOptions() {
         order: [],
         isResponsive: false,
         isShowPaging: false,
+        pageLength: 10,
         search: "#datatableSearch",
         entries: "#datatableEntries",
         language: {
