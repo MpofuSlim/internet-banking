@@ -21,13 +21,13 @@
   <div class="row mb-4" th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
     <label for="transferDestinationBank"
            class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Destination Bank
+      Beneficiary Bank
     </label>
     <div class="col-sm-6 tom-select-custom">
       <div class="js-form-message">
         <select class="js-select form-select" required id="transferDestinationBank"
-                data-hs-tom-select-options='{"placeholder": "Select destination bank..."}'>
-          <option value="">Select destination bank...</option>
+                data-hs-tom-select-options='{"placeholder": "Select beneficiary bank..."}'>
+          <option value="">Select beneficiary bank...</option>
           <option th:each="bank : ${banks}"
                   th:value="${bank.bin}"
                   th:text="${bank.name}">
@@ -40,31 +40,31 @@
   <div class="row mb-4" th:if="${transferType eq 'RTGS'}">
     <label for="transferDestinationBranch"
            class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Destination Branch
+      Beneficiary Branch
     </label>
     <div class="col-sm-6">
       <div class="js-form-message">
         <input type="text" class="form-control" name="transferDestinationBranch"
                id="transferDestinationBranch" required
-               placeholder="Destination branch name or code"
-               aria-label="Destination branch name or code">
-        <span class="invalid-feedback">Please enter a destination branch or code</span>
+               placeholder="Beneficiary branch name or code"
+               aria-label="Beneficiary branch name or code">
+        <span class="invalid-feedback">Please enter a beneficiary branch or code</span>
       </div>
     </div>
   </div>
   <div class="row mb-4" th:if="${transferType ne 'Own Account'}">
     <label for="tranDestinationAccount"
            class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Destination Account
+      Beneficiary Account
     </label>
     <div class="col-sm-6">
       <div class="js-form-message">
         <input type="text" class="form-control js-input-mask" name="transferDestinationAccount"
-               id="tranDestinationAccount" placeholder="Destination account"
-               required data-msg="Please enter a destination account"
+               id="tranDestinationAccount" placeholder="Beneficiary account"
+               required data-msg="Please enter a beneficiary account"
                data-hs-mask-options='{"mask": "00000000000000000000"}'
-               aria-label="Destination account">
-        <span class="invalid-feedback">Please enter a destination account</span>
+               aria-label="Beneficiary account">
+        <span class="invalid-feedback">Please enter a beneficiary account</span>
       </div>
     </div>
   </div>

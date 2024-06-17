@@ -161,50 +161,48 @@
                                                         <li class="list-group-item text-dark"
                                                             th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
                                                             <div class="d-flex justify-content-between align-items-center">
-                                                                <span>Destination Bank</span>
-                                                                <span id="destinationBankSpan">destination bank</span>
+                                                                <span>Beneficiary Bank</span>
+                                                                <span id="destinationBankSpan"></span>
                                                             </div>
                                                         </li>
                                                         <li class="list-group-item text-dark"
                                                             th:if="${transferType eq 'RTGS'}">
                                                             <div class="d-flex justify-content-between align-items-center">
-                                                                <span>Destination Branch</span>
-                                                                <span id="destinationBranchSpan">destination
-                                                                    branch</span>
+                                                                <span>Beneficiary Branch</span>
+                                                                <span id="destinationBranchSpan"></span>
                                                             </div>
                                                         </li>
                                                         <li class="list-group-item text-dark">
                                                             <div class="d-flex justify-content-between align-items-center">
-                                                                <span>Destination Account</span>
-                                                                <span id="destinationAccountSpan">destination
-                                                                    account</span>
+                                                                <span>Beneficiary Account</span>
+                                                                <span id="destinationAccountSpan"></span>
                                                             </div>
                                                         </li>
                                                         <li class="list-group-item text-dark"
                                                             th:if="${transferType eq 'RTGS'}">
                                                             <div class="d-flex justify-content-between align-items-center">
                                                                 <span>Beneficiary Name</span>
-                                                                <span id="beneficiarySpan">beneficiary
-                                                                    name</span>
+                                                                <span id="beneficiarySpan"></span>
                                                             </div>
                                                         </li>
                                                         <li class="list-group-item text-dark">
                                                             <div class="d-flex justify-content-between align-items-center">
                                                                 <span>Narration</span>
-                                                                <span id="narrationSpan">narration</span>
+                                                                <span id="narrationSpan"></span>
                                                             </div>
                                                         </li>
                                                         <li class="list-group-item list-group-item-light text-dark">
                                                             <div class="d-flex justify-content-between align-items-center">
                                                                 <strong>Amount</strong>
                                                                 <strong>
-                                                                    <span id="currencySpan">currency</span>
-                                                                    <span id="amountSpan">amount</span>
+                                                                    <span id="currencySpan"></span>
+                                                                    <span id="amountSpan"></span>
                                                                 </strong>
                                                             </div>
                                                         </li>
                                                     </ul>
-                                                    <div class="js-form-message form-check form-switch mb-4">
+                                                    <div id="tranConfirmationSwitchDiv"
+                                                         class="js-form-message form-check form-switch mb-4 d-none">
                                                         <label for="tranConfirmationSwitch" class="form-check-valid">
                                                             I have checked and can confirm that the transaction
                                                             details are correct
@@ -230,7 +228,8 @@
                                             <i class="bi-chevron-left"></i> Return to Transfer Details
                                         </button>
                                         <div class="ms-auto">
-                                            <button type="button" class="btn btn-primary"
+                                            <button type="button" id="tranSummaryContinueBtn"
+                                                    class="btn btn-primary d-none"
                                                     data-hs-step-form-next-options='{
                                                       "targetSelector": "#transferAuthorizationStep"}'>
                                                 Continue <i class="bi-chevron-right"></i>

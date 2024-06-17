@@ -61,7 +61,7 @@ const events = {
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     $(nTd).html("<a class='btn btn-white btn-sm'" +
                                         " href='/transactions/" + oData.id + "'><i" +
-                                        " class='bi-eye'></i> View More</a>");
+                                        " class='bi-eye'></i> View</a>");
                                 }
                             }
                         ]
