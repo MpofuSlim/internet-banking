@@ -109,17 +109,16 @@
                                 <div class="col-sm mb-2 mb-sm-0">
                                     <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
                                         <span class="me-2">Showing:</span>
-
                                         <!-- Select -->
                                         <div class="tom-select-custom">
                                             <select id="datatableEntries"
-                                                    class="js-select form-select form-select-borderless"
-                                                    autocomplete="off"
+                                                    class="js-select form-select form-select-borderless" autocomplete="off"
                                                     data-hs-tom-select-options='{
                                             "searchInDropdown": false,
                                             "hideSearch": true
                                           }'>
-                                                <option value="25" selected>25</option>
+                                                <option value="10">10</option>
+                                                <option value="25">25</option>
                                                 <option value="50">50</option>
                                                 <option value="100">100</option>
                                                 <option value="-1">All</option>
@@ -130,7 +129,7 @@
                                         <span class="text-secondary me-2">of</span>
 
                                         <!-- Pagination Quantity -->
-                                        <span id="datatablePaginationTotalQty"></span>
+                                        <span id="datatableWithPaginationInfoTotalQty"></span>
                                     </div>
                                 </div>
                                 <!-- End Col -->
@@ -160,7 +159,10 @@
         accountId = /*[[${account.id}]]*/ 'default';
         /*]]>*/
     </script>
-
+    <script src="/vendor/daterangepicker/moment.min.js"></script>
+    <script src="/vendor/tom-select/dist/js/tom-select.complete.min.js"></script>
+    <script src="/vendor/daterangepicker/daterangepicker.js"></script>
+    <script src="/vendor/datatables/media/js/jquery.dataTables.min.js"></script>
     <script src="/js/controllers/utils/helper.js"></script>
     <script src="/js/controllers/client/account-statement.js"></script>
 </section>

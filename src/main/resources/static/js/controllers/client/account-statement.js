@@ -34,9 +34,9 @@ const setup = {
         $(document).on('click', '.exportPdfStatement', function () {
             events.downloadStatementReport('PDF')
         });
-        $(document).on('click', '.exportCsvStatement', function () {
-            events.downloadStatementReport('CSV')
-        });
+    },
+    initializeUtils: () => {
+        HSCore.components.HSTomSelect.init('.js-select')
     }
 }
 
@@ -58,7 +58,7 @@ const events = {
                         data: response.transactions,
                         pagination: "datatablePagination",
                         "info": {
-                            "totalQty": "#datatablePaginationTotalQty"
+                            "totalQty": "#datatableWithPaginationInfoTotalQty"
                         },
                         columns: [
                             {
@@ -99,21 +99,8 @@ const events = {
                             }
                         ]
                     };
-
                     const dataTableOptions = $.extend(true, {}, getDefaultDatatableOptions(), customOptions);
                     HSCore.components.HSDatatables.init($('#statementDataTable'), dataTableOptions);
-
-                    const datatable = HSCore.components.HSDatatables.getItem(0)
-
-                    $('.js-datatable-filter').on('change', function () {
-                        var $this = $(this),
-                            elVal = $this.val(),
-                            targetColumnIndex = $this.data('target-column-index');
-
-                        if (elVal === 'null') elVal = ''
-
-                        datatable.column(targetColumnIndex).search(elVal).draw();
-                    });
                 } else {
                     HSCore.components.HSDatatables.init($('#statementDataTable'), getDefaultDatatableOptions());
                 }
@@ -149,6 +136,7 @@ const helpers = {
 
 $(document).ready(function () {
     setup.bindUI();
+    setup.initializeUtils();
     setup.dateTimeFilter();
     setup.onClickEvents();
 });
