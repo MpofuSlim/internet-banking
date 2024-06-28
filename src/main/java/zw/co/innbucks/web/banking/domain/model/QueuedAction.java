@@ -44,6 +44,7 @@ public class QueuedAction extends AbstractEntity {
 	private String                  createdBy;
 	private String                  clientId;
 	private String                  resourceId;
+	private String                  actionInitiatedBy;
 	@Enumerated(EnumType.STRING)
 	private AuthType                authType;
 	@JoinColumn(name = "actionId")

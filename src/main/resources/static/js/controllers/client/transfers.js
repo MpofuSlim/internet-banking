@@ -1,7 +1,7 @@
 let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput, viewTransactionBtn;
 let tranConfirmationSwitch, destinationBankInput, beneficiaryNameInput, destinationBranchInput;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
-let destinationBankSpan, destinationBranchSpan, beneficiarySpan;
+let destinationBankSpan, destinationBranchSpan, beneficiaryNameSpan;
 let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput, beneficiaryNameHiddenInput;
 let twoStepCodeInput1, authCodeInput;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
@@ -25,7 +25,7 @@ const setup = {
         amountSpan = $('#amountSpan');
         destinationBankSpan = $('#destinationBankSpan');
         destinationBranchSpan = $('#destinationBranchSpan');
-        beneficiarySpan = $('#beneficiarySpan');
+        beneficiaryNameSpan = $('#beneficiaryNameSpan');
         verificationCodeSpan = $('#verificationCodeSpan');
         actionIdHiddenInput = $('#actionIdHiddenInput');
         tranIdHiddenInput = $('#tranIdHiddenInput');
@@ -168,17 +168,15 @@ const events = {
                         //validate selected account currency and destination account currency
                         if (selectedAccount.currency === response.currency) {
                             beneficiaryNameHiddenInput.val(response.name);
-                            destinationAccountSpan.text(`${response.name} (${accountNumber})`);
+                            beneficiaryNameSpan.text(response.name);
                             toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
                         } else {
-                            destinationAccountSpan.text(`${accountNumber}`);
                             tranAlertHeader.text("Cross currency not allowed");
                             tranAlertText.html(`Source account currency (${selectedAccount.currency}) differs from
                             beneficiary account currency (${response.currency}).<br>Please verify and try again.`);
                             toggleElementVisibility('tranAlertDiv', true);
                         }
                     } else {
-                        destinationAccountSpan.text(`${accountNumber}`);
                         tranAlertHeader.text("Beneficiary account not found");
                         tranAlertText.text("We could not find the beneficiary account, please verify and try again.");
                         toggleElementVisibility('tranAlertDiv', true);
@@ -247,6 +245,7 @@ const helper = {
         switch (transferType) {
             case 'Internal':
                 events.getAccountDetails(destinationAccountInput.val());
+                destinationAccountSpan.text(destinationAccountInput.val());
                 sourceAccountSpan.text(selectedAccount.mask);
                 narrationSpan.text(tranNarrationInput.val());
                 currencySpan.text(selectedAccount.currency);
@@ -258,7 +257,7 @@ const helper = {
                 destinationBankSpan.text(destinationBankInput.find('option:selected').text());
                 destinationBranchSpan.text(destinationBranchInput.val());
                 destinationAccountSpan.text(destinationAccountInput.val());
-                beneficiarySpan.text(beneficiaryNameInput.val());
+                beneficiaryNameSpan.text(beneficiaryNameInput.val());
                 currencySpan.text(selectedAccount.currency);
                 amountSpan.text(formatAmount(tranAmountInput.val()));
                 toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);

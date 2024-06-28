@@ -179,10 +179,10 @@
                                                             </div>
                                                         </li>
                                                         <li class="list-group-item text-dark"
-                                                            th:if="${transferType eq 'RTGS'}">
+                                                            th:if="${transferType eq 'RTGS' or transferType eq 'Internal'}">
                                                             <div class="d-flex justify-content-between align-items-center">
                                                                 <span>Beneficiary Name</span>
-                                                                <span id="beneficiarySpan"></span>
+                                                                <span id="beneficiaryNameSpan">- - -</span>
                                                             </div>
                                                         </li>
                                                         <li class="list-group-item text-dark">
@@ -253,7 +253,7 @@
                                                          alt="Image Description" data-hs-theme-appearance="dark">
                                                 </div>
                                                 <div class="mb-5">
-                                                    <h1 class="display-5">2-Step Verification</h1>
+                                                    <h1 class="display-5">2-Step Transaction Authorization</h1>
 
                                                     <div id="authProcessingDisplayDiv">
                                                         <div id="authSpinnerDiv" class="d-flex justify-content-center">
@@ -396,7 +396,7 @@
                                             </button>
                                             <div class="ms-auto">
                                                 <button id="transferFinishBtn" type="button" class="btn btn-primary">
-                                                    <i class="bi-cursor-fill me-1"></i>Submit Transaction
+                                                    <i class="bi-cursor-fill me-1"></i> Authorize
                                                 </button>
                                             </div>
                                         </div>

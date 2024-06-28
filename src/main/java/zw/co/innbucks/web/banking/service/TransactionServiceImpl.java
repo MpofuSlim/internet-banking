@@ -80,9 +80,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var queuedAction = QueuedAction.builder()
 				.action(Action.TRANSACTION)
 				.status(ActionStatus.PENDING)
+				.createdBy(WebUtil.getUserId())
 				.resourceId(transaction.getId())
 				.clientId(WebUtil.getParticipantId())
-				.createdBy(WebUtil.getUserId())
+				.actionInitiatedBy(transaction.getInitiatedBy())
 				.build();
 
 		var actionResponse = authorizationService.initiateAction(queuedAction);
@@ -133,6 +134,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var queuedAction = QueuedAction.builder()
 				.action(Action.TRANSACTION)
 				.status(ActionStatus.PENDING)
+				.actionInitiatedBy(transaction.getInitiatedBy())
 				.resourceId(transaction.getId())
 				.clientId(WebUtil.getParticipantId())
 				.createdBy(WebUtil.getUserId())
@@ -150,27 +152,19 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	public Transaction processApproval(ActionApprovalRequest request) {
 
-		//authorize request
-		var authResponse = authorizationService.authorizeAction(request);
-
-		//not approved, send bank the response description
-		if (!authResponse.getResponseCode().equalsIgnoreCase("00")) {
-			return Transaction.builder()
-					.responseCode(authResponse.getResponseCode())
-					.responseDescription(authResponse.getResponseDescription())
-					.build();
-		}
-
-		//proceed with processing request, all approval requested
+		//verify queued action exist
 		var queuedActionOptional = actionService.get(request.getActionId());
+
 		if (queuedActionOptional.isEmpty()) {
 			return Transaction.builder()
-					.responseCode("6")
-					.responseDescription("Something went wrong processing your request")
+					.responseCode("04")
+					.responseCode(String.format("Failed to locate requested action with id: %s",
+							request.getActionId()))
 					.build();
 		}
 
-		var transactionOptional = get(queuedActionOptional.get().getResourceId());
+		var queuedAction = queuedActionOptional.get();
+		var transactionOptional = get(queuedAction.getResourceId());
 
 		if (transactionOptional.isEmpty()) {
 			return Transaction.builder()
@@ -180,6 +174,19 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		var transaction = transactionOptional.get();
+		queuedAction.setActionInitiatedBy(transaction.getInitiatedBy());
+
+		//authorize request
+		var authResponse = authorizationService.authorizeAction(request, queuedAction);
+
+		//not approved, send bank the response description
+		if (!authResponse.getResponseCode().equalsIgnoreCase("00")) {
+			return Transaction.builder()
+					.responseCode(authResponse.getResponseCode())
+					.responseDescription(authResponse.getResponseDescription())
+					.build();
+		}
+
 		return processTransaction(transaction);
 	}
 

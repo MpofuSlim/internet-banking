@@ -9,7 +9,7 @@ public interface AuthorizationService {
 
 	QueuedActionResponseDto initiateAction(QueuedAction actionRequest);
 
-	QueuedActionResponseDto authorizeAction(ActionApprovalRequest request);
+	QueuedActionResponseDto authorizeAction(ActionApprovalRequest request, QueuedAction queuedAction);
 
 	QueuedActionResponseDto resendActionToken(ActionTokenRequestDto request);
 }

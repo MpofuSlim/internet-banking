@@ -13,6 +13,7 @@ import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
 import zw.co.innbucks.web.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.web.banking.domain.enums.ApprovalState;
 import zw.co.innbucks.web.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.web.banking.domain.enums.AuthType;
 import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 import zw.co.innbucks.web.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.web.banking.util.WebUtil;
@@ -30,7 +31,7 @@ import static zw.co.innbucks.web.banking.util.ServiceUtils.validateResendAttempt
 public class AuthorizationServiceImpl implements AuthorizationService {
 
 	public static final String              SAME_INITIATOR_AND_APPROVER_ERROR  = "User unauthorized to initiate and " +
-			"approved / reject same request";
+			"authorize the same request";
 	public static final String              REQUEST_APPROVED_MESSAGE           = "Request approved";
 	public static final String              REQUEST_PARTIALLY_APPROVED_MESSAGE = "Request has been partially approved";
 	public static final String              REQUEST_REJECTED_MESSAGE           = "Request has successfully been " +
@@ -53,6 +54,16 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			return QueuedActionResponseDto.builder()
 					.responseCode("06")
 					.responseCode("Invalid client id provided")
+					.build();
+		}
+
+		var participant = participantOptional.get();
+
+		if (AuthType.SIMPLE != participant.getAuthType() &&
+				actionRequest.getActionInitiatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("03")
+					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
 					.build();
 		}
 
@@ -79,20 +90,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	}
 
 	@Override
-	public QueuedActionResponseDto authorizeAction(ActionApprovalRequest request) {
-
-		//verify queued action exist
-		var queuedActionOptional = actionService.get(request.getActionId());
-
-		if (queuedActionOptional.isEmpty()) {
-			return QueuedActionResponseDto.builder()
-					.responseCode("04")
-					.responseCode(String.format("Failed to locate requested action with id: %s",
-							request.getActionId()))
-					.build();
-		}
-
-		var queuedAction = queuedActionOptional.get();
+	public QueuedActionResponseDto authorizeAction(ActionApprovalRequest request, QueuedAction queuedAction) {
 
 		//validate if queued action is still valid
 		if (queuedAction.getStatus() != ActionStatus.PENDING &&
@@ -241,7 +239,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	                                                     QueuedAction queuedAction,
 	                                                     QueuedActionEvent queuedActionEvent) {
 		//validate if user is not the current user
-		if (queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+		if (queuedAction.getActionInitiatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
 			queuedActionEvent.setState(ApprovalState.FAILED);
 			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
 			actionService.put(queuedAction);
