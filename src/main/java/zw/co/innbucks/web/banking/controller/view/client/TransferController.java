@@ -10,6 +10,7 @@ import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.web.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.web.banking.service.AuthProfileService;
 import zw.co.innbucks.web.banking.service.ClientAccountService;
+import zw.co.innbucks.web.banking.service.ParticipantService;
 import zw.co.innbucks.web.banking.util.WebUtil;
 
 import java.util.Optional;
@@ -22,6 +23,7 @@ public class TransferController {
 
 	protected final ClientAccountMapper  accountMapper;
 	protected final ClientAccountService accountService;
+	protected final ParticipantService   participantService;
 	protected final AuthProfileService   authProfileService;
 
 	@GetMapping(value = "internal")
@@ -61,9 +63,17 @@ public class TransferController {
 
 		var modelView = new ModelAndView("client/transfer");
 		modelView.addObject("transferType", transferType);
-		var accounts = accountService.getClientAccounts(WebUtil.getParticipantId());
+		var participantOptional = participantService.get(WebUtil.getParticipantId());
+
+		if (participantOptional.isEmpty()) {
+			//todo redirect
+		}
+
+		var participant = participantOptional.get();
+		modelView.addObject("clientId", participant.getId());
+		modelView.addObject("authType", participant.getAuthType());
+		var accounts = accountService.getClientAccounts(participant.getId());
 		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
-		modelView.addObject("clientId", WebUtil.getParticipantId());
 		return modelView;
 	}
 }

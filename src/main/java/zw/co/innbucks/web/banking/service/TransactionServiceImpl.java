@@ -26,6 +26,7 @@ import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
 import zw.co.innbucks.web.banking.domain.enums.Action;
 import zw.co.innbucks.web.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.web.banking.domain.enums.AuthType;
 import zw.co.innbucks.web.banking.domain.enums.TranStatus;
 import zw.co.innbucks.web.banking.domain.model.ClientAccount;
 import zw.co.innbucks.web.banking.domain.model.QueuedAction;
@@ -49,18 +50,20 @@ import static zw.co.innbucks.web.banking.util.ServiceUtils.getTranEmailNotificat
 @RequiredArgsConstructor
 public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> implements TransactionService {
 
-	final TransactionRepository repository;
-	final TokenService          tokenService;
-	final ActionService         actionService;
-	final FileExportService     fileExportService;
-	final BankersRealmClient    bankersRealmClient;
-	final NotificationService   notificationService;
-	final AuthorizationService  authorizationService;
+	protected final TransactionRepository repository;
+	protected final TokenService          tokenService;
+	protected final ActionService         actionService;
+	protected final FileExportService     fileExportService;
+	protected final ParticipantService    participantService;
+	protected final BankersRealmClient    bankersRealmClient;
+	protected final NotificationService   notificationService;
+	protected final AuthorizationService  authorizationService;
 
 	@Override
 	public QueuedActionResponseDto initiate(Transaction transaction) {
 
 		validateTransaction(transaction);
+		transaction.setStatus(TranStatus.INITIATED);
 
 		if (!StringUtils.hasText(transaction.getId())) {
 			transaction = post(transaction);
@@ -77,29 +80,49 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			}
 		}
 
-		var queuedAction = QueuedAction.builder()
-				.action(Action.TRANSACTION)
-				.status(ActionStatus.PENDING)
-				.createdBy(WebUtil.getUserId())
-				.resourceId(transaction.getId())
-				.clientId(WebUtil.getParticipantId())
-				.actionInitiatedBy(transaction.getInitiatedBy())
-				.build();
+		var participantOptional = participantService.get(transaction.getClientId());
 
-		var actionResponse = authorizationService.initiateAction(queuedAction);
-
-		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
-			transaction.setStatus(TranStatus.INITIATED);
-		} else {
-			transaction.setStatus(TranStatus.ERROR);
+		if (participantOptional.isEmpty()) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked transaction")
+					.build();
 		}
 
-		transaction.setResponseCode(actionResponse.getResponseCode());
-		transaction.setResponseDescription(actionResponse.getResponseDescription());
+		var participant = participantOptional.get();
 
+		//check if we can proceed with authorization
+		if (AuthType.SIMPLE == participant.getAuthType()) {
+			var queuedAction = QueuedAction.builder()
+					.action(Action.TRANSACTION)
+					.status(ActionStatus.PENDING)
+					.createdBy(WebUtil.getUserId())
+					.resourceId(transaction.getId())
+					.clientId(WebUtil.getParticipantId())
+					.resourceInitiatedBy(transaction.getInitiatedBy())
+					.build();
+
+			var actionResponse = authorizationService.initiateAction(queuedAction);
+
+			if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+				transaction.setStatus(TranStatus.ERROR);
+			}
+
+			put(transaction);
+			return actionResponse;
+
+		}
+
+		transaction.setResponseCode("003");
+		transaction.setResponseDescription("Request initiated and is now pending authorization");
 		put(transaction);
 
-		return actionResponse;
+		return QueuedActionResponseDto.builder()
+				.resourceId(transaction.getId())
+				.responseCode(transaction.getResponseCode())
+				.responseDescription("Your transaction has been successfully initiated and is now pending " +
+						"authorization from another user.")
+				.build();
 	}
 
 	@SneakyThrows
@@ -134,7 +157,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var queuedAction = QueuedAction.builder()
 				.action(Action.TRANSACTION)
 				.status(ActionStatus.PENDING)
-				.actionInitiatedBy(transaction.getInitiatedBy())
+				.resourceInitiatedBy(transaction.getInitiatedBy())
 				.resourceId(transaction.getId())
 				.clientId(WebUtil.getParticipantId())
 				.createdBy(WebUtil.getUserId())
@@ -174,7 +197,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		var transaction = transactionOptional.get();
-		queuedAction.setActionInitiatedBy(transaction.getInitiatedBy());
+		queuedAction.setResourceInitiatedBy(transaction.getInitiatedBy());
 
 		//authorize request
 		var authResponse = authorizationService.authorizeAction(request, queuedAction);

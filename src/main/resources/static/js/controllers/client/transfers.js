@@ -1,10 +1,12 @@
-let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput, viewTransactionBtn;
+let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput, viewTransactionBtn,
+    transferFinishBtn;
 let tranConfirmationSwitch, destinationBankInput, beneficiaryNameInput, destinationBranchInput;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
 let destinationBankSpan, destinationBranchSpan, beneficiaryNameSpan;
 let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput, beneficiaryNameHiddenInput;
 let twoStepCodeInput1, authCodeInput;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
+let authHeader;
 
 const setup = {
     bindUI: () => {
@@ -18,11 +20,13 @@ const setup = {
         tranNarrationInput = $('#tranNarration');
         tranConfirmationSwitch = $('#tranConfirmationSwitch');
         viewTransactionBtn = $('#viewTransactionBtn');
+        transferFinishBtn = $('#transferFinishBtn');
         sourceAccountSpan = $('#sourceAccountSpan');
         destinationAccountSpan = $('#destinationAccountSpan');
         narrationSpan = $('#narrationSpan');
         currencySpan = $('#currencySpan');
         amountSpan = $('#amountSpan');
+        authHeader = $('#authHeader');
         destinationBankSpan = $('#destinationBankSpan');
         destinationBranchSpan = $('#destinationBranchSpan');
         beneficiaryNameSpan = $('#beneficiaryNameSpan');
@@ -63,6 +67,7 @@ const setup = {
             onPrevStep: function () {
                 tranConfirmationSwitch.prop('checked', false);
                 toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter']);
+                toggleElementsVisibility(['transferFinishBtn', 'tranDeferAuthBtn', 'transferAuthorizeBtn', 'transferAuthorizeDiv']);
                 toggleElementVisibility('authProcessingDisplayDiv', true);
                 toggleElementsVisibility(['tranAlertDiv', 'tranSummaryContinueBtn', 'tranConfirmationSwitchDiv']);
                 toggleElementVisibility('authSpinnerDiv', true);
@@ -96,20 +101,24 @@ const events = {
                 url: URL,
                 contentType: "application/json; charset=utf-8",
                 data: JSON.stringify(tranRequest),
-                beforeSend: function (msg) {
-                },
                 success: function (response) {
                     if (isSuccessfulResponse(response)) {
+                        authHeader.text("2-Step Transaction Authorization");
                         verificationCodeSpan.text(response.reference);
                         actionIdHiddenInput.val(response.actionId);
                         tranIdHiddenInput.val(response.resourceId);
                         tokenReferenceHiddenInput.val(response.reference);
                         viewTransactionBtn.attr('href', `/transactions/${response.resourceId}`);
+                        toggleElementsVisibility(['tranDeferAuthBtn', 'transferAuthorizeBtn', 'transferAuthorizeDiv'], true)
                         toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter'], true);
                         toggleElementVisibility('authProcessingDisplayDiv');
                         twoStepCodeInput1.focus();
                     } else {
-                        displayToaster('Request failed', response.responseDescription, 'error');
+                        authHeader.text("Transaction Initiated");
+                        transferFinishBtn.attr('href', `/transactions/${response.resourceId}`);
+                        toggleElementsVisibility(['authSpinnerDiv', 'tranAuthImageDiv']);
+                        toggleElementsVisibility(['transferFinishBtn', 'tranFinishFooter', 'tranInitiatedImageDiv'], true);
+                        authSpinnerText.text(response.responseDescription);
                     }
                 },
                 error: function (response) {

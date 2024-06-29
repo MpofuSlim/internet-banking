@@ -29,7 +29,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	@Override
 	public Participant findByIdAndValidate(String participantId) throws ValidationException {
 
-		var participantOptional = findById(participantId);
+		var participantOptional = get(participantId);
 
 		if (participantOptional.isEmpty()) {
 			throw new ValidationException(String.format("Unknown participant id %s", participantId));
@@ -43,15 +43,6 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		}
 
 		return participant;
-	}
-
-	@Override
-	@Cacheable(value = "participantCache", unless = "#result == null")
-	public Optional<Participant> findById(String participantId) {
-
-		return repository.findById(participantId);
-
-
 	}
 
 	@Override

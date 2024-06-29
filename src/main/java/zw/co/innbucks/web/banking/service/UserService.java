@@ -175,7 +175,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 			throw new UsernameNotFoundException("Invalid user credentials");
 		}
 
-		var participantOptional = participantService.findById(user.getParticipantId());
+		var participantOptional = participantService.get(user.getParticipantId());
 
 		if (participantOptional.isEmpty()) {
 			throw new UsernameNotFoundException("Invalid client");

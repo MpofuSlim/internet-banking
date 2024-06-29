@@ -78,7 +78,7 @@ public class ClientController {
 	@SneakyThrows
 	private void mapClient(String corporateId, ModelAndView modelView) {
 
-		var clientOptional = service.findById(corporateId);
+		var clientOptional = service.get(corporateId);
 
 		if (clientOptional.isEmpty()) {
 			throw new ValidationException(String.format("Unknown corporate id %s", corporateId));

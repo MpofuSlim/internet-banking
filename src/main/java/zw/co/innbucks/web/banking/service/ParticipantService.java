@@ -12,7 +12,6 @@ public interface ParticipantService extends JpaCrudService<Participant> {
 
 	Participant findByIdAndValidate(String participantId) throws ValidationException;
 
-	Optional<Participant> findById(String participantId);
 
 	long countParticipantsByType(ParticipantType participantType);
 

@@ -48,7 +48,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		//validate queued action
 		validateQueuedAction(actionRequest);
 
-		var participantOptional = participantService.findById(actionRequest.getClientId());
+		var participantOptional = participantService.get(actionRequest.getClientId());
 
 		if (participantOptional.isEmpty()) {
 			return QueuedActionResponseDto.builder()
@@ -60,7 +60,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		var participant = participantOptional.get();
 
 		if (AuthType.SIMPLE != participant.getAuthType() &&
-				actionRequest.getActionInitiatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+				actionRequest.getResourceInitiatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
 			return QueuedActionResponseDto.builder()
 					.responseCode("03")
 					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
@@ -154,7 +154,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		queuedAction = actionService.put(queuedAction);
 
 		//based on auth type, work out approval and return approved/partially approved
-		var participantOptional = participantService.findById(queuedAction.getClientId());
+		var participantOptional = participantService.get(queuedAction.getClientId());
 
 		if (participantOptional.isEmpty()) {
 			return QueuedActionResponseDto.builder()
@@ -239,7 +239,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	                                                     QueuedAction queuedAction,
 	                                                     QueuedActionEvent queuedActionEvent) {
 		//validate if user is not the current user
-		if (queuedAction.getActionInitiatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+		if (queuedAction.getResourceInitiatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
 			queuedActionEvent.setState(ApprovalState.FAILED);
 			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
 			actionService.put(queuedAction);

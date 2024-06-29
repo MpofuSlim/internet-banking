@@ -36,7 +36,7 @@
                 <form class="js-step-form js-validate" id="transferForm" data-hs-step-form-options='{
                           "progressSelector": "#transferStepFormProgress",
                           "stepsSelector": "#transferStepFormContent",
-                          "endSelector": "#transferFinishBtn",
+                          "endSelector": "#transferAuthorizeBtn",
                           "isValidate": true
                         }'>
                     <div class="w-md-75 mx-md-auto">
@@ -127,7 +127,7 @@
                                         <!-- Body -->
                                         <div class="card-body">
                                             <div class="row">
-                                                <div class="col-sm-9 offset-sm-1">
+                                                <div class="col-sm-10 offset-sm-1">
                                                     <!-- Alert -->
                                                     <div class="alert alert-soft-warning d-none" role="alert"
                                                          id="tranAlertDiv">
@@ -243,7 +243,7 @@
                                         <!-- Card -->
                                         <div class="card card-lg mb-5">
                                             <div class="card-body text-center">
-                                                <div class="mb-4">
+                                                <div class="mb-4" id="tranAuthImageDiv">
                                                     <img class="avatar avatar-xxl avatar-4x3"
                                                          src="/svg/illustrations/oc-unlock.svg"
                                                          alt="Image Description"
@@ -252,9 +252,17 @@
                                                          src="/svg/illustrations-light/oc-unlock.svg"
                                                          alt="Image Description" data-hs-theme-appearance="dark">
                                                 </div>
+                                                <div class="mb-4 d-none" id="tranInitiatedImageDiv">
+                                                    <img class="avatar avatar-xxl avatar-4x3"
+                                                         src="/svg/illustrations/oc-hi-five.svg"
+                                                         alt="Image Description"
+                                                         data-hs-theme-appearance="default">
+                                                    <img class="avatar avatar-xxl avatar-4x3"
+                                                         src="/svg/illustrations-light/oc-hi-five.svg"
+                                                         alt="Image Description" data-hs-theme-appearance="dark">
+                                                </div>
                                                 <div class="mb-5">
-                                                    <h1 class="display-5">2-Step Transaction Authorization</h1>
-
+                                                    <h1 class="display-5" id="authHeader">Processing Request</h1>
                                                     <div id="authProcessingDisplayDiv">
                                                         <div id="authSpinnerDiv" class="d-flex justify-content-center">
                                                             <div class="spinner-border text-primary" role="status"
@@ -390,12 +398,16 @@
 
                                         <!-- Footer -->
                                         <div class="d-flex align-items-center d-none" id="tranFinishFooter">
+                                            <a id="transferFinishBtn" class="btn btn-soft-primary mx-auto d-none">
+                                                View Transaction Details
+                                            </a>
                                             <button type="button" id="tranDeferAuthBtn"
-                                                    class="btn btn-soft-info tranDeferAuthBtn">
+                                                    class="btn btn-soft-info tranDeferAuthBtn d-none">
                                                 <i class="bi-skip-forward"></i> Authorize Later
                                             </button>
-                                            <div class="ms-auto">
-                                                <button id="transferFinishBtn" type="button" class="btn btn-primary">
+                                            <div class="ms-auto d-none" id="transferAuthorizeDiv">
+                                                <button id="transferAuthorizeBtn" type="button"
+                                                        class="btn btn-primary d-none">
                                                     <i class="bi-cursor-fill me-1"></i> Authorize
                                                 </button>
                                             </div>
