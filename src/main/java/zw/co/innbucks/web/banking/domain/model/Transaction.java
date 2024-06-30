@@ -59,7 +59,6 @@ public class Transaction extends AbstractEntity {
 	private String        beneficiaryName;
 	private String        beneficiaryBankName;
 	private String        beneficiaryBankId;
-	private String        beneficiaryBranch;
 	private String        responseCode;
 	private String        responseDescription;
 }

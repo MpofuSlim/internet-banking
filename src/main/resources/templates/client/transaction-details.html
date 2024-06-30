@@ -43,7 +43,7 @@
                             <span class="legend-indicator bg-success"></span>TRAN SUCCESSFUL
                         </span>
                         <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
-                              th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode ne '000'}">
+                              th:if="${(transaction.status.name() eq 'COMPLETED' or transaction.status.name() eq 'ERROR') and transaction.responseCode ne '000'}">
                             <span class="legend-indicator bg-danger"></span>TRAN FAILED
                         </span>
                         <span class="ms-2 ms-sm-3">
@@ -100,13 +100,6 @@
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Beneficiary Bank</span>
                                                     <span th:text="${transaction.beneficiaryBankName}"></span>
-                                                </div>
-                                            </li>
-                                            <li class="list-group-item text-dark"
-                                                th:if="${transaction.extendedType.name() eq 'RTGS'}">
-                                                <div class="d-flex justify-content-between align-items-center">
-                                                    <span>Beneficiary Branch</span>
-                                                    <span th:text="${transaction.beneficiaryBranch}"></span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark">
@@ -426,7 +419,7 @@
                                         </div>
                                     </div>
                                     <h3 id="authSpinnerText" class="mt-2 text-primary">
-                                        Processing...
+
                                     </h3>
                                 </div>
                                 <div id="authReferenceDisplayDiv" class="d-none">

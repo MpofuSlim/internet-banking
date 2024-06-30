@@ -37,21 +37,6 @@
       </div>
     </div>
   </div>
-  <div class="row mb-4" th:if="${transferType eq 'RTGS'}">
-    <label for="transferDestinationBranch"
-           class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Beneficiary Branch
-    </label>
-    <div class="col-sm-6">
-      <div class="js-form-message">
-        <input type="text" class="form-control" name="transferDestinationBranch"
-               id="transferDestinationBranch" required
-               placeholder="Beneficiary branch name or code"
-               aria-label="Beneficiary branch name or code">
-        <span class="invalid-feedback">Please enter a beneficiary branch or code</span>
-      </div>
-    </div>
-  </div>
   <div class="row mb-4" th:if="${transferType ne 'Own Account'}">
     <label for="tranDestinationAccount"
            class="col-sm-3 offset-sm-1 col-form-label form-label">

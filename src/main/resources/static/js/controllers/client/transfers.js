@@ -1,6 +1,6 @@
 let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput, viewTransactionBtn,
     transferFinishBtn;
-let tranConfirmationSwitch, destinationBankInput, beneficiaryNameInput, destinationBranchInput;
+let tranConfirmationSwitch, destinationBankInput, beneficiaryNameInput;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
 let destinationBankSpan, destinationBranchSpan, beneficiaryNameSpan;
 let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput, beneficiaryNameHiddenInput;
@@ -14,7 +14,6 @@ const setup = {
         sourceAccountInput = $('#tranSourceAccount');
         destinationAccountInput = $('#tranDestinationAccount');
         destinationBankInput = $('#transferDestinationBank');
-        destinationBranchInput = $('#transferDestinationBranch');
         beneficiaryNameInput = $('#transferBeneficiaryName');
         tranAmountInput = $('#tranAmount');
         tranNarrationInput = $('#tranNarration');
@@ -73,7 +72,7 @@ const setup = {
                 toggleElementVisibility('authSpinnerDiv', true);
                 manageElementClass(authSpinnerText, 'text-primary', true);
                 manageElementClass(authSpinnerText, 'text-danger');
-                authSpinnerText.text("Processing...");
+                authSpinnerText.text("");
                 helper.scrollToTop();
             }
         });
@@ -264,7 +263,6 @@ const helper = {
                 sourceAccountSpan.text(selectedAccount.mask);
                 narrationSpan.text(tranNarrationInput.val());
                 destinationBankSpan.text(destinationBankInput.find('option:selected').text());
-                destinationBranchSpan.text(destinationBranchInput.val());
                 destinationAccountSpan.text(destinationAccountInput.val());
                 beneficiaryNameSpan.text(beneficiaryNameInput.val());
                 currencySpan.text(selectedAccount.currency);
@@ -310,7 +308,6 @@ const helper = {
                     sourceAccount: selectedAccount.accountNumber,
                     beneficiaryBankId: destinationBankInput.val(),
                     beneficiaryBankName: destinationBankInput.find('option:selected').text(),
-                    beneficiaryBranch: destinationBranchInput.val(),
                     beneficiaryAccount: destinationAccountInput.val(),
                     beneficiaryName: beneficiaryNameInput.val()
                 }
@@ -330,7 +327,7 @@ const helper = {
                 return areInputsValid([sourceAccountInput, destinationAccountInput, tranNarrationInput,
                     tranAmountInput, tranConfirmationSwitch]);
             case 'RTGS':
-                return areInputsValid([sourceAccountInput, destinationBankInput, destinationBranchInput, destinationAccountInput, beneficiaryNameInput, tranNarrationInput,
+                return areInputsValid([sourceAccountInput, destinationBankInput, destinationAccountInput, beneficiaryNameInput, tranNarrationInput,
                     tranAmountInput, tranConfirmationSwitch]);
             default:
                 return false;
