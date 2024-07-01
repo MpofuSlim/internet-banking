@@ -69,15 +69,10 @@
             <div class="col-lg-10">
                 <div class="row">
                     <div class="col-md-8 mb-3 mb-lg-0">
-                        <!-- Card -->
                         <div class="card mb-lg-5">
-                            <!-- Header -->
                             <div class="card-header card-header-content-between">
                                 <h4 class="card-header-title">Transaction Details</h4>
                             </div>
-                            <!-- End Header -->
-
-                            <!-- Body -->
                             <div class="card-body">
                                 <div class="row">
                                     <div class="col mx-auto">
@@ -129,6 +124,58 @@
                                                     </span>
                                                 </div>
                                             </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Initiated By</span>
+                                                    <span
+                                                            th:text="${transaction.initiatorName}">
+                                                    </span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.approvedBy != null and !transaction.approvedBy.isEmpty()}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Approved By</span>
+                                                    <span>
+                                                       <div class="flex-grow-1 ms-3"
+                                                            th:each="user : ${transaction.approvedBy}">
+                                                            <span class="card-title text-inherit">
+                                                                <span th:text="${user}"></span>
+                                                                   <i
+                                                                           class="bi-patch-check-fill text-success"
+                                                                           data-bs-toggle="tooltip"
+                                                                           data-bs-placement="top"
+                                                                           aria-label="Approved"
+                                                                           data-bs-original-title="Approved">
+
+                                                                   </i>
+                                                            </span>
+                                                        </div>
+                                                    </span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.rejectedBy != null and !transaction.rejectedBy.isEmpty()}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Rejected By</span>
+                                                    <span>
+                                                       <div class="flex-grow-1 ms-3"
+                                                            th:each="user : ${transaction.rejectedBy}">
+                                                            <span class="card-title text-inherit">
+                                                                <span th:text="${user}"></span>
+                                                                   <i
+                                                                           class="bi-patch-check-fill text-danger"
+                                                                           data-bs-toggle="tooltip"
+                                                                           data-bs-placement="top"
+                                                                           aria-label="Rejected"
+                                                                           data-bs-original-title="Rejected">
+
+                                                                   </i>
+                                                            </span>
+                                                        </div>
+                                                    </span>
+                                                </div>
+                                            </li>
                                             <li class="list-group-item text-dark"
                                                 th:if="${transaction.upstreamReference != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
@@ -167,33 +214,9 @@
                                     </div>
                                 </div>
                             </div>
-                            <!-- End Body -->
-                        </div>
-                        <!-- End Card -->
-
-                        <!-- Card -->
-                        <div class="card mb-3">
-                            <!-- Header -->
-                            <div class="card-header card-header-content-between">
-                                <h4 class="card-header-title">Transaction Authorizations</h4>
-                            </div>
-                            <!-- End Header -->
-
-                            <!-- Body -->
-                            <div class="card-body">
-                            </div>
-                            <!-- End Body -->
-
-                            <!-- Footer -->
-                            <div class="card-footer">
-                            </div>
-                            <!-- End Footer -->
-                            <!-- End Card -->
-
-                            <!-- Sticky Block End Point -->
-                            <div id="stickyBlockEndPoint"></div>
                         </div>
                     </div>
+
                     <div class="col-md-4">
                         <div id="stickyBlockStartPoint">
                             <div class="js-sticky-block" data-hs-sticky-block-options='{

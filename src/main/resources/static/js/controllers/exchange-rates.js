@@ -43,15 +43,6 @@ const events = {
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     $(nTd).html(formatAmount(oData.sellRate));
                                 }
-                            },
-                            {
-                                "data": "updated",
-                                render: function (data, type, row) {
-                                    if (type === "sort" || type === "type") {
-                                        return data;
-                                    }
-                                    return moment(data).format("DD MMM YYYY HH:mm");
-                                }
                             }
                         ]
                     };

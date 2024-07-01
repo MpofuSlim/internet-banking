@@ -114,6 +114,15 @@ public class WebUtil {
         return getCurrentUser().getId();
     }
 
+    public static String getUserFullName() {
+
+        if (Objects.isNull(getCurrentUser())) {
+            return "";
+        }
+
+        return getCurrentUser().getFullName();
+    }
+
     public static <T> T getSessionAttributeValue(String key) {
 
         return (T) getHttpSession().getAttribute(key);

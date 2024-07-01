@@ -25,18 +25,8 @@ public abstract class TransactionMapper extends BaseMapper<TransactionDto, Trans
 		if (!StringUtils.hasText(transaction.getId())) {
 			transaction.setStatus(TranStatus.PENDING);
 			transaction.setInitiatedBy(WebUtil.getUserId());
+			transaction.setInitiatorName(WebUtil.getUserFullName());
 			transaction.setClientId(WebUtil.getParticipantId());
-		}
-	}
-
-	@AfterMapping
-	public void afterMap(@MappingTarget TransactionDto transactionDto) {
-
-		if (StringUtils.hasText(transactionDto.getInitiatedBy())) {
-			var userOptional = userService.getUserById(transactionDto.getInitiatedBy());
-
-			userOptional.ifPresent(user -> transactionDto.setInitiatorName(
-					String.format("%s %s", user.getFirstName(), user.getLastName())));
 		}
 	}
 }

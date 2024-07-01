@@ -35,6 +35,8 @@ import zw.co.innbucks.web.banking.repository.TransactionRepository;
 import zw.co.innbucks.web.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -202,15 +204,23 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		//authorize request
 		var authResponse = authorizationService.authorizeAction(request, queuedAction);
 
-		//not approved, send bank the response description
-		if (!authResponse.getResponseCode().equalsIgnoreCase("00")) {
-			return Transaction.builder()
-					.responseCode(authResponse.getResponseCode())
-					.responseDescription(authResponse.getResponseDescription())
-					.build();
+		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
+			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			approvedBy.addAll(transaction.getApprovedBy());
+			transaction.setApprovedBy(approvedBy);
+			put(transaction);
+			return processTransaction(transaction);
+		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
+			List<String> rejectedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			rejectedBy.addAll(transaction.getApprovedBy());
+			transaction.setRejectedBy(rejectedBy);
+			put(transaction);
 		}
 
-		return processTransaction(transaction);
+		return Transaction.builder()
+				.responseCode(authResponse.getResponseCode())
+				.responseDescription(authResponse.getResponseDescription())
+				.build();
 	}
 
 	@SneakyThrows

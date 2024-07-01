@@ -16,6 +16,7 @@ import zw.co.innbucks.web.banking.domain.enums.TranType;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Getter
 @Setter
@@ -38,6 +39,8 @@ public class TransactionDto extends BaseDto {
 	private String        narration;
 	private String        initiatedBy;
 	private String        initiatorName;
+	private List<String>  approvedBy;
+	private List<String>  rejectedBy;
 	private LocalDateTime processed;
 	@Enumerated(EnumType.STRING)
 	private ExtendedType  extendedType;

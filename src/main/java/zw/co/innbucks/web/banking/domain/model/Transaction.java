@@ -1,10 +1,12 @@
 package zw.co.innbucks.web.banking.domain.model;
 
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -15,9 +17,12 @@ import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.web.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.web.banking.domain.enums.TranStatus;
 import zw.co.innbucks.web.banking.domain.enums.TranType;
+import zw.co.innbucks.web.banking.util.StringListConverter;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Data
 @Entity
@@ -50,6 +55,7 @@ public class Transaction extends AbstractEntity {
 	private String        upstreamReference;
 	private String        narration;
 	private String        initiatedBy;
+	private String        initiatorName;
 	private LocalDateTime processed;
 	@Enumerated(EnumType.STRING)
 	private ExtendedType  extendedType;
@@ -61,4 +67,8 @@ public class Transaction extends AbstractEntity {
 	private String        beneficiaryBankId;
 	private String        responseCode;
 	private String        responseDescription;
+	@Convert(converter = StringListConverter.class)
+	private List<String>  approvedBy = new ArrayList<>();
+	@Convert(converter = StringListConverter.class)
+	private List<String>  rejectedBy = new ArrayList<>();
 }
