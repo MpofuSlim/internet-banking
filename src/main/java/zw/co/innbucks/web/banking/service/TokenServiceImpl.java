@@ -53,7 +53,7 @@ public class TokenServiceImpl implements TokenService {
 		String clearToken = getRandomNumber(6);
 		AuthToken authToken = AuthToken.builder()
 				.actionId(queuedAction.getId())
-				.userId(queuedAction.getCreatedBy())
+				.userId(WebUtil.getUserId())
 				.token(bCryptPasswordEncoder.encode(clearToken))
 				.reference(getRandomText(6))
 				.expiryDate(LocalDateTime.now().plusMinutes(serviceConfig.getTokenExpiry()))

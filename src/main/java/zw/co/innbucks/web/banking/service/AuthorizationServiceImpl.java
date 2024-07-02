@@ -57,16 +57,6 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					.build();
 		}
 
-		var participant = participantOptional.get();
-
-		if (AuthType.SIMPLE != participant.getAuthType() &&
-				actionRequest.getResourceInitiatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
-			return QueuedActionResponseDto.builder()
-					.responseCode("03")
-					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
-					.build();
-		}
-
 		/* this is needed in case the client auth type changes,
 		/ the action can still proceed with the auth flow as when it was created or possible cancelled
 		 */
@@ -75,14 +65,43 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		//save action
 		actionRequest = actionService.post(actionRequest);
 
-		// generate token
-		var actionAuthToken = tokenService.generateAndSaveToken(actionRequest, 0);
-
 		//returned queued action response
 		return QueuedActionResponseDto.builder()
 				.action(actionRequest.getAction())
 				.actionId(actionRequest.getId())
 				.resourceId(actionRequest.getResourceId())
+				.responseCode("00")
+				.responseDescription("Request initiated and now pending authorization")
+				.build();
+	}
+
+	@Override
+	public QueuedActionResponseDto initiateActionApproval(QueuedAction queuedAction) {
+
+		//validate user permission
+		if (!WebUtil.hasPermission(String.valueOf(ROLE_CLIENT_APPROVE_TRANSACTION))) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("03")
+					.responseCode("User unauthorized for requested action")
+					.build();
+		}
+
+		if (AuthType.SIMPLE != queuedAction.getAuthType() &&
+				queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("03")
+					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
+					.build();
+		}
+
+		// generate token
+		var actionAuthToken = tokenService.generateAndSaveToken(queuedAction, 0);
+
+		//returned queued action response
+		return QueuedActionResponseDto.builder()
+				.action(queuedAction.getAction())
+				.actionId(queuedAction.getId())
+				.resourceId(queuedAction.getResourceId())
 				.reference(actionAuthToken.getReference())
 				.responseCode("00")
 				.responseDescription("Request initiated and now pending authorization")
@@ -239,7 +258,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	                                                     QueuedAction queuedAction,
 	                                                     QueuedActionEvent queuedActionEvent) {
 		//validate if user is not the current user
-		if (queuedAction.getResourceInitiatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+		if (queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
 			queuedActionEvent.setState(ApprovalState.FAILED);
 			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
 			actionService.put(queuedAction);

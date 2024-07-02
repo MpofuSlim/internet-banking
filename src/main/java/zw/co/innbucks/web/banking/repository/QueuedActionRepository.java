@@ -16,4 +16,6 @@ public interface QueuedActionRepository extends JpaCrudRepository<QueuedAction> 
 
 	Optional<QueuedAction> findFirstByIdAndClientId(String id, String clientId);
 
+	Optional<QueuedAction> findFirstByResourceIdAndClientId(String resourceId, String clientId);
+
 }

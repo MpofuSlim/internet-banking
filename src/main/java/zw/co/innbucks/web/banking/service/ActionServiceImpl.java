@@ -48,6 +48,12 @@ public class ActionServiceImpl extends AbstractJpaCrudService<QueuedAction> impl
 	}
 
 	@Override
+	public Optional<QueuedAction> getActionByResource(String resourceId, String clientId) {
+
+		return repository.findFirstByResourceIdAndClientId(resourceId, clientId);
+	}
+
+	@Override
 	public JpaCrudRepository<QueuedAction> getRepository() {
 
 		return repository;
