@@ -94,6 +94,32 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					.build();
 		}
 
+		if (AuthType.EXTENDED == queuedAction.getAuthType()) {
+			//check if user has not already approved  / rejected action
+			var userApprovalOptional = queuedAction.getActionEvents()
+					.stream().filter(event -> event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()))
+					.findFirst();
+
+			if (userApprovalOptional.isPresent()) {
+				return QueuedActionResponseDto.builder()
+						.responseCode("03")
+						.responseDescription(String.format("The user has already %s this request",
+								userApprovalOptional.get().getStatus().toString().toLowerCase()))
+						.build();
+			}
+
+			var userAlreadyActioned = queuedAction.getActionEvents()
+					.stream().anyMatch(event -> event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()) &&
+							(ApprovalStatus.APPROVED == event.getStatus() || ApprovalStatus.REJECTED == event.getStatus()));
+
+			if (userAlreadyActioned) {
+				return QueuedActionResponseDto.builder()
+						.responseCode("03")
+						.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
+						.build();
+			}
+		}
+
 		// generate token
 		var actionAuthToken = tokenService.generateAndSaveToken(queuedAction, 0);
 
@@ -155,8 +181,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		if (userApprovalOptional.isPresent()) {
 			return QueuedActionResponseDto.builder()
 					.responseCode("06")
-					.responseCode(String.format("User already %s requested actioned ",
-							userApprovalOptional.get().getStatus()))
+					.responseDescription(String.format("The user has already %s this request",
+							userApprovalOptional.get().getStatus().toString().toLowerCase()))
 					.build();
 		}
 
@@ -288,7 +314,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			if (ApprovalStatus.APPROVED == request.getStatus()) {
 				// get partially approval status
 				var isPartiallyApproved = queuedAction.getActionEvents()
-						.stream().anyMatch(event -> ApprovalStatus.APPROVED == event.getStatus());
+						.stream().anyMatch(event -> !event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()) &&
+								ApprovalStatus.APPROVED == event.getStatus());
 
 				if (isPartiallyApproved) {
 					queuedAction.setStatus(ActionStatus.APPROVED);

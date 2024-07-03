@@ -365,6 +365,14 @@ function isSuccessfulResponse(response) {
     return response.responseCode === "00" || response.responseCode === "000";
 }
 
+function isResponseCode(response, responseCode) {
+    if (isNullOrUndefined(response) || isNullOrUndefined(response.responseCode)) {
+        return false;
+    }
+
+    return responseCode === response.responseCode;
+}
+
 function getDefaultDatatableOptions() {
     return {
         dom: 'Bfrtip',

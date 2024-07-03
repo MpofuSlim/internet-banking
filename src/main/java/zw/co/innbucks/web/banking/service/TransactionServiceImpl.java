@@ -184,7 +184,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		if (transactionOptional.isEmpty()) {
 			return Transaction.builder()
-					.responseCode("6")
+					.responseCode("06")
 					.responseDescription("Something went wrong processing your request")
 					.build();
 		}
@@ -200,10 +200,22 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setApprovedBy(approvedBy);
 			put(transaction);
 			return processTransaction(transaction);
+		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
+			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			approvedBy.addAll(transaction.getApprovedBy());
+			transaction.setApprovedBy(approvedBy);
+			transaction.setResponseCode(authResponse.getResponseCode());
+			transaction.setResponseDescription(authResponse.getResponseDescription());
+			put(transaction);
+			transaction.setResponseDescription("Your transaction has been partially approved and is now pending " +
+					"final authorization from another user.");
+			return transaction;
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
 			List<String> rejectedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
 			rejectedBy.addAll(transaction.getApprovedBy());
 			transaction.setRejectedBy(rejectedBy);
+			transaction.setResponseCode(authResponse.getResponseCode());
+			transaction.setResponseDescription(authResponse.getResponseDescription());
 			put(transaction);
 		}
 

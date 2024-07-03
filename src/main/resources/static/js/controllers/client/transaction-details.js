@@ -218,6 +218,11 @@ const events = {
                         tranResponseMessageHeader.text("Your transfer was successful!")
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
+                    } else if (isResponseCode(response, '01')) {
+                        tranReferenceHeader.text(response.responseDescription);
+                        tranResponseMessageHeader.text("Your transfer is partially approved")
+                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv', 'tranReferenceHeader'], true);
+                        toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else {
                         //if invalid token, stay on page and update error message
                         tranResponseMessageHeader.text(`Request failed: ${response.responseDescription}`)
