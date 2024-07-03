@@ -107,17 +107,6 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 								userApprovalOptional.get().getStatus().toString().toLowerCase()))
 						.build();
 			}
-
-			var userAlreadyActioned = queuedAction.getActionEvents()
-					.stream().anyMatch(event -> event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()) &&
-							(ApprovalStatus.APPROVED == event.getStatus() || ApprovalStatus.REJECTED == event.getStatus()));
-
-			if (userAlreadyActioned) {
-				return QueuedActionResponseDto.builder()
-						.responseCode("03")
-						.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
-						.build();
-			}
 		}
 
 		// generate token
