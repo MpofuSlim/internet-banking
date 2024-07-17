@@ -65,8 +65,6 @@ const setup = {
                 if (ev.target.checkValidity()) {
                     ev.preventDefault();
                     events.rejectTransaction();
-                } else {
-                    displayToaster('Request failed', 'Invalid form details', 'warning');
                 }
             }
         );
@@ -106,18 +104,15 @@ const events = {
                 url: URL,
                 contentType: "application/json; charset=utf-8",
                 data: JSON.stringify(cancelTranRequest),
-                beforeSend: function (msg) {
+                beforeSend: function () {
                     toggleElementVisibility('requestProcessingDiv', true);
                     toggleElementVisibility('tranOptionsDiv');
-                    toggleProperty('cancelTranBtn', 'disabled', true);
                 },
                 success: function () {
                     displayToaster('Request processed', successNote, 'success');
                     helper.reloadPage();
                 },
                 error: function (response) {
-                    toggleProperty('cancelTranBtn', 'disabled');
-                    toggleElementVisibility('tranOptionsDiv', true);
                     displayToaster('Request failed', response.responseText, 'error');
                 },
                 complete: function (data) {
@@ -269,7 +264,10 @@ const events = {
                 url: URL,
                 contentType: "application/json; charset=utf-8",
                 data: JSON.stringify(rejectTranRequest),
-                beforeSend: function (msg) {
+                beforeSend: function () {
+                    $('#rejectTranModal').modal('hide');
+                    toggleElementVisibility('requestProcessingDiv', true);
+                    toggleElementVisibility('tranOptionsDiv');
                 },
                 success: function (response) {
                     if (isResponseCode(response, '02')) {
@@ -281,6 +279,9 @@ const events = {
                 },
                 error: function () {
                     displayToaster('Request failed', 'Error processing request', 'error');
+                },
+                complete: function (data) {
+                    toggleElementVisibility('requestProcessingDiv');
                 }
             });
         }

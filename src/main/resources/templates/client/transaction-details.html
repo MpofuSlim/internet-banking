@@ -236,7 +236,7 @@
                                 <div id="tranOptionsDiv">
                                     <div id="popDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
                                          th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}">
-                                        <a class="btn btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
+                                        <a class="btn btn-soft-primary" href="javascript:" data-bs-toggle="modal"
                                            data-bs-target="#paymentConfirmationModal">
                                             <i class="bi-receipt-cutoff me-1"></i> Payment Confirmation
                                         </a>
@@ -323,31 +323,38 @@
     </div>
 
     <!-- Reject Transaction Modal -->
-    <div class="modal fade" id="rejectTranModal" tabindex="-1" role="dialog" aria-labelledby="rejectTranModalLabel"
-         aria-hidden="true"
+    <div class="modal fade" id="rejectTranModal" tabindex="-1" role="dialog"
+         aria-labelledby="rejectTranModalLabel" aria-hidden="true"
          th:if="${(transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED') and
          transaction.initiatedBy ne #authentication.getPrincipal().getId()}">
         <div class="modal-dialog" role="document">
             <div class="modal-content">
                 <form id="rejectTranForm" class="js-validate needs-validation" novalidate>
                     <div class="modal-header">
-                        <h3 class="modal-title" id="rejectTranModalLabel">Reject Transaction</h3>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
-                    <div class="modal-body">
-                        <div class="mb-3 js-form-message">
-                            <label class="form-label" for="rejectionMessageInput">Reason for rejection</label>
-                            <textarea id="rejectionMessageInput" class="form-control" required
-                                      placeholder="Enter an reason why you are rejecting this transaction"
-                                      rows="3"></textarea>
-                            <span class="invalid-feedback">Please enter rejection reason</span>
+                    <div class="modal-body text-center pt-0">
+                        <img class="img-fluid mb-3" src="/svg/illustrations/oc-thinking.svg"
+                             alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
+                        <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-thinking.svg"
+                             alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+                        <div class="mb-4">
+                            <h2>Reject Transaction</h2>
+                            <div class="mb-3 js-form-message">
+                                <textarea id="rejectionMessageInput" class="form-control" required
+                                          placeholder="Enter a reason why you are rejecting this transaction" rows="3"
+                                          maxlength="100"></textarea>
+                                <span class="invalid-feedback">Please enter a rejection reason</span>
+                            </div>
                         </div>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">Close</button>
-                        <button type="submit" class="btn btn-danger" id="rejectTranSubmitBtn">
-                            <i class="bi-x-octagon"></i> Reject
-                        </button>
+                        <div class="d-flex justify-content-center gap-3">
+                            <button type="button" class="btn btn-white" data-bs-dismiss="modal">
+                                <i class="bi-chevron-left"></i> Close
+                            </button>
+                            <button type="submit" class="btn btn-soft-danger" id="rejectTranSubmitBtn">
+                                <i class="bi-x-octagon"></i> Reject
+                            </button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -681,6 +688,7 @@
         transactionId = /*[[${transaction.id}]]*/ 'default';
         /*]]>*/
     </script>
+    <script src="/vendor/hs-count-characters/dist/js/hs-count-characters.js"></script>
     <script src="/vendor/hs-sticky-block/dist/hs-sticky-block.min.js"></script>
     <script src="/js/controllers/utils/helper.js"></script>
     <script src="/js/controllers/client/transaction-details.js"></script>
