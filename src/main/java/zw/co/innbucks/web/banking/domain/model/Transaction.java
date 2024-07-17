@@ -6,7 +6,6 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
-import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -71,4 +70,5 @@ public class Transaction extends AbstractEntity {
 	private List<String>  approvedBy = new ArrayList<>();
 	@Convert(converter = StringListConverter.class)
 	private List<String>  rejectedBy = new ArrayList<>();
+	private String        rejectedReason;
 }

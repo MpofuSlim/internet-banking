@@ -177,6 +177,13 @@
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
+                                                th:if="${transaction.rejectedBy != null and !transaction.rejectedBy.isEmpty() and transaction.rejectedReason != null}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Rejection Reason</span>
+                                                    <span th:text="${transaction.rejectedReason}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
                                                 th:if="${transaction.upstreamReference != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Reference</span>
@@ -251,7 +258,8 @@
                                         <div class="col-sm"
                                              th:if="${transaction.initiatedBy ne #authentication.getPrincipal().getId()}">
                                             <div class="d-grid">
-                                                <button class="btn btn-soft-danger" type="button" id="rejectTranBtn">
+                                                <button class="btn btn-soft-danger" type="button" id="rejectTranBtn"
+                                                        data-bs-toggle="modal" data-bs-target="#rejectTranModal">
                                                     <i class="bi-x-octagon"></i> Reject
                                                 </button>
                                             </div>
@@ -280,6 +288,39 @@
             </div>
         </div>
     </div>
+
+    <!-- Reject Transaction Modal -->
+    <div class="modal fade" id="rejectTranModal" tabindex="-1" role="dialog" aria-labelledby="rejectTranModalLabel"
+         aria-hidden="true"
+         th:if="${(transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED') and
+         transaction.initiatedBy ne #authentication.getPrincipal().getId()}">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="rejectTranForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h3 class="modal-title" id="rejectTranModalLabel">Reject Transaction</h3>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3 js-form-message">
+                            <label class="form-label" for="rejectionMessageInput">Reason for rejection</label>
+                            <textarea id="rejectionMessageInput" class="form-control" required
+                                      placeholder="Enter an reason why you are rejecting this transaction"
+                                      rows="3"></textarea>
+                            <span class="invalid-feedback">Please enter rejection reason</span>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">Close</button>
+                        <button type="submit" class="btn btn-danger" id="rejectTranSubmitBtn">
+                            <i class="bi-x-octagon"></i> Reject
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- End Reject Transaction Modal -->
 
     <!-- Payment Confirmation Modal -->
     <div th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}"

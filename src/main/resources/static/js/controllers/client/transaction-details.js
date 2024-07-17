@@ -1,6 +1,6 @@
-let tranAuthorizationModal, verificationCodeSpan, approveTranForm, authSpinnerText;
+let tranAuthorizationModal, verificationCodeSpan, approveTranForm, rejectTranForm, authSpinnerText;
 let authInputText, actionIdHiddenInput, tokenReferenceHiddenInput, tranResponseMessageHeader, tranReferenceHeader;
-let twoStepCodeInput1, authCodeInput;
+let twoStepCodeInput1, authCodeInput, rejectionMessageInput;
 
 const setup = {
     bindUI: () => {
@@ -11,10 +11,12 @@ const setup = {
         authSpinnerText = $('#authSpinnerText');
         authInputText = $('#authInputText');
         approveTranForm = $('#approveTranForm');
+        rejectTranForm = $('#rejectTranForm');
         tranResponseMessageHeader = $('#tranResponseMessageHeader');
         tranReferenceHeader = $('#tranReferenceHeader');
         twoStepCodeInput1 = $('#twoStepCodeInput1');
         authCodeInput = $('#authCodeInput');
+        rejectionMessageInput = $('#rejectionMessageInput');
     },
     initializeStickyBlock: () => {
         new HSStickyBlock('.js-sticky-block', {
@@ -56,6 +58,15 @@ const setup = {
                 } else {
                     authInputText.text("Enter complete verification code");
                     toggleElementVisibility('authInputTextDiv', true);
+                }
+            }
+        );
+        rejectTranForm.submit(function (ev) {
+                if (ev.target.checkValidity()) {
+                    ev.preventDefault();
+                    events.rejectTransaction();
+                } else {
+                    displayToaster('Request failed', 'Invalid form details', 'warning');
                 }
             }
         );
@@ -243,6 +254,33 @@ const events = {
             });
         }
     },
+    rejectTransaction: () => {
+        let URL = '/api/transaction/reject';
+        let httpMethod = 'POST';
+        const rejectTranRequest = helper.getTranRejectionRequest();
+
+        if (!isNullOrUndefined(rejectTranRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(rejectTranRequest),
+                beforeSend: function (msg) {
+                },
+                success: function (response) {
+                    if (isResponseCode(response, '02')) {
+                        displayToaster('Request processed', response.responseDescription, 'success');
+                        helper.reloadPage();
+                    } else {
+                        displayToaster('Request failed', response.responseDescription, 'error');
+                    }
+                },
+                error: function () {
+                    displayToaster('Request failed', 'Error processing request', 'error');
+                }
+            });
+        }
+    },
 }
 
 const helper = {
@@ -261,8 +299,13 @@ const helper = {
         return {
             reference: tokenReferenceHiddenInput.val(),
             actionId: actionIdHiddenInput.val(),
-            token: authCodeInput.val(),
-            status: 'APPROVED'
+            token: authCodeInput.val()
+        }
+    },
+    getTranRejectionRequest: () => {
+        return {
+            requestId: transactionId,
+            message: rejectionMessageInput.val(),
         }
     },
     resetAuthInputHelperText: () => {

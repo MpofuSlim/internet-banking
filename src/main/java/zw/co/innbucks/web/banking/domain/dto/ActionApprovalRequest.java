@@ -1,14 +1,15 @@
 package zw.co.innbucks.web.banking.domain.dto;
 
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import lombok.Builder;
 import lombok.Data;
 import zw.co.innbucks.web.banking.domain.enums.ApprovalStatus;
 
 @Data
+@Builder
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class ActionApprovalRequest {
 
 	@NotBlank(message = "Action Id is required")
@@ -23,10 +24,8 @@ public class ActionApprovalRequest {
 	@Pattern(regexp = "^\\d{2,8}$", message = "Invalid token")
 	private String token;
 
-	@Enumerated(EnumType.STRING)
-	@NotNull(message = "Status is required")
 	private ApprovalStatus status;
-
 	private String         message;
+	private String         resourceId;
 
 }

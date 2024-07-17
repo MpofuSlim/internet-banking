@@ -26,6 +26,7 @@ import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
 import zw.co.innbucks.web.banking.domain.enums.Action;
 import zw.co.innbucks.web.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.web.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.web.banking.domain.enums.AuthType;
 import zw.co.innbucks.web.banking.domain.enums.TranStatus;
 import zw.co.innbucks.web.banking.domain.model.ClientAccount;
@@ -169,7 +170,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	public Transaction processApproval(ActionApprovalRequest request) {
 
 		//verify queued action exist
-		var queuedActionOptional = actionService.get(request.getActionId());
+		Optional<QueuedAction> queuedActionOptional;
+
+		if (ApprovalStatus.APPROVED == request.getStatus()) {
+			queuedActionOptional = actionService.get(request.getActionId());
+
+		} else {
+			queuedActionOptional = actionService.getActionByResource(request.getResourceId(),
+					WebUtil.getParticipantId());
+		}
 
 		if (queuedActionOptional.isEmpty()) {
 			return Transaction.builder()
@@ -214,6 +223,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			List<String> rejectedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
 			rejectedBy.addAll(transaction.getApprovedBy());
 			transaction.setRejectedBy(rejectedBy);
+			transaction.setStatus(TranStatus.REJECTED);
+			transaction.setRejectedReason(request.getMessage());
 			transaction.setResponseCode(authResponse.getResponseCode());
 			transaction.setResponseDescription(authResponse.getResponseDescription());
 			put(transaction);

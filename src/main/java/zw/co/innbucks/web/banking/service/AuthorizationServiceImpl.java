@@ -32,10 +32,9 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 	public static final String              SAME_INITIATOR_AND_APPROVER_ERROR  = "User unauthorized to initiate and " +
 			"authorize the same request";
-	public static final String              REQUEST_APPROVED_MESSAGE           = "Request approved";
-	public static final String              REQUEST_PARTIALLY_APPROVED_MESSAGE = "Request has been partially approved";
-	public static final String              REQUEST_REJECTED_MESSAGE           = "Request has successfully been " +
-			"rejected";
+	public static final String              REQUEST_APPROVED_MESSAGE           = "Request was approved";
+	public static final String              REQUEST_PARTIALLY_APPROVED_MESSAGE = "Request is partially approved";
+	public static final String              REQUEST_REJECTED_MESSAGE           = "Request was rejected";
 	final               TokenService        tokenService;
 	final               ActionService       actionService;
 	final               ServiceConfig       serviceConfig;

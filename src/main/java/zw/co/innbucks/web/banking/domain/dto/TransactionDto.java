@@ -52,5 +52,6 @@ public class TransactionDto extends BaseDto {
 	private String        beneficiaryBankId;
 	private String        responseCode;
 	private String        responseDescription;
+	private String        rejectedReason;
 
 }
