@@ -44,11 +44,9 @@
     </label>
     <div class="col-sm-6">
       <div class="js-form-message">
-        <input type="text" class="form-control js-input-mask" name="transferDestinationAccount"
+        <input type="text" class="form-control" name="transferDestinationAccount"
                id="tranDestinationAccount" placeholder="Beneficiary account"
-               required data-msg="Please enter a beneficiary account"
-               data-hs-mask-options='{"mask": "00000000000000000000"}'
-               aria-label="Beneficiary account">
+               required aria-label="Beneficiary account">
         <span class="invalid-feedback">Please enter a beneficiary account</span>
       </div>
     </div>
@@ -89,12 +87,11 @@
     </label>
     <div class="col-sm-6">
       <div class="js-form-message">
-        <input type="text" class="form-control js-input-mask" name="tranAmount"
-               id="tranAmount" placeholder="Amount to transfer"
-               data-hs-mask-options='{"mask": "0000 0000 0000 0000 0000.00"}'
-               required data-msg="Please enter amount"
-               aria-label="Amount to transfer">
-        <span class="invalid-feedback">Please enter an amount</span>
+        <input type="text" class="form-control" name="tranAmount"
+               id="tranAmount" placeholder="Amount to transfer (e.g 123.45)"
+               pattern="^\d+(\.\d{1,2})?$"
+               required aria-label="Amount to transfer">
+        <span class="invalid-feedback">Please enter a valid amount (for example 123.45)</span>
       </div>
     </div>
   </div>
