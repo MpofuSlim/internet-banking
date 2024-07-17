@@ -25,7 +25,7 @@ const setup = {
     },
     onClickEvents: () => {
         $(document).on('click', '.cancelTranBtn', function () {
-            events.cancelTransaction();
+            helper.confirmationPrompt(events.cancelTransaction, 'Cancel Transaction');
         });
 
         $(document).on('click', '.resentTokenBtn', function () {
@@ -107,6 +107,8 @@ const events = {
                 contentType: "application/json; charset=utf-8",
                 data: JSON.stringify(cancelTranRequest),
                 beforeSend: function (msg) {
+                    toggleElementVisibility('requestProcessingDiv', true);
+                    toggleElementVisibility('tranOptionsDiv');
                     toggleProperty('cancelTranBtn', 'disabled', true);
                 },
                 success: function () {
@@ -114,10 +116,12 @@ const events = {
                     helper.reloadPage();
                 },
                 error: function (response) {
+                    toggleProperty('cancelTranBtn', 'disabled');
+                    toggleElementVisibility('tranOptionsDiv', true);
                     displayToaster('Request failed', response.responseText, 'error');
                 },
                 complete: function (data) {
-                    toggleProperty('cancelTranBtn', 'disabled');
+                    toggleElementVisibility('requestProcessingDiv');
                 }
             });
         }
@@ -248,7 +252,7 @@ const events = {
                     authInputText.text(response.responseText);
                     manageElementClass(authInputText, 'text-danger', true);
                     toggleProperty('authorizeTranBtn', 'disabled');
-                    toggleElementVisibility('authProcessingDisplayDiv',);
+                    toggleElementVisibility('authProcessingDisplayDiv');
                     toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
                 }
             });
@@ -320,6 +324,23 @@ const helper = {
         setTimeout(function () {
             location.reload();
         }, waitPeriod);
+    },
+    confirmationPrompt: (callBackFunc, confirmationTitle,) => {
+
+        if (!isNullOrUndefined(confirmationTitle)) {
+            $('#confirmationTitle').text(confirmationTitle);
+        }
+
+        let confirmBtn = $('#confirmBtn');
+        let confirmationDialog = $('#confirmationDialog');
+
+        confirmBtn.off('click');
+        confirmationDialog.modal("show");
+
+        confirmBtn.click(function () {
+            callBackFunc();
+            confirmationDialog.modal('hide');
+        });
     }
 }
 
