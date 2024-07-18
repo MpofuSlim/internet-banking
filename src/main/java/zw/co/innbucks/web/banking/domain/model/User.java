@@ -1,6 +1,7 @@
 package zw.co.innbucks.web.banking.domain.model;
 
 import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Index;
@@ -18,7 +19,7 @@ import lombok.Setter;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 
-import java.util.List;
+import java.time.LocalDateTime;
 import java.util.Set;
 
 @Getter
@@ -34,18 +35,21 @@ import java.util.Set;
 @Where(clause = "deleted is null")
 public class User extends AbstractEntity {
 
-	private String     firstName;
-	private String     lastName;
-	private String     email;
-	private boolean    active;
-	private String     participantId;
+	private String          firstName;
+	private String          lastName;
+	private String          email;
+	private boolean         active;
+	private String          participantId;
 	@OneToOne(fetch = FetchType.EAGER, cascade = CascadeType.ALL)
 	@JoinColumn(name = "credentialId", referencedColumnName = "id")
-	private Credential credential;
+	private Credential      credential;
 	@ManyToMany(fetch = FetchType.EAGER)
 	@JoinTable(name = "user_permissions")
-	private Set<Permission>  permissions;
+	private Set<Permission> permissions;
 	@Transient
-	private Set<String> userPermissions;
+	private Set<String>     userPermissions;
+	@Column(nullable = false)
+	private boolean         termsAccepted = false;
+	private LocalDateTime   termsAcceptedDate;
 
 }

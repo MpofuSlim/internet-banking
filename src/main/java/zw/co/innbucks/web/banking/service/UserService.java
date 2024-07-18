@@ -6,6 +6,8 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Async;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -24,6 +26,7 @@ import zw.co.innbucks.web.banking.domain.model.Permission;
 import zw.co.innbucks.web.banking.domain.model.User;
 import zw.co.innbucks.web.banking.repository.PasswordResetTokenRepository;
 import zw.co.innbucks.web.banking.repository.UserRepository;
+import zw.co.innbucks.web.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -61,6 +64,38 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		this.participantService = participantService;
 		this.resetTokenRepository = resetTokenRepository;
 		this.serviceConfig = serviceConfig;
+	}
+
+	public void acceptTerms(String clientId, String userId) {
+
+		var userOptional = userRepository.findFirstByParticipantIdAndId(clientId, userId);
+
+		if (userOptional.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+					String.format("Failed to locate requested role: %s", userId));
+		}
+
+		var user = userOptional.get();
+
+		user.setTermsAccepted(true);
+		user.setTermsAcceptedDate(LocalDateTime.now());
+		user = this.put(user);
+
+		var authentication = SecurityContextHolder.getContext().getAuthentication();
+		var currentUser = WebUtil.getCurrentUser();
+
+		if (!Objects.isNull(currentUser)) {
+			currentUser.setTermsAccepted(user.isTermsAccepted());
+			currentUser.setTermsAcceptedDate(user.getTermsAcceptedDate());
+
+			var newAuth = new UsernamePasswordAuthenticationToken(
+					currentUser,
+					authentication.getCredentials(),
+					authentication.getAuthorities()
+			);
+
+			SecurityContextHolder.getContext().setAuthentication(newAuth);
+		}
 	}
 
 	public List<User> getClientUsers(String clientId) {
@@ -195,6 +230,8 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.isEnabled(credential.isActive())
 				.isAccountNonLocked(!credential.isLocked())
 				.isCredentialsNonExpired(credential.isActive())
+				.isTermsAccepted(user.isTermsAccepted())
+				.termsAcceptedDate(user.getTermsAcceptedDate())
 				.isAccountNonExpired(credential.isActive())
 				.authorities(getAuthorities(user.getPermissions()))
 				.build();

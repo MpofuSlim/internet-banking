@@ -32,6 +32,8 @@ public class AuthenticatedUser implements UserDetails {
 	private boolean                      isAccountNonExpired;
 	private boolean                      isAccountNonLocked;
 	private boolean                      isEnabled;
+	private boolean                      isTermsAccepted;
+	private LocalDateTime                termsAcceptedDate;
 	private boolean                      isCredentialsNonExpired;
 	private List<SimpleGrantedAuthority> authorities;
 

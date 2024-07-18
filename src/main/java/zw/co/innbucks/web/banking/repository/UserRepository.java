@@ -5,6 +5,7 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.web.banking.domain.model.User;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface UserRepository extends JpaCrudRepository<User> {
@@ -14,5 +15,7 @@ public interface UserRepository extends JpaCrudRepository<User> {
 	User findFirstByEmail(String email);
 
 	List<User> findAllByParticipantId(String participantId);
+
+	Optional<User> findFirstByParticipantIdAndId(String participant, String userId);
 
 }

@@ -23,7 +23,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping(BASE_URI + "/back-office/client/{clientId}/user")
-public class ClientUserApiController extends AbstractApi<UserDto, User> {
+public class BackOfficeClientUserApiController extends AbstractApi<UserDto, User> {
 
 	protected final UserService userService;
 	protected final UserMapper  mapper;

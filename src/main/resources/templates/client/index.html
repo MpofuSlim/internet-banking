@@ -7,44 +7,73 @@
 </head>
 <body>
 <div layout:fragment="content">
-    <div class="content container-fluid pt-1">
-        <!-- Page Header -->
-        <div class="page-header">
-            <div class="row align-items-center">
-                <div class="col">
-                    <h1 class="page-header-title"
-                        th:text="${'Good day, ' + #authentication.getPrincipal().getFirstName()}">Good day, M</h1>
-                    <p class="page-header-text">Here's what's happening with your accounts today.</p>
-                </div>
-                <!-- End Col -->
-
+    <!-- Page Header -->
+    <div class="page-header home-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title text-white m-lg-8"
+                    th:text="${'Good day ' + #authentication.getPrincipal().getFirstName()}">Good day M</h1>
             </div>
-            <!-- End Row -->
         </div>
-        <!-- End Page Header -->
+    </div>
+    <!-- End Page Header -->
 
-        <div class="row justify-content-lg-center">
-            <div class="col-lg-9">
-                <!-- Alert -->
-                <div class="alert alert-soft-dark mb-5 mb-lg-7" role="alert">
-                    <div class="d-flex align-items-center">
-                        <div class="flex-shrink-0">
-                            <img class="avatar avatar-xl" src="/svg/illustrations/oc-megaphone.svg" alt="Image Description" data-hs-theme-appearance="default">
-                            <img class="avatar avatar-xl" src="/svg/illustrations-light/oc-megaphone.svg" alt="Image Description" data-hs-theme-appearance="dark">
-                        </div>
-                        <div class="flex-grow-1 ms-3">
-                            <h3 class="alert-heading mb-1">Attention!</h3>
-                            <p class="mb-0">Hi! This page is still under construction, please bear with us.</p>
-                        </div>
-                    </div>
+    <div class="row justify-content-lg-center">
+        <div class="col-md-8">
+            <img src="/img/bg/home-page-ad-banner.png" class="ad-banner" alt="Banner">
+        </div>
+        <div class="col-md-4">
+            <div class="card h-100">
+                <div class="card-body notification-card-body">
+                    <img src="/img/icon/bell-icon-sm.png" alt="No Notifications">
+                    <p class="card-text text-muted">You currently do not have any new notifications</p>
                 </div>
-                <!-- End Alert -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Terms And Conditions Modal -->
+    <div class="modal fade" id="termsModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static"
+         th:if="${!termsAccepted}">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-body p-sm-5 text-center">
+                    <h4 class="h1">Welcome to InnBucks Web Banking</h4>
+                    <img class="img-fluid mb-3" src="/svg/illustrations/oc-hi-five.svg"
+                         alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
+                    <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-hi-five.svg"
+                         alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+                    <p class="m-0">
+                        Before continuing, please review our terms and conditions
+                        <a href="https://innbucks.co.zw/web-banking-terms-and-conditions" target="_blank">
+                            here</a>
+                        <br><br>
+                        Thank you for choosing InnBucks MicroBank.
+                    </p>
+                </div>
+                <div class="modal-footer justify-content-center">
+                    <button type="button" class="btn btn-soft-danger" id="declineTermsBtn">
+                        Decline
+                    </button>
+                    <button type="button" class="btn btn-soft-primary" id="acceptTermsBtn">
+                        Accept Terms and Continue
+                    </button>
+                </div>
             </div>
         </div>
     </div>
 </div>
 
 <section layout:fragment="optional">
+
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        const termsAccepted = /*[[${termsAccepted}]]*/ false;
+        /*]]>*/
+    </script>
+
+    <script src="/js/controllers/utils/helper.js"></script>
+    <script src="/js/controllers/client/index.js"></script>
 </section>
 </body>
 </html>
