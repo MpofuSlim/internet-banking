@@ -157,6 +157,8 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 		validateUser(user);
 		assignUserRole(user);
+		
+		user.setTwoFactorAuthEnabled(serviceConfig.isTwoFactorAuthEnabled());
 
 		user = super.post(user);
 		sendPasswordResetNotification(user);

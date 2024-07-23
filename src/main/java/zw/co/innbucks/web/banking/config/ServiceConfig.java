@@ -22,6 +22,7 @@ public class ServiceConfig {
 	private long    authTokenExpiry              = 5;
 	private long    passwordResetTokenExpiry     = 60;
 	private boolean logClearToken                = true;
+	private boolean twoFactorAuthEnabled         = true;
 	private String  notificationSourceEmail      = "help@ndorobank.com";
 
 }
