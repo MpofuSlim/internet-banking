@@ -66,7 +66,7 @@ public class AuthController {
 			return new ModelAndView("redirect:/");
 		} else if (StringUtils.hasText(multiFactorActionId) && StringUtils.hasText(multiFactorTokenReference)
 				&& StringUtils.hasText(tokenDeliveryChannel)) {
-			var modelAndView = new ModelAndView("auth/mfa");
+			var modelAndView = new ModelAndView("auth/multi-factor-auth");
 
 			modelAndView.addObject("actionId", multiFactorActionId);
 			modelAndView.addObject("reference", multiFactorTokenReference);
