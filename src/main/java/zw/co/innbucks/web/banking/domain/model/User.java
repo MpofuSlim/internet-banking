@@ -49,7 +49,9 @@ public class User extends AbstractEntity {
 	@Transient
 	private Set<String>     userPermissions;
 	@Column(nullable = false)
-	private boolean         termsAccepted = false;
+	private boolean         termsAccepted        = false;
+	@Column(nullable = false)
+	private boolean         twoFactorAuthEnabled = false;
 	private LocalDateTime   termsAcceptedDate;
 
 }

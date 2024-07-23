@@ -31,6 +31,7 @@ public class AuthenticatedUser implements UserDetails {
 	private String                       participantName;
 	private boolean                      isAccountNonExpired;
 	private boolean                      isAccountNonLocked;
+	private boolean                      isTwoFactorAuthEnabled;
 	private boolean                      isEnabled;
 	private boolean                      isTermsAccepted;
 	private LocalDateTime                termsAcceptedDate;

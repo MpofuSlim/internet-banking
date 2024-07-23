@@ -29,23 +29,6 @@ public class AuthApiController {
 	final SecurityService       securityService;
 	final BCryptPasswordEncoder bCryptPasswordEncoder;
 
-	@PostMapping(value = "initiate-password-reset")
-	ResponseEntity<PasswordResetDto> initiatePasswordReset(@RequestBody Map<String, String> request) {
-
-		String email = request.getOrDefault("email", null);
-
-		if (ObjectUtils.isEmpty(email)) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "email field is required");
-		}
-
-		String response = securityService.initiatePasswordReset(email);
-		PasswordResetDto passwordResetDto = PasswordResetDto.builder()
-				.message(response)
-				.build();
-
-		return ResponseEntity.ok(passwordResetDto);
-	}
-
 	@PostMapping(value = "change-password")
 	ResponseEntity<PasswordResetDto> changePassword(@RequestBody Map<String, String> request) {
 

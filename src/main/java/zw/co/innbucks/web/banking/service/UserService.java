@@ -232,6 +232,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.isCredentialsNonExpired(credential.isActive())
 				.isTermsAccepted(user.isTermsAccepted())
 				.termsAcceptedDate(user.getTermsAcceptedDate())
+				.isTwoFactorAuthEnabled(user.isTwoFactorAuthEnabled())
 				.isAccountNonExpired(credential.isActive())
 				.authorities(getAuthorities(user.getPermissions()))
 				.build();

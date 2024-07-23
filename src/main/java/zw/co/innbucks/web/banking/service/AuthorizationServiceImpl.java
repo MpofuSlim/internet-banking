@@ -10,10 +10,12 @@ import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.web.banking.config.ServiceConfig;
 import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
+import zw.co.innbucks.web.banking.domain.enums.Action;
 import zw.co.innbucks.web.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.web.banking.domain.enums.ApprovalState;
 import zw.co.innbucks.web.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.web.banking.domain.enums.AuthType;
+import zw.co.innbucks.web.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 import zw.co.innbucks.web.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.web.banking.util.WebUtil;
@@ -109,7 +111,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		}
 
 		// generate token
-		var actionAuthToken = tokenService.generateAndSaveToken(queuedAction, 0);
+		var actionAuthToken = tokenService.generateAndSaveToken(queuedAction, TokenDeliveryChannel.EMAIL, 0);
 
 		//returned queued action response
 		return QueuedActionResponseDto.builder()
@@ -130,18 +132,21 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				queuedAction.getStatus() != ActionStatus.PARTIALLY_APPROVED) {
 			return QueuedActionResponseDto.builder()
 					.responseCode("06")
-					.responseCode(String.format("Operation not allowed, requested is already: %s",
+					.responseDescription(String.format("Operation not allowed, requested is already: %s",
 							queuedAction.getStatus()))
 					.build();
 		}
 
 		//check whether user has permissions to action
 		switch (queuedAction.getAction()) {
+			case AUTH -> {
+				// all users should be able to process auth action
+			}
 			case TRANSACTION -> {
 				if (!WebUtil.hasPermission(String.valueOf(ROLE_CLIENT_APPROVE_TRANSACTION))) {
 					return QueuedActionResponseDto.builder()
 							.responseCode("03")
-							.responseCode("User unauthorized for requested action")
+							.responseDescription("User unauthorized for requested action")
 							.build();
 				}
 			}
@@ -149,14 +154,14 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				if (!WebUtil.hasPermission(String.valueOf(ROLE_BACK_OFFICE_SUPERVISOR))) {
 					return QueuedActionResponseDto.builder()
 							.responseCode("03")
-							.responseCode("User unauthorized for requested action")
+							.responseDescription("User unauthorized for requested action")
 							.build();
 				}
 			}
 			default -> {
 				return QueuedActionResponseDto.builder()
 						.responseCode("03")
-						.responseCode("User unauthorized for requested action")
+						.responseDescription("User unauthorized for requested action")
 						.build();
 			}
 		}
@@ -186,34 +191,38 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		queuedAction.getActionEvents().add(queuedActionEvent);
 		queuedAction = actionService.put(queuedAction);
 
-		//based on auth type, work out approval and return approved/partially approved
-		var participantOptional = participantService.get(queuedAction.getClientId());
+		if (Action.AUTH == queuedAction.getAction()) {
+			return processSimpleApproval(request, queuedAction, queuedActionEvent);
+		} else {
+			//based on auth type, work out approval and return approved/partially approved
+			var participantOptional = participantService.get(queuedAction.getClientId());
 
-		if (participantOptional.isEmpty()) {
-			return QueuedActionResponseDto.builder()
-					.responseCode("06")
-					.responseDescription("Invalid client id provided")
-					.build();
-		}
-
-		var participant = participantOptional.get();
-
-		//todo send notification to stakeholders for all cases
-		switch (participant.getAuthType()) {
-			case SIMPLE -> {
-				return processSimpleApproval(request, queuedAction, queuedActionEvent);
-			}
-			case BASIC -> {
-				return processBasicApproval(request, queuedAction, queuedActionEvent);
-			}
-			case EXTENDED -> {
-				return processExtendedApproval(request, queuedAction, queuedActionEvent);
-			}
-			default -> {
+			if (participantOptional.isEmpty()) {
 				return QueuedActionResponseDto.builder()
-						.responseCode("03")
-						.responseCode("User unauthorized to initiate and approved same request")
+						.responseCode("06")
+						.responseDescription("Invalid client id provided")
 						.build();
+			}
+
+			var participant = participantOptional.get();
+
+			//todo send notification to stakeholders for all cases
+			switch (participant.getAuthType()) {
+				case SIMPLE -> {
+					return processSimpleApproval(request, queuedAction, queuedActionEvent);
+				}
+				case BASIC -> {
+					return processBasicApproval(request, queuedAction, queuedActionEvent);
+				}
+				case EXTENDED -> {
+					return processExtendedApproval(request, queuedAction, queuedActionEvent);
+				}
+				default -> {
+					return QueuedActionResponseDto.builder()
+							.responseCode("03")
+							.responseDescription("User unauthorized to initiate and approved same request")
+							.build();
+				}
 			}
 		}
 	}
@@ -228,7 +237,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				currentAuthToken.getUserId());
 
 		// generate new token
-		var newAuthToken = tokenService.generateAndSaveToken(queuedAction,
+		var newAuthToken = tokenService.generateAndSaveToken(queuedAction, TokenDeliveryChannel.EMAIL,
 				currentAuthToken.getResendAttempts() + 1);
 
 		// invalidate previous token

@@ -19,6 +19,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import zw.co.innbucks.web.banking.security.handlers.AccessDeniedHandlerImpl;
+import zw.co.innbucks.web.banking.security.handlers.CustomAuthenticationSuccessHandler;
 
 @Configuration
 @EnableWebSecurity
@@ -26,8 +27,9 @@ import zw.co.innbucks.web.banking.security.handlers.AccessDeniedHandlerImpl;
 @EnableMethodSecurity(securedEnabled = true, jsr250Enabled = true)
 public class SecurityConfig {
 
-	private final ServiceConfig      serviceConfig;
-	private final UserDetailsService userDetailsService;
+	private final ServiceConfig                      serviceConfig;
+	private final UserDetailsService                 userDetailsService;
+	private final CustomAuthenticationSuccessHandler authenticationSuccessHandler;
 
 	@Bean
 	public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -43,7 +45,7 @@ public class SecurityConfig {
 				.formLogin( config -> config
 								.loginPage("/auth/login")
 								.loginProcessingUrl("/auth/login")
-								.defaultSuccessUrl("/", true)
+								.successHandler(authenticationSuccessHandler)
 								.permitAll())
 				.logout(config -> config
 						.logoutUrl("/auth/logout")
@@ -64,9 +66,7 @@ public class SecurityConfig {
 				.exceptionHandling(config -> config
 					.accessDeniedHandler(accessDeniedHandler()))
 				.headers(headers -> headers
-						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin
-						)
-				);
+						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin));
 		return http.build();
 	}
 

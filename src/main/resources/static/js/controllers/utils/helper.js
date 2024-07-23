@@ -529,5 +529,13 @@ function initializeOtpEvents() {
                 otp += (input.value.length) ? input.value : ' ';
                 return otp;
             }, "");
+
+        const hasValue = Array.from(inputs).some(input => input.value.length > 0);
+
+        const authInputTextSpan = document.getElementById("authInputText");
+
+        if (hasValue && authInputTextSpan) {
+            authInputTextSpan.textContent = "";
+        }
     }
 }

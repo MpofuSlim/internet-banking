@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.web.banking.config.ServiceConfig;
 import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.web.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.web.banking.domain.model.AuthToken;
 import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 import zw.co.innbucks.web.banking.repository.TokenRepository;
@@ -21,6 +22,7 @@ import java.util.Objects;
 
 import static zw.co.innbucks.core.util.Util.getRandomNumber;
 import static zw.co.innbucks.core.util.Util.getRandomText;
+import static zw.co.innbucks.web.banking.util.ServiceUtils.getAuthEmailNotification;
 import static zw.co.innbucks.web.banking.util.ServiceUtils.getOtpEmailNotification;
 
 @Slf4j
@@ -48,7 +50,8 @@ public class TokenServiceImpl implements TokenService {
 	}
 
 	@Override
-	public AuthToken generateAndSaveToken(QueuedAction queuedAction, int resendAttempts) {
+	public AuthToken generateAndSaveToken(QueuedAction queuedAction, TokenDeliveryChannel deliveryChannel,
+	                                      int resendAttempts) {
 
 		String clearToken = getRandomNumber(6);
 		AuthToken authToken = AuthToken.builder()
@@ -56,8 +59,9 @@ public class TokenServiceImpl implements TokenService {
 				.userId(WebUtil.getUserId())
 				.token(bCryptPasswordEncoder.encode(clearToken))
 				.reference(getRandomText(6))
-				.expiryDate(LocalDateTime.now().plusMinutes(serviceConfig.getTokenExpiry()))
+				.expiryDate(LocalDateTime.now().plusMinutes(serviceConfig.getDefaultTokenExpiry()))
 				.resendAttempts(resendAttempts)
+				.deliveryChannel(deliveryChannel)
 				.build();
 
 		if (serviceConfig.isLogClearToken()) {
@@ -66,12 +70,30 @@ public class TokenServiceImpl implements TokenService {
 			authToken.setClearToken(clearToken);
 		}
 
-		//send token to logged in user
-		var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,
-				authToken.getReference());
-		var subject = WordUtils.capitalizeFully(String.format("%s Verification Details", queuedAction.getAction()));
-		notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
-				notificationContent, false);
+		switch (queuedAction.getAction()) {
+			case TRANSACTION -> {
+				if (TokenDeliveryChannel.EMAIL == deliveryChannel) {
+					//send token to logged in user
+					var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,
+							authToken.getReference());
+					var subject = WordUtils.capitalizeFully(String.format("%s Verification Details",
+							queuedAction.getAction()));
+					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
+							notificationContent, false);
+				}
+			}
+			case AUTH -> {
+				authToken.setExpiryDate(LocalDateTime.now().plusMinutes(serviceConfig.getAuthTokenExpiry()));
+				if (TokenDeliveryChannel.EMAIL == deliveryChannel) {
+					//send token to logged in user
+					var notificationContent = getAuthEmailNotification(clearToken,
+							authToken.getReference(), authToken.getExpiryDate());
+					var subject = "Passcode for Secure Login to Online Banking";
+					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
+							notificationContent, false);
+				}
+			}
+		}
 
 		return tokenRepository.saveAndFlush(authToken);
 	}

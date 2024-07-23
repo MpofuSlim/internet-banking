@@ -1,5 +1,7 @@
 package zw.co.innbucks.web.banking.service;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -7,10 +9,19 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.web.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.web.banking.domain.dto.QueuedActionResponseDto;
+import zw.co.innbucks.web.banking.domain.enums.Action;
+import zw.co.innbucks.web.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.web.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.web.banking.domain.exception.InvalidPasswordResetTokenException;
+import zw.co.innbucks.web.banking.domain.model.AuthToken;
+import zw.co.innbucks.web.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.web.banking.domain.model.PasswordResetToken;
+import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 import zw.co.innbucks.web.banking.domain.model.User;
 import zw.co.innbucks.web.banking.repository.PasswordResetTokenRepository;
+import zw.co.innbucks.web.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
 import java.util.Objects;
@@ -24,6 +35,9 @@ import java.util.UUID;
 public class SecurityServiceImp implements SecurityService {
 
 	final   UserService                  userService;
+	final   TokenService                 tokenService;
+	final   ActionService                actionService;
+	final   AuthorizationService         authorizationService;
 	final   NotificationService          notificationService;
 	final   PasswordResetTokenRepository resetTokenRepository;
 	@Value("${console.security.password.resetTokenExpiry:60}")
@@ -53,7 +67,7 @@ public class SecurityServiceImp implements SecurityService {
 
 		Optional<User> optionalUser = userService.getUserByEmail(email);
 
-		if (!optionalUser.isPresent()) {
+		if (optionalUser.isEmpty()) {
 			log.warn(String.format("Un registered email address: %s has been used to initiate a password reset",
 					email));
 			return response;
@@ -76,9 +90,63 @@ public class SecurityServiceImp implements SecurityService {
 		messageBuilder.append(String.format("%s%s%s %n%n", appBaseUrl, "auth/change-password/",
 				passwordResetToken.getToken()));
 		messageBuilder.append("If this was a mistake, just ignore this email and nothing will happen");
-		notificationService.sendEmail(new String[]{user.getEmail()}, "Password Reset", messageBuilder.toString(), false);
+		notificationService.sendEmail(new String[]{user.getEmail()}, "Password Reset", messageBuilder.toString(),
+				false);
 
 		return response;
+	}
+
+	@Override
+	public AuthToken initiateMultiFactorAuth(AuthenticatedUser user) {
+
+		var queuedAction = QueuedAction.builder()
+				.action(Action.AUTH)
+				.status(ActionStatus.PENDING)
+				.createdBy(WebUtil.getUserId())
+				.clientId(WebUtil.getParticipantId())
+				.build();
+		var responseDto = authorizationService.initiateAction(queuedAction);
+
+		if ("00".equalsIgnoreCase(responseDto.getResponseCode())) {
+			queuedAction.setId(responseDto.getActionId());
+		} else {
+			//todo failed to initiate action, do something
+		}
+
+		return tokenService.generateAndSaveToken(queuedAction, TokenDeliveryChannel.EMAIL, 0);
+	}
+
+	@Override
+	public QueuedActionResponseDto processMultiFactorAuth(ActionApprovalRequest request,
+	                                                      HttpServletRequest servletRequest) {
+
+		var queuedActionOptional = actionService.get(request.getActionId());
+
+		if (queuedActionOptional.isEmpty()) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("04")
+					.responseCode(String.format("Failed to locate requested action with id: %s",
+							request.getActionId()))
+					.build();
+		}
+
+		var queuedAction = queuedActionOptional.get();
+
+		var authResponse = authorizationService.authorizeAction(request, queuedAction);
+
+		if ("00".equalsIgnoreCase(authResponse.getResponseCode())) {
+
+			HttpSession session = servletRequest.getSession(false);
+
+			if (!Objects.isNull(session)) {
+				session.removeAttribute("multiFactorActionId");
+				session.removeAttribute("multiFactorTokenReference");
+				session.removeAttribute("tokenDeliveryChannel");
+				session.setAttribute("multiFactorAuthenticated", "true");
+			}
+		}
+
+		return authResponse;
 	}
 
 	@Override
