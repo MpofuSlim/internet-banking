@@ -3,6 +3,7 @@ package zw.co.innbucks.web.banking.security.interceptor;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
 import zw.co.innbucks.web.banking.util.WebUtil;
 
@@ -28,8 +29,8 @@ public class MultiFactorAuthInterceptor implements HandlerInterceptor {
 		}
 
 		if (currentUser.isTwoFactorAuthEnabled()) {
-			Boolean multiFactorAuthenticated = (Boolean) request.getSession().getAttribute("multiFactorAuthenticated");
-			if (multiFactorAuthenticated == null || !multiFactorAuthenticated) {
+			var multiFactorAuthenticated = (String) request.getSession().getAttribute("multiFactorAuthenticated");
+			if (!StringUtils.hasText(multiFactorAuthenticated) || !"true".equalsIgnoreCase(multiFactorAuthenticated)) {
 				response.sendRedirect("/auth/multi-factor-auth");
 				return false;
 			}
