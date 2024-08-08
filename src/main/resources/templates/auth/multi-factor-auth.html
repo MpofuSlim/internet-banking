@@ -5,13 +5,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 
-  <title>Multi Factor Authentication | Web Banking - InnBucks MicroBank</title>
+  <title>Multi Factor Authentication | Online Banking - InnBucks MicroBank</title>
 
   <link rel="shortcut icon" href="/img/favicon.ico">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/vendor/bootstrap-icons/font/bootstrap-icons.css">
   <link rel="preload" href="/css/theme.min.css" data-hs-appearance="default" as="style">
-  <link rel="preload" href="/css/theme-dark.min.css" data-hs-appearance="dark" as="style">
+  <link rel="stylesheet" href="/css/custom.css">
 
   <style data-hs-appearance-onload-styles>
     * {
@@ -22,7 +21,6 @@
       opacity: 0;
     }
   </style>
-
   <script>
     window.hs_config = {
       "autopath": "@@autopath",
@@ -159,55 +157,23 @@
     }
   </script>
 </head>
-
-<body>
-
+<body class="auth-bg">
 <script src="/js/hs.theme-appearance.js"></script>
-
 <!-- ========== MAIN CONTENT ========== -->
-<main id="content" role="main" class="main">
-  <div class="position-fixed top-0 end-0 start-0 bg-img-start"
-       style="height: 32rem; background-image: url(/svg/components/card-6.svg);">
-    <!-- Shape -->
-    <div class="shape shape-bottom zi-1">
-      <svg preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" x="0px" y="0px" viewBox="0 0 1921 273">
-        <polygon fill="#fff" points="0,273 1921,273 1921,0 "/>
-      </svg>
-    </div>
-    <!-- End Shape -->
-  </div>
-
+<main id="content" role="main" class="main pt-lg-10">
   <!-- Content -->
   <div class="container py-5">
     <a class="d-flex justify-content-center mb-3" href="#">
-      <img class="zi-2" src="/svg/logos/logo.png" alt="InnBucks Logo" style="width: 18rem;">
+      <img class="zi-2" src="/img/logo/innbucks-stacked-logo.png" alt="InnBucks Logo" style="width: 18rem;">
     </a>
 
     <div class="mx-auto" style="max-width: 33rem;">
       <!-- Card -->
-      <div class="card card-lg mb-3">
+      <div class="mb-3">
         <form id="multiFactorAuthForm" class="js-validate needs-validation" novalidate>
-          <div class="card-body text-center">
-            <div class="mb-2" id="tranAuthImageDiv">
-              <img class="avatar avatar-xxl avatar-4x3"
-                   src="/svg/illustrations/oc-unlock.svg"
-                   alt="Image Description"
-                   data-hs-theme-appearance="default">
-              <img class="avatar avatar-xxl avatar-4x3"
-                   src="/svg/illustrations-light/oc-unlock.svg"
-                   alt="Image Description" data-hs-theme-appearance="dark">
-            </div>
-            <div class="mb-2 d-none" id="tranInitiatedImageDiv">
-              <img class="avatar avatar-xxl avatar-4x3"
-                   src="/svg/illustrations/oc-hi-five.svg"
-                   alt="Image Description"
-                   data-hs-theme-appearance="default">
-              <img class="avatar avatar-xxl avatar-4x3"
-                   src="/svg/illustrations-light/oc-hi-five.svg"
-                   alt="Image Description" data-hs-theme-appearance="dark">
-            </div>
+          <div class="text-center">
             <div class="mb-2">
-              <h1 class="display-5" id="authHeader">2-Step Verification</h1>
+              <h1 class="display-5 text-white" id="authHeader">2-Step Verification</h1>
               <div id="authProcessingDisplayDiv" class="d-none">
                 <div id="authSpinnerDiv" class="d-flex justify-content-center">
                   <div class="spinner-border text-primary" role="status"
@@ -218,10 +184,11 @@
                 <h3 id="authSpinnerText" class="mt-2 text-primary"></h3>
               </div>
 
-              <div id="authReferenceDisplayDiv">
-                <p class="mb-0">We sent a verification code to your
+              <div id="authReferenceDisplayDiv" class="text-white">
+                <p class="mb-0 text-white">We sent a verification code to your
                   <span id="deliveryChannelSpan" th:text="${deliveryChannel}">email</span>
-                  with reference <span class="h4" id="verificationCodeSpan" th:text="${reference}"></span>
+                  with reference
+                  <span class="h4 text-secondary" id="verificationCodeSpan" th:text="${reference}"></span>
                 </p>
                 <p>Enter the code below</p>
               </div>
@@ -236,7 +203,7 @@
                   <div class="mb-4">
                     <input type="number" step="1" min="0" max="9"
                            pattern="\d*"
-                           class="form-control code-input form-control-single-number js-input-mask"
+                           class="form-control code-input form-control-single-number js-input-mask rounded-4"
                            name="code1" id="twoStepCodeInput1" required
                            placeholder="" aria-label=""
                            autocomplete="off" autocapitalize="off"
@@ -250,7 +217,7 @@
                   <div class="mb-4">
                     <input type="number" step="1" min="0" max="9"
                            pattern="\d*"
-                           class="form-control code-input form-control-single-number js-input-mask"
+                           class="form-control code-input form-control-single-number js-input-mask rounded-4"
                            name="code2" id="twoStepCodeInput2" required
                            placeholder="" aria-label=""
                            autocomplete="off" autocapitalize="off"
@@ -264,7 +231,7 @@
                   <div class="mb-4">
                     <input type="number" step="1" min="0" max="9"
                            pattern="\d*"
-                           class="form-control code-input form-control-single-number js-input-mask"
+                           class="form-control code-input form-control-single-number js-input-mask rounded-4"
                            name="code3" id="twoStepCodeInput3" required
                            placeholder="" aria-label=""
                            autocomplete="off" autocapitalize="off"
@@ -278,7 +245,7 @@
                   <div class="mb-4">
                     <input type="number" step="1" min="0" max="9"
                            pattern="\d*"
-                           class="form-control code-input form-control-single-number js-input-mask"
+                           class="form-control code-input form-control-single-number js-input-mask rounded-4"
                            name="code4" id="twoStepCodeInput4" required
                            placeholder="" aria-label=""
                            autocomplete="off" autocapitalize="off"
@@ -292,7 +259,7 @@
                   <div class="mb-4">
                     <input type="number" step="1" min="0" max="9"
                            pattern="\d*"
-                           class="form-control code-input form-control-single-number js-input-mask"
+                           class="form-control code-input form-control-single-number js-input-mask rounded-4"
                            name="code5" id="twoStepCodeInput5" required
                            placeholder="" aria-label=""
                            autocomplete="off" autocapitalize="off"
@@ -306,7 +273,7 @@
                   <div class="mb-4">
                     <input type="number" step="1" min="0" max="9"
                            pattern="\d*"
-                           class="form-control code-input form-control-single-number js-input-mask"
+                           class="form-control code-input form-control-single-number js-input-mask rounded-4"
                            name="code6" id="twoStepCodeInput6" required
                            placeholder="" aria-label=""
                            autocomplete="off" autocapitalize="off"
@@ -316,17 +283,17 @@
                 </div>
               </div>
               <div class="d-grid mb-3">
-                <button type="submit" id="multiFactorVerifyBtn" class="btn btn-primary btn-lg">Verify my
+                <button type="submit" id="multiFactorVerifyBtn" class="btn btn-light rounded-3">Verify my
                   account</button>
               </div>
               <input type="hidden" name="authCodeInput" id="authCodeInput">
               <div class="text-center">
-                <h5>Haven't received it?</h5>
+                <h5 class="text-white">Haven't received it?</h5>
                 <div class="row gx-3">
                   <div class="col-sm mb-2 mb-sm-0">
                     <div class="d-grid">
                       <button type="button"
-                              class="btn btn-sm btn-ghost-primary resentTokenBtn">
+                              class="btn btn-sm btn-ghost-light rounded-3 resentTokenBtn">
                         Resend a new code
                       </button>
                     </div>
@@ -334,9 +301,16 @@
                   <div class="col-sm">
                     <div class="d-grid">
                       <button type="button"
-                              class="btn btn-sm btn-ghost-primary alternativeTokenChannelBtn">
+                              class="btn btn-sm btn-ghost-light rounded-3 alternativeTokenChannelBtn">
                         Receive the code another way
                       </button>
+                    </div>
+                  </div>
+                  <div class="col-sm">
+                    <div class="d-grid">
+                      <a class="btn btn-sm btn-ghost-light rounded-3" href="/auth/logout">
+                        Logout
+                      </a>
                     </div>
                   </div>
                   <input type="hidden" id="actionIdHiddenInput" th:value="${actionId}">

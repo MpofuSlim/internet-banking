@@ -36,3 +36,10 @@
     align-items: center;
     height: 100%;
 }
+
+.auth-bg {
+    width: 100vw;
+    height: 100vh;
+    background: url('/img/bg/auth-bg.png');
+    background-size: cover;
+}

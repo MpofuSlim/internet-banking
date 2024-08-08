@@ -46,6 +46,11 @@ spring:
     scheduling:
       pool:
         size: 5
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          max-age: 7d
 
 eureka:
   client:
@@ -57,6 +62,11 @@ eureka:
 server:
   port: 7095
   shutdown: graceful
+  compression:
+    enabled: true
+    min-response-size: 100
+    mime-types: application/json,application/xml,text/html,text/xml,text/plain,text/css,text/javascript,application/javascript,image/jpeg,image/png
+
 
 management:
   endpoints:
