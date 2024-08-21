@@ -43,3 +43,8 @@
     background: url('/img/bg/auth-bg.png');
     background-size: cover;
 }
+
+.nav-vertical.nav-pills .nav-link.active {
+    background-color: #001c39 !important;
+    color: white !important;
+}

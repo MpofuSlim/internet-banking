@@ -27,7 +27,7 @@ const setup = {
                     e.preventDefault();
                     events.authVerification();
                 } else {
-                    authInputText.text("Enter complete passcode");
+                    authInputText.text("Enter complete verification code");
                     toggleElementVisibility('authInputTextDiv', true);
                 }
             }

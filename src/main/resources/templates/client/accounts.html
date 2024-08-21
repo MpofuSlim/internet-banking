@@ -42,7 +42,8 @@
                             <ul class="list-group mb-5">
 
                                 <!-- Item -->
-                                <li class="list-group-item" th:each="account : ${accounts}">
+                                <li class="list-group-item" th:each="account, iterStat : ${accounts}"
+                                    th:classappend="${iterStat.even} ? 'bg-light'">
                                     <div class="mb-2">
                                         <h5>
                                             <span th:text="${account.name}"></span>
