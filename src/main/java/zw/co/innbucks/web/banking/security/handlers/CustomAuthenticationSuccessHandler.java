@@ -33,6 +33,7 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
 	                                    Authentication authentication) throws IOException {
 
 		var userDetails = (AuthenticatedUser) authentication.getPrincipal();
+		//this clear any login attempts still in process and makes this the only one active
 		authorizationService.clearPendingAuthActions(userDetails.getId());
 
 		if (userDetails.isTwoFactorAuthEnabled()) {
