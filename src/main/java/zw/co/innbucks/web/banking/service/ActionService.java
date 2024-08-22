@@ -16,4 +16,6 @@ public interface ActionService extends JpaCrudService<QueuedAction> {
 
 	Optional<QueuedAction> getActionByResource(String resourceId, String clientId);
 
+	void clearPendingAuthActions(String userId);
+
 }

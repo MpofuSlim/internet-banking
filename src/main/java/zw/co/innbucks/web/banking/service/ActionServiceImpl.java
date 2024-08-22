@@ -54,6 +54,12 @@ public class ActionServiceImpl extends AbstractJpaCrudService<QueuedAction> impl
 	}
 
 	@Override
+	public void clearPendingAuthActions(String userId) {
+
+		repository.deleteAllByCreatedByAndActionAndStatus(userId, Action.AUTH, ActionStatus.PENDING);
+	}
+
+	@Override
 	public JpaCrudRepository<QueuedAction> getRepository() {
 
 		return repository;

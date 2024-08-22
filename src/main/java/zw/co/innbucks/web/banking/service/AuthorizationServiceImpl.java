@@ -253,6 +253,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				.build();
 	}
 
+	@Override
+	public void clearPendingAuthActions(String userId) {
+
+		actionService.clearPendingAuthActions(userId);
+	}
+
 	private QueuedActionResponseDto processSimpleApproval(ActionApprovalRequest request,
 	                                                      QueuedAction queuedAction,
 	                                                      QueuedActionEvent queuedActionEvent) {

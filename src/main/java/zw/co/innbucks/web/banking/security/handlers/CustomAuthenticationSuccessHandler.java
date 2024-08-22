@@ -9,6 +9,7 @@ import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.stereotype.Component;
 import zw.co.innbucks.web.banking.domain.model.AuthenticatedUser;
+import zw.co.innbucks.web.banking.service.AuthorizationService;
 import zw.co.innbucks.web.banking.service.SecurityService;
 
 import java.io.IOException;
@@ -17,11 +18,14 @@ import java.io.IOException;
 @Component
 public class CustomAuthenticationSuccessHandler implements AuthenticationSuccessHandler {
 
-	private final SecurityService securityService;
+	private final SecurityService      securityService;
+	private final AuthorizationService authorizationService;
 
-	public CustomAuthenticationSuccessHandler(@Lazy SecurityService securityService) {
+	public CustomAuthenticationSuccessHandler(@Lazy SecurityService securityService,
+	                                          @Lazy AuthorizationService authorizationService) {
 
 		this.securityService = securityService;
+		this.authorizationService = authorizationService;
 	}
 
 	@Override
@@ -29,6 +33,7 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
 	                                    Authentication authentication) throws IOException {
 
 		var userDetails = (AuthenticatedUser) authentication.getPrincipal();
+		authorizationService.clearPendingAuthActions(userDetails.getId());
 
 		if (userDetails.isTwoFactorAuthEnabled()) {
 			var authToken = securityService.initiateMultiFactorAuth(userDetails);

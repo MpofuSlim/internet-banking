@@ -53,15 +53,15 @@ const events = {
                 success: function (response) {
                     if (isSuccessfulResponse(response)) {
                         window.location.href = '/';
-                    } else if (isResponseCode(response, '04') || isResponseCode(response, '06')) {
-                        window.location.href = '/auth/logout';
                     } else {
-                        authInputText.text(`Request failed: ${response.responseDescription}`);
+                        resetOtpInputFields();
+                        authInputText.text(response.responseDescription);
                         toggleProperty('multiFactorVerifyBtn', 'disabled');
                         toggleElementVisibility('authInputTextDiv', true);
                     }
                 },
                 error: function (response) {
+                    resetOtpInputFields();
                     authInputText.text(response.responseText)
                     toggleProperty('multiFactorVerifyBtn', 'disabled');
                     toggleElementVisibility('authInputTextDiv', true);

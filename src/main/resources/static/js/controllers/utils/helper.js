@@ -539,3 +539,11 @@ function initializeOtpEvents() {
         }
     }
 }
+
+function resetOtpInputFields() {
+    const inputs = document.querySelectorAll("#otp-input input");
+    inputs.forEach(input => input.value = ''); // Clear all inputs
+    if (inputs.length > 0) {
+        inputs[0].focus(); // Focus on the first input
+    }
+}

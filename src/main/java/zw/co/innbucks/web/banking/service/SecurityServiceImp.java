@@ -123,10 +123,11 @@ public class SecurityServiceImp implements SecurityService {
 		var queuedActionOptional = actionService.get(request.getActionId());
 
 		if (queuedActionOptional.isEmpty()) {
+			log.warn(String.format("Failed to locate requested action with id: %s", request.getActionId()));
 			return QueuedActionResponseDto.builder()
 					.responseCode("04")
-					.responseCode(String.format("Failed to locate requested action with id: %s",
-							request.getActionId()))
+					.responseDescription("Unable to complete authentication. Please try again or start the process " +
+							"over.")
 					.build();
 		}
 

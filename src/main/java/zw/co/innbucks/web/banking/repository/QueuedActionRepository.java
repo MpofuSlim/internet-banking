@@ -18,4 +18,6 @@ public interface QueuedActionRepository extends JpaCrudRepository<QueuedAction> 
 
 	Optional<QueuedAction> findFirstByResourceIdAndClientId(String resourceId, String clientId);
 
+	void deleteAllByCreatedByAndActionAndStatus(String userId, Action action, ActionStatus status);
+
 }

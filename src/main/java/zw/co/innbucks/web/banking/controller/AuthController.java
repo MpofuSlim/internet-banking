@@ -4,7 +4,14 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.authentication.AccountExpiredException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.CredentialsExpiredException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.WebAttributes;
+import org.springframework.security.web.authentication.session.SessionAuthenticationException;
 import org.springframework.stereotype.Controller;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,12 +29,42 @@ import java.util.Objects;
 @RequestMapping(value = "/auth")
 public class AuthController {
 
-	final SecurityService securityService;
+	protected final        SecurityService securityService;
+	protected static final String          ERROR_MESSAGE = "errorMessage";
 
 	@GetMapping(value = "/login")
-	public ModelAndView login() {
+	public ModelAndView login(HttpServletRequest request) {
 
-		return new ModelAndView("auth/login");
+		var modelAndView = new ModelAndView("auth/login");
+		var session = request.getSession(false);
+
+		if (!Objects.isNull(session)) {
+			var ex = (AuthenticationException) session.getAttribute(WebAttributes.AUTHENTICATION_EXCEPTION);
+			String errorMessage;
+
+			if (!Objects.isNull(ex)) {
+				if (ex instanceof BadCredentialsException) {
+					errorMessage = "Incorrect username or password. Your account will be locked after 3 failed " +
+							"attempts.";
+				} else if (ex instanceof SessionAuthenticationException) {
+					errorMessage = "An active session has been detected. Please log out of any other devices or " +
+							"browsers and try again.";
+				} else if (ex instanceof InvalidPasswordResetTokenException) {
+					errorMessage = "Invalid request: token is either incorrect or expired.";
+				} else if (ex instanceof LockedException || ex instanceof DisabledException
+						|| ex instanceof AccountExpiredException || ex instanceof CredentialsExpiredException) {
+					errorMessage = "Your account is locked or inactive. Please contact support.";
+				} else {
+					log.error("Error processing authentication", ex);
+					errorMessage = "Something went wrong. Please try again shortly.";
+				}
+
+				modelAndView.addObject(ERROR_MESSAGE, errorMessage);
+				session.removeAttribute(WebAttributes.AUTHENTICATION_EXCEPTION);
+			}
+		}
+
+		return modelAndView;
 	}
 
 	@GetMapping(value = "/change-password/{token}")

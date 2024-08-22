@@ -13,7 +13,7 @@ public class ServiceConfig {
 	private String  appName                      = "InnBucks Web Banking";
 	private String  appBaseUrl                   = "http://3.214.51.211:7095/";
 	private int     rememberMeTokenValidity;
-	private int     userMaxConcurrentSessions    = 2;
+	private int     userMaxConcurrentSessions    = 1;
 	private int     maxUserPendingActions        = 5;
 	private int     maxTokenVerificationAttempts = 5;
 	private int     maxTokenResendAttempts       = 5;
