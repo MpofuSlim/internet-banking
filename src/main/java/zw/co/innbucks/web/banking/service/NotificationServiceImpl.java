@@ -35,14 +35,14 @@ public class NotificationServiceImpl implements NotificationService {
 				helper.setText(message, true);
 				helper.setTo(destinations);
 				helper.setSubject(subject);
-				helper.setFrom(serviceConfig.getNotificationSourceEmail());
+				helper.setFrom(serviceConfig.getNotificationSenderEmail(), serviceConfig.getNotificationSenderName());
 				emailSender.send(mimeMessage);
 			} catch (Exception exception) {
 				log.error("Error sending notification", exception);
 			}
 		} else {
 			SimpleMailMessage mailMessage = new SimpleMailMessage();
-			mailMessage.setFrom(serviceConfig.getNotificationSourceEmail());
+			mailMessage.setFrom(serviceConfig.getNotificationSenderEmail());
 			mailMessage.setTo(destinations);
 			mailMessage.setSubject(subject);
 			mailMessage.setText(message);
@@ -62,7 +62,7 @@ public class NotificationServiceImpl implements NotificationService {
 			helper.setText(message);
 			helper.setTo(destinations);
 			helper.setSubject(subject);
-			helper.setFrom(serviceConfig.getNotificationSourceEmail());
+			helper.setFrom(serviceConfig.getNotificationSenderEmail(), serviceConfig.getNotificationSenderName());
 			helper.addAttachment(attachmentName, new ByteArrayResource(attachmentData.readAllBytes()));
 			emailSender.send(mimeMessage);
 		} catch (Exception exception) {

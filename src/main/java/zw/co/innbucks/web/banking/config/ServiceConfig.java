@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Configuration;
 public class ServiceConfig {
 
 	private String  rememberMeToken;
-	private String  appName                      = "InnBucks Web Banking";
+	private String  appName                      = "InnBucks Online Banking";
 	private String  appBaseUrl                   = "http://3.214.51.211:7095/";
 	private int     rememberMeTokenValidity;
 	private int     userMaxConcurrentSessions    = 1;
@@ -23,6 +23,7 @@ public class ServiceConfig {
 	private long    passwordResetTokenExpiry     = 60;
 	private boolean logClearToken                = true;
 	private boolean twoFactorAuthEnabled         = true;
-	private String  notificationSourceEmail      = "help@ndorobank.com";
+	private String  notificationSenderEmail      = "banking@innbucks.co.zw";
+	private String  notificationSenderName       = "Online Banking";
 
 }

@@ -35,7 +35,8 @@ public class TokenServiceImpl implements TokenService {
 	final               TokenRepository       tokenRepository;
 	final               NotificationService   notificationService;
 	final               BCryptPasswordEncoder bCryptPasswordEncoder;
-	public static final String                INVALID_TOKEN_ERROR = "Token expired or invalid, please try again";
+	public static final String                INVALID_TOKEN_ERROR = "The token is invalid or expired, please try " +
+			"again.";
 
 	@Override
 	public void deleteExpiredToken(LocalDateTime dateTime) {
@@ -86,11 +87,10 @@ public class TokenServiceImpl implements TokenService {
 				authToken.setExpiryDate(LocalDateTime.now().plusMinutes(serviceConfig.getAuthTokenExpiry()));
 				if (TokenDeliveryChannel.EMAIL == deliveryChannel) {
 					//send token to logged in user
-					var notificationContent = getAuthEmailNotification(clearToken,
-							authToken.getReference(), authToken.getExpiryDate());
-					var subject = "Passcode for Secure Login to Online Banking";
+					var notificationContent = getAuthEmailNotification(clearToken, authToken.getReference());
+					var subject = "Verification for Secure Login to Online Banking";
 					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
-							notificationContent, false);
+							notificationContent, true);
 				}
 			}
 		}

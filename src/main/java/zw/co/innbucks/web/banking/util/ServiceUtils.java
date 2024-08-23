@@ -10,7 +10,6 @@ import zw.co.innbucks.web.banking.domain.model.AuthToken;
 import zw.co.innbucks.web.banking.domain.model.Permission;
 import zw.co.innbucks.web.banking.domain.model.QueuedAction;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -76,17 +75,18 @@ public class ServiceUtils {
 		return messageBuilder.toString();
 	}
 
-	public static String getAuthEmailNotification(String token, String tokenReference,
-	                                              LocalDateTime tokenExpiry) {
+	public static String getAuthEmailNotification(String token, String tokenReference) {
 
-		StringBuilder messageBuilder = new StringBuilder(String.format("To complete your login, please use the following passcode %n%n"));
-		messageBuilder.append(String.format("Passcode: %s%n", token));
-		messageBuilder.append(String.format("Reference: %s%n", tokenReference));
-		messageBuilder.append(String.format("Expiry: %s%n%n", tokenExpiry));
-		messageBuilder.append("If you did not request this code, please contact our customer service immediately at " +
-				"569");
-
-		return messageBuilder.toString();
+		return "We noticed a login attempt on your account from the following details: <br><br>" +
+				String.format("<b>IP Address:</b> %s<br>", "[IP Address]") +
+				String.format("<b>Location:</b> %s<br>", "[Location]") +
+				String.format("<b>Device Information:</b> %s<br><br>", "[Device Information]") +
+				"To complete the login, please use the following details: <br><br>" +
+				String.format("<b>Reference:</b> %s<br>", tokenReference) +
+				String.format("<b>Verification Code:</b> %s<br>", token) +
+				"<b>Expiry:</b> This verification code will expire 10 minutes after it was requested.<br><br>" +
+				"If you did not initiate this login attempt or do not recognize this information, please contact our " +
+				"customer service immediately at 569.";
 	}
 
 	public static String getTranEmailNotification() {
