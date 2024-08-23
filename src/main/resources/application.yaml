@@ -39,9 +39,9 @@ spring:
           port: '587'
         transport:
           protocol: smtp
-    host: email-smtp.us-east-2.amazonaws.com
-    username: AKIAYU5NUNKBQQYCFLDZ
-    password: BMgKu5wlapLo30XIf2/4DY40GGLEHf4JYIpZA1XgPudW
+    host: email-smtp.eu-west-1.amazonaws.com
+    username: AKIAYU5NUNKBRMKCBEKB
+    password: BNxOzfRW01FlXCYdQpICfNjlsI7yIHGKfgnKRkSUMVHC
   task:
     scheduling:
       pool:
