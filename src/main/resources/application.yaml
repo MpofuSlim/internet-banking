@@ -12,10 +12,6 @@ spring:
     username: postgres
     url: jdbc:postgresql://web-console-test.cscl4hlgfk1n.us-east-1.rds.amazonaws.com/web-banking
     password: consoleTestPassword
-    tomcat:
-      test-on-borrow: true
-      validation-query: SELECT 1;
-      validation-interval: 30000
   jpa:
     generate-ddl: 'true'
     properties:
@@ -45,7 +41,7 @@ spring:
   task:
     scheduling:
       pool:
-        size: 5
+        size: 20
   web:
     resources:
       cache:
@@ -67,7 +63,6 @@ server:
     min-response-size: 100
     mime-types: application/json,application/xml,text/html,text/xml,text/plain,text/css,text/javascript,application/javascript,image/jpeg,image/png
 
-
 management:
   endpoints:
     web:
@@ -80,4 +75,4 @@ management:
 service-config:
   rememberMeToken: 'Prin4rSlgmx2odMfuLB4E1MDAC8bOL'
   rememberMeTokenValidity: 900
-  userMaxConcurrentSessions: 2
+  userMaxConcurrentSessions: 1
