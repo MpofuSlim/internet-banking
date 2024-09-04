@@ -11,9 +11,9 @@
     </parent>
 
     <groupId>innbucks.co.zw</groupId>
-    <artifactId>web-banking</artifactId>
+    <artifactId>online-banking</artifactId>
     <version>1.0.0-SNAPSHOT</version>
-    <name>web-banking</name>
+    <name>online-banking</name>
 
     <properties>
         <java.version>17</java.version>
