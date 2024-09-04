@@ -1,0 +1,385 @@
+package zw.co.innbucks.online.banking.service;
+
+import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import zw.co.innbucks.core.dto.AccountDetailsDto;
+import zw.co.innbucks.core.dto.BalanceDto;
+import zw.co.innbucks.core.dto.TransactionDto;
+import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
+import zw.co.innbucks.core.dto.enums.AdditionalDataTag;
+import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
+import zw.co.innbucks.core.dto.enums.MessageType;
+import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
+import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
+import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
+import zw.co.innbucks.core.exception.ResourceNotFoundException;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.core.rest.client.BankersRealmClient;
+import zw.co.innbucks.core.util.TransactionUtil;
+import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.QueuedActionResponseDto;
+import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.model.ClientAccount;
+import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.repository.TransactionRepository;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> implements TransactionService {
+
+	protected final TransactionRepository repository;
+	protected final TokenService          tokenService;
+	protected final ActionService         actionService;
+	protected final FileExportService     fileExportService;
+	protected final ParticipantService    participantService;
+	protected final BankersRealmClient    bankersRealmClient;
+	protected final NotificationService   notificationService;
+	protected final AuthorizationService  authorizationService;
+
+	@Override
+	public QueuedActionResponseDto initiate(Transaction transaction) {
+
+		validateTransaction(transaction);
+		transaction.setStatus(TranStatus.INITIATED);
+
+		if (!StringUtils.hasText(transaction.getId())) {
+			transaction = post(transaction);
+		} else {
+			var tranOptional = get(transaction.getId());
+
+			if (tranOptional.isEmpty()) {
+				return QueuedActionResponseDto.builder()
+						.responseCode("06")
+						.responseCode("Failed to locate linked transaction")
+						.build();
+			} else {
+				transaction = tranOptional.get();
+			}
+		}
+
+		var participantOptional = participantService.get(transaction.getClientId());
+
+		if (participantOptional.isEmpty()) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked transaction")
+					.build();
+		}
+
+		var participant = participantOptional.get();
+
+		//initiate action
+		var queuedAction = QueuedAction.builder()
+				.action(Action.TRANSACTION)
+				.status(ActionStatus.PENDING)
+				.createdBy(WebUtil.getUserId())
+				.resourceId(transaction.getId())
+				.clientId(WebUtil.getParticipantId())
+				.build();
+
+		var actionResponse = authorizationService.initiateAction(queuedAction);
+
+		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+			if (AuthType.SIMPLE == participant.getAuthType()) {
+				return authorizationService.initiateActionApproval(queuedAction);
+			} else {
+				transaction.setResponseCode("003");
+				transaction.setResponseDescription("Request initiated and is now pending authorization");
+				put(transaction);
+
+				return QueuedActionResponseDto.builder()
+						.resourceId(transaction.getId())
+						.responseCode(transaction.getResponseCode())
+						.responseDescription("Your transaction has been successfully initiated and is now pending " +
+								"authorization from another user.")
+						.build();
+			}
+
+		} else {
+			transaction.setStatus(TranStatus.ERROR);
+
+			put(transaction);
+			return actionResponse;
+		}
+	}
+
+	@SneakyThrows
+	@Override
+	public QueuedActionResponseDto initiateApproval(String transactionId) {
+
+		var tranOptional = get(transactionId);
+
+		if (tranOptional.isEmpty()) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked transaction")
+					.build();
+		}
+
+		var transaction = tranOptional.get();
+
+		//validate tran status
+		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()
+				&& TranStatus.PARTIALLY_APPROVED != transaction.getStatus()) {
+			throw new ValidationException("The transaction is no longer eligible for approval");
+		}
+
+		var queuedActionOptional = actionService.getActionByResource(transaction.getId(), WebUtil.getParticipantId());
+
+		if (queuedActionOptional.isEmpty()) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked action")
+					.build();
+		}
+
+		return authorizationService.initiateActionApproval(queuedActionOptional.get());
+	}
+
+	@Override
+	public QueuedActionResponseDto resendToken(ActionTokenRequestDto request) {
+
+		return authorizationService.resendActionToken(request);
+	}
+
+	@Override
+	public Transaction processApproval(ActionApprovalRequest request) {
+
+		//verify queued action exist
+		Optional<QueuedAction> queuedActionOptional;
+
+		if (ApprovalStatus.APPROVED == request.getStatus()) {
+			queuedActionOptional = actionService.get(request.getActionId());
+
+		} else {
+			queuedActionOptional = actionService.getActionByResource(request.getResourceId(),
+					WebUtil.getParticipantId());
+		}
+
+		if (queuedActionOptional.isEmpty()) {
+			return Transaction.builder()
+					.responseCode("04")
+					.responseCode(String.format("Failed to locate requested action with id: %s",
+							request.getActionId()))
+					.build();
+		}
+
+		var queuedAction = queuedActionOptional.get();
+		var transactionOptional = get(queuedAction.getResourceId());
+
+		if (transactionOptional.isEmpty()) {
+			return Transaction.builder()
+					.responseCode("06")
+					.responseDescription("Something went wrong processing your request")
+					.build();
+		}
+
+		var transaction = transactionOptional.get();
+
+		//authorize request
+		var authResponse = authorizationService.authorizeAction(request, queuedAction);
+
+		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
+			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			approvedBy.addAll(transaction.getApprovedBy());
+			transaction.setApprovedBy(approvedBy);
+			put(transaction);
+			return processTransaction(transaction);
+		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
+			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			approvedBy.addAll(transaction.getApprovedBy());
+			transaction.setApprovedBy(approvedBy);
+			transaction.setResponseCode(authResponse.getResponseCode());
+			transaction.setResponseDescription(authResponse.getResponseDescription());
+			put(transaction);
+			transaction.setResponseDescription("Your transaction has been partially approved and is now pending " +
+					"final authorization from another user.");
+			return transaction;
+		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
+			List<String> rejectedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			rejectedBy.addAll(transaction.getApprovedBy());
+			transaction.setRejectedBy(rejectedBy);
+			transaction.setStatus(TranStatus.REJECTED);
+			transaction.setRejectedReason(request.getMessage());
+			transaction.setResponseCode(authResponse.getResponseCode());
+			transaction.setResponseDescription(authResponse.getResponseDescription());
+			put(transaction);
+		}
+
+		return Transaction.builder()
+				.responseCode(authResponse.getResponseCode())
+				.responseDescription(authResponse.getResponseDescription())
+				.build();
+	}
+
+	@SneakyThrows
+	@Override
+	public Transaction cancelTransaction(String transactionId) {
+
+		//get transaction
+		Optional<Transaction> transactionOptional = get(transactionId);
+
+		if (transactionOptional.isEmpty()) {
+			throw new ResourceNotFoundException(String.format("Failed to locate transaction with id: %s",
+					transactionId));
+		}
+		var transaction = transactionOptional.get();
+
+		//check if status is valid to be canceled
+		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()
+				&& TranStatus.PARTIALLY_APPROVED != transaction.getStatus()) {
+			throw new ValidationException("The transaction is no longer eligible for cancellation");
+		}
+
+		transaction.setStatus(TranStatus.CANCELLED);
+		transaction.setResponseDescription("Request cancelled by initiator");
+		return put(transaction);
+	}
+
+	private void validateTransaction(Transaction transaction) {
+		//todo validate transaction details and thresholds
+	}
+
+	private Transaction processTransaction(Transaction transaction) {
+
+		try {
+			var tranRequest = TransactionDto.builder()
+					.currency(transaction.getCurrency())
+					.amount(TransactionUtil.getAmountInMinorCurrency(transaction.getAmount()))
+					.sourceAccount(transaction.getSourceAccount())
+					.destinationAccount(transaction.getBeneficiaryAccount())
+					.messageType(MessageType.REQUEST)
+					.paymentType(PaymentTypeDto.ACCOUNT)
+					.reference(TransactionUtil.getStan("IB"))
+					.narration(transaction.getNarration())
+					.transactionType(TransactionTypeDto.valueOf(transaction.getType().name()))
+					.extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType().name()))
+					.additionalData(new HashMap<>())
+					.build();
+
+			var tranResponse = bankersRealmClient.postTransaction(tranRequest);
+
+			transaction.setStatus(TranStatus.COMPLETED);
+			transaction.setReference(tranRequest.getReference());
+			transaction.setUpstreamReference(tranResponse.getUpstreamReference());
+			transaction.setResponseCode(tranResponse.getResponseCode());
+			transaction.setResponseDescription(tranResponse.getResponseDescription());
+			transaction.setProcessed(LocalDateTime.now());
+			put(transaction);
+
+			if (isSuccessful(tranResponse)) {
+				var notificationContent = getTranEmailNotification();
+				var subject = String.format("Payment Confirmation - Reference: %s",
+						tranResponse.getUpstreamReference());
+				String attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
+				var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
+				notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()},
+						subject, notificationContent, attachmentData, attachmentName);
+			}
+		} catch (Exception e) {
+			log.error("Error occurred processing request", e);
+			transaction.setStatus(TranStatus.ERROR);
+			transaction.setResponseCode("96");
+			transaction.setResponseDescription("Unexpected error occurred processing request");
+		} finally {
+			transaction.setProcessed(LocalDateTime.now());
+			put(transaction);
+		}
+
+		return transaction;
+	}
+
+	@Override
+	public AccountDetailsDto getAccountDetails(String accountNumber) {
+
+		var tranRequest = TransactionDto.builder()
+				.sourceAccount(accountNumber)
+				.paymentType(PaymentTypeDto.ACCOUNT)
+				.messageType(MessageType.REQUEST)
+				.reference(TransactionUtil.getStan())
+				.transactionType(TransactionTypeDto.ACCOUNT_ENQUIRY)
+				.additionalData(new HashMap<>())
+				.build();
+
+		var tranResponse = bankersRealmClient.postTransaction(tranRequest);
+
+		if (isSuccessful(tranResponse)) {
+			return Util.fromJsonMap((LinkedHashMap) tranResponse.getAdditionalData().
+					get(AdditionalDataTag.ACCOUNT_DETAIL), AccountDetailsDto.class);
+		}
+
+		//todo send proper response here
+		return null;
+	}
+
+	@Override
+	public BalanceInquiryResponse getAccountBalance(ClientAccount clientAccount) {
+
+		var tranRequest = TransactionDto.builder()
+				.paymentType(PaymentTypeDto.ACCOUNT)
+				.sourceAccount(clientAccount.getAccountNumber())
+				.currency(clientAccount.getCurrency())
+				.messageType(MessageType.REQUEST)
+				.reference(TransactionUtil.getStan())
+				.transactionType(TransactionTypeDto.BALANCE_ENQUIRY)
+				.additionalData(new HashMap<>())
+				.build();
+
+		var tranResponse = bankersRealmClient.postTransaction(tranRequest);
+
+		if (isSuccessful(tranResponse)) {
+
+			BalanceDto balanceDto =
+					Util.fromJsonMap((LinkedHashMap) tranResponse.getAdditionalData().
+							get(AdditionalDataTag.BALANCE), BalanceDto.class);
+
+			balanceDto.setAvailableBalance(TransactionUtil.getAmountInMajorCurrency(balanceDto.getAvailableBalance()));
+			balanceDto.setLedgerBalance(TransactionUtil.getAmountInMajorCurrency(balanceDto.getLedgerBalance()));
+
+			return BalanceInquiryResponse.builder()
+					.responseCode("00")
+					.responseDescription("Approved or completed successfully")
+					.reference(tranResponse.getUpstreamReference())
+					.balance(balanceDto)
+					.build();
+		}
+
+		return BalanceInquiryResponse.builder().responseCode("02").responseCode("Request failed").build();
+	}
+
+	@Override
+	public List<Transaction> getClientTransactions(String clientId) {
+
+		return repository.findAllByClientId(clientId);
+	}
+
+	@Override
+	public JpaCrudRepository<Transaction> getRepository() {
+
+		return repository;
+	}
+}

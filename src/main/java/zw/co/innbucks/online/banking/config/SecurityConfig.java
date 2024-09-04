@@ -1,0 +1,101 @@
+package zw.co.innbucks.online.banking.config;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.web.servlet.ServletListenerRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
+import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.core.session.SessionRegistryImpl;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
+import zw.co.innbucks.online.banking.security.handlers.AccessDeniedHandlerImpl;
+import zw.co.innbucks.online.banking.security.handlers.CustomAuthenticationSuccessHandler;
+
+@Configuration
+@EnableWebSecurity
+@RequiredArgsConstructor
+@EnableMethodSecurity(securedEnabled = true, jsr250Enabled = true)
+public class SecurityConfig {
+
+	private final ServiceConfig                      serviceConfig;
+	private final UserDetailsService                 userDetailsService;
+	private final CustomAuthenticationSuccessHandler authenticationSuccessHandler;
+
+	@Bean
+	public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+
+		// @formatter:off
+		http.csrf(AbstractHttpConfigurer::disable)
+				.authorizeHttpRequests(authorizeRequests -> authorizeRequests
+						.requestMatchers("/auth/**",  "/api/auth/**", "/actuator/**","/css/**", "/js/**",
+								"/img/**","/svg/**", "/vendor/**")
+							.permitAll()
+						.anyRequest()
+							.authenticated())
+				.formLogin( config -> config
+								.loginPage("/auth/login")
+								.loginProcessingUrl("/auth/login")
+								.successHandler(authenticationSuccessHandler)
+								.permitAll())
+				.logout(config -> config
+						.logoutUrl("/auth/logout")
+						.clearAuthentication(true)
+						.invalidateHttpSession(true)
+						.logoutSuccessUrl("/auth/login")
+						.deleteCookies("JSESSIONID","remember-me"))
+				.rememberMe(config -> config
+						.key(serviceConfig.getRememberMeToken())
+						.tokenValiditySeconds(serviceConfig.getRememberMeTokenValidity()))
+				.sessionManagement( config -> config
+						.invalidSessionUrl("/auth/login")
+						.sessionFixation().newSession()
+						.maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
+						.sessionRegistry(sessionRegistry())
+						.maxSessionsPreventsLogin(true)
+						.expiredUrl("/auth/login"))
+				.exceptionHandling(config -> config
+					.accessDeniedHandler(accessDeniedHandler()))
+				.headers(headers -> headers
+						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin));
+		return http.build();
+	}
+
+	@Bean
+	public AuthenticationProvider daoAuthenticationProvider() {
+
+		DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
+		provider.setPasswordEncoder(bCryptPasswordEncoder());
+		provider.setUserDetailsService(userDetailsService);
+		return provider;
+	}
+
+	@Bean
+	public BCryptPasswordEncoder bCryptPasswordEncoder() {
+
+		return new BCryptPasswordEncoder();
+	}
+	@Bean
+	public AccessDeniedHandler accessDeniedHandler(){
+		return new AccessDeniedHandlerImpl();
+	}
+
+	@Bean
+	public SessionRegistry sessionRegistry() {
+		return new SessionRegistryImpl();
+	}
+
+	@Bean
+	public static ServletListenerRegistrationBean httpSessionEventPublisher() {
+		return new ServletListenerRegistrationBean(new HttpSessionEventPublisher());
+	}
+}

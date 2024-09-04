@@ -1,0 +1,14 @@
+package zw.co.innbucks.online.banking.service;
+
+
+import zw.co.innbucks.online.banking.domain.enums.ReportType;
+
+import java.io.ByteArrayInputStream;
+
+public interface FileExportService {
+
+	ByteArrayInputStream generateAccountStatement(String accountId, String reference, ReportType reportType);
+
+	ByteArrayInputStream generateTransactionConfirmation(String transactionId);
+
+}

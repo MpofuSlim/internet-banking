@@ -1,0 +1,57 @@
+package zw.co.innbucks.online.banking.domain.dto;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import lombok.experimental.SuperBuilder;
+import zw.co.innbucks.core.dto.BaseDto;
+import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.enums.TranType;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@SuperBuilder(toBuilder = true)
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class TransactionDto extends BaseDto {
+
+	@Enumerated(EnumType.STRING)
+	private TranType      type;
+	private BigDecimal    amount;
+	@Enumerated(EnumType.STRING)
+	private TranStatus    status;
+	private String        clientId;
+	@Enumerated(EnumType.STRING)
+	private Currency      currency;
+	private String        reference;
+	private String        upstreamReference;
+	private String        narration;
+	private String        initiatedBy;
+	private String        initiatorName;
+	private List<String>  approvedBy;
+	private List<String>  rejectedBy;
+	private LocalDateTime processed;
+	@Enumerated(EnumType.STRING)
+	private ExtendedType  extendedType;
+	private String        sourceAccount;
+	private String        sourceAccountDetails;
+	private String        beneficiaryAccount;
+	private String        beneficiaryName;
+	private String        beneficiaryBankName;
+	private String        beneficiaryBankId;
+	private String        responseCode;
+	private String        responseDescription;
+	private String        rejectedReason;
+
+}

@@ -1,0 +1,359 @@
+package zw.co.innbucks.online.banking.service;
+
+import jakarta.transaction.Transactional;
+import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.QueuedActionResponseDto;
+import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalState;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
+import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import java.util.List;
+
+import static zw.co.innbucks.online.banking.util.ServiceUtils.validateResendAttempts;
+
+@Slf4j
+@Service
+@Transactional
+@RequiredArgsConstructor
+public class AuthorizationServiceImpl implements AuthorizationService {
+
+	public static final String              SAME_INITIATOR_AND_APPROVER_ERROR  = "User unauthorized to initiate and " +
+			"authorize the same request";
+	public static final String              REQUEST_APPROVED_MESSAGE           = "Request was approved";
+	public static final String              REQUEST_PARTIALLY_APPROVED_MESSAGE = "Request is partially approved";
+	public static final String              REQUEST_REJECTED_MESSAGE           = "Request was rejected";
+	final               TokenService        tokenService;
+	final               ActionService       actionService;
+	final               ServiceConfig       serviceConfig;
+	final               ParticipantService  participantService;
+	final               NotificationService notificationService;
+
+	@Override
+	public QueuedActionResponseDto initiateAction(QueuedAction actionRequest) {
+
+		//validate queued action
+		validateQueuedAction(actionRequest);
+
+		var participantOptional = participantService.get(actionRequest.getClientId());
+
+		if (participantOptional.isEmpty()) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("06")
+					.responseCode("Invalid client id provided")
+					.build();
+		}
+
+		/* this is needed in case the client auth type changes,
+		/ the action can still proceed with the auth flow as when it was created or possible cancelled
+		 */
+		actionRequest.setAuthType(participantOptional.get().getAuthType());
+
+		//save action
+		actionRequest = actionService.post(actionRequest);
+
+		//returned queued action response
+		return QueuedActionResponseDto.builder()
+				.action(actionRequest.getAction())
+				.actionId(actionRequest.getId())
+				.resourceId(actionRequest.getResourceId())
+				.responseCode("00")
+				.responseDescription("Request initiated and now pending authorization")
+				.build();
+	}
+
+	@Override
+	public QueuedActionResponseDto initiateActionApproval(QueuedAction queuedAction) {
+
+		//validate user permission
+		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION))) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("03")
+					.responseCode("User unauthorized for requested action")
+					.build();
+		}
+
+		if (AuthType.SIMPLE != queuedAction.getAuthType() &&
+				queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("03")
+					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
+					.build();
+		}
+
+		if (AuthType.EXTENDED == queuedAction.getAuthType()) {
+			//check if user has not already approved  / rejected action
+			var userApprovalOptional = queuedAction.getActionEvents()
+					.stream().filter(event -> event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()))
+					.findFirst();
+
+			if (userApprovalOptional.isPresent()) {
+				return QueuedActionResponseDto.builder()
+						.responseCode("03")
+						.responseDescription(String.format("The user has already %s this request",
+								userApprovalOptional.get().getStatus().toString().toLowerCase()))
+						.build();
+			}
+		}
+
+		// generate token
+		var actionAuthToken = tokenService.generateAndSaveToken(queuedAction, TokenDeliveryChannel.EMAIL, 0);
+
+		//returned queued action response
+		return QueuedActionResponseDto.builder()
+				.action(queuedAction.getAction())
+				.actionId(queuedAction.getId())
+				.resourceId(queuedAction.getResourceId())
+				.reference(actionAuthToken.getReference())
+				.responseCode("00")
+				.responseDescription("Request initiated and now pending authorization")
+				.build();
+	}
+
+	@Override
+	public QueuedActionResponseDto authorizeAction(ActionApprovalRequest request, QueuedAction queuedAction) {
+
+		//validate if queued action is still valid
+		if (queuedAction.getStatus() != ActionStatus.PENDING &&
+				queuedAction.getStatus() != ActionStatus.PARTIALLY_APPROVED) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription(String.format("Operation not allowed, requested is already: %s",
+							queuedAction.getStatus()))
+					.build();
+		}
+
+		//check whether user has permissions to action
+		switch (queuedAction.getAction()) {
+			case Action.AUTH -> {
+				// all users should be able to process auth action
+			}
+			case Action.TRANSACTION -> {
+				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION))) {
+					return QueuedActionResponseDto.builder()
+							.responseCode("03")
+							.responseDescription("User unauthorized for requested action")
+							.build();
+				}
+			}
+			case Action.ADD_CLIENT_ACCOUNT, Action.REMOVE_CLIENT_ACCOUNT -> {
+				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_SUPERVISOR))) {
+					return QueuedActionResponseDto.builder()
+							.responseCode("03")
+							.responseDescription("User unauthorized for requested action")
+							.build();
+				}
+			}
+			default -> {
+				return QueuedActionResponseDto.builder()
+						.responseCode("03")
+						.responseDescription("User unauthorized for requested action")
+						.build();
+			}
+		}
+
+		//check if user has not already approved  / rejected action
+		var userApprovalOptional = queuedAction.getActionEvents()
+				.stream().filter(event -> event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()))
+				.findFirst();
+
+		if (userApprovalOptional.isPresent()) {
+			return QueuedActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription(String.format("The user has already %s this request",
+							userApprovalOptional.get().getStatus().toString().toLowerCase()))
+					.build();
+		}
+
+		//save queued action event
+		var queuedActionEvent = QueuedActionEvent.builder()
+				.token(request.getToken())
+				.message(request.getMessage())
+				.status(request.getStatus())
+				.createdBy(WebUtil.getUserId())
+				.reference(request.getReference())
+				.build();
+
+		queuedAction.getActionEvents().add(queuedActionEvent);
+		queuedAction = actionService.put(queuedAction);
+
+		if (Action.AUTH == queuedAction.getAction()) {
+			return processSimpleApproval(request, queuedAction, queuedActionEvent);
+		} else {
+			//based on auth type, work out approval and return approved/partially approved
+			var participantOptional = participantService.get(queuedAction.getClientId());
+
+			if (participantOptional.isEmpty()) {
+				return QueuedActionResponseDto.builder()
+						.responseCode("06")
+						.responseDescription("Invalid client id provided")
+						.build();
+			}
+
+			var participant = participantOptional.get();
+
+			//todo send notification to stakeholders for all cases
+			switch (participant.getAuthType()) {
+				case SIMPLE -> {
+					return processSimpleApproval(request, queuedAction, queuedActionEvent);
+				}
+				case BASIC -> {
+					return processBasicApproval(request, queuedAction, queuedActionEvent);
+				}
+				case EXTENDED -> {
+					return processExtendedApproval(request, queuedAction, queuedActionEvent);
+				}
+				default -> {
+					return QueuedActionResponseDto.builder()
+							.responseCode("03")
+							.responseDescription("User unauthorized to initiate and approved same request")
+							.build();
+				}
+			}
+		}
+	}
+
+	@Override
+	public QueuedActionResponseDto resendActionToken(ActionTokenRequestDto request) {
+
+		//get action and current token
+		var queuedAction = actionService.getAndValidateAction(request.getActionId(), WebUtil.getParticipantId());
+		var currentAuthToken = tokenService.getAndValidateToken(queuedAction.getId(), request.getReference());
+		validateResendAttempts(currentAuthToken.getResendAttempts(), serviceConfig.getMaxTokenResendAttempts(),
+				currentAuthToken.getUserId());
+
+		// generate new token
+		var newAuthToken = tokenService.generateAndSaveToken(queuedAction, TokenDeliveryChannel.EMAIL,
+				currentAuthToken.getResendAttempts() + 1);
+
+		// invalidate previous token
+		tokenService.invalidateToken(currentAuthToken);
+
+		//respond
+		return QueuedActionResponseDto.builder()
+				.action(queuedAction.getAction())
+				.actionId(queuedAction.getId())
+				.reference(newAuthToken.getReference())
+				.responseCode("000")
+				.responseDescription("Request authorization token regenerated")
+				.build();
+	}
+
+	@Override
+	public void clearPendingAuthActions(String userId) {
+
+		actionService.clearPendingAuthActions(userId);
+	}
+
+	private QueuedActionResponseDto processSimpleApproval(ActionApprovalRequest request,
+	                                                      QueuedAction queuedAction,
+	                                                      QueuedActionEvent queuedActionEvent) {
+
+		tokenService.verifyAndValidateActionToken(request);
+		var response = QueuedActionResponseDto.builder().build();
+
+		if (ApprovalStatus.APPROVED == request.getStatus()) {
+			queuedAction.setStatus(ActionStatus.APPROVED);
+			queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+			response.setResponseCode("00");
+			response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+		} else {
+			queuedAction.setStatus(ActionStatus.REJECTED);
+			queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
+			response.setResponseCode("02");
+			response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
+		}
+
+		queuedActionEvent.setState(ApprovalState.COMPLETED);
+		actionService.put(queuedAction);
+		return response;
+	}
+
+	private QueuedActionResponseDto processBasicApproval(ActionApprovalRequest request,
+	                                                     QueuedAction queuedAction,
+	                                                     QueuedActionEvent queuedActionEvent) {
+		//validate if user is not the current user
+		if (queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+			queuedActionEvent.setState(ApprovalState.FAILED);
+			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
+			actionService.put(queuedAction);
+			return QueuedActionResponseDto.builder()
+					.responseCode("03")
+					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
+					.build();
+		}
+
+		return processSimpleApproval(request, queuedAction, queuedActionEvent);
+	}
+
+	private QueuedActionResponseDto processExtendedApproval(ActionApprovalRequest request, QueuedAction queuedAction,
+	                                                        QueuedActionEvent queuedActionEvent) {
+
+		var response = QueuedActionResponseDto.builder().build();
+
+		//validate if user is not the current user
+		if (queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+			queuedActionEvent.setState(ApprovalState.FAILED);
+			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
+			response.setResponseCode("03");
+			response.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
+		} else {
+			queuedActionEvent.setState(ApprovalState.COMPLETED);
+
+			if (ApprovalStatus.APPROVED == request.getStatus()) {
+				// get partially approval status
+				var isPartiallyApproved = queuedAction.getActionEvents()
+						.stream().anyMatch(event -> !event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()) &&
+								ApprovalStatus.APPROVED == event.getStatus());
+
+				if (isPartiallyApproved) {
+					queuedAction.setStatus(ActionStatus.APPROVED);
+					queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+					response.setResponseCode("00");
+					response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+				} else {
+					queuedAction.setStatus(ActionStatus.PARTIALLY_APPROVED);
+					queuedActionEvent.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
+					response.setResponseCode("01");
+					response.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
+					queuedActionEvent.setResponseDescription(
+							REQUEST_PARTIALLY_APPROVED_MESSAGE);
+				}
+			} else {
+				queuedAction.setStatus(ActionStatus.REJECTED);
+				queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
+				response.setResponseCode("02");
+				response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
+			}
+		}
+
+		actionService.put(queuedAction);
+		return response;
+	}
+
+	@SneakyThrows
+	private void validateQueuedAction(QueuedAction actionRequest) {
+
+		List<QueuedAction> pendingQueuedActions =
+				actionService.getQueuedActionsByStatus(actionRequest.getCreatedBy(),
+						actionRequest.getAction(), ActionStatus.PENDING);
+
+		if (pendingQueuedActions.size() >= serviceConfig.getMaxUserPendingActions()) {
+			throw new ValidationException("Your account has many pending authorization requests. Please contact " +
+					"support for help or try again later");
+		}
+	}
+}

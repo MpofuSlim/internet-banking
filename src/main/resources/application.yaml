@@ -1,6 +1,6 @@
 spring:
   application:
-    name: web-banking
+    name: online-banking
   config:
     import: 'optional:configserver:'
   cloud:
