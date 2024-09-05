@@ -80,7 +80,7 @@
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Tran Type</span>
-                                                    <span th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.getType())}">
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.getType())}">
                                                     </span>
                                                 </div>
                                             </li>
@@ -212,7 +212,7 @@
                                                     <strong>
                                                         <span th:text="${transaction.currency}">currency</span>
                                                         <span
-                                                                th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
+                                                                th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
                                                         </span>
                                                     </strong>
                                                 </div>
@@ -408,7 +408,7 @@
                         <div class="col-md-4 mb-3 mb-md-0">
                             <small class="text-cap text-secondary mb-0">Tran Type:</small>
                             <span class="text-dark"
-                                  th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.getType())}">
+                                  th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.getType())}">
                                 tran type
                             </span>
                         </div>
@@ -416,7 +416,7 @@
                         <div class="col-md-4 mb-3 mb-md-0">
                             <small class="text-cap text-secondary mb-0">Amount:</small>
                             <span class="text-dark"
-                                  th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
+                                  th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
                                 $1.00</span>
                         </div>
 
@@ -468,7 +468,7 @@
                                 <strong>
                                     <span th:text="${transaction.currency}">currency</span>
                                     <span
-                                            th:text="${T(zw.co.innbucks.web.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
+                                            th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
                                                             amount</span>
                                 </strong>
                             </div>

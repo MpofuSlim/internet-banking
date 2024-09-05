@@ -15,6 +15,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static zw.co.innbucks.online.banking.util.WebUtil.getClientIpAddress;
+import static zw.co.innbucks.online.banking.util.WebUtil.getDeviceDetails;
+
 @Slf4j
 public class ServiceUtils {
 
@@ -43,7 +46,7 @@ public class ServiceUtils {
 		StringBuilder sb;
 
 		switch (queuedAction.getAction()) {
-			case Action.TRANSACTION:
+			case TRANSACTION:
 				sb = new StringBuilder("Pin reset requested via InnBucks Agent, please use the below " +
 						"details to verify this action.");
 				break;
@@ -75,18 +78,17 @@ public class ServiceUtils {
 		return messageBuilder.toString();
 	}
 
-	public static String getAuthEmailNotification(String token, String tokenReference) {
+	public static String getAuthEmailNotification(String token, String tokenReference, String location) {
 
 		return "We noticed a login attempt on your account from the following details: <br><br>" +
-				String.format("<b>IP Address:</b> %s<br>", "[IP Address]") +
-				String.format("<b>Location:</b> %s<br>", "[Location]") +
-				String.format("<b>Device Information:</b> %s<br><br>", "[Device Information]") +
+				String.format("<b>IP Address:</b> %s<br>", getClientIpAddress()) +
+				String.format("<b>Location:</b> %s<br>", location) +
+				String.format("<b>Device Information:</b> %s<br><br>", getDeviceDetails()) +
 				"To complete the login, please use the following details: <br><br>" +
 				String.format("<b>Reference:</b> %s<br>", tokenReference) +
-				String.format("<b>Verification Code:</b> %s<br>", token) +
-				"<b>Expiry:</b> This verification code will expire 10 minutes after it was requested.<br><br>" +
-				"If you did not initiate this login attempt or do not recognize this information, please contact our " +
-				"customer service immediately at 569.";
+				String.format("<b>Verification Code:</b> %s<br><br>", token) +
+				"If you did not initiate this login attempt or do not recognize this information, please contact our" +
+				" customer service immediately on +263569.<br><br>";
 	}
 
 	public static String getTranEmailNotification() {

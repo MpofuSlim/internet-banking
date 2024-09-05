@@ -9,13 +9,12 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
-import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.online.banking.domain.model.AuthToken;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.repository.TokenRepository;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
@@ -32,9 +31,10 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.getOtpEmailNotific
 @RequiredArgsConstructor
 public class TokenServiceImpl implements TokenService {
 
-	final ServiceConfig       serviceConfig;
-	final TokenRepository     tokenRepository;
-	final NotificationService notificationService;
+	final               ServiceConfig         serviceConfig;
+	final               TokenRepository       tokenRepository;
+	final               NotificationService   notificationService;
+	final               LocationService       locationService;
 	final               BCryptPasswordEncoder bCryptPasswordEncoder;
 	public static final String                INVALID_TOKEN_ERROR = "The token is invalid or expired, please try " +
 			"again.";
@@ -73,7 +73,7 @@ public class TokenServiceImpl implements TokenService {
 		}
 
 		switch (queuedAction.getAction()) {
-			case Action.TRANSACTION -> {
+			case TRANSACTION -> {
 				if (TokenDeliveryChannel.EMAIL == deliveryChannel) {
 					//send token to logged in user
 					var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,
@@ -84,11 +84,12 @@ public class TokenServiceImpl implements TokenService {
 							notificationContent, false);
 				}
 			}
-			case Action.AUTH -> {
+			case AUTH -> {
 				authToken.setExpiryDate(LocalDateTime.now().plusMinutes(serviceConfig.getAuthTokenExpiry()));
 				if (TokenDeliveryChannel.EMAIL == deliveryChannel) {
 					//send token to logged in user
-					var notificationContent = getAuthEmailNotification(clearToken, authToken.getReference());
+					var notificationContent = getAuthEmailNotification(clearToken, authToken.getReference(),
+							locationService.getUserLocation());
 					var subject = "Verification for Secure Login to Online Banking";
 					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
 							notificationContent, true);

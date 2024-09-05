@@ -33,7 +33,7 @@ import java.util.Optional;
 @EnableAsync(proxyTargetClass = true)
 @EnableFeignClients(value = ("zw.co.innbucks"))
 @ComponentScan(basePackages = {"zw.co.innbucks"})
-@EntityScan(basePackages = {"zw.co.innbucks.web.banking", "zw.co.innbucks.core.model.banking"})
+@EntityScan(basePackages = {"zw.co.innbucks.online.banking", "zw.co.innbucks.core.model.banking"})
 public class AppConfig {
 
 	protected final UserService           userService;

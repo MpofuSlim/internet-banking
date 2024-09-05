@@ -138,10 +138,10 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		//check whether user has permissions to action
 		switch (queuedAction.getAction()) {
-			case Action.AUTH -> {
+			case AUTH -> {
 				// all users should be able to process auth action
 			}
-			case Action.TRANSACTION -> {
+			case TRANSACTION -> {
 				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION))) {
 					return QueuedActionResponseDto.builder()
 							.responseCode("03")
@@ -149,7 +149,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 							.build();
 				}
 			}
-			case Action.ADD_CLIENT_ACCOUNT, Action.REMOVE_CLIENT_ACCOUNT -> {
+			case ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT -> {
 				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_SUPERVISOR))) {
 					return QueuedActionResponseDto.builder()
 							.responseCode("03")

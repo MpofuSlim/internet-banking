@@ -25,5 +25,6 @@ public class ServiceConfig {
 	private boolean twoFactorAuthEnabled         = true;
 	private String  notificationSenderEmail      = "banking@innbucks.co.zw";
 	private String  notificationSenderName       = "Online Banking";
+	private String  ipInfoToken                  = "6175a4681ff06a";
 
 }

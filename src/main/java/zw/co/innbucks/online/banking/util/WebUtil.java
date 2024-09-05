@@ -10,6 +10,7 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import ua_parser.Parser;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 
 import java.math.BigDecimal;
@@ -62,19 +63,44 @@ public class WebUtil {
         return permissions;
     }
 
-    public static String getClientIpAddress(HttpServletRequest request) {
+    public static String getClientIpAddress() {
 
-        String ip = request.getHeader("x-forwarded-for");
-        if (ip == null || ip.length() == 0 || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("Proxy-Client-IP");
+        var clientIp = "Unknown";
+        var request = getHttpServletRequest();
+
+        if (Objects.nonNull(request)) {
+            clientIp = request.getHeader("X-Forwarded-For");
+
+            if (!StringUtils.hasText(clientIp)) {
+                clientIp = request.getRemoteAddr();
+            }
         }
-        if (ip == null || ip.length() == 0 || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("WL-Proxy-Client-IP");
+
+        clientIp = clientIp.split(",")[0].trim();
+        return clientIp.replaceAll("[\\[\\]]", "");
+    }
+
+    public static String getDeviceDetails() {
+
+        String deviceDetails = "Unknown";
+        var request = getHttpServletRequest();
+
+        if (Objects.nonNull(request)) {
+
+            var userAgent = request.getHeader("User-Agent");
+
+            var parser = new Parser();
+            var client = parser.parse(userAgent);
+
+            if (Objects.nonNull(client)) {
+                deviceDetails = client.userAgent.family
+                        + " " + client.userAgent.major + "."
+                        + client.userAgent.minor + " - "
+                        + client.os.family + " " + client.os.major;
+            }
         }
-        if (ip == null || ip.length() == 0 || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getRemoteAddr();
-        }
-        return ip;
+
+        return deviceDetails;
     }
 
     public static AuthenticatedUser getCurrentUser() {
@@ -91,10 +117,11 @@ public class WebUtil {
     public static HttpServletRequest getHttpServletRequest() {
 
         if (RequestContextHolder.getRequestAttributes() != null &&
-                RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes &&
-                ((ServletRequestAttributes) RequestContextHolder.getRequestAttributes()).getRequest() != null) {
+                RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes) {
+            RequestContextHolder.getRequestAttributes();
             return ((ServletRequestAttributes) RequestContextHolder.getRequestAttributes()).getRequest();
         }
+
         return null;
     }
 
