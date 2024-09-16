@@ -2,78 +2,9 @@ spring:
   application:
     name: online-banking
   config:
-    import: 'optional:configserver:'
+    import: 'configserver:'
   cloud:
     config:
       discovery:
         enabled: true
         serviceId: config-server
-  datasource:
-    username: postgres
-    url: jdbc:postgresql://web-console-test.cscl4hlgfk1n.us-east-1.rds.amazonaws.com/web-banking
-    password: consoleTestPassword
-  jpa:
-    generate-ddl: 'true'
-    properties:
-      hibernate:
-        format_sql: true
-    hibernate:
-      naming:
-        implicit-strategy: org.springframework.boot.orm.jpa.hibernate.SpringImplicitNamingStrategy
-        physical-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
-      ddl-auto: update
-  lifecycle:
-    timeout-per-shutdown-phase: 2m
-  mail:
-    properties:
-      mail:
-        smtp:
-          starttls:
-            enable: 'true'
-            required: 'true'
-          auth: 'true'
-          port: '587'
-        transport:
-          protocol: smtp
-    host: email-smtp.eu-west-1.amazonaws.com
-    username: AKIAYU5NUNKBRMKCBEKB
-    password: BNxOzfRW01FlXCYdQpICfNjlsI7yIHGKfgnKRkSUMVHC
-  task:
-    scheduling:
-      pool:
-        size: 20
-  web:
-    resources:
-      cache:
-        cachecontrol:
-          max-age: 7d
-
-eureka:
-  client:
-    serviceUrl:
-      defaultZone: http://3.214.51.211:8761/eureka
-  instance:
-    preferIpAddress: true
-    ip-address: 13.247.57.132
-
-server:
-  port: 7095
-  shutdown: graceful
-  compression:
-    enabled: true
-    min-response-size: 100
-    mime-types: application/json,application/xml,text/html,text/xml,text/plain,text/css,text/javascript,application/javascript,image/jpeg,image/png
-
-management:
-  endpoints:
-    web:
-      exposure:
-        include: '*'
-  endpoint:
-    health:
-      show-details: always
-
-service-config:
-  rememberMeToken: 'Prin4rSlgmx2odMfuLB4E1MDAC8bOL'
-  rememberMeTokenValidity: 900
-  userMaxConcurrentSessions: 1

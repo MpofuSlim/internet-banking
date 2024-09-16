@@ -1,12 +1,8 @@
 hazelcast:
-  cluster-name: web-banking
+  cluster-name: online-banking
   management-center:
     scripting-enabled: false
   network:
-    port:
-      auto-increment: true
-      port-count: 100
-      port: 5701
     join:
       multicast:
         enabled: false
