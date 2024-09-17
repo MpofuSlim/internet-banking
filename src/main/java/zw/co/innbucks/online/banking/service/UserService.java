@@ -17,6 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.online.banking.domain.model.Credential;
@@ -25,7 +26,6 @@ import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.PasswordResetTokenRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
@@ -278,13 +278,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 		resetTokenRepository.saveAndFlush(passwordResetToken);
 
-		StringBuilder messageBuilder = new StringBuilder(String.format("<h4>Hi %s,</h4>", user.getFirstName()));
-		messageBuilder.append(String.format("Welcome to %s!<br/><br/>", serviceConfig.getAppName()));
-		messageBuilder.append("Please use the details below to access the platform: <br/><br/>");
-		messageBuilder.append(String.format("Username: %s <br/><br/>", user.getCredential().getUsername()));
-		messageBuilder.append("Click the link below to reset your password: <br/>");
-		messageBuilder.append(String.format("%s%s%s", serviceConfig.getAppBaseUrl(), "auth/change-password/",
-				passwordResetToken.getToken()));
+		StringBuilder messageBuilder = new StringBuilder(String.format("Dear %s,<br/><br/>", user.getFirstName()));
+		messageBuilder.append("We are pleased to provide you with access to our online banking platform.<br/><br/>");
+		messageBuilder.append(String.format("Your username is: <b>%s</b> <br/><br/>",
+				user.getCredential().getUsername()));
+		messageBuilder.append("Please click the link below to reset your password and access your account: <br/>");
+		messageBuilder.append(String.format("<a href='%s%s%s'>Reset Your Password</a> - it expires after 60 " +
+						"minutes.<br/><br/>",
+				serviceConfig.getAppBaseUrl(),
+				"auth/change-password/", passwordResetToken.getToken()));
+		messageBuilder.append("For any assistance, contact us at support@innbucks.co.zw <br/><br/>");
+		messageBuilder.append("Thank you for choosing InnBucks.");
+
 		String subject = String.format("Welcome to %s", serviceConfig.getAppName());
 		notificationService.sendEmail(new String[]{user.getEmail()}, subject, messageBuilder.toString(), true);
 	}

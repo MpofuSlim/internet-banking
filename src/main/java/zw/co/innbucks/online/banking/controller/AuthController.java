@@ -50,7 +50,7 @@ public class AuthController {
 					errorMessage = "An active session has been detected. Please log out of any other devices or " +
 							"browsers and try again.";
 				} else if (ex instanceof InvalidPasswordResetTokenException) {
-					errorMessage = "Invalid request: token is either incorrect or expired.";
+					errorMessage = "The link you used is invalid or expired. Please request a new one or contact support for assistance.";
 				} else if (ex instanceof LockedException || ex instanceof DisabledException
 						|| ex instanceof AccountExpiredException || ex instanceof CredentialsExpiredException) {
 					errorMessage = "Your account is locked or inactive. Please contact support.";

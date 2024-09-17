@@ -7,8 +7,7 @@ hazelcast:
       multicast:
         enabled: false
       tcp-ip:
-        enabled: false
-        interface: 127.0.0.1
+        enabled: true
         member-list:
           - 127.0.0.1
   map:
