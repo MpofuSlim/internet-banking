@@ -1,4 +1,4 @@
-let changePasswordForm, passwordInput, matchPasswordInput, tokenInput, formSubmitBtn, alertPasswordContainer, infoSection;
+let changePasswordForm, passwordInput, matchPasswordInput, tokenInput, formSubmitBtn, infoHeading, formInput;
 
 const setup = {
     bindUI: () => {
@@ -7,22 +7,25 @@ const setup = {
         passwordInput = $('#password');
         matchPasswordInput = $('#confirmPassword');
         formSubmitBtn = $('#formSubmitBtn');
-        infoSection = $('#infoSection');
-        alertPasswordContainer = $('#alertPasswordContainer');
+        infoHeading = $('#infoHeading');
+        formInput = $('#formInput');
     },
     initializeUtils: () => {
-        new HSTogglePassword('.js-toggle-password');
-
         HSBsValidation.init('.js-validate', {
             onSubmit: data => {
             }
         });
+
+        new HSTogglePassword('.js-toggle-password');
     },
     onFormSubmit: () => {
         changePasswordForm.submit(function (ev) {
-                if (ev.target.checkValidity()) {
-                    ev.preventDefault();
+                ev.preventDefault();
+
+                if (ev.target.checkValidity() && passwordInput.val() === matchPasswordInput.val()) {
                     events.changePassword();
+                } else {
+                    $('.confirm-password-div').addClass('is-invalid').removeClass('is-valid')
                 }
             }
         );
@@ -31,7 +34,6 @@ const setup = {
 
 const events = {
     changePassword: () => {
-        const successNote = 'Your password was successfully changed, please continue to login';
         const URL = '/api/auth/change-password';
 
         let changePasswordRequest = {
@@ -49,15 +51,17 @@ const events = {
                 disableFormSubmit(true, formSubmitBtn);
             },
             success: function () {
-                changePasswordForm.addClass('d-none');
-                infoSection.removeClass('d-none');
-                tokenInput.val('');
-                passwordInput.val('');
-                matchPasswordInput.val('');
+                formInput.remove();
+                manageElementClass(infoHeading, 'text-danger');
+                manageElementClass(infoHeading, 'text-white', true);
+                infoHeading.text("Your password has been successfully updated. Please proceed to log in");
+                toggleElementVisibility('infoHeading', true);
             },
-            error: function (response) {
-                console.log("Error processing request: " + response)
-                displayToaster('Request failed', null, 'error');
+            error: function () {
+                infoHeading.text("We are unable to process the request at the moment, please try again later");
+                manageElementClass(infoHeading, 'text-white');
+                manageElementClass(infoHeading, 'text-danger', true);
+                toggleElementVisibility('infoHeading', true);
             }
         });
     },

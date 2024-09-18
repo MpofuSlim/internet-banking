@@ -163,43 +163,61 @@
 <body class="auth-bg">
 <script src="/js/hs.theme-appearance.js"></script>
 <!-- ========== MAIN CONTENT ========== -->
-<main id="content" role="main" class="main pt-lg-10">
+<main id="content" role="main" class="main pt-lg-7">
   <!-- Content -->
   <div class="container">
-    <a class="d-flex justify-content-center mb-5" href="#" tabindex="-1">
+    <a class="d-flex justify-content-center mb-3" href="#" tabindex="-1">
       <img class="zi-2" src="/img/logo/innbucks-stacked-logo.png" alt="InnBucks Logo" style="width: 18rem;">
     </a>
 
-    <div class="mx-auto" style="max-width: 18rem;">
+    <div class="mx-auto" style="max-width: 19rem;">
       <!-- Card -->
       <div class="mb-3">
         <h4 class="text-center text-danger" th:if="${!#strings.isEmpty(errorMessage)}"
             th:text="${errorMessage}">Error</h4>
         <form class="js-validate needs-validation" novalidate method="POST" th:action="@{/auth/login}">
           <div class="mb-4">
-            <input type="text" class="form-control rounded-3 fs-2" name="username"
-                   id="username" placeholder="Username" aria-label="username" required>
-            <span class="invalid-feedback">Please enter a valid username.</span>
+            <label class="form-label text-white" for="username">Username</label>
+            <input type="text" class="form-control rounded-3 fs-3" name="username"
+                   id="username" placeholder="Enter your username" aria-label="username" required>
+            <span class="invalid-feedback">Please enter a valid username</span>
           </div>
           <div class="mb-4">
+            <label class="form-label text-white" for="username">Password</label>
             <div class="input-group input-group-merge border-0" data-hs-validation-validate-class>
-              <input type="password" class="js-toggle-password form-control rounded-3 fs-2"
-                     name="password"
-                     id="password" placeholder="Password" aria-label="password"
+              <input type="password" class="js-toggle-password form-control rounded-3 fs-3"
+                     name="password" id="password" placeholder="Enter your password" aria-label="password"
                      required data-hs-toggle-password-options='{
-                           "target": "#changePassTarget",
+                           "target": ".js-toggle-password-target",
                            "defaultClass": "bi-eye-slash",
                            "showClass": "bi-eye",
-                           "classChangeTarget": "#changePassIcon"
+                           "classChangeTarget": ".js-toggle-password-show-icon"
                          }'>
-              <a id="changePassTarget" class="input-group-append input-group-text rounded-3" href="javascript:;">
-                <i id="changePassIcon" class="bi-eye"></i>
+              <a class="js-toggle-password-target input-group-append input-group-text rounded-3" href="javascript:;">
+                <i class="js-toggle-password-show-icon bi-eye"></i>
               </a>
             </div>
-            <span class="invalid-feedback">Please enter a valid password.</span>
+            <span class="invalid-feedback">Please enter a valid password</span>
+          </div>
+          <div class="d-grid mb-4">
+            <button type="submit" class="btn btn-light rounded-3 fs-3">Sign in</button>
           </div>
           <div class="text-center">
-            <button type="submit" class="btn btn-light rounded-3 fs-3">Sign in</button>
+            <h4 class="text-white">Need assistance?</h4>
+            <div class="row gx-3">
+              <div class="col-sm mb-2 mb-sm-0">
+                <div class="d-grid">
+                  <a class="btn btn-sm btn-ghost-light rounded-3" href="tel:+263569">Call <br/> +263569</a>
+                </div>
+              </div>
+              <div class="col-sm">
+                <div class="d-grid">
+                  <a class="btn btn-sm btn-ghost-light rounded-3" href="mailto:support@innbucks.co.zw">
+                    Email support@innbucks.co.zw
+                    </a>
+                </div>
+              </div>
+            </div>
           </div>
         </form>
       </div>
