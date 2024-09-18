@@ -10,7 +10,9 @@ import zw.co.innbucks.online.banking.domain.model.AuthToken;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 
+import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -110,5 +112,12 @@ public class ServiceUtils {
 			log.warn(errorMessage);
 			throw new ValidationException(String.format("%s, please contact support", errorMessage));
 		}
+	}
+
+	public static String generateToken() {
+		SecureRandom secureRandom = new SecureRandom();
+		byte[] tokenBytes = new byte[48]; // 48 bytes for a stronger token (384  bits)
+		secureRandom.nextBytes(tokenBytes);
+		return Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
 	}
 }

@@ -26,6 +26,7 @@ import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.PasswordResetTokenRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
+import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
@@ -272,7 +273,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 		PasswordResetToken passwordResetToken = PasswordResetToken.builder()
 				.userId(user.getId())
-				.token(UUID.randomUUID().toString())
+				.token(ServiceUtils.generateToken())
 				.expiryDate(LocalDateTime.now().plusMinutes(serviceConfig.getPasswordResetTokenExpiry()))
 				.build();
 

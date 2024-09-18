@@ -21,6 +21,7 @@ import zw.co.innbucks.online.banking.domain.model.PasswordResetToken;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.PasswordResetTokenRepository;
+import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
@@ -77,7 +78,7 @@ public class SecurityServiceImp implements SecurityService {
 
 		PasswordResetToken passwordResetToken = PasswordResetToken.builder()
 				.userId(user.getId())
-				.token(UUID.randomUUID().toString())
+				.token(ServiceUtils.generateToken())
 				.expiryDate(LocalDateTime.now().plusMinutes(passwordResetTokenExpiry))
 				.build();
 
