@@ -8,3 +8,5 @@ spring:
       discovery:
         enabled: true
         serviceId: config-server
+  profiles:
+    active: staging
