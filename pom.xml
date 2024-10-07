@@ -6,24 +6,24 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.3.3</version>
+        <version>3.2.4</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
 
     <groupId>innbucks.co.zw</groupId>
     <artifactId>online-banking</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
+    <version>1.0.0-RELEASE</version>
     <name>online-banking</name>
 
     <properties>
         <java.version>17</java.version>
-        <spring-cloud.version>2023.0.3</spring-cloud.version>
+        <spring-cloud.version>2023.0.1</spring-cloud.version>
     </properties>
 
     <dependencies><dependency>
             <groupId>innbucks.co.zw</groupId>
             <artifactId>core</artifactId>
-            <version>1.2.2-SNAPSHOT</version>
+            <version>1.2.2-RELEASE</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
