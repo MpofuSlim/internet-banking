@@ -7,45 +7,28 @@
 </head>
 <body>
 <div layout:fragment="content">
-    <div class="content container-fluid pt-1">
-        <!-- Page Header -->
-        <div class="page-header">
-            <div class="row align-items-end">
-                <div class="col-sm mb-2 mb-sm-0">
-                    <nav aria-label="breadcrumb">
-                        <ol class="breadcrumb breadcrumb-no-gutter">
-                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
-                            <li class="breadcrumb-item">
-                                <a class="breadcrumb-link" th:href="@{/accounts}">Accounts</a>
-                            </li>
-                            <li class="breadcrumb-item">
-                                <a class="breadcrumb-link" href="#" th:text="${account.mask}">Account</a>
-                            </li>
-                            <li class="breadcrumb-item active" aria-current="page">Details</li>
-                        </ol>
-                    </nav>
-                    <h1 class="page-header-title">
-                        Account Details
-                    <small class="text-muted"> as at
-                        <span th:text="${#dates.format(#dates.createNow(), 'dd MMM yyyy HH:mm')}">01 January 2024</span>
-                    </small>
-                    </h1>
-                    <p class="page-header-text" th:text="${account.name}">account name</p>
-                </div>
+    <!-- Page Header -->
+    <div class="page-header account-details-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8"
+                    th:text="${'Account Details as at ' + #dates.format(#dates.createNow(), 'dd MMM yyyy HH:mm z')}">
+                    Account Details
+                </h1>
             </div>
         </div>
-        <!-- End Page Header -->
-
-        <div class="row justify-content-lg-center">
-            <div class="col-lg-11">
-                <div class="row">
-                    <div class="col-sm-4">
-                        <div class="card">
-                            <div class="card-header">
-                                <h4 class="card-header-title text-primary">Account Details</h4>
-                            </div>
-                            <div class="card-body border-0 pt-0">
-                                <div class="list-group list-group-flush list-group-no-gutters">
+    </div>
+    <!-- End Page Header -->
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-11">
+            <div class="row">
+                <div class="col-sm-4">
+                    <div class="card">
+                        <div class="card-header">
+                            <h4 class="card-header-title text-primary">Account Details</h4>
+                        </div>
+                        <div class="card-body border-0 pt-0">
+                            <div class="list-group list-group-flush list-group-no-gutters">
                                     <div class="list-group-item">
                                         <div class="row align-items-center">
                                             <div class="col">
@@ -205,7 +188,6 @@
                 </div>
             </div>
         </div>
-    </div>
 </div>
 
 <section layout:fragment="optional">

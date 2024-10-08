@@ -38,7 +38,7 @@
           <section sec:authorize="hasAnyRole('ROLE_CLIENT')">
             <div class="nav-item">
               <a class="nav-link" th:href="@{/accounts}" data-placement="left"
-                 th:classappend="${servletPath == '/accounts' ? 'active':''}">
+                 th:classappend="${#strings.contains(servletPath, 'accounts') ? 'active':''}">
                 <i class="bi bi-credit-card-2-front nav-icon"></i>
                 <span class="nav-link-title">Accounts</span>
               </a>

@@ -7,46 +7,47 @@
 </head>
 <body>
 <div layout:fragment="content">
-    <div class="content container-fluid pt-1">
-        <!-- Page Header -->
-        <div class="page-header d-print-none">
-            <div class="row align-items-center">
-                <div class="col-sm mb-2 mb-sm-0">
-                    <nav aria-label="breadcrumb">
-                        <ol class="breadcrumb breadcrumb-no-gutter">
-                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
-                            <li class="breadcrumb-item">
-                                <a class="breadcrumb-link" th:href="@{/transactions}">Transactions</a>
-                            </li>
-                            <li class="breadcrumb-item active" aria-current="page">Transaction Details</li>
-                        </ol>
-                    </nav>
-                    <div class="d-sm-flex align-items-sm-center">
+    <!-- Page Header -->
+    <div class="page-header transactions-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8">Transaction Details</h1>
+            </div>
+        </div>
+    </div>
+    <!-- End Page Header -->
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-10">
+            <div class="row">
+                <div class="col-md-8 mb-3 mb-lg-0">
+                    <div class="card mb-lg-5">
+                        <div class="card-header card-header-content-between">
+                            <div class="d-sm-flex align-items-sm-center">
                         <span class="badge bg-secondary ms-2 ms-sm-3"
                               th:if="${transaction.status.name() eq 'CANCELLED'}">
                             <span class="legend-indicator bg-white"></span>TRAN CANCELLED
                         </span>
-                        <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
-                              th:if="${transaction.status.name() eq 'INITIATED'}">
+                                <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'INITIATED'}">
                             <span class="legend-indicator bg-primary"></span>AUTH APPROVAL PENDING
                         </span>
-                        <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
-                              th:if="${transaction.status.name() eq 'COMPLETED'}">
+                                <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'COMPLETED'}">
                             <span class="legend-indicator bg-info"></span>AUTH APPROVED
                         </span>
-                        <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
-                              th:if="${transaction.status.name() eq 'REJECTED'}">
+                                <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'REJECTED'}">
                             <span class="legend-indicator bg-danger"></span>AUTH REJECTED
                         </span>
-                        <span class="badge bg-soft-success text-success ms-sm-3"
-                              th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}">
+                                <span class="badge bg-soft-success text-success ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}">
                             <span class="legend-indicator bg-success"></span>TRAN SUCCESSFUL
                         </span>
-                        <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
-                              th:if="${(transaction.status.name() eq 'COMPLETED' or transaction.status.name() eq 'ERROR') and transaction.responseCode ne '000'}">
+                                <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                                      th:if="${(transaction.status.name() eq 'COMPLETED' or transaction.status.name() eq 'ERROR') and transaction.responseCode ne '000'}">
                             <span class="legend-indicator bg-danger"></span>TRAN FAILED
                         </span>
-                        <span class="ms-2 ms-sm-3">
+                                <span class="ms-2 ms-sm-3">
                             <i class="bi-calendar-week"></i>
                             <span th:if="${transaction.processed != null}"
                                   th:text="${#temporals.format(transaction.processed, 'MMM dd, yyyy, HH:mm')}">
@@ -57,22 +58,8 @@
                                 May 03, 2024, 5:48
                             </span>
                         </span>
-                    </div>
-                </div>
-                <!-- End Col -->
-            </div>
-            <!-- End Row -->
-        </div>
-        <!-- End Page Header -->
-
-        <div class="row justify-content-lg-center">
-            <div class="col-lg-10">
-                <div class="row">
-                    <div class="col-md-8 mb-3 mb-lg-0">
-                        <div class="card mb-lg-5">
-                            <div class="card-header card-header-content-between">
-                                <h4 class="card-header-title">Transaction Details</h4>
                             </div>
+                        </div>
                             <div class="card-body">
                                 <div class="row">
                                     <div class="col mx-auto">
@@ -291,7 +278,6 @@
                 </div>
             </div>
         </div>
-    </div>
 
     <div class="modal fade" id="confirmationDialog" tabindex="-1" role="dialog"
          aria-labelledby="confirmationDialogLabel" aria-hidden="true">
