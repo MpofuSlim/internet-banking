@@ -106,14 +106,14 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 	public User assignRoleToUser(String userId, String role) {
 
-		Optional<User> optionalUser = get(userId);
+		var optionalUser = get(userId);
 
 		if (optionalUser.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
 					String.format("Failed to locate requested resource with id: %s", userId));
 		}
 
-		User user = optionalUser.get();
+		var user = optionalUser.get();
 		Optional<Permission> roleOptional = permissionService.getPermissionByName(SystemPermission.valueOf(role));
 
 		if (roleOptional.isEmpty()) {
@@ -137,19 +137,27 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findById(userId);
 	}
 
-	public User unAssignRoleToUser(String userId, String role) {
+	public User changeUserPassword(String userId, String password) throws ValidationException {
 
-		Optional<User> optionalUser = get(userId);
+		var optionalUser = get(userId);
 
 		if (optionalUser.isEmpty()) {
-			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-					String.format("Failed to locate requested resource with id: %s", userId));
+			throw new ValidationException(String.format("Failed to locate user with id: %s", userId));
 		}
 
-		User user = optionalUser.get();
-		user.setPermissions(new HashSet<>());
+		var user = optionalUser.get();
+		var credential = user.getCredential();
 
-		return put(user);
+		if (Objects.isNull(credential)) {
+			throw new ValidationException(String.format("Failed to locate user with id: %s", userId));
+		}
+
+		credential.setLoginAttempts(0);
+		credential.setLocked(false);
+		credential.setActive(true);
+		credential.setPassword(password);
+
+		return userRepository.saveAndFlush(user);
 
 	}
 
@@ -190,24 +198,30 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		}
 	}
 
-	@SneakyThrows
-	private void validateUser(User user) {
+	@Override
+	public void delete(String id) {
 
-		User existingUser = userRepository.findFirstByEmail(user.getEmail());
+		var optionalUser = get(id);
 
-		if (existingUser != null) {
-			throw new ValidationException(String.format("User with email: %s already exists",
-					existingUser.getEmail()));
+		if (optionalUser.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+					String.format("Failed to locate requested resource with id: %s", id));
 		}
 
-		credentialService.validateCredential(user.getCredential());
+		var user = optionalUser.get();
+		user.setDeleted(LocalDateTime.now());
 
+		if (!Objects.isNull(user.getCredential())) {
+			user.getCredential().setDeleted(LocalDateTime.now());
+		}
+
+		super.post(user);
 	}
 
 	@Override
 	public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
 
-		User user = userRepository.findFirstByCredential_Username(email);
+		var user = userRepository.findFirstByCredential_Username(email);
 
 		if (user == null) {
 			throw new UsernameNotFoundException("Invalid user credentials");
@@ -219,7 +233,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 			throw new UsernameNotFoundException("Invalid client");
 		}
 
-		Credential credential = user.getCredential();
+		var credential = user.getCredential();
 		return AuthenticatedUser.builder()
 				.id(user.getId())
 				.created(user.getCreated())
@@ -241,51 +255,24 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.build();
 	}
 
-
-	@Override
-	public void delete(String id) {
-
-		Optional<User> optionalUser = get(id);
-
-		if (optionalUser.isEmpty()) {
-			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-					String.format("Failed to locate requested resource with id: %s", id));
-		}
-
-		User user = optionalUser.get();
-		user.setDeleted(LocalDateTime.now());
-
-		if (!Objects.isNull(user.getCredential())) {
-			user.getCredential().setDeleted(LocalDateTime.now());
-		}
-
-		super.post(user);
-	}
-
-	@Cacheable(value = "userCache", key = "#root.methodName")
-	public long getNumberOfUsers() {
-
-		return userRepository.count();
-	}
-
 	@Async
 	public void sendPasswordResetNotification(User user) {
 
-		PasswordResetToken passwordResetToken = PasswordResetToken.builder()
+		var passwordResetToken = PasswordResetToken.builder()
 				.userId(user.getId())
 				.token(ServiceUtils.generateToken())
-				.expiryDate(LocalDateTime.now().plusMinutes(serviceConfig.getPasswordResetTokenExpiry()))
+				.expiryDate(LocalDateTime.now().plusHours(24))
 				.build();
 
 		resetTokenRepository.saveAndFlush(passwordResetToken);
 
-		StringBuilder messageBuilder = new StringBuilder(String.format("Dear %s,<br/><br/>", user.getFirstName()));
+		var messageBuilder = new StringBuilder(String.format("Dear %s,<br/><br/>", user.getFirstName()));
 		messageBuilder.append("We are pleased to provide you with access to our online banking platform.<br/><br/>");
 		messageBuilder.append(String.format("Your username is: <b>%s</b> <br/><br/>",
 				user.getCredential().getUsername()));
 		messageBuilder.append("Please click the link below to reset your password and access your account: <br/>");
-		messageBuilder.append(String.format("<a href='%s%s%s'>Reset Your Password</a> - it expires after 60 " +
-						"minutes.<br/><br/>",
+		messageBuilder.append(String.format("<a href='%s%s%s'>Click To Reset Your Password</a> - Link expires after " +
+						"24 hours.<br/><br/>",
 				serviceConfig.getAppBaseUrl(),
 				"auth/change-password/", passwordResetToken.getToken()));
 		messageBuilder.append("For any assistance, contact us at support@innbucks.co.zw <br/><br/>");
@@ -295,27 +282,39 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		notificationService.sendEmail(new String[]{user.getEmail()}, subject, messageBuilder.toString(), true);
 	}
 
-	public User changeUserPassword(String userId, String password) throws ValidationException {
+	@Cacheable(value = "userCache", key = "#root.methodName")
+	public long getNumberOfUsers() {
 
-		Optional<User> optionalUser = get(userId);
+		return userRepository.count();
+	}
+
+	public User unAssignRoleToUser(String userId, String role) {
+
+		var optionalUser = get(userId);
 
 		if (optionalUser.isEmpty()) {
-			throw new ValidationException(String.format("Failed to locate user with id: %s", userId));
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+					String.format("Failed to locate requested resource with id: %s", userId));
 		}
 
-		User user = optionalUser.get();
-		Credential credential = user.getCredential();
+		var user = optionalUser.get();
+		user.setPermissions(new HashSet<>());
 
-		if (Objects.isNull(credential)) {
-			throw new ValidationException(String.format("Failed to locate user with id: %s", userId));
+		return put(user);
+
+	}
+
+	@SneakyThrows
+	private void validateUser(User user) {
+
+		var existingUser = userRepository.findFirstByEmail(user.getEmail());
+
+		if (existingUser != null) {
+			throw new ValidationException(String.format("User with email: %s already exists",
+					existingUser.getEmail()));
 		}
 
-		credential.setLoginAttempts(0);
-		credential.setLocked(false);
-		credential.setActive(true);
-		credential.setPassword(password);
-
-		return userRepository.saveAndFlush(user);
+		credentialService.validateCredential(user.getCredential());
 
 	}
 

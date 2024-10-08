@@ -138,6 +138,38 @@ function getDisplayText(text) {
     return !isNullOrUndefined(text) ? text : '- - -';
 }
 
+function getFlagByCurrency(currencyCode) {
+    const currencyCountryMap = {
+        USD: "us", // United States Dollar
+        EUR: "eu", // Euro
+        GBP: "gb", // British Pound
+        JPY: "jp", // Japanese Yen
+        YEN: "jp", // Japanese Yen
+        AUD: "au", // Australian Dollar
+        CAD: "ca", // Canadian Dollar
+        CHF: "ch", // Swiss Franc
+        ZWL: "zw", // Zimbabwean Dollar
+        ZAR: "za", // South African Rand
+        CNY: "cn", // Chinese Yuan
+        INR: "in", // Indian Rupee
+        BWP: "bw", // Botswana Pula
+    };
+
+    // Base path to the flags
+    const basePath = "vendor/flag-icon-css/flags/4x3/";
+
+    // Retrieve the country code from the map
+    const countryCode = currencyCountryMap[currencyCode];
+
+    // If the currency code is not found, return default zim path
+    if (!countryCode) {
+        return "vendor/flag-icon-css/flags/4x3/zw.svg";
+    }
+
+    // Construct and return the full path to the flag
+    return `${basePath}${countryCode}.svg`;
+}
+
 function toTitleCase(text) {
 
     text = getDisplayText(text);
