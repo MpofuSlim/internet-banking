@@ -1,6 +1,6 @@
 let clientUsersDataTable;
 let addClientUserForm, addClientUserModal, formResetBtn, formSubmitBtn;
-let firstNameInput, lastNameInput, emailInput,usernameInput, permissionsSelect;
+let firstNameInput, lastNameInput, emailInput, msisdnInput, usernameInput, permissionsSelect;
 
 const setup = {
     bindUI: () => {
@@ -9,6 +9,7 @@ const setup = {
         firstNameInput = $('#firstName');
         lastNameInput = $('#lastName');
         emailInput = $('#email');
+        msisdnInput = $('#mobileNumber');
         usernameInput = $('#username');
         permissionsSelect = $('#permissions');
         clientUsersDataTable = $('#clientUsersDataTable');
@@ -193,8 +194,9 @@ const helpers = {
             firstName: firstNameInput.val(),
             lastName: lastNameInput.val(),
             email: emailInput.val(),
+            msisdn: msisdnInput.val(),
             credential: {
-              username: usernameInput.val()
+                username: usernameInput.val()
             },
             participantId: clientId,
             userPermissions: permissionsSelect.val()

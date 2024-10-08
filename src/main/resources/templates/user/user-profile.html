@@ -147,11 +147,12 @@
 
                                     <!-- Form -->
                                     <div class="row mb-4">
-                                        <label for="phoneLabel" class="col-sm-3 col-form-label form-label">Phone
+                                        <label class="col-sm-3 col-form-label form-label" for="mobileNumber">Mobile Number
                                         </label>
                                         <div class="col-sm-9">
-                                            <input type="text" class="js-input-mask form-control" name="phone"
-                                                   id="phoneLabel" readonly>
+                                            <input class="form-control" id="mobileNumber" name="mobileNumber"
+                                                   readonly th:value="${#authentication.getPrincipal().getMsisdn()}"
+                                                   type="text">
                                         </div>
                                     </div>
 

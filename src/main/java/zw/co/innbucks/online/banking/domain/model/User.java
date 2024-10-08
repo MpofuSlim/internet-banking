@@ -31,6 +31,7 @@ import java.util.Set;
 @Table(name = "users",
 		indexes = {
 				@Index(name = "user_email_index", columnList = "email"),
+				@Index(name = "user_msisdn_index", columnList = "msisdn"),
 		})
 @Where(clause = "deleted is null")
 public class User extends AbstractEntity {
@@ -38,6 +39,7 @@ public class User extends AbstractEntity {
 	private String          firstName;
 	private String          lastName;
 	private String          email;
+	private String          msisdn;
 	private boolean         active;
 	private String          participantId;
 	@OneToOne(fetch = FetchType.EAGER, cascade = CascadeType.ALL)

@@ -242,6 +242,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.firstName(user.getFirstName())
 				.lastName(user.getLastName())
 				.email(user.getEmail())
+				.msisdn(user.getMsisdn())
 				.username(credential.getUsername())
 				.password(credential.getPassword())
 				.isEnabled(credential.isActive())
