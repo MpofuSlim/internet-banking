@@ -99,7 +99,13 @@ const events = {
                                 "data": "active"
                             },
                             {
-                                "data": "credential.lastLogin"
+                                "data": "credential.lastLogin",
+                                render: function (data, type, row) {
+                                    if (type === "sort" || type === "type") {
+                                        return data;
+                                    }
+                                    return moment(data).format("DD MMM YYYY HH:mm");
+                                }
                             },
                             {
                                 "data": "created",
@@ -113,9 +119,39 @@ const events = {
                             {
                                 "data": "id",
                                 fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html("<a class='btn btn-white btn-sm'" +
-                                        " href='/back-office/clients/corporates/" + oData.id + "'><i" +
-                                        " class='bi-eye'></i> View</a>");
+                                    $(nTd).html(
+                                        `
+                                        <!-- Unfold -->
+                                          <div class="hs-unfold">
+                                            <button type="button" class="btn btn-ghost-secondary btn-icon btn-sm rounded-circle" id="settingsDropdown1" data-bs-toggle="dropdown" aria-expanded="false">
+                                              <i class="bi-three-dots-vertical"></i>
+                                            </button>
+                        
+                                            <div class="dropdown-menu dropdown-menu-end mt-1" aria-labelledby="settingsDropdown1">
+                                              <span class="dropdown-header">Settings</span>
+                        
+                                              <a class="dropdown-item" href="#">
+                                                <i class="bi-pencil-fill dropdown-item-icon"></i> Edit
+                                              </a>
+                                              <a class="dropdown-item" href="#">
+                                                <i class="bi-upload dropdown-item-icon"></i> Publish
+                                              </a>
+                                              <a class="dropdown-item" href="#">
+                                                <i class="bi-trash dropdown-item-icon"></i> Delete
+                                              </a>
+                        
+                                              <div class="dropdown-divider"></div>
+                        
+                                              <span class="dropdown-header">Feedback</span>
+                        
+                                              <a class="dropdown-item" href="#">
+                                                <i class="bi-reply dropdown-item-icon"></i> Reply
+                                              </a>
+                                            </div>
+                                          </div>
+                                          <!-- End Unfold -->
+                                        `
+                                    );
                                 }
                             }
                         ]

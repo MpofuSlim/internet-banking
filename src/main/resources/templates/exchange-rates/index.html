@@ -7,33 +7,24 @@
 </head>
 <body>
 <div layout:fragment="content">
-    <div class="content container-fluid pt-1">
-        <!-- Page Header -->
-        <div class="page-header">
-            <div class="row align-items-end">
-                <div class="col-sm mb-2 mb-sm-0">
-                    <nav aria-label="breadcrumb">
-                        <ol class="breadcrumb breadcrumb-no-gutter">
-                            <li class="breadcrumb-item"><a class="breadcrumb-link" href="javascript:;">Home</a></li>
-                            <li class="breadcrumb-item active" aria-current="page">Exchange Rates</li>
-                        </ol>
-                    </nav>
-                    <h1 class="page-header-title">Exchange Rates</h1>
-                </div>
+    <!-- Page Header -->
+    <div class="page-header exchange-rates-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8">Exchange Rates</h1>
             </div>
         </div>
-        <!-- End Page Header -->
-
-        <div class="row justify-content-lg-center">
-            <div class="col-lg-11">
-                <div class="d-grid gap-3 gap-lg-5">
-                    <!-- Card -->
-                    <div class="card">
-                        <!-- Header -->
-                        <div class="card-header card-header-content-md-between">
-                            <div class="mb-2 mb-md-0">
-                                <form>
-                                    <!-- Search -->
+    </div>
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-10">
+            <div class="d-grid gap-3 gap-lg-5">
+                <!-- Card -->
+                <div class="card">
+                    <!-- Header -->
+                    <div class="card-header card-header-content-md-between">
+                        <div class="mb-2 mb-md-0">
+                            <form>
+                                <!-- Search -->
                                     <div class="input-group input-group-merge input-group-flush">
                                         <div class="input-group-prepend input-group-text">
                                             <i class="bi-search"></i>
@@ -70,7 +61,6 @@
                 </div>
             </div>
         </div>
-    </div>
 </div>
 
 <section layout:fragment="optional">

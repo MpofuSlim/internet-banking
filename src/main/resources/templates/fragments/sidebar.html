@@ -44,17 +44,24 @@
               </a>
             </div>
             <div class="nav-item">
-              <a class="nav-link dropdown-toggle " href="#navbarVerticalMenuPagesTransactionsMenu" role="button"
+              <a class="nav-link dropdown-toggle" href="#navbarVerticalMenuPagesTransactionsMenu" role="button"
                  data-bs-toggle="collapse" data-bs-target="#navbarVerticalMenuPagesTransactionsMenu"
-                 aria-expanded="false"
+                 th:attr="aria-expanded=${servletPath == '/transfer/rtgs' ||  servletPath == '/transfer/internal'
+                 ? 'true' : 'false'}"
+                 th:classappend="${servletPath == '/transfer/rtgs' ||  servletPath == '/transfer/internal'
+                    ? 'active':'collapsed'}"
                  aria-controls="navbarVerticalMenuPagesTransactionsMenu">
                 <i class="bi bi-send-plus nav-icon"></i>
                 <span class="nav-link-title">Transfers</span>
               </a>
-              <div id="navbarVerticalMenuPagesTransactionsMenu" class="nav-collapse collapse "
-                   data-bs-parent="#navbarVerticalMenuPagesMenu">
-                <a class="nav-link " th:href="@{/transfer/rtgs}">RTGS Transfer</a>
-                <a class="nav-link " th:href="@{/transfer/internal}">Internal Transfer</a>
+              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenuPagesMenu"
+                   id="navbarVerticalMenuPagesTransactionsMenu"
+                   th:classappend="${servletPath == '/transfer/rtgs' ||  servletPath == '/transfer/internal'
+                    ? 'show':''}">
+                <a class="nav-link " th:classappend="${servletPath == '/transfer/rtgs' ? 'active':''}"
+                   th:href="@{/transfer/rtgs}">RTGS Transfer</a>
+                <a class="nav-link " th:classappend="${servletPath == '/transfer/internal' ? 'active':''}"
+                   th:href="@{/transfer/internal}">Internal Transfer</a>
               </div>
             </div>
             <div class="nav-item">
