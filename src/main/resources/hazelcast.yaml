@@ -15,3 +15,7 @@ hazelcast:
       time-to-live-seconds: 43200
     statement-references:
       time-to-live-seconds: 43200
+    available-banks:
+      time-to-live-seconds: 43200
+    exchange-rates:
+      time-to-live-seconds: 1920

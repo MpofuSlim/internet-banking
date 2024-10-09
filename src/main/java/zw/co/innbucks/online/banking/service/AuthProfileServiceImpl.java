@@ -2,6 +2,7 @@ package zw.co.innbucks.online.banking.service;
 
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.profile.BankDto;
 import zw.co.innbucks.core.dto.profile.ExchangeRateDto;
@@ -21,12 +22,7 @@ public class AuthProfileServiceImpl implements AuthProfileService {
 	final AuthProfileInterfaceClient authProfileClient;
 
 	@Override
-	public List<ExchangeRateDto> getExchangeRates() {
-
-		return authProfileClient.getExchangeRates();
-	}
-
-	@Override
+	@Cacheable(value = "available-banks")
 	public List<BankDto> getBanksByTranType(Optional<BankTranType> optionalTranType) {
 
 		List<BankDto> banks = authProfileClient.getBanks();
@@ -35,5 +31,12 @@ public class AuthProfileServiceImpl implements AuthProfileService {
 				.sorted(Comparator.comparing(BankDto::getName))
 				.collect(Collectors.toList());
 
+	}
+
+	@Override
+	@Cacheable(value = "exchange-rates")
+	public List<ExchangeRateDto> getExchangeRates() {
+
+		return authProfileClient.getExchangeRates();
 	}
 }

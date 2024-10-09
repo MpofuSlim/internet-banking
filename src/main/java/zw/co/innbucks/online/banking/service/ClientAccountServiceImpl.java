@@ -20,9 +20,9 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -91,16 +91,16 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 		String referenceKey = String.format("%s:%s:%s", account.getAccountNumber(), startDate, endDate);
 
 		//check if parameters are cached
-//		Optional<String> referenceOptional = cacheService.getStatementReference(referenceKey);
-//		if (referenceOptional.isPresent()) {
-//			Optional<StatementDto> optionalStatement = cacheService.getFullStatement(referenceOptional.get());
-//
-//			if (optionalStatement.isPresent()) {
-//				return optionalStatement.get();
-//			} else {
-//				cacheService.removeStatementReference(referenceKey);
-//			}
-//		}
+		var referenceOptional = cacheService.getStatementReference(referenceKey);
+		if (referenceOptional.isPresent()) {
+			Optional<StatementDto> optionalStatement = cacheService.getFullStatement(referenceOptional.get());
+
+			if (optionalStatement.isPresent()) {
+				return optionalStatement.get();
+			} else {
+				cacheService.removeStatementReference(referenceKey);
+			}
+		}
 
 		TransactionDto request = TransactionDto.builder()
 				.sourceAccount(account.getAccountNumber())
@@ -135,11 +135,14 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 					get(AdditionalDataTag.STATEMENT), StatementDto.class);
 			statementResponseDto.setReference(UUID.randomUUID().toString());
 
-			//cache statement by reference
-			cacheService.cacheFullStatement(statementResponseDto.getReference(), statementResponseDto);
+			//only cache if end date is not today, new transaction can happen
+			if (!LocalDate.now().isEqual(endDateTime.toLocalDate())) {
+				//cache statement by reference
+				cacheService.cacheFullStatement(statementResponseDto.getReference(), statementResponseDto);
 
-			//cache statement by parameters
-			cacheService.cacheStatementReference(referenceKey, statementResponseDto.getReference());
+				//cache statement by parameters
+				cacheService.cacheStatementReference(referenceKey, statementResponseDto.getReference());
+			}
 			return statementResponseDto;
 		}
 
