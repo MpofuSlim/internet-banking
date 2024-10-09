@@ -1,9 +1,7 @@
-let statementDataTable;
 let statementReferenceInput;
 
 const setup = {
     bindUI: () => {
-        statementDataTable = $('#statementDataTable');
         statementReferenceInput = $('#statementReference');
     },
     dateTimeFilter: () => {
@@ -52,7 +50,9 @@ const events = {
             type: "GET",
             url: url,
             success: function (response) {
-                if (!isNullOrUndefined(response)) {
+
+               if (!isNullOrUndefined(response)) {
+                   $('#statementDataTable_pagination').remove();
                     statementReferenceInput.val(response.reference);
                     const customOptions = {
                         data: response.transactions,

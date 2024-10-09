@@ -30,7 +30,11 @@ function formatDate(strDate){
     return moment(strDate).format("DD MMM YYYY HH:mm")
 }
 
-function formatAmount(amount, currency) {
+function formatAmount(amount, currency, decimalPlaces) {
+
+    if (isNullOrUndefined(decimalPlaces)){
+        decimalPlaces = 2;
+    }
 
     if (!isNaNOrUndefined(amount)) {
 
@@ -40,7 +44,7 @@ function formatAmount(amount, currency) {
 
         let isAmountNegative = amount < 0;
         amount = isAmountNegative ? Math.abs(amount) : amount;
-        amount = amount.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,');
+        amount = amount.toFixed(decimalPlaces).replace(/\d(?=(\d{3})+\.)/g, '$&,');
 
         if (!isNullOrUndefined(currency)) {
             return isAmountNegative ? `(${currency + amount})` : currency + amount;

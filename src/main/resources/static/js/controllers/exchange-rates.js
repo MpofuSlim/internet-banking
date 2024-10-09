@@ -37,19 +37,19 @@ const events = {
                             {
                                 "data": "buyRate",
                                 fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(formatAmount(oData.buyRate));
+                                    $(nTd).html(formatAmount(oData.buyRate, null, 4));
                                 }
                             },
                             {
                                 "data": "midRate",
                                 fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(formatAmount(oData.midRate));
+                                    $(nTd).html(formatAmount(oData.midRate, null, 4));
                                 }
                             },
                             {
                                 "data": "sellRate",
                                 fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(formatAmount(oData.sellRate));
+                                    $(nTd).html(formatAmount(oData.sellRate, null, 4));
                                 }
                             }
                         ]
