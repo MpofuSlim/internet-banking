@@ -37,10 +37,7 @@ function formatAmount(amount, currency, decimalPlaces) {
     }
 
     if (!isNaNOrUndefined(amount)) {
-
-        if (!Number.isInteger(amount)) {
-            amount = parseInt(amount);
-        }
+        amount = parseFloat(amount);
 
         let isAmountNegative = amount < 0;
         amount = isAmountNegative ? Math.abs(amount) : amount;
