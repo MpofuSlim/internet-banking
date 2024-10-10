@@ -46,70 +46,65 @@ const events = {
             url = `${url}/${startDate}/${endDate}`
         }
 
-        $.ajax({
-            type: "GET",
-            url: url,
-            success: function (response) {
+        if ($.fn.dataTable.isDataTable('#statementDataTable')) {
+            $('#datatablePagination').find('div').remove();
+        }
 
-               if (!isNullOrUndefined(response)) {
-                   $('#statementDataTable_pagination').remove();
-                    statementReferenceInput.val(response.reference);
-                    const customOptions = {
-                        data: response.transactions,
-                        pagination: "datatablePagination",
-                        "info": {
-                            "totalQty": "#datatableWithPaginationInfoTotalQty"
-                        },
-                        columns: [
-                            {
-                                "data": "transactionDate",
-                                render: function (data, type, row) {
-                                    if (type === "sort" || type === "type") {
-                                        return data;
-                                    }
-                                    return moment(data).format("DD MMM YYYY HH:mm");
-                                }
-                            },
-                            {
-                                "data": "narration"
-                            },
-                            {
-                                "data": "reference",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(getDisplayText(oData.reference));
-                                }
-                            },
-                            {
-                                "data": "debitAmount",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(getFullStatementAmountDisplay(oData.debitAmount, null, 'DR'));
-                                }
-                            },
-                            {
-                                "data": "creditAmount",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(getFullStatementAmountDisplay(oData.creditAmount, null, 'CR'));
-                                }
-                            },
-                            {
-                                "data": "balance",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(getFullStatementAmountDisplay(oData.balance, null, 'CR'));
-                                }
-                            }
-                        ]
-                    };
-                    const dataTableOptions = $.extend(true, {}, getDefaultDatatableOptions(), customOptions);
-                    HSCore.components.HSDatatables.init($('#statementDataTable'), dataTableOptions);
-                } else {
+        const customOptions = {
+            "ajax": {
+                "url": url,
+                "method": "GET",
+                "dataSrc": 'transactions',
+                error: function (xhr, status, error) {
+                    displayToaster('Failed to get data', error, 'error');
                     HSCore.components.HSDatatables.init($('#statementDataTable'), getDefaultDatatableOptions());
                 }
             },
-            error: function (xhr, status, error) {
-                displayToaster('Failed to get data', error, 'error');
-                HSCore.components.HSDatatables.init($('#statementDataTable'), getDefaultDatatableOptions());
-            }
-        });
+            pagination: "datatablePagination",
+            "info": {
+                "totalQty": "#datatableWithPaginationInfoTotalQty"
+            },
+            columns: [
+                {
+                    "data": "transactionDate",
+                    render: function (data, type, row) {
+                        if (type === "sort" || type === "type") {
+                            return data;
+                        }
+                        return moment(data).format("DD MMM YYYY HH:mm");
+                    }
+                },
+                {
+                    "data": "narration"
+                },
+                {
+                    "data": "reference",
+                    fnCreatedCell: function (nTd, sData, oData) {
+                        $(nTd).html(getDisplayText(oData.reference));
+                    }
+                },
+                {
+                    "data": "debitAmount",
+                    fnCreatedCell: function (nTd, sData, oData) {
+                        $(nTd).html(getFullStatementAmountDisplay(oData.debitAmount, null, 'DR'));
+                    }
+                },
+                {
+                    "data": "creditAmount",
+                    fnCreatedCell: function (nTd, sData, oData) {
+                        $(nTd).html(getFullStatementAmountDisplay(oData.creditAmount, null, 'CR'));
+                    }
+                },
+                {
+                    "data": "balance",
+                    fnCreatedCell: function (nTd, sData, oData) {
+                        $(nTd).html(getFullStatementAmountDisplay(oData.balance, null, 'CR'));
+                    }
+                }
+            ]
+        };
+        const dataTableOptions = $.extend(true, {}, getDefaultDatatableOptions(), customOptions);
+        HSCore.components.HSDatatables.init($('#statementDataTable'), dataTableOptions);
     },
     downloadStatementReport: (reportType) => {
         let url = `/api/client/${clientId}/account/${accountId}/statement/${statementReferenceInput.val()}/download/${reportType}`;
