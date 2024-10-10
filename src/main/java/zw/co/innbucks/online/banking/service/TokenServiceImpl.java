@@ -85,7 +85,6 @@ public class TokenServiceImpl implements TokenService {
 				}
 			}
 			case AUTH -> {
-				authToken.setExpiryDate(LocalDateTime.now().plusMinutes(serviceConfig.getAuthTokenExpiry()));
 				if (TokenDeliveryChannel.EMAIL == deliveryChannel) {
 					//send token to logged in user
 					var notificationContent = getAuthEmailNotification(clearToken, authToken.getReference());

@@ -77,7 +77,7 @@ function getFullStatementAmountDisplay(amount, currency, entryType) {
     if (entryType === 'CR') {
         return `<span class="text-success fw-bold">${formattedAmount}</span>`
     } else if (entryType === 'DR') {
-        return `<span class="text-warning fw-bold">${formattedAmount}</span>`
+        return `<span class="text-danger fw-bold">${formattedAmount}</span>`
     } else {
         return {formattedAmount}
     }

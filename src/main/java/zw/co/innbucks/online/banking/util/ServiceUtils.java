@@ -81,11 +81,11 @@ public class ServiceUtils {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
 				"font-family:Verdana'>" +
-				String.format("Hello, %s<br/><br/>", WebUtil.getUserFullName()) +
+				String.format("Hello %s,<br/><br/>", WebUtil.getUserFullName()) +
 				"To verify your identity, please use the following code:" +
 				String.format("<h4>Passcode: %s</h4>", token) +
 				String.format("<h4>Reference: %s</h4>", tokenReference) +
-				"<h4>Expiration: This code will expire in 10 minutes</h4>" +
+				"<h4>This code will expire in 10 minutes</h4>" +
 				"<p>For your security, please do not share this code with anyone. <br/>InnBucks will never call, " +
 				"email or text you asking for this passcode.</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
