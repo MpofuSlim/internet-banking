@@ -17,9 +17,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import static zw.co.innbucks.online.banking.util.WebUtil.getClientIpAddress;
-import static zw.co.innbucks.online.banking.util.WebUtil.getDeviceDetails;
-
 @Slf4j
 public class ServiceUtils {
 
@@ -80,17 +77,20 @@ public class ServiceUtils {
 		return messageBuilder.toString();
 	}
 
-	public static String getAuthEmailNotification(String token, String tokenReference, String location) {
+	public static String getAuthEmailNotification(String token, String tokenReference) {
 
-		return "We noticed a login attempt on your account from the following details: <br><br>" +
-				String.format("<b>IP Address:</b> %s<br>", getClientIpAddress()) +
-				String.format("<b>Location:</b> %s<br>", location) +
-				String.format("<b>Device Information:</b> %s<br><br>", getDeviceDetails()) +
-				"To complete the login, please use the following details: <br><br>" +
-				String.format("<b>Reference:</b> %s<br>", tokenReference) +
-				String.format("<b>Verification Code:</b> %s<br><br>", token) +
-				"If you did not initiate this login attempt or do not recognize this information, please contact our" +
-				" customer service immediately on +263569.<br><br>";
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>" +
+				String.format("Hello, %s<br/><br/>", WebUtil.getUserFullName()) +
+				"To verify your identity, please use the following code:" +
+				String.format("<h4>Passcode: %s</h4>", token) +
+				String.format("<h4>Reference: %s</h4>", tokenReference) +
+				"<h4>Expiration: This code will expire in 10 minutes</h4>" +
+				"<p>For your security, please do not share this code with anyone. <br/>InnBucks will never call, " +
+				"email or text you asking for this passcode.</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
 	}
 
 	public static String getTranEmailNotification() {

@@ -88,9 +88,8 @@ public class TokenServiceImpl implements TokenService {
 				authToken.setExpiryDate(LocalDateTime.now().plusMinutes(serviceConfig.getAuthTokenExpiry()));
 				if (TokenDeliveryChannel.EMAIL == deliveryChannel) {
 					//send token to logged in user
-					var notificationContent = getAuthEmailNotification(clearToken, authToken.getReference(),
-							locationService.getUserLocation());
-					var subject = "Verification for Secure Login to Online Banking";
+					var notificationContent = getAuthEmailNotification(clearToken, authToken.getReference());
+					var subject = "Secure Check-In to Online Banking";
 					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
 							notificationContent, true);
 				}
