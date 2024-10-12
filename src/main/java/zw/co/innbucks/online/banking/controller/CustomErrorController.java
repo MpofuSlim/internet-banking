@@ -21,14 +21,14 @@ public class CustomErrorController implements ErrorController {
 
 		Object status = request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE);
 
-		if (!Objects.isNull(status)) {
+		if (Objects.nonNull(status)) {
 			int statusCode = Integer.parseInt(status.toString());
 
 			if (statusCode == HttpStatus.NOT_FOUND.value()) {
-				return "error/error-not-found";
+				return "error/page-not-found";
 			}
 		}
 
-		return "error/error-internal-error";
+		return "error/internal-server-error";
 	}
 }

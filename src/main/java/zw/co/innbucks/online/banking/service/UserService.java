@@ -20,7 +20,6 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
-import zw.co.innbucks.online.banking.domain.model.Credential;
 import zw.co.innbucks.online.banking.domain.model.PasswordResetToken;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.User;
@@ -35,7 +34,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getAuthorities;
 
@@ -73,7 +71,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 		if (userOptional.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-					String.format("Failed to locate requested role: %s", userId));
+					String.format("Failed to locate requested user: %s", userId));
 		}
 
 		var user = userOptional.get();
@@ -267,17 +265,20 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 		resetTokenRepository.saveAndFlush(passwordResetToken);
 
-		var messageBuilder = new StringBuilder(String.format("Dear %s,<br/><br/>", user.getFirstName()));
-		messageBuilder.append("We are pleased to provide you with access to our online banking platform.<br/><br/>");
-		messageBuilder.append(String.format("Your username is: <b>%s</b> <br/><br/>",
-				user.getCredential().getUsername()));
-		messageBuilder.append("Please click the link below to reset your password and access your account: <br/>");
-		messageBuilder.append(String.format("<a href='%s%s%s'>Click To Reset Your Password</a> - Link expires after " +
-						"24 hours.<br/><br/>",
-				serviceConfig.getAppBaseUrl(),
+		var messageBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;" +
+				"padding-bottom:20px;width:75%;padding-top:20px;font-family:Verdana'>");
+		messageBuilder.append(String.format("Hello %s,<br/><br/>", user.getFirstName()));
+		messageBuilder.append("We are pleased to provide you with access to our online banking platform.");
+		messageBuilder.append(String.format("<h4>Your username is: %s</h4>", user.getCredential().getUsername()));
+		messageBuilder.append("<p>To secure your account, please use the link below to reset your password:</p>");
+		messageBuilder.append(String.format("<h4><a href='%s%s%s'>Click To Reset Your Password</a> - Link expires " +
+						"after 24 hours.<h4/>", serviceConfig.getAppBaseUrl(),
 				"auth/change-password/", passwordResetToken.getToken()));
-		messageBuilder.append("For any assistance, contact us at support@innbucks.co.zw <br/><br/>");
-		messageBuilder.append("Thank you for choosing InnBucks.");
+		messageBuilder.append("<p>For your security, please do not share your username or password reset link with " +
+				"anyone. <br/>InnBucks will never call, email or text you asking for your credentials.</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>");
 
 		String subject = String.format("Welcome to %s", serviceConfig.getAppName());
 		notificationService.sendEmail(new String[]{user.getEmail()}, subject, messageBuilder.toString(), true);

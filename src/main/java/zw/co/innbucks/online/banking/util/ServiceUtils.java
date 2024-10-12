@@ -65,14 +65,21 @@ public class ServiceUtils {
 
 	public static String getOtpEmailNotification(Action action, String token, String tokenReference) {
 
-		StringBuilder messageBuilder = new StringBuilder(
-				String.format("Please use the below verification details to authorize your %s%n%n",
-						action.name().toLowerCase()));
-		messageBuilder.append(String.format("OTP: %s%n", token));
-		messageBuilder.append(String.format("Reference: %s%n%n", tokenReference));
-		messageBuilder.append(String.format("Please keep this OTP private and do not share it with anyone.%n"));
-		messageBuilder.append(String.format("If you requested it by mistake, you can disregard this message.%n"));
-		messageBuilder.append("If this was not you, please contact us and change your password immediately.");
+		var messageBuilder = new StringBuilder();
+		messageBuilder.append("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;" +
+				"padding-top:20px;");
+		messageBuilder.append("font-family:Verdana'>");
+		messageBuilder.append(String.format("Hello %s,<br/><br/>", WebUtil.getUserFullName()));
+		messageBuilder.append(String.format("To authorize your %s, please use the following code:",
+				action.name().toLowerCase()));
+		messageBuilder.append(String.format("<h4>Passcode: %s</h4>", token));
+		messageBuilder.append(String.format("<h4>Reference: %s</h4>", tokenReference));
+		messageBuilder.append("<h4>This code will expire in 10 minutes</h4>" +
+				"<p>For your security, please do not share this code with anyone. <br/>InnBucks will never call, " +
+				"email or text you asking for this passcode.</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>");
 
 		return messageBuilder.toString();
 	}
@@ -95,12 +102,13 @@ public class ServiceUtils {
 
 	public static String getTranEmailNotification() {
 
-		StringBuilder messageBuilder = new StringBuilder(String.format("Dear Customer, %n%n"));
-		messageBuilder.append(String.format("Thank you for your payment.%n"));
-		messageBuilder.append(String.format("Please find the payment confirmation details attached.%n%n"));
-		messageBuilder.append(String.format("Best regards,%n"));
-		messageBuilder.append("InnBucks MicroBank");
-		return messageBuilder.toString();
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>" +
+				String.format("Hello %s,<br/><br/>", WebUtil.getUserFullName()) +
+				"<p>Thank you for your payment. <br/>Please find the payment confirmation details attached.</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
 	}
 
 	@SneakyThrows

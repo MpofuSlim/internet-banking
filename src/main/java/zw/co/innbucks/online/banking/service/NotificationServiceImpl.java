@@ -59,7 +59,7 @@ public class NotificationServiceImpl implements NotificationService {
 		try {
 			MimeMessage mimeMessage = emailSender.createMimeMessage();
 			MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "utf-8");
-			helper.setText(message);
+			helper.setText(message, true);
 			helper.setTo(destinations);
 			helper.setSubject(subject);
 			helper.setFrom(serviceConfig.getNotificationSenderEmail(), serviceConfig.getNotificationSenderName());

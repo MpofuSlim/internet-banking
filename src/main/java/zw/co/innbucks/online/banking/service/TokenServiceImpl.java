@@ -34,7 +34,6 @@ public class TokenServiceImpl implements TokenService {
 	final               ServiceConfig         serviceConfig;
 	final               TokenRepository       tokenRepository;
 	final               NotificationService   notificationService;
-	final               LocationService       locationService;
 	final               BCryptPasswordEncoder bCryptPasswordEncoder;
 	public static final String                INVALID_TOKEN_ERROR = "The token is invalid or expired, please try " +
 			"again.";
@@ -78,10 +77,10 @@ public class TokenServiceImpl implements TokenService {
 					//send token to logged in user
 					var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,
 							authToken.getReference());
-					var subject = WordUtils.capitalizeFully(String.format("%s Verification Details",
-							queuedAction.getAction()));
+					var subject = String.format("%s Authorization for Your Online Banking",
+							WordUtils.capitalizeFully(String.valueOf(queuedAction.getAction())));
 					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
-							notificationContent, false);
+							notificationContent, true);
 				}
 			}
 			case AUTH -> {
