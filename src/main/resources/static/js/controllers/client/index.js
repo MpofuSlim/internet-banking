@@ -49,7 +49,16 @@ const helper = {
 
         const currentHour = new Date().getHours();
         const userSeed = hashUUIDToSeed(adSeedId);
-        const adSeed = (currentHour * 1000 + userSeed) % images.length;
+
+        // Get the current day of the year
+        const currentDate = new Date();
+        const startOfYear = new Date(currentDate.getFullYear(), 0, 0);
+        const diff = currentDate - startOfYear;
+        const oneDay = 1000 * 60 * 60 * 24;
+        const dayOfYear = Math.floor(diff / oneDay);
+
+        // Generate the seed based on the userSeed, current hour, and day of the year
+        const adSeed = (dayOfYear * 1000 + currentHour * 100 + userSeed) % images.length;
 
         // Choose the image based on the generated seed
         const selectedImage = images[adSeed];
