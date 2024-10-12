@@ -3,6 +3,7 @@ const setup = {
         if (!termsAccepted) {
             $('#termsModal').modal('show');
         }
+        helper.updateAdvertImage();
     },
     onClickEvents: () => {
         $('#acceptTermsBtn').click(function () {
@@ -33,6 +34,34 @@ const events = {
     },
     declineTerms: () => {
         window.location.href = '/auth/logout';
+    }
+}
+
+const helper = {
+    updateAdvertImage: () => {
+        const images = [
+            {src: "mobile-app.png", alt: "Mobile App", styled: false},
+            {src: "loans.png", alt: "Loans", styled: true},
+            {src: "ka-one.png", alt: "Ka ONE", styled: false},
+            {src: "salary-switch.png", alt: "Salary Switch", styled: true},
+            {src: "swipe-card.png", alt: "Swipe Card", styled: true}
+        ];
+
+        const currentHour = new Date().getHours();
+        const userSeed = hashUUIDToSeed(adSeedId);
+        const adSeed = (currentHour * 1000 + userSeed) % images.length;
+
+        // Choose the image based on the generated seed
+        const selectedImage = images[adSeed];
+
+        // Set the image source and alt text dynamically
+        const adBanner = document.getElementById("ad-banner");
+        adBanner.src = `/img/ads/${selectedImage.src}`;
+        adBanner.alt = selectedImage.alt;
+
+        if (selectedImage.styled) {
+            adBanner.classList.add('styled-ad-image');
+        }
     }
 }
 

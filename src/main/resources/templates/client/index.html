@@ -20,7 +20,7 @@
 
     <div class="row justify-content-lg-center">
         <div class="col-md-8">
-            <img src="/img/bg/home-page-ad-banner.png" class="ad-banner" alt="Banner">
+            <img alt="Banner" class="ad-banner" id="ad-banner" src="/img/ads/mobile-app.png">
         </div>
         <div class="col-md-4">
             <div class="card h-100">
@@ -69,6 +69,7 @@
     <script th:inline="javascript">
         /*<![CDATA[*/
         const termsAccepted = /*[[${termsAccepted}]]*/ false;
+        const adSeedId = /*[[${#authentication.principal.id}]]*/ '';
         /*]]>*/
     </script>
 

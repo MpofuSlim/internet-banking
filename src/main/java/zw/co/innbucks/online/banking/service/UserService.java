@@ -102,6 +102,12 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findAllByParticipantId(clientId);
 	}
 
+
+	public long getNumberOfUsers(String client) {
+
+		return userRepository.countAllByParticipantId(client);
+	}
+
 	public User assignRoleToUser(String userId, String role) {
 
 		var optionalUser = get(userId);

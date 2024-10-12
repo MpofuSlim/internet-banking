@@ -10,6 +10,15 @@ function isArray(value) {
     return !isNullOrUndefined(value) && value instanceof Array
 }
 
+function hashUUIDToSeed(uuid) {
+    // Hash the UUID using a simple hash function, then convert it to a number
+    let hash = 0;
+    for (let i = 0; i < uuid.length; i++) {
+        hash = (hash << 5) - hash + uuid.charCodeAt(i);
+    }
+    return Math.abs(hash);  // Ensure positive numbers
+}
+
 function appendUrlParam(url, fieldName, fieldValue) {
 
     if (!isNullOrUndefined(url) && !isNullOrUndefined(fieldName)

@@ -16,6 +16,8 @@ public interface UserRepository extends JpaCrudRepository<User> {
 
 	List<User> findAllByParticipantId(String participantId);
 
+	long countAllByParticipantId(String participantId);
+
 	Optional<User> findFirstByParticipantIdAndId(String participant, String userId);
 
 }
