@@ -28,7 +28,9 @@ import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
@@ -264,53 +266,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		//todo validate transaction details and thresholds
 	}
 
-	private Transaction processTransaction(Transaction transaction) {
+	@Override
+	public List<Transaction> getTransactions(TranType type, ExtendedType extendedType, LocalDateTime startDateTime,
+	                                         LocalDateTime endDateTime) {
 
-		try {
-			var tranRequest = TransactionDto.builder()
-					.currency(transaction.getCurrency())
-					.amount(TransactionUtil.getAmountInMinorCurrency(transaction.getAmount()))
-					.sourceAccount(transaction.getSourceAccount())
-					.destinationAccount(transaction.getBeneficiaryAccount())
-					.messageType(MessageType.REQUEST)
-					.paymentType(PaymentTypeDto.ACCOUNT)
-					.reference(TransactionUtil.getStan("IB"))
-					.narration(transaction.getNarration())
-					.transactionType(TransactionTypeDto.valueOf(transaction.getType().name()))
-					.extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType().name()))
-					.additionalData(new HashMap<>())
-					.build();
-
-			var tranResponse = bankersRealmClient.postTransaction(tranRequest);
-
-			transaction.setStatus(TranStatus.COMPLETED);
-			transaction.setReference(tranRequest.getReference());
-			transaction.setUpstreamReference(tranResponse.getUpstreamReference());
-			transaction.setResponseCode(tranResponse.getResponseCode());
-			transaction.setResponseDescription(tranResponse.getResponseDescription());
-			transaction.setProcessed(LocalDateTime.now());
-			put(transaction);
-
-			if (isSuccessful(tranResponse)) {
-				var notificationContent = getTranEmailNotification();
-				var subject = String.format("Payment Confirmation for Your Online Banking Transaction - Reference: %s",
-						tranResponse.getUpstreamReference());
-				String attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
-				var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
-				notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()},
-						subject, notificationContent, attachmentData, attachmentName);
-			}
-		} catch (Exception e) {
-			log.error("Error occurred processing request", e);
-			transaction.setStatus(TranStatus.ERROR);
-			transaction.setResponseCode("96");
-			transaction.setResponseDescription("Unexpected error occurred processing request");
-		} finally {
-			transaction.setProcessed(LocalDateTime.now());
-			put(transaction);
-		}
-
-		return transaction;
+		return repository.findAllByTypeAndExtendedTypeAndResponseCodeAndProcessedBetween(type, extendedType, "000",
+				startDateTime, endDateTime);
 	}
 
 	@Override
@@ -375,6 +336,56 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	public List<Transaction> getClientTransactions(String clientId) {
 
 		return repository.findAllByClientId(clientId);
+	}
+
+	private Transaction processTransaction(Transaction transaction) {
+
+		try {
+			var tranRequest = TransactionDto.builder()
+					.currency(transaction.getCurrency())
+					.amount(TransactionUtil.getAmountInMinorCurrency(transaction.getAmount()))
+					.sourceAccount(transaction.getSourceAccount())
+					.destinationAccount(transaction.getBeneficiaryAccount())
+					.messageType(MessageType.REQUEST)
+					.paymentType(PaymentTypeDto.ACCOUNT)
+					.reference(TransactionUtil.getStan("IB"))
+					.narration(transaction.getNarration())
+					.transactionType(TransactionTypeDto.valueOf(transaction.getType().name()))
+					.extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType().name()))
+					.additionalData(new HashMap<>())
+					.build();
+
+			var tranResponse = bankersRealmClient.postTransaction(tranRequest);
+
+			transaction.setStatus(TranStatus.COMPLETED);
+			transaction.setReference(tranRequest.getReference());
+			transaction.setUpstreamReference(tranResponse.getUpstreamReference());
+			transaction.setResponseCode(tranResponse.getResponseCode());
+			transaction.setResponseDescription(tranResponse.getResponseDescription());
+			transaction.setProcessed(LocalDateTime.now());
+			put(transaction);
+
+			if (isSuccessful(tranResponse)) {
+				var notificationContent = getTranEmailNotification();
+				var subject = String.format("Payment Confirmation for Your Online Banking Transaction - Reference: %s",
+						tranResponse.getUpstreamReference());
+				String attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
+				var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
+				notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()},
+						new String[]{}, subject, notificationContent, attachmentData, attachmentName);
+			}
+
+		} catch (Exception e) {
+			log.error("Error occurred processing request", e);
+			transaction.setStatus(TranStatus.ERROR);
+			transaction.setResponseCode("96");
+			transaction.setResponseDescription("Unexpected error occurred processing request");
+		} finally {
+			transaction.setProcessed(LocalDateTime.now());
+			put(transaction);
+		}
+
+		return transaction;
 	}
 
 	@Override

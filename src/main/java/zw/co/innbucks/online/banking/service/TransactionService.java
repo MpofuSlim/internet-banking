@@ -6,9 +6,12 @@ import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.QueuedActionResponseDto;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 public interface TransactionService extends JpaCrudService<Transaction> {
@@ -29,4 +32,6 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	List<Transaction> getClientTransactions(String clientId);
 
+	List<Transaction> getTransactions(TranType type, ExtendedType extendedType,
+	                                  LocalDateTime startDateTime, LocalDateTime endDateTime);
 }

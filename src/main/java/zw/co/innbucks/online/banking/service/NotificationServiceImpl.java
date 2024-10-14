@@ -53,7 +53,8 @@ public class NotificationServiceImpl implements NotificationService {
 
 	@Async
 	@Override
-	public void sendEmail(String[] destinations, String subject, String message, ByteArrayInputStream attachmentData,
+	public void sendEmail(String[] destinations, String[] bccDestinations, String subject, String message,
+	                      ByteArrayInputStream attachmentData,
 	                      String attachmentName) {
 
 		try {
@@ -62,6 +63,11 @@ public class NotificationServiceImpl implements NotificationService {
 			helper.setText(message, true);
 			helper.setTo(destinations);
 			helper.setSubject(subject);
+
+			if (bccDestinations.length > 0) {
+				helper.setBcc(bccDestinations);
+			}
+
 			helper.setFrom(serviceConfig.getNotificationSenderEmail(), serviceConfig.getNotificationSenderName());
 			helper.addAttachment(attachmentName, new ByteArrayResource(attachmentData.readAllBytes()));
 			emailSender.send(mimeMessage);

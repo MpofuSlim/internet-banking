@@ -10,6 +10,6 @@ public interface NotificationService {
 	void sendEmail(String[] destinations, String subject, String message, boolean isHtml);
 
 	@Async
-	void sendEmail(String[] destinations, String subject, String message, ByteArrayInputStream attachmentData,
-	               String attachmentName);
+	void sendEmail(String[] destinations, String[] bccDestinations, String subject, String message,
+	               ByteArrayInputStream attachmentData, String attachmentName);
 }
