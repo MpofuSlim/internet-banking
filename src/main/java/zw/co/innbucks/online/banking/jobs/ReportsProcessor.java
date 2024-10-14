@@ -67,7 +67,7 @@ public class ReportsProcessor {
 						participantName,
 						tran.getSourceAccount(),
 						tran.getCurrency(),
-						TransactionUtil.getAmountInMajorCurrency(tran.getAmount()),
+						tran.getAmount(),
 						tran.getBeneficiaryBankName(),
 						tran.getBeneficiaryAccount(),
 						tran.getBeneficiaryName(),
