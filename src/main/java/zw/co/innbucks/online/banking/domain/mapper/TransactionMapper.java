@@ -13,6 +13,8 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.UserService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import static zw.co.innbucks.core.util.Util.maskAccountNumber;
+
 @Mapper(componentModel = "spring", builder = @Builder(disableBuilder = true))
 public abstract class TransactionMapper extends BaseMapper<TransactionDto, Transaction> {
 
@@ -28,5 +30,14 @@ public abstract class TransactionMapper extends BaseMapper<TransactionDto, Trans
 			transaction.setInitiatorName(WebUtil.getUserFullName());
 			transaction.setClientId(WebUtil.getParticipantId());
 		}
+	}
+
+	@AfterMapping
+	public void afterMap(@MappingTarget TransactionDto transactionDto) {
+
+		if (StringUtils.hasText(transactionDto.getSourceAccount())) {
+			transactionDto.setSourceAccount(maskAccountNumber(transactionDto.getSourceAccount(), '*'));
+		}
+
 	}
 }
