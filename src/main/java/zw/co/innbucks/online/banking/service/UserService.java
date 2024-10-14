@@ -315,12 +315,13 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	@SneakyThrows
 	private void validateUser(User user) {
 
-		var existingUser = userRepository.findFirstByEmail(user.getEmail());
-
-		if (existingUser != null) {
-			throw new ValidationException(String.format("User with email: %s already exists",
-					existingUser.getEmail()));
-		}
+//the below is no longer needed because of multiple companies under same people
+//		var existingUser = userRepository.findFirstByEmail(user.getEmail());
+//
+//		if (existingUser != null) {
+//			throw new ValidationException(String.format("User with email: %s already exists",
+//					existingUser.getEmail()));
+//		}
 
 		credentialService.validateCredential(user.getCredential());
 
