@@ -10,7 +10,6 @@ import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.online.banking.domain.enums.CsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
-import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TransactionService;
@@ -34,16 +33,16 @@ public class ReportsProcessor {
 	private final ParticipantService  participantService;
 	private final TransactionService  transactionService;
 
-	@Scheduled(cron = "0 5 13 * * MON-FRI")
+	@Scheduled(cron = "0 5 12 * * MON-FRI")
 	public void dailyReportExtract() {
 
 		log.info("Daily report extract generation has started");
 
-		try (ByteArrayOutputStream out = new ByteArrayOutputStream();
-		     CSVPrinter csvPrinter = new CSVPrinter(new PrintWriter(out),
+		try (var out = new ByteArrayOutputStream();
+		     var csvPrinter = new CSVPrinter(new PrintWriter(out),
 				     CSVFormat.DEFAULT.builder().setHeader(CsvHeader.class).build())) {
 
-			LocalDateTime endDateTime = LocalDateTime.now().with(LocalTime.of(13, 0));
+			var endDateTime = LocalDateTime.now().with(LocalTime.of(12, 0));
 
 			LocalDateTime startDateTime;
 			if (endDateTime.getDayOfWeek() == DayOfWeek.MONDAY) {
@@ -55,22 +54,21 @@ public class ReportsProcessor {
 			}
 
 			var transactions = transactionService.getTransactions(TranType.TRANSFER, ExtendedType.RTGS,
-					startDateTime, endDateTime);
+					startDateTime.plusNanos(1), endDateTime);
 
-			for (Transaction tran : transactions) {
+			for (var tran : transactions) {
 
 				var participantOptional = participantService.get(tran.getClientId());
 				var participantName = participantOptional.isPresent() ? participantOptional.get().getName() : "";
 
-				DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss");
+				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
 				csvPrinter.printRecord(
-						tran.getProcessed().toLocalDate(), tran.getProcessed().toLocalTime().format(timeFormatter),
+						tran.getProcessed().format(formatter),
 						participantName,
 						tran.getSourceAccount(),
 						tran.getCurrency(),
 						TransactionUtil.getAmountInMajorCurrency(tran.getAmount()),
 						tran.getBeneficiaryBankName(),
-						tran.getBeneficiaryBankId(),
 						tran.getBeneficiaryAccount(),
 						tran.getBeneficiaryName(),
 						tran.getNarration(),
@@ -79,10 +77,9 @@ public class ReportsProcessor {
 			}
 
 			csvPrinter.flush();
-			ByteArrayInputStream exportData = new ByteArrayInputStream(out.toByteArray());
-
+			var exportData = new ByteArrayInputStream(out.toByteArray());
 			var subject = String.format("Online Banking RTGS Transactions - %s", LocalDate.now());
-			String attachmentName = String.format("RTGS-Transactions-Extract-%s.csv", LocalDate.now());
+			var attachmentName = String.format("RTGS-Transactions-Extract-%s.csv", LocalDate.now());
 			var emailText = "Please find the attached report";
 			notificationService.sendEmail(new String[]{"operations@innbucks.co.zw", "retail@innbucks.co.zw"},
 					new String[]{"perrence@innbucks.co.zw"}, subject, emailText, exportData, attachmentName);

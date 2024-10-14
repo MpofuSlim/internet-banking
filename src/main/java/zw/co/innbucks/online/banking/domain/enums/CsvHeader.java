@@ -1,14 +1,12 @@
 package zw.co.innbucks.online.banking.domain.enums;
 
 public enum CsvHeader {
-	date,
-	time,
+	date_time,
 	client_name,
 	source_account,
 	currency,
 	amount,
-	beneficiary_bank_name,
-	beneficiary_bank_id,
+	beneficiary_bank,
 	beneficiary_account,
 	beneficiary_name,
 	narration,
