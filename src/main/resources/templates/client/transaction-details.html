@@ -394,7 +394,7 @@
                         <div class="col-md-4 mb-3 mb-md-0">
                             <small class="text-cap text-secondary mb-0">Tran Type:</small>
                             <span class="text-dark"
-                                  th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.getType())}">
+                                  th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.type)}">
                                 tran type
                             </span>
                         </div>
@@ -420,19 +420,26 @@
                     <ul class="list-group mb-2">
                         <li class="list-group-item text-dark">
                             <div class="d-flex justify-content-between align-items-center">
-                                <span>Source account</span>
+                                <span>Source Account</span>
                                 <span th:text="${transaction.sourceAccount}"></span>
+                            </div>
+                        </li>
+                        <li class="list-group-item text-dark"
+                            th:if="${transaction.extendedType.name() eq 'RTGS'}">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span>Beneficiary Bank</span>
+                                <span th:text="${transaction.beneficiaryBankName}"></span>
                             </div>
                         </li>
                         <li class="list-group-item text-dark">
                             <div class="d-flex justify-content-between align-items-center">
-                                <span>Beneficiary account</span>
+                                <span>Beneficiary Account</span>
                                 <span th:text="${transaction.beneficiaryAccount}"></span>
                             </div>
                         </li>
                         <li class="list-group-item text-dark">
                             <div class="d-flex justify-content-between align-items-center">
-                                <span>Beneficiary name</span>
+                                <span>Beneficiary Name</span>
                                 <span th:text="${transaction.beneficiaryName}"></span>
                             </div>
                         </li>
@@ -450,7 +457,7 @@
                         </li>
                         <li class="list-group-item list-group-item-light text-dark">
                             <div class="d-flex justify-content-between align-items-center">
-                                <strong>Amount sent</strong>
+                                <strong>Amount Sent</strong>
                                 <strong>
                                     <span th:text="${transaction.currency}">currency</span>
                                     <span
