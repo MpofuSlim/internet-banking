@@ -28,6 +28,12 @@ const setup = {
     },
     loadData: () => {
         events.loadTableData();
+    },
+    onClickEvents: () => {
+        $(document).on('click', '.initiatePasswordReset', function () {
+            const itemId = $(this).attr('data-item-id');
+            events.initiatePasswordReset(itemId)
+        });
     }
 }
 
@@ -121,35 +127,31 @@ const events = {
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     $(nTd).html(
                                         `
-                                        <!-- Unfold -->
                                           <div class="hs-unfold">
                                             <button type="button" class="btn btn-ghost-secondary btn-icon btn-sm rounded-circle" id="settingsDropdown1" data-bs-toggle="dropdown" aria-expanded="false">
                                               <i class="bi-three-dots-vertical"></i>
                                             </button>
-                        
-                                            <div class="dropdown-menu dropdown-menu-end mt-1" aria-labelledby="settingsDropdown1">
-                                              <span class="dropdown-header">Settings</span>
-                        
-                                              <a class="dropdown-item" href="#">
-                                                <i class="bi-pencil-fill dropdown-item-icon"></i> Edit
-                                              </a>
-                                              <a class="dropdown-item" href="#">
-                                                <i class="bi-upload dropdown-item-icon"></i> Publish
-                                              </a>
-                                              <a class="dropdown-item" href="#">
-                                                <i class="bi-trash dropdown-item-icon"></i> Delete
-                                              </a>
-                        
-                                              <div class="dropdown-divider"></div>
-                        
-                                              <span class="dropdown-header">Feedback</span>
-                        
-                                              <a class="dropdown-item" href="#">
-                                                <i class="bi-reply dropdown-item-icon"></i> Reply
-                                              </a>
-                                            </div>
+
+                                              <div class="dropdown-menu dropdown-menu-end mt-1"
+                                                   aria-labelledby="settingsDropdown1">
+                                                  <a class="dropdown-item" href="#">
+                                                      <i class="bi-pencil-fill dropdown-item-icon"></i> Edit
+                                                  </a>
+                                                  <a class="dropdown-item" href="#">
+                                                      <i class="bi-person-fill-lock dropdown-item-icon"></i> Lock
+                                                  </a>
+                                                  <a class="dropdown-item" href="#">
+                                                      <i class="bi-unlock-fill dropdown-item-icon"></i> UnLock
+                                                  </a>
+                                                  <a class="dropdown-item" href="#">
+                                                      <i class="bi-trash dropdown-item-icon"></i> Delete
+                                                  </a>
+                                                  <a class="dropdown-item initiatePasswordReset"
+                                                     data-item-id="${oData.id}" type="button">
+                                                      <i class="bi-radioactive dropdown-item-icon"></i> Reset Password
+                                                  </a>
+                                              </div>
                                           </div>
-                                          <!-- End Unfold -->
                                         `
                                     );
                                 }
@@ -221,8 +223,34 @@ const events = {
         } else {
             displayToaster('Adding client user failed', "Something went wrong adding client user", 'warning');
         }
-    }
-}
+                                },
+                                initiatePasswordReset: (userId) => {
+                                    const successNote = 'Password reset link sent to user by email';
+                                    let URL = `/api/back-office/client/${clientId}/user/initiatePasswordReset`;
+                                    let httpMethod = 'POST';
+                                    const clientUser = {
+                                        userId: userId
+                                    }
+
+                                    if (!isNullOrUndefined(clientUser)) {
+                                        $.ajax({
+                                            type: httpMethod,
+                                            url: URL,
+                                            contentType: "application/json; charset=utf-8",
+                                            data: JSON.stringify(clientUser),
+                                            success: function (response) {
+                                                displayToaster('Request processed', successNote, 'success');
+                                            },
+                                            error: function (response) {
+                                                console.log("Error response: " + response)
+                                                displayToaster('Request failed', null, 'error');
+                                            }
+                                        });
+                                    } else {
+                                        displayToaster('Adding client user failed', "Something went wrong adding client user", 'warning');
+                                    }
+                                }
+                            }
 
 const helpers = {
     getClientUser: () => {
@@ -243,5 +271,6 @@ const helpers = {
 $(document).ready(function () {
     setup.bindUI();
     setup.onFormSubmit();
-    setup.loadData();
+                            setup.loadData();
+                            setup.onClickEvents();
 });

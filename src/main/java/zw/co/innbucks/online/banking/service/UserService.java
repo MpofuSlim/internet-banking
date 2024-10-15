@@ -136,6 +136,11 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return Optional.ofNullable(userRepository.findFirstByEmail(email));
 	}
 
+	public Optional<User> getUserByUsername(String username) {
+
+		return Optional.ofNullable(userRepository.findFirstByCredential_Username(username));
+	}
+
 	public Optional<User> getUserById(String userId) {
 
 		return userRepository.findById(userId);
@@ -165,18 +170,17 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 	}
 
-	@Override
-	public User post(User user) {
+	public void initiatePasswordReset(String userId, String clientId) {
 
-		validateUser(user);
-		assignUserRole(user);
-		
-		user.setTwoFactorAuthEnabled(serviceConfig.isTwoFactorAuthEnabled());
+		var optionalUser = get(userId);
 
-		user = super.post(user);
-		sendPasswordResetNotification(user);
+		if (optionalUser.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+					String.format("Failed to locate requested resource with id: %s", userId));
+		}
 
-		return user;
+		sendPasswordResetNotification(optionalUser.get(), false);
+
 	}
 
 	@SneakyThrows
@@ -260,34 +264,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.build();
 	}
 
-	@Async
-	public void sendPasswordResetNotification(User user) {
+	@Override
+	public User post(User user) {
 
-		var passwordResetToken = PasswordResetToken.builder()
-				.userId(user.getId())
-				.token(ServiceUtils.generateToken())
-				.expiryDate(LocalDateTime.now().plusHours(24))
-				.build();
+		validateUser(user);
+		assignUserRole(user);
 
-		resetTokenRepository.saveAndFlush(passwordResetToken);
+		user.setTwoFactorAuthEnabled(serviceConfig.isTwoFactorAuthEnabled());
 
-		var messageBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;" +
-				"padding-bottom:20px;width:75%;padding-top:20px;font-family:Verdana'>");
-		messageBuilder.append(String.format("Hello %s,<br/><br/>", user.getFirstName()));
-		messageBuilder.append("We are pleased to provide you with access to our online banking platform.");
-		messageBuilder.append(String.format("<h4>Your username is: %s</h4>", user.getCredential().getUsername()));
-		messageBuilder.append("<p>To secure your account, please use the link below to reset your password:</p>");
-		messageBuilder.append(String.format("<h4><a href='%s%s%s'>Click To Reset Your Password</a> - Link expires " +
-						"after 24 hours.<h4/>", serviceConfig.getAppBaseUrl(),
-				"auth/change-password/", passwordResetToken.getToken()));
-		messageBuilder.append("<p>For your security, please do not share your username or password reset link with " +
-				"anyone. <br/>InnBucks will never call, email or text you asking for your credentials.</p>" +
-				"<img style='margin-top: 15px;' width='50%' height='50%' " +
-				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
-				"</div>");
+		user = super.post(user);
+		sendPasswordResetNotification(user, true);
 
-		String subject = String.format("Welcome to %s", serviceConfig.getAppName());
-		notificationService.sendEmail(new String[]{user.getEmail()}, subject, messageBuilder.toString(), true);
+		return user;
 	}
 
 	@Cacheable(value = "userCache", key = "#root.methodName")
@@ -310,6 +298,50 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 		return put(user);
 
+	}
+
+	@Async
+	public void sendPasswordResetNotification(User user, boolean isNewUser) {
+
+		var passwordResetToken = PasswordResetToken.builder()
+				.userId(user.getId())
+				.token(ServiceUtils.generateToken())
+				.expiryDate(LocalDateTime.now().plusHours(24))
+				.build();
+
+		resetTokenRepository.saveAndFlush(passwordResetToken);
+
+		var messageBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;" +
+				"padding-bottom:20px;width:75%;padding-top:20px;font-family:Verdana'>");
+		messageBuilder.append(String.format("Hello %s,<br/><br/>", user.getFirstName()));
+
+		if (isNewUser) {
+			messageBuilder.append("We are pleased to provide you with access to our online banking platform.");
+			messageBuilder.append(String.format("<h4>Your username is: %s</h4>", user.getCredential().getUsername()));
+		} else {
+			messageBuilder.append("We have received a request to reset the password for your online banking profile.");
+		}
+
+		messageBuilder.append("<p>To secure your account, please use the link below to reset your password:</p>");
+		messageBuilder.append(String.format("<h4><a href='%s%s%s'>Click To Reset Your Password</a> - Link expires " +
+						"after 24 hours.<h4/>", serviceConfig.getAppBaseUrl(),
+				"auth/change-password/", passwordResetToken.getToken()));
+		messageBuilder.append("<p>For your security, please do not share your username or password reset link with " +
+				"anyone. <br/>InnBucks will never call, email or text you asking for your credentials.</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>");
+
+		String subject;
+
+		if (isNewUser) {
+			subject = String.format("Welcome to %s", serviceConfig.getAppName());
+		} else {
+			subject = String.format("Password Reset Request for %s", serviceConfig.getAppName());
+		}
+
+
+		notificationService.sendEmail(new String[]{user.getEmail()}, subject, messageBuilder.toString(), true);
 	}
 
 	@SneakyThrows

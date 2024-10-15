@@ -2,11 +2,16 @@ package zw.co.innbucks.online.banking.controller.api.backoffice;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.ObjectUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.api.AbstractApi;
 import zw.co.innbucks.core.dto.UserDto;
 import zw.co.innbucks.core.jpa.JpaCrudService;
@@ -16,6 +21,7 @@ import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.service.UserService;
 
 import java.util.List;
+import java.util.Map;
 
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 
@@ -34,6 +40,20 @@ public class BackOfficeClientUserApiController extends AbstractApi<UserDto, User
 
 		var clientUsers = userService.getClientUsers(clientId);
 		return ResponseEntity.ok(mapper.mapFromDomainList(clientUsers));
+	}
+
+	@PostMapping(value = "/initiatePasswordReset")
+	ResponseEntity<String> initiatePasswordReset(@PathVariable String clientId,
+	                                             @RequestBody Map<String, String> request) {
+
+		String userId = request.getOrDefault("userId", null);
+
+		if (ObjectUtils.isEmpty(userId)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "userId and roles fields required");
+		}
+
+		userService.initiatePasswordReset(userId, clientId);
+		return ResponseEntity.ok().build();
 	}
 
 	@Override
