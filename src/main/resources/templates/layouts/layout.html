@@ -176,9 +176,8 @@
 
 <body class="has-navbar-vertical-aside navbar-vertical-aside-show-xl footer-offset">
 
-<script src="/js/hs.theme-appearance.js"></script>
-
-<script src="/vendor/hs-navbar-vertical-aside/dist/hs-navbar-vertical-aside-mini-cache.js"></script>
+<script th:src="@{/js/hs.theme-appearance.js}"></script>
+<script th:src="@{/vendor/hs-navbar-vertical-aside/dist/hs-navbar-vertical-aside-mini-cache.js}"></script>
 
 <div th:src="" th:replace="~{fragments/topbar}"></div>
 <div th:replace="~{fragments/sidebar}"></div>

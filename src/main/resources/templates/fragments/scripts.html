@@ -1,16 +1,16 @@
 <!-- JS Global Compulsory  -->
-<script src="/vendor/jquery/dist/jquery.min.js"></script>
-<script src="/vendor/jquery-migrate/dist/jquery-migrate.min.js"></script>
-<script src="/vendor/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/vendor/jquery/dist/jquery.min.js}"></script>
+<script th:src="@{/vendor/jquery-migrate/dist/jquery-migrate.min.js}"></script>
+<script th:src="@{/vendor/bootstrap/dist/js/bootstrap.bundle.min.js}"></script>
 
 <!-- JS Front -->
-<script src="/js/theme.min.js"></script>
+<script th:src="@{/js/theme.min.js}"></script>
 
 <!-- JS Plugins Init. -->
-<script src="/vendor/hs-navbar-vertical-aside/dist/hs-navbar-vertical-aside.min.js"></script>
+<script th:src="@{/vendor/hs-navbar-vertical-aside/dist/hs-navbar-vertical-aside.min.js}"></script>
 
 <script>
-    (function() {
+    (function () {
         localStorage.removeItem('hs_theme')
         window.onload = function () {
             new HSSideNav('.js-navbar-vertical-aside').init()

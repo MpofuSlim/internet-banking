@@ -131,16 +131,15 @@
 </div>
 
 <section layout:fragment="optional">
-
     <script th:inline="javascript">
         /*<![CDATA[*/
         clientId = /*[[${clientId}]]*/ 'default';
         clientAccounts = /*[[${accounts}]]*/ [];
         /*]]>*/
     </script>
-    <script src="/vendor/daterangepicker/moment.min.js"></script>
-    <script src="/js/controllers/utils/helper.js"></script>
-    <script src="/js/controllers/client/accounts.js"></script>
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/js/controllers/utils/helper.js}"></script>
+    <script th:src="@{/js/controllers/client/accounts.js}"></script>
 </section>
 </body>
 </html>

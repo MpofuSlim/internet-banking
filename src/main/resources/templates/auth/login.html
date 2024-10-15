@@ -160,7 +160,7 @@
 </head>
 
 <body class="auth-bg">
-<script src="/js/hs.theme-appearance.js"></script>
+<script th:src="@{/js/hs.theme-appearance.js}"></script>
 <!-- ========== MAIN CONTENT ========== -->
 <main id="content" role="main" class="main pt-lg-7">
   <!-- Content -->
@@ -232,14 +232,8 @@
   </div>
   <!-- End Content -->
 </main>
-<!-- ========== END MAIN CONTENT ========== -->
-<!-- JS Implementing Plugins -->
-<script src="/vendor/hs-toggle-password/dist/js/hs-toggle-password.js"></script>
-
-<!-- JS Front -->
-<script src="/js/theme.min.js"></script>
-
-<!-- JS Plugins Init. -->
+<script th:src="@{/vendor/hs-toggle-password/dist/js/hs-toggle-password.js}"></script>
+<script th:src="@{/js/theme.min.js}"></script>
 <script>
   (function () {
     window.onload = function () {

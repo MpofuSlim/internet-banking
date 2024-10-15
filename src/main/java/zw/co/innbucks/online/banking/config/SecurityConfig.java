@@ -67,9 +67,6 @@ public class SecurityConfig {
 					.accessDeniedHandler(accessDeniedHandler()))
 				.headers(headers -> headers
 						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
-						.contentSecurityPolicy(csp -> csp
-								.policyDirectives("default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; img-src 'self' data:; style-src 'self' 'unsafe-inline';")
-						)
 				);
 		return http.build();
 	}

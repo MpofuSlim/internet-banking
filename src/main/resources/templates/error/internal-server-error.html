@@ -191,7 +191,7 @@
 
   <div th:replace="~{fragments/footer}"></div>
 </main>
-<script src="/vendor/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
-<script src="/js/theme.min.js"></script>
+<script th:src="@{/vendor/bootstrap/dist/js/bootstrap.bundle.min.js}"></script>
+<script th:src="@{/js/theme.min.js}"></script>
 </body>
 </html>

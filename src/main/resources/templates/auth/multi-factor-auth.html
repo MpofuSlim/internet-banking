@@ -160,7 +160,7 @@
   </script>
 </head>
 <body class="auth-bg">
-<script src="/js/hs.theme-appearance.js"></script>
+<script th:src="@{/js/hs.theme-appearance.js}"></script>
 <!-- ========== MAIN CONTENT ========== -->
 <main id="content" role="main" class="main pt-lg-7">
   <!-- Content -->
@@ -327,22 +327,15 @@
   </div>
   <!-- End Content -->
 </main>
-<!-- ========== END MAIN CONTENT ========== -->
+<script th:src="@{/vendor/jquery/dist/jquery.min.js}"></script>
+<script th:src="@{/vendor/jquery-migrate/dist/jquery-migrate.min.js}"></script>
+<script th:src="@{/vendor/bootstrap/dist/js/bootstrap.bundle.min.js}"></script>
 
-<!-- JS Global Compulsory  -->
-<script src="/vendor/jquery/dist/jquery.min.js"></script>
-<script src="/vendor/jquery-migrate/dist/jquery-migrate.min.js"></script>
-<script src="/vendor/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/vendor/hs-toggle-password/dist/js/hs-toggle-password.js}"></script>
 
-<!-- JS Implementing Plugins -->
-<script src="/vendor/hs-toggle-password/dist/js/hs-toggle-password.js"></script>
+<script th:src="@{/js/theme.min.js}"></script>
 
-<!-- JS Front -->
-<script src="/js/theme.min.js"></script>
-
-<!-- JS Plugins Init. -->
-
-<script src="/js/controllers/utils/helper.js"></script>
-<script src="/js/controllers/auth/multi-factor-auth.js"></script>
+<script th:src="@{/js/controllers/utils/helper.js}"></script>
+<script th:src="@{/js/controllers/auth/multi-factor-auth.js}"></script>
 </body>
 </html>

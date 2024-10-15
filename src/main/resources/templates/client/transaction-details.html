@@ -674,10 +674,9 @@
         transactionId = /*[[${transaction.id}]]*/ 'default';
         /*]]>*/
     </script>
-    <script src="/vendor/hs-count-characters/dist/js/hs-count-characters.js"></script>
-    <script src="/vendor/hs-sticky-block/dist/hs-sticky-block.min.js"></script>
-    <script src="/js/controllers/utils/helper.js"></script>
-    <script src="/js/controllers/client/transaction-details.js"></script>
+    <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
+    <script th:src="@{/js/controllers/utils/helper.js}"></script>
+    <script th:src="@{/js/controllers/client/transaction-details.js}"></script>
 </section>
 </body>
 </html>
