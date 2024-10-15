@@ -93,7 +93,7 @@ const setup = {
 
 const events = {
     cancelTransaction: () => {
-        let URL = '/api/transaction/cancel';
+        let URL = '/api/client/transaction/cancel';
         let httpMethod = 'POST';
         const successNote = 'Transaction was successfully cancelled';
         const cancelTranRequest = helper.getActionRequest();
@@ -122,7 +122,7 @@ const events = {
         }
     },
     downloadTranConfirmation: () => {
-        let url = `/api/transaction/${transactionId}`;
+        let url = `/api/client/transaction/${transactionId}`;
         const win = window.open(url, '_blank');
         if (win) {
             win.focus();
@@ -131,7 +131,7 @@ const events = {
         }
     },
     initiateTransaction: () => {
-        let URL = '/api/transaction/initiate/approval';
+        let URL = '/api/client/transaction/initiate/approval';
         let httpMethod = 'POST';
         const tranRequest = helper.getActionRequest();
 
@@ -169,7 +169,7 @@ const events = {
         }
     },
     resendAuthToken: () => {
-        let URL = '/api/transaction/resendToken';
+        let URL = '/api/client/transaction/resendToken';
         let httpMethod = 'POST';
         const resendAuthTokenRequest = helper.getResendAuthTokenRequest();
 
@@ -207,7 +207,7 @@ const events = {
         }
     },
     approveTransaction: () => {
-        let URL = '/api/transaction/approve';
+        let URL = '/api/client/transaction/approve';
         let httpMethod = 'POST';
         const approveTranRequest = helper.getTransactionApprovalRequest();
 
@@ -254,7 +254,7 @@ const events = {
         }
     },
     rejectTransaction: () => {
-        let URL = '/api/transaction/reject';
+        let URL = '/api/client/transaction/reject';
         let httpMethod = 'POST';
         const rejectTranRequest = helper.getTranRejectionRequest();
 

@@ -73,4 +73,5 @@ $(document).ready(function () {
     setup.bindUI();
     setup.onClickEvents();
     setup.loadAccountBalances()
+    initializeCsrf();
 });

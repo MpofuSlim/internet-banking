@@ -359,4 +359,5 @@ $(document).ready(function () {
     initializeOtpEvents();
     setup.onClickEvents();
     setup.initializeComponents();
+    initializeCsrf();
 });

@@ -8,7 +8,7 @@ const events = {
     loadTableData: () => {
         $.ajax({
             type: "GET",
-            url: "/api/transaction/all",
+            url: "/api/client/transaction/all",
             success: function (response) {
                 if (!isNullOrUndefined(response)) {
                     const customOptions = {

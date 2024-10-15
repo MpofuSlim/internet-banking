@@ -38,7 +38,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @Validated
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(BASE_URI + "/transaction/")
+@RequestMapping(BASE_URI + "/client/transaction/")
 public class TransactionApiController {
 
 	final TransactionMapper  transactionMapper;

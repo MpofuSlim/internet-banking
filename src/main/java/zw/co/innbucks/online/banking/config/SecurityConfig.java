@@ -9,8 +9,8 @@ import org.springframework.security.authentication.dao.DaoAuthenticationProvider
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -35,11 +35,14 @@ public class SecurityConfig {
 	public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
 
 		// @formatter:off
-		http.csrf(AbstractHttpConfigurer::disable)
-				.authorizeHttpRequests(authorizeRequests -> authorizeRequests
+			http.authorizeHttpRequests(authorizeRequests -> authorizeRequests
 						.requestMatchers("/auth/**",  "/api/auth/**", "/actuator/**","/css/**", "/js/**",
 								"/img/**","/svg/**", "/vendor/**")
 							.permitAll()
+						.requestMatchers("/back-office/**","/api/back-office/**")
+							.hasAnyRole("ADMIN", "BACK_OFFICE", "BACK_OFFICE_SUPERVISOR")
+						.requestMatchers("/accounts/**", "/transactions/**","/transfer/**","/api/client/**")
+							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())
 				.formLogin( config -> config
@@ -52,21 +55,22 @@ public class SecurityConfig {
 						.clearAuthentication(true)
 						.invalidateHttpSession(true)
 						.logoutSuccessUrl("/auth/login")
-						.deleteCookies("JSESSIONID","remember-me"))
-				.rememberMe(config -> config
-						.key(serviceConfig.getRememberMeToken())
-						.tokenValiditySeconds(serviceConfig.getRememberMeTokenValidity()))
+						.deleteCookies("JSESSIONID", "remember-me"))
 				.sessionManagement( config -> config
 						.invalidSessionUrl("/auth/login")
+						.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
 						.sessionFixation().newSession()
 						.maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
 						.sessionRegistry(sessionRegistry())
-						.maxSessionsPreventsLogin(true)
 						.expiredUrl("/auth/login"))
-				.exceptionHandling(config -> config
+					.exceptionHandling(config -> config
 					.accessDeniedHandler(accessDeniedHandler()))
 				.headers(headers -> headers
-						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin));
+						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
+						.contentSecurityPolicy(csp -> csp
+								.policyDirectives("default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; img-src 'self' data:; style-src 'self' 'unsafe-inline';")
+						)
+				);
 		return http.build();
 	}
 

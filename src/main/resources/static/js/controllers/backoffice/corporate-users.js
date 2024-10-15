@@ -271,6 +271,7 @@ const helpers = {
 $(document).ready(function () {
     setup.bindUI();
     setup.onFormSubmit();
-                            setup.loadData();
-                            setup.onClickEvents();
+    setup.loadData();
+    setup.onClickEvents();
+    initializeCsrf();
 });

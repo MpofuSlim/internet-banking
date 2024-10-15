@@ -61,4 +61,5 @@ const helper = {
 $(document).ready(function () {
     setup.bindUI();
     setup.loadAccountDetails();
+    initializeCsrf();
 });

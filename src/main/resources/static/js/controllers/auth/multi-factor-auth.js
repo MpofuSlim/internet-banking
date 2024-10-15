@@ -32,6 +32,11 @@ const setup = {
                 }
             }
         );
+    },
+    onClickEvents: () => {
+        $(document).on('click', '#logoutBtn', function () {
+            logout();
+        });
     }
 }
 
@@ -85,5 +90,7 @@ $(document).ready(function () {
     setup.bindUI();
     setup.initializeUtils();
     setup.onFormSubmit();
+    setup.onClickEvents();
     initializeOtpEvents();
+    initializeCsrf();
 });

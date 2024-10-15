@@ -71,4 +71,5 @@ $(document).ready(function () {
     setup.bindUI();
     setup.onFormSubmit();
     setup.initializeUtils();
+    initializeCsrf();
 });

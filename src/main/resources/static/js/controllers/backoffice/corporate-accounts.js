@@ -223,4 +223,5 @@ $(document).ready(function () {
     setup.onClickEvents();
     setup.onFormSubmit();
     setup.loadData();
+    initializeCsrf();
 });

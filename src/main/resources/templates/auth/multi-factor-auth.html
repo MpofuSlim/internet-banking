@@ -1,9 +1,11 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head>
   <!-- Required Meta Tags Always Come First -->
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+  <meta name="_csrf" th:content="${_csrf.token}">
+  <meta name="_csrf_header" th:content="${_csrf.headerName}">
 
   <title>Multi Factor Authentication | Online Banking - InnBucks MicroBank</title>
 
@@ -300,7 +302,7 @@
                   </div>
                   <div class="col-sm">
                     <div class="d-grid">
-                      <a class="btn btn-sm btn-ghost-light rounded-3" href="/auth/logout">
+                      <a class="btn btn-sm btn-ghost-light rounded-3" href="/auth/logout" id="logoutBtn">
                         Logout
                       </a>
                     </div>

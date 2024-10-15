@@ -134,4 +134,5 @@ $(document).ready(function () {
     setup.initializeUtils();
     setup.dateTimeFilter();
     setup.onClickEvents();
+    initializeCsrf();
 });

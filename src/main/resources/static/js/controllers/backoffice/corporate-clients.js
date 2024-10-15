@@ -205,4 +205,5 @@ $(document).ready(function () {
     setup.bindUI();
     setup.onFormSubmit();
     setup.loadData();
+    initializeCsrf();
 });

@@ -1,5 +1,5 @@
 let userActivityTimeout;
-const inactivityDuration = 5 * 60 * 1000; // 5 minutes in milliseconds
+const inactivityDuration = 10 * 60 * 1000; // 5 minutes in milliseconds
 
 function startUserActivityTimeout() {
     userActivityTimeout = setTimeout(logoutUser, inactivityDuration);

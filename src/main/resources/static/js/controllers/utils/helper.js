@@ -587,6 +587,25 @@ function initializeOtpEvents() {
     }
 }
 
+function initializeCsrf() {
+    const csrfToken = $("meta[name='_csrf']").attr("content");
+    const csrfHeader = $("meta[name='_csrf_header']").attr("content");
+
+    $(document).ajaxSend(function (e, xhr, options) {
+        xhr.setRequestHeader(csrfHeader, csrfToken);
+    });
+}
+
+function logout() {
+    $.ajax({
+        type: 'POST',
+        url: '/auth/logout',
+        success: function () {
+            window.location.href = "/auth/login";
+        }
+    });
+}
+
 function resetOtpInputFields() {
     const inputs = document.querySelectorAll("#otp-input input");
     inputs.forEach(input => input.value = ''); // Clear all inputs
