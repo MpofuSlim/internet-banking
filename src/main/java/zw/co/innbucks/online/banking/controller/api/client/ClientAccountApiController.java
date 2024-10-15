@@ -19,6 +19,7 @@ import zw.co.innbucks.online.banking.domain.enums.ReportType;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.service.TransactionService;
 
 import java.io.ByteArrayInputStream;
 import java.time.LocalDate;
@@ -36,6 +37,7 @@ public class ClientAccountApiController {
 
 	final ClientAccountMapper  mapper;
 	final FileExportService    fileExportService;
+	final TransactionService   transactionService;
 	final ClientAccountService clientAccountService;
 
 	@GetMapping(value = "{accountId}/balance")
@@ -67,6 +69,14 @@ public class ClientAccountApiController {
 		//todo validate clientId if user is client and return error if client does not match
 		var accountDetailsDto = clientAccountService.getClientAccountDetails(clientId, accountId);
 		return ResponseEntity.ok(mapper.mapFromDomain(accountDetailsDto));
+	}
+
+	@GetMapping(value = "{accountNumber}/inquiry")
+	ResponseEntity<ClientAccountDto> processAccountInquiry(@PathVariable String clientId,
+	                                                       @PathVariable String accountNumber) {
+
+		var accountDetail = transactionService.getAccountDetails(accountNumber);
+		return ResponseEntity.ok(mapper.mapFromDomain(accountDetail));
 	}
 
 	@GetMapping(value = "{accountId}/statement/{reference}/download/{reportType}")

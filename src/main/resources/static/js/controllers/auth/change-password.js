@@ -69,7 +69,7 @@ const events = {
 
 $(document).ready(function () {
     setup.bindUI();
+    initializeCsrf();
     setup.onFormSubmit();
     setup.initializeUtils();
-    initializeCsrf();
 });

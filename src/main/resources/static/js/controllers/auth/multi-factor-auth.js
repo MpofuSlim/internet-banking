@@ -88,9 +88,9 @@ const helper = {
 
 $(document).ready(function () {
     setup.bindUI();
+    initializeCsrf();
     setup.initializeUtils();
     setup.onFormSubmit();
     setup.onClickEvents();
     initializeOtpEvents();
-    initializeCsrf();
 });

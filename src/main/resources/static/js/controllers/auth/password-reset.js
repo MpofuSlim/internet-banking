@@ -49,6 +49,6 @@ const events = {
 
 $(document).ready(function () {
     setup.bindUI();
-    setup.onFormSubmit();
     initializeCsrf();
+    setup.onFormSubmit();
 });

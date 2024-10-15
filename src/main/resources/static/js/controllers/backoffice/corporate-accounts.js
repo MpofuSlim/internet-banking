@@ -219,9 +219,9 @@ const helpers = {
 
 $(document).ready(function () {
     setup.bindUI();
+    initializeCsrf();
     setup.accountModalEvents();
     setup.onClickEvents();
     setup.onFormSubmit();
     setup.loadData();
-    initializeCsrf();
 });

@@ -75,7 +75,7 @@ const helper = {
 }
 
 $(document).ready(function () {
+    initializeCsrf();
     setup.onClickEvents();
     setup.initializeUtils();
-    initializeCsrf();
 });

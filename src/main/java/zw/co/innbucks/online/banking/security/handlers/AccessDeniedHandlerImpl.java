@@ -18,6 +18,8 @@ public class AccessDeniedHandlerImpl implements AccessDeniedHandler {
 	public void handle(HttpServletRequest request, HttpServletResponse response,
 	                   AccessDeniedException accessDeniedException) throws IOException, ServletException {
 
+		log.error("AccessDeniedException processing request", accessDeniedException);
+
 		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
 		if (auth != null) {
 			log.warn("User: {} attempted to access the protected URL:  {}",

@@ -80,5 +80,6 @@ const events = {
 }
 
 $(document).ready(function () {
+    initializeCsrf();
     setup.loadData();
 });

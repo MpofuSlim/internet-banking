@@ -82,6 +82,6 @@ const events = {
 
 $(document).ready(function () {
     setup.bindUI();
-    setup.loadData();
     initializeCsrf();
+    setup.loadData();
 });

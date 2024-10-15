@@ -131,8 +131,8 @@ const helpers = {
 
 $(document).ready(function () {
     setup.bindUI();
+    initializeCsrf();
     setup.initializeUtils();
     setup.dateTimeFilter();
     setup.onClickEvents();
-    initializeCsrf();
 });

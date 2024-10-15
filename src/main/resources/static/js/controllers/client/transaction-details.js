@@ -347,6 +347,7 @@ const helper = {
 
 $(document).ready(function () {
     setup.bindUI();
+    initializeCsrf();
     setup.modalEvents();
     setup.onFormSubmit();
     initializeOtpEvents();

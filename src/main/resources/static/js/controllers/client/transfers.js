@@ -100,7 +100,7 @@ const setup = {
 
 const events = {
     initiateTransaction: () => {
-        let URL = '/api/transaction/initiate';
+        let URL = '/api/client/transaction/initiate';
         let httpMethod = 'POST';
         const tranRequest = helper.getTransactionRequest();
 
@@ -141,7 +141,7 @@ const events = {
         }
     },
     approveTransaction: () => {
-        let URL = '/api/transaction/approve';
+        let URL = '/api/client/transaction/approve';
         let httpMethod = 'POST';
         const approveTranRequest = helper.getTransactionApprovalRequest();
 
@@ -178,7 +178,7 @@ const events = {
         if (!isNullOrUndefined(accountNumber)) {
             $.ajax({
                 type: "GET",
-                url: `/api/back-office/client/123456789/account/${accountNumber}/details`,
+                url: `/api/client/${clientId}/account/${accountNumber}/inquiry`,
                 success: function (response) {
                     if (!isNullOrUndefined(response)) {
                         const selectedAccount = helper.getSelectedAccount(sourceAccountInput.val());
@@ -219,7 +219,7 @@ const events = {
         return accountName;
     },
     resendAuthToken: () => {
-        let URL = '/api/transaction/resendToken';
+        let URL = '/api/client/transaction/resendToken';
         let httpMethod = 'POST';
         const resendAuthTokenRequest = helper.getResendAuthTokenRequest();
 
@@ -356,8 +356,8 @@ const helper = {
 
 $(document).ready(function () {
     setup.bindUI();
+    initializeCsrf();
     initializeOtpEvents();
     setup.onClickEvents();
     setup.initializeComponents();
-    initializeCsrf();
 });

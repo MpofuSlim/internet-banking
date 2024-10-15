@@ -203,7 +203,7 @@ const helpers = {
 
 $(document).ready(function () {
     setup.bindUI();
+    initializeCsrf();
     setup.onFormSubmit();
     setup.loadData();
-    initializeCsrf();
 });

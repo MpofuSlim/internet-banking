@@ -71,7 +71,7 @@ const helper = {
 
 $(document).ready(function () {
     setup.bindUI();
+    initializeCsrf();
     setup.onClickEvents();
     setup.loadAccountBalances()
-    initializeCsrf();
 });
