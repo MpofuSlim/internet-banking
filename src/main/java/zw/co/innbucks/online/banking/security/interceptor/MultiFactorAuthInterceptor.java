@@ -3,6 +3,7 @@ package zw.co.innbucks.online.banking.security.interceptor;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -24,7 +25,8 @@ public class MultiFactorAuthInterceptor implements HandlerInterceptor {
 		var currentUser = WebUtil.getCurrentUser();
 
 		if (Objects.isNull(currentUser)) {
-			response.sendRedirect("/auth/logout");
+			new SecurityContextLogoutHandler().logout(request, null, null);
+			response.sendRedirect("/auth/login");
 			return false;
 		}
 

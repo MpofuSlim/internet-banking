@@ -1,7 +1,10 @@
 package zw.co.innbucks.online.banking.repository;
 
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.User;
 
 import java.util.List;
@@ -15,6 +18,10 @@ public interface UserRepository extends JpaCrudRepository<User> {
 	User findFirstByEmail(String email);
 
 	List<User> findAllByParticipantId(String participantId);
+
+	@Query("SELECT u FROM User u JOIN u.permissions p WHERE u.participantId = :participantId AND p.name = :permission")
+	List<User> findUsersByParticipantIdAndPermission(@Param("participantId") String participantId,
+	                                                 @Param("permission") SystemPermission permission);
 
 	long countAllByParticipantId(String participantId);
 

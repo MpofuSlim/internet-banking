@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.dto.BalanceDto;
@@ -29,11 +30,13 @@ import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -46,7 +49,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranRejectedEmailNotification;
 
 @Slf4j
 @Service
@@ -54,6 +59,7 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotifi
 public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> implements TransactionService {
 
 	protected final TransactionRepository repository;
+	protected final UserService           userService;
 	protected final TokenService          tokenService;
 	protected final ActionService         actionService;
 	protected final FileExportService     fileExportService;
@@ -112,6 +118,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				transaction.setResponseCode("003");
 				transaction.setResponseDescription("Request initiated and is now pending authorization");
 				put(transaction);
+
+				//trigger notification to approvers
+				var approvers = userService.getClientUsersByPermission(participant.getId(),
+						SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+				if (!CollectionUtils.isEmpty(approvers)) {
+					var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
+					var notificationContent = getTranApprovalRequiredEmailNotification(transaction,
+							participant.getName());
+					var subject = "Transaction Approval Needed - InnBucks Online Banking";
+					notificationService.sendEmail(approverEmails, subject, notificationContent, true);
+				}
 
 				return QueuedActionResponseDto.builder()
 						.resourceId(transaction.getId())
@@ -230,6 +248,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setResponseCode(authResponse.getResponseCode());
 			transaction.setResponseDescription(authResponse.getResponseDescription());
 			put(transaction);
+
+			var initiatorOptional = userService.get(transaction.getInitiatedBy());
+
+			if (initiatorOptional.isPresent()) {
+				var notificationContent = getTranRejectedEmailNotification(transaction);
+				var subject = "Your Transaction Has Been Rejected - InnBucks Online Banking";
+				notificationService.sendEmail(new String[]{initiatorOptional.get().getEmail()}, subject,
+						notificationContent, true);
+			}
 		}
 
 		return Transaction.builder()

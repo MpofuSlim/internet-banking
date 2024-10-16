@@ -45,6 +45,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	@Override
 	public QueuedActionResponseDto initiateAction(QueuedAction actionRequest) {
 
+		//todo validate if user is allowed to initiate
+
 		//validate queued action
 		validateQueuedAction(actionRequest);
 

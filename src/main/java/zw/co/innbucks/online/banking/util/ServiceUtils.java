@@ -3,12 +3,14 @@ package zw.co.innbucks.online.banking.util;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.util.CollectionUtils;
 import zw.co.innbucks.core.dto.messenger.NotificationDto;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.model.AuthToken;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.security.SecureRandom;
 import java.util.ArrayList;
@@ -98,6 +100,48 @@ public class ServiceUtils {
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>";
+	}
+
+	public static String getTranApprovalRequiredEmailNotification(Transaction transaction, String clientName) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				"A transaction has been initiated and requires your approval. Please review the details below:" +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(transaction.getAmount(),
+						String.valueOf(transaction.getCurrency()))) +
+				String.format("<h4>Narration: %s</h4>", transaction.getNarration()) +
+				String.format("<h4>Initiated By: %s</h4>", transaction.getInitiatorName()) +
+				String.format("<p>To verify and approve this transaction, please login to your Online Banking (%s) " +
+						"profile.<br/><br/>", clientName) +
+				"For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	public static String getTranRejectedEmailNotification(Transaction transaction) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				String.format("Hi %s ,<br/><br/>", transaction.getInitiatorName()) +
+				"We regret to inform you that the following transaction you initiated has been rejected:" +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(transaction.getAmount(),
+						String.valueOf(transaction.getCurrency()))) +
+				String.format("<h4>Narration: %s</h4>", transaction.getNarration()));
+
+		if (!CollectionUtils.isEmpty(transaction.getRejectedBy())) {
+			emailBuilder.append(String.format("<h4>Rejected By: %s</h4>", transaction.getRejectedBy().get(0)));
+		}
+
+		emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>", transaction.getRejectedReason()));
+		emailBuilder.append("For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>");
+
+		return emailBuilder.toString();
 	}
 
 	public static String getTranEmailNotification() {

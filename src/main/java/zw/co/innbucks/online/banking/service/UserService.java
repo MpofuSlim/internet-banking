@@ -102,6 +102,11 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findAllByParticipantId(clientId);
 	}
 
+	public List<User> getClientUsersByPermission(String clientId, SystemPermission permission) {
+
+		return userRepository.findUsersByParticipantIdAndPermission(clientId, permission);
+	}
+
 
 	public long getNumberOfUsers(String client) {
 

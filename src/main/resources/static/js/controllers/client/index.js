@@ -33,7 +33,7 @@ const events = {
         });
     },
     declineTerms: () => {
-        window.location.href = '/auth/logout';
+        logout();
     }
 }
 

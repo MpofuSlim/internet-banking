@@ -11,6 +11,7 @@ import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.WebAttributes;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.authentication.session.SessionAuthenticationException;
 import org.springframework.stereotype.Controller;
 import org.springframework.util.StringUtils;
@@ -90,8 +91,9 @@ public class AuthController {
 
 		HttpSession session = request.getSession(false);
 
-		if (Objects.isNull(session)){
-			return new ModelAndView("redirect:/auth/logout");
+		if (Objects.isNull(session)) {
+			new SecurityContextLogoutHandler().logout(request, null, null);
+			return new ModelAndView("redirect:/auth/login");
 		}
 
 		var multiFactorActionId = (String) session.getAttribute("multiFactorActionId");
@@ -113,7 +115,7 @@ public class AuthController {
 		}
 
 		//todo maybe add some error message
-		return new ModelAndView("redirect:/auth/logout");
+		return new ModelAndView("redirect:/auth/login");
 	}
 
 }

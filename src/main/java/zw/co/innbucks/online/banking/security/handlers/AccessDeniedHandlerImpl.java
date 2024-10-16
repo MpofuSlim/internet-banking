@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -28,12 +29,13 @@ public class AccessDeniedHandlerImpl implements AccessDeniedHandler {
 					auth.getParticipantName(),
 					request.getRequestURI(),
 					WebUtil.getClientIpAddress());
-		} else{
+		} else {
 			log.error("AccessDeniedException processing request: {}", accessDeniedException.getMessage());
 
 		}
 
-		response.sendRedirect(request.getContextPath() + "/auth/logout");
+		new SecurityContextLogoutHandler().logout(request, null, null);
+		response.sendRedirect("/auth/login");
 
 	}
 }

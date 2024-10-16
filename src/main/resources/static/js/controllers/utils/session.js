@@ -11,7 +11,7 @@ function resetUserActivityTimeout() {
 }
 
 function logoutUser() {
-    window.location.href = '/auth/logout';
+     // window.location.href = '/auth/logout';
 }
 
 $(document).on('mousemove keydown mousedown mouseup click dblclick input change scroll', resetUserActivityTimeout);

@@ -32,7 +32,7 @@ public class AuthenticationEventListener {
 	public void authenticationSuccess(AuthenticationSuccessEvent event) {
 
 		var authenticatedUser = (AuthenticatedUser) event.getAuthentication().getPrincipal();
-		log.info("User {} ({}) successfully logged in from {} with IP: {}", authenticatedUser.getFullName(),
+		log.info("{} ({}) successfully logged in from {} with IP: {}", authenticatedUser.getFullName(),
 				authenticatedUser.getParticipantName(), WebUtil.getDeviceDetails(), WebUtil.getClientIpAddress());
 
 		credentialService.resetLoginAttempts(authenticatedUser.getUsername());
