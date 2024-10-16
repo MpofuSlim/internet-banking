@@ -5,9 +5,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
+import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.io.IOException;
 
@@ -18,12 +19,18 @@ public class AccessDeniedHandlerImpl implements AccessDeniedHandler {
 	public void handle(HttpServletRequest request, HttpServletResponse response,
 	                   AccessDeniedException accessDeniedException) throws IOException, ServletException {
 
-		log.error("AccessDeniedException processing request", accessDeniedException);
+		var auth = (AuthenticatedUser) SecurityContextHolder.getContext().getAuthentication();
 
-		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
 		if (auth != null) {
-			log.warn("User: {} attempted to access the protected URL:  {}",
-					auth.getName(), request.getRequestURI());
+
+			log.warn("Access denied for {} ({}) attempting to access '{}' from IP: {}",
+					auth.getFullName(),
+					auth.getParticipantName(),
+					request.getRequestURI(),
+					WebUtil.getClientIpAddress());
+		} else{
+			log.error("AccessDeniedException processing request: {}", accessDeniedException.getMessage());
+
 		}
 
 		response.sendRedirect(request.getContextPath() + "/auth/logout");

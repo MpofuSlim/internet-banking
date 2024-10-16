@@ -72,6 +72,10 @@ public class WebUtil {
             clientIp = request.getHeader("X-Forwarded-For");
 
             if (!StringUtils.hasText(clientIp)) {
+                clientIp = request.getHeader("CF-Connecting-IP");
+            }
+
+            if (!StringUtils.hasText(clientIp)) {
                 clientIp = request.getRemoteAddr();
             }
         }
