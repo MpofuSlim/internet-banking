@@ -3,7 +3,7 @@ package zw.co.innbucks.online.banking.security.listener;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
-import org.springframework.security.authentication.event.AuthenticationFailureBadCredentialsEvent;
+import org.springframework.security.authentication.event.AbstractAuthenticationFailureEvent;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
@@ -24,7 +24,7 @@ public class AuthenticationEventListener {
 	final CredentialService credentialService;
 
 	@EventListener
-	public void authenticationFailed(AuthenticationFailureBadCredentialsEvent event) {
+	public void authenticationFailed(AbstractAuthenticationFailureEvent event) {
 
 		String username = (String) event.getAuthentication().getPrincipal();
 		String failureReason = event.getException().getMessage();
