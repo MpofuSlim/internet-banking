@@ -54,9 +54,9 @@ public class AuthenticationEventListener {
 				.toList();
 
 		for (Authentication auth : auths) {
-			if (Objects.nonNull(auth) && Objects.nonNull(auth.getPrincipal())) {
+			if (Objects.nonNull(auth) && Objects.nonNull(auth.getPrincipal()) &&
+					auth.getPrincipal() instanceof AuthenticatedUser userDetails) {
 
-				var userDetails = (AuthenticatedUser) auth.getPrincipal();
 				log.info("Session expired for user {} ({}) with session ID {}",
 						userDetails.getFullName(),
 						userDetails.getParticipantName(),
