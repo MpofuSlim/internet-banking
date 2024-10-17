@@ -75,7 +75,7 @@ public class AuthController {
 		try {
 			securityService.validatePasswordResetToken(token);
 		} catch (InvalidPasswordResetTokenException e) {
-			log.warn("Invalid password reset token {} received from {}  with IP: {}",
+			log.warn("Invalid password reset token '{}' received from {}  with IP: {}",
 					token, WebUtil.getDeviceDetails(), WebUtil.getClientIpAddress());
 			HttpSession session = request.getSession(true);
 			session.setAttribute(WebAttributes.AUTHENTICATION_EXCEPTION, e);
