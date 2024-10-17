@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
 import zw.co.innbucks.online.banking.domain.exception.InvalidPasswordResetTokenException;
 import zw.co.innbucks.online.banking.service.SecurityService;
+import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.Objects;
 
@@ -74,7 +75,8 @@ public class AuthController {
 		try {
 			securityService.validatePasswordResetToken(token);
 		} catch (InvalidPasswordResetTokenException e) {
-			log.warn(String.format("Received invalid password reset token %s, request will be rejected", token));
+			log.warn("Invalid password reset token {} received from {}  with IP: {}",
+					token, WebUtil.getDeviceDetails(), WebUtil.getClientIpAddress());
 			HttpSession session = request.getSession(true);
 			session.setAttribute(WebAttributes.AUTHENTICATION_EXCEPTION, e);
 			return new ModelAndView("redirect:/auth/login");
