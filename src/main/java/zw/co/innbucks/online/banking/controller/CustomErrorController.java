@@ -31,4 +31,10 @@ public class CustomErrorController implements ErrorController {
 
 		return "error/internal-server-error";
 	}
+
+	@GetMapping(value = "/access-denied")
+	public String index() {
+
+		return "error/access-denied";
+	}
 }

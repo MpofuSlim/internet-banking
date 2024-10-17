@@ -5,13 +5,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.access.AccessDeniedHandler;
-import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
-import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.io.IOException;
+import java.util.Objects;
 
 @Slf4j
 public class AccessDeniedHandlerImpl implements AccessDeniedHandler {
@@ -20,13 +18,12 @@ public class AccessDeniedHandlerImpl implements AccessDeniedHandler {
 	public void handle(HttpServletRequest request, HttpServletResponse response,
 	                   AccessDeniedException accessDeniedException) throws IOException, ServletException {
 
-		var auth = (AuthenticatedUser) SecurityContextHolder.getContext().getAuthentication();
+		var currentUser = WebUtil.getCurrentUser();
 
-		if (auth != null) {
-
+		if (Objects.nonNull(currentUser)) {
 			log.warn("Access denied for {} ({}) attempting to access '{}' from IP: {}",
-					auth.getFullName(),
-					auth.getParticipantName(),
+					currentUser.getFullName(),
+					currentUser.getParticipantName(),
 					request.getRequestURI(),
 					WebUtil.getClientIpAddress());
 		} else {
@@ -34,8 +31,6 @@ public class AccessDeniedHandlerImpl implements AccessDeniedHandler {
 
 		}
 
-		new SecurityContextLogoutHandler().logout(request, null, null);
-		response.sendRedirect("/auth/login");
-
+		response.sendRedirect("/error/access-denied");
 	}
 }
