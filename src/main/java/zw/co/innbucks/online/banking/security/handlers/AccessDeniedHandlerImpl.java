@@ -27,7 +27,8 @@ public class AccessDeniedHandlerImpl implements AccessDeniedHandler {
 					request.getRequestURI(),
 					WebUtil.getClientIpAddress());
 		} else {
-			log.error("AccessDeniedException processing request: {}", accessDeniedException.getMessage());
+			log.error("Access denied for request from {} with IP: {} - Reason: {}",
+					WebUtil.getDeviceDetails(), WebUtil.getClientIpAddress(), accessDeniedException.getMessage());
 
 		}
 
