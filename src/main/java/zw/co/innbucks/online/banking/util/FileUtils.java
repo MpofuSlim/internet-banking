@@ -18,6 +18,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.util.StreamUtils;
 import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.dto.AccountDetailsDto;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.dto.profile.FullStatementDatumDto;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
@@ -191,7 +192,8 @@ public class FileUtils {
 	}
 
 	public static void createTable(Document document, List<String> columnNames,
-	                               List<FullStatementDatumDto> statementData) throws DocumentException {
+	                               List<FullStatementDatumDto> statementData,
+	                               Currency currency) throws DocumentException {
 
 		Paragraph paragraph = new Paragraph();
 		addLineBreak(paragraph, 1);
@@ -216,11 +218,11 @@ public class FileUtils {
 					datum.getNarration() : "- - -"));
 			table.addCell(getCellData(StringUtils.hasText(datum.getReference()) ? datum.getReference() : "- - -"));
 			table.addCell(getCellData(!Objects.isNull(datum.getDebitAmount())
-					? String.format("%.2f", datum.getDebitAmount()) : "- - -"));
+					? WebUtil.formatAmount(datum.getDebitAmount(), String.valueOf(currency)) : "- - -"));
 			table.addCell(getCellData(!Objects.isNull(datum.getCreditAmount())
-					? String.format("%.2f", datum.getCreditAmount()) : "- - -"));
+					? WebUtil.formatAmount(datum.getCreditAmount(), String.valueOf(currency)) : "- - -"));
 			table.addCell(getCellData(!Objects.isNull(datum.getBalance())
-					? String.format("%.2f", datum.getBalance()) : "- - -"));
+					? WebUtil.formatAmount(datum.getBalance(), String.valueOf(currency)) : "- - -"));
 		});
 
 		document.add(table);
