@@ -70,6 +70,9 @@ public class FileUtils {
 		paragraph.add(new Phrase(String.format("Account Number: %s", accountDetails.getAccountNumber()),
 				SMALL_BOLD_TEXT));
 		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Phrase(String.format("Account Currency: %s", accountDetails.getCurrency().toString()),
+				SMALL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(new Phrase(String.format("Statement Start Date: %s", startDate.format(formatter)),
 				SMALL_BOLD_TEXT));
 		paragraph.add(Chunk.NEWLINE);
@@ -213,10 +216,11 @@ public class FileUtils {
 					datum.getNarration() : "- - -"));
 			table.addCell(getCellData(StringUtils.hasText(datum.getReference()) ? datum.getReference() : "- - -"));
 			table.addCell(getCellData(!Objects.isNull(datum.getDebitAmount())
-					? "$" + datum.getDebitAmount() : "- - -"));
+					? String.format("%.2f", datum.getDebitAmount()) : "- - -"));
 			table.addCell(getCellData(!Objects.isNull(datum.getCreditAmount())
-					? "$" + datum.getCreditAmount() : "- - -"));
-			table.addCell(getCellData(!Objects.isNull(datum.getBalance()) ? "$" + datum.getBalance() : "- - -"));
+					? String.format("%.2f", datum.getCreditAmount()) : "- - -"));
+			table.addCell(getCellData(!Objects.isNull(datum.getBalance())
+					? String.format("%.2f", datum.getBalance()) : "- - -"));
 		});
 
 		document.add(table);
