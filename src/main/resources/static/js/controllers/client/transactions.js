@@ -41,6 +41,9 @@ const events = {
                                 }
                             },
                             {
+                                "data": "beneficiaryName"
+                            },
+                            {
                                 "data": "amount",
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     $(nTd).html(formatAmount(oData.amount, oData.currency));
