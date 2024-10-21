@@ -54,7 +54,10 @@ const events = {
             "ajax": {
                 "url": url,
                 "method": "GET",
-                "dataSrc": 'transactions',
+                dataSrc: function(response) {
+                    statementReferenceInput.val(response.reference)
+                    return response.transactions;
+                },
                 error: function (xhr, status, error) {
                     displayToaster('Failed to get data', error, 'error');
                     HSCore.components.HSDatatables.init($('#statementDataTable'), getDefaultDatatableOptions());
