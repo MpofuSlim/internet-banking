@@ -206,6 +206,15 @@ public class WebUtil {
         return getCurrentUser().getParticipantId();
     }
 
+    public static String getParticipantName() {
+
+        if (Objects.isNull(getCurrentUser())) {
+            return "";
+        }
+
+        return getCurrentUser().getParticipantName();
+    }
+
     public static String getDisplayText(String value) {
 
         return StringUtils.hasText(value) ? WordUtils.capitalizeFully(value) : "- - -";

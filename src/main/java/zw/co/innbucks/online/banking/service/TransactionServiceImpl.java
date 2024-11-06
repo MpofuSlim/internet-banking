@@ -127,7 +127,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
 					var notificationContent = getTranApprovalRequiredEmailNotification(transaction,
 							participant.getName());
-					var subject = "Transaction Approval Needed - InnBucks Online Banking";
+					var subject = String.format("Transaction Approval Needed for Your Online Banking | %s [%s]",
+							WebUtil.getParticipantName(),
+							org.apache.commons.lang3.StringUtils.substring(queuedAction.getId(), 0, 4));
 					notificationService.sendEmail(approverEmails, subject, notificationContent, true);
 				}
 
@@ -253,7 +255,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			if (initiatorOptional.isPresent()) {
 				var notificationContent = getTranRejectedEmailNotification(transaction);
-				var subject = "Your Transaction Has Been Rejected - InnBucks Online Banking";
+				var subject = String.format("Your Transaction Has Been Rejected on Online Banking | %s [%s]",
+						WebUtil.getParticipantName(), Util.getRandomText(5));
 				notificationService.sendEmail(new String[]{initiatorOptional.get().getEmail()}, subject,
 						notificationContent, true);
 			}
@@ -394,8 +397,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			if (isSuccessful(tranResponse)) {
 				var notificationContent = getTranEmailNotification();
-				var subject = String.format("Payment Confirmation for Your Online Banking Transaction - Reference: %s",
-						tranResponse.getUpstreamReference());
+				var subject = String.format(
+						"Payment Confirmation for Your Online Banking Transaction - Reference: %s | %s",
+						tranResponse.getUpstreamReference(), WebUtil.getParticipantName());
 				String attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
 				var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
 				notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()},

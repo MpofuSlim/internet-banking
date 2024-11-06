@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang.WordUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -77,8 +78,9 @@ public class TokenServiceImpl implements TokenService {
 					//send token to logged in user
 					var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,
 							authToken.getReference());
-					var subject = String.format("%s Authorization for Your Online Banking",
-							WordUtils.capitalizeFully(String.valueOf(queuedAction.getAction())));
+					var subject = String.format("%s Authorization for Your Online Banking | %s [%s]",
+							WordUtils.capitalizeFully(String.valueOf(queuedAction.getAction())),
+							WebUtil.getParticipantName(), StringUtils.substring(queuedAction.getId(), 0, 4));
 					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
 							notificationContent, true);
 				}
@@ -87,7 +89,8 @@ public class TokenServiceImpl implements TokenService {
 				if (TokenDeliveryChannel.EMAIL == deliveryChannel) {
 					//send token to logged in user
 					var notificationContent = getAuthEmailNotification(clearToken, authToken.getReference());
-					var subject = "Secure Check-In to Online Banking";
+					var subject = String.format("Secure Check-In to Online Banking | %s [%s]",
+							WebUtil.getParticipantName(), StringUtils.substring(queuedAction.getId(), 0, 4));
 					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
 							notificationContent, true);
 				}

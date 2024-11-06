@@ -41,30 +41,6 @@ public class ServiceUtils {
 		return authorities;
 	}
 
-	@SneakyThrows
-	public static NotificationDto getActionTokenNotification(QueuedAction queuedAction, AuthToken actionAuthToken) {
-
-		StringBuilder sb;
-
-		switch (queuedAction.getAction()) {
-			case TRANSACTION:
-				sb = new StringBuilder("Pin reset requested via InnBucks Agent, please use the below " +
-						"details to verify this action.");
-				break;
-			default:
-				throw new ValidationException("Invalid queued action received");
-		}
-
-		sb.append("\nOTP: " + actionAuthToken.getClearToken());
-		sb.append("\nReference: " + actionAuthToken.getReference());
-		sb.append("\nDo not share this OTP");
-
-		return NotificationDto.builder()
-				.message(sb.toString())
-				//.destination(queuedAction.getMsisdn())
-				.build();
-	}
-
 	public static String getOtpEmailNotification(Action action, String token, String tokenReference) {
 
 		var messageBuilder = new StringBuilder();
