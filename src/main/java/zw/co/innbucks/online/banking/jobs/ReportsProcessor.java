@@ -6,15 +6,19 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.domain.enums.CsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.Participant;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -22,6 +26,9 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -32,53 +39,69 @@ public class ReportsProcessor {
 	private final ParticipantService  participantService;
 	private final TransactionService  transactionService;
 
-	@Scheduled(cron = "0 5 12 * * MON-FRI")
-	public void dailyReportExtract() {
+	@Scheduled(cron = "0 5 10 * * MON-FRI")
+	public void dailyReportExtractOne() {
 
-		log.info("Daily report extract generation has started");
+		LocalDateTime startDateTime;
+		var endDateTime = LocalDateTime.now().with(LocalTime.of(10, 0));
+
+		if (endDateTime.getDayOfWeek() == DayOfWeek.MONDAY) {
+			// Set the start time to Friday at 10 AM
+			startDateTime = endDateTime.minus(3, ChronoUnit.DAYS);
+		} else {
+			// Set the start time to 10 AM the previous day
+			startDateTime = endDateTime.minus(1, ChronoUnit.DAYS);
+		}
+
+		processReportExtract(startDateTime, endDateTime);
+	}
+
+	@Scheduled(cron = "0 5 12 * * MON-FRI")
+	public void dailyReportExtractTwo() {
+
+		var startDateTime = LocalDateTime.now().with(LocalTime.of(10, 0));
+		var endDateTime = LocalDateTime.now().with(LocalTime.of(12, 0));
+		processReportExtract(startDateTime, endDateTime);
+	}
+
+	private void generateAndSendReport(Currency currency, List<Transaction> transactions) {
 
 		try (var out = new ByteArrayOutputStream();
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out),
 				     CSVFormat.DEFAULT.builder().setHeader(CsvHeader.class).build())) {
 
-			var endDateTime = LocalDateTime.now().with(LocalTime.of(12, 0));
+			var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
+			transactions.stream()
+					.sorted(Comparator.comparing(Transaction::getProcessed))
+					.forEach(tran -> {
 
-			LocalDateTime startDateTime;
-			if (endDateTime.getDayOfWeek() == DayOfWeek.MONDAY) {
-				// Set the start time to Friday at 1 PM
-				startDateTime = endDateTime.minus(3, ChronoUnit.DAYS);
-			} else {
-				// Set the start time to 1 PM the previous day
-				startDateTime = endDateTime.minus(1, ChronoUnit.DAYS);
-			}
+						var participantName = participantService.get(tran.getClientId())
+								.map(Participant::getName)
+								.orElse("");
 
-			var transactions = transactionService.getTransactions(TranType.TRANSFER, ExtendedType.RTGS,
-					startDateTime.plusNanos(1), endDateTime);
-
-			for (var tran : transactions) {
-
-				var participantOptional = participantService.get(tran.getClientId());
-				var participantName = participantOptional.isPresent() ? participantOptional.get().getName() : "";
-
-				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
-				csvPrinter.printRecord(
-						tran.getProcessed().format(formatter),
-						participantName,
-						tran.getSourceAccount(),
-						tran.getCurrency(),
-						tran.getAmount(),
-						tran.getBeneficiaryBankName(),
-						tran.getBeneficiaryAccount(),
-						tran.getBeneficiaryName(),
-						tran.getNarration(),
-						tran.getUpstreamReference()
-				);
-			}
+						try {
+							csvPrinter.printRecord(
+									tran.getProcessed().format(formatter),
+									participantName,
+									tran.getSourceAccount(),
+									tran.getCurrency(),
+									tran.getAmount(),
+									tran.getBeneficiaryBankName(),
+									tran.getBeneficiaryAccount(),
+									tran.getBeneficiaryName(),
+									tran.getNarration(),
+									tran.getUpstreamReference()
+							);
+						} catch (IOException e) {
+							log.error("Error generating report ", e);
+						}
+					});
 
 			csvPrinter.flush();
 			var exportData = new ByteArrayInputStream(out.toByteArray());
-			var subject = String.format("Online Banking RTGS Transactions - %s", LocalDate.now());
-			var attachmentName = String.format("RTGS-Transactions-Extract-%s.csv", LocalDate.now());
+			var subject = String.format("Online Banking RTGS %s Transactions - %s", currency.name(), LocalDate.now());
+			var attachmentName = String.format("RTGS-%s-Transactions-Extract-%s.csv", currency.name(),
+					LocalDate.now());
 			var emailText = "Please find the attached report";
 			notificationService.sendEmail(new String[]{"operations@innbucks.co.zw", "retail@innbucks.co.zw"},
 					new String[]{"perrence@innbucks.co.zw"}, subject, emailText, exportData, attachmentName);
@@ -86,5 +109,25 @@ public class ReportsProcessor {
 		} catch (Exception e) {
 			log.error("Error generating report ", e);
 		}
+
+	}
+
+	private void processReportExtract(LocalDateTime startDateTime, LocalDateTime endDateTime) {
+
+		log.info("Daily RTGS report extract generation has started");
+
+		try {
+
+			var transactions = transactionService.getTransactions(TranType.TRANSFER, ExtendedType.RTGS,
+					startDateTime.plusNanos(1), endDateTime);
+
+			var transByCurrency = transactions.stream().collect(Collectors.groupingBy(Transaction::getCurrency));
+			transByCurrency.forEach(this::generateAndSendReport);
+
+		} catch (Exception e) {
+			log.error("Error processing daily report ", e);
+		}
+
+		log.info("Daily RTGS report extract generation has completed");
 	}
 }
