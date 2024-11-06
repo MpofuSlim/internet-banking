@@ -68,6 +68,31 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final NotificationService   notificationService;
 	protected final AuthorizationService  authorizationService;
 
+	@SneakyThrows
+	@Override
+	public Transaction cancelTransaction(String transactionId) {
+
+		//get transaction
+		Optional<Transaction> transactionOptional = get(transactionId);
+
+		if (transactionOptional.isEmpty()) {
+			log.warn("Failed to locate transaction with id: {} for clientId: {}, requestedBy: {}",
+					transactionId, WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			throw new ResourceNotFoundException("Failed to locate linked transaction");
+		}
+		var transaction = transactionOptional.get();
+
+		//check if status is valid to be canceled
+		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()
+				&& TranStatus.PARTIALLY_APPROVED != transaction.getStatus()) {
+			throw new ValidationException("The transaction is no longer eligible for cancellation");
+		}
+
+		transaction.setStatus(TranStatus.CANCELLED);
+		transaction.setResponseDescription("Request cancelled by initiator");
+		return put(transaction);
+	}
+
 	@Override
 	public QueuedActionResponseDto initiate(Transaction transaction) {
 
@@ -92,9 +117,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var participantOptional = participantService.get(transaction.getClientId());
 
 		if (participantOptional.isEmpty()) {
+			log.warn("Failed to locate linked client with clientId: {}, requestedBy: {}",
+					WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return QueuedActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("Failed to locate linked transaction")
+					.responseDescription("Failed to locate linked client")
 					.build();
 		}
 
@@ -149,13 +176,22 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 	}
 
+	@Override
+	public QueuedActionResponseDto resendToken(ActionTokenRequestDto request) {
+
+		return authorizationService.resendActionToken(request);
+	}
+
 	@SneakyThrows
 	@Override
 	public QueuedActionResponseDto initiateApproval(String transactionId) {
 
+		//todo get transactions by clientId
 		var tranOptional = get(transactionId);
 
 		if (tranOptional.isEmpty()) {
+			log.warn("Failed to locate transaction with id: {} for clientId: {}, requestedBy: {}",
+					transactionId, WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return QueuedActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("Failed to locate linked transaction")
@@ -173,19 +209,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var queuedActionOptional = actionService.getActionByResource(transaction.getId(), WebUtil.getParticipantId());
 
 		if (queuedActionOptional.isEmpty()) {
+			log.warn("Failed to locate linked action for resourceId: {} linked to clientId: {}, requestedBy: {}",
+					transaction.getId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return QueuedActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("Failed to locate linked action")
+					.responseDescription("Failed to locate linked request")
 					.build();
 		}
 
 		return authorizationService.initiateActionApproval(queuedActionOptional.get());
-	}
-
-	@Override
-	public QueuedActionResponseDto resendToken(ActionTokenRequestDto request) {
-
-		return authorizationService.resendActionToken(request);
 	}
 
 	@Override
@@ -203,10 +235,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		if (queuedActionOptional.isEmpty()) {
+			log.warn("Failed to locate linked action for resourceId: {} linked to clientId: {}, requestedBy: {}",
+					request.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return Transaction.builder()
 					.responseCode("04")
-					.responseCode(String.format("Failed to locate requested action with id: %s",
-							request.getActionId()))
+					.responseCode("Failed to locate linked request")
 					.build();
 		}
 
@@ -214,9 +247,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var transactionOptional = get(queuedAction.getResourceId());
 
 		if (transactionOptional.isEmpty()) {
+			log.warn("Failed to locate transaction with id: {} for clientId: {}, requestedBy: {}",
+					queuedAction.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return Transaction.builder()
 					.responseCode("06")
-					.responseDescription("Something went wrong processing your request")
+					.responseDescription("Failed to locate linked transaction")
 					.build();
 		}
 
@@ -266,30 +301,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.responseCode(authResponse.getResponseCode())
 				.responseDescription(authResponse.getResponseDescription())
 				.build();
-	}
-
-	@SneakyThrows
-	@Override
-	public Transaction cancelTransaction(String transactionId) {
-
-		//get transaction
-		Optional<Transaction> transactionOptional = get(transactionId);
-
-		if (transactionOptional.isEmpty()) {
-			throw new ResourceNotFoundException(String.format("Failed to locate transaction with id: %s",
-					transactionId));
-		}
-		var transaction = transactionOptional.get();
-
-		//check if status is valid to be canceled
-		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()
-				&& TranStatus.PARTIALLY_APPROVED != transaction.getStatus()) {
-			throw new ValidationException("The transaction is no longer eligible for cancellation");
-		}
-
-		transaction.setStatus(TranStatus.CANCELLED);
-		transaction.setResponseDescription("Request cancelled by initiator");
-		return put(transaction);
 	}
 
 	private void validateTransaction(Transaction transaction) {
