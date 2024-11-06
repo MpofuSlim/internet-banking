@@ -287,7 +287,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	private QueuedActionResponseDto processBasicApproval(ActionApprovalRequest request,
 	                                                     QueuedAction queuedAction,
 	                                                     QueuedActionEvent queuedActionEvent) {
-		//validate if user is not the current user
+		//validate if initiator is not the current user
 		if (queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
 			queuedActionEvent.setState(ApprovalState.FAILED);
 			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
@@ -306,14 +306,15 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		var response = QueuedActionResponseDto.builder().build();
 
-		//validate if user is not the current user
+		//validate if initiator is not the current user
 		if (queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
 			queuedActionEvent.setState(ApprovalState.FAILED);
 			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
 			response.setResponseCode("03");
 			response.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
 		} else {
-			queuedActionEvent.setState(ApprovalState.COMPLETED);
+
+			tokenService.verifyAndValidateActionToken(request);
 
 			if (ApprovalStatus.APPROVED == request.getStatus()) {
 				// get partially approval status
@@ -342,6 +343,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			}
 		}
 
+		queuedActionEvent.setState(ApprovalState.COMPLETED);
 		actionService.put(queuedAction);
 		return response;
 	}
