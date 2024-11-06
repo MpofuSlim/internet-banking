@@ -50,29 +50,16 @@ const helper = {
             {src: "scratch-and-win.png", alt: "Scratch and Win", styled: true}
         ];
 
-        const currentHour = new Date().getHours();
-        const userSeed = hashUUIDToSeed(adSeedId);
-
-        // Get the current day of the year
-        const currentDate = new Date();
-        const startOfYear = new Date(currentDate.getFullYear(), 0, 0);
-        const diff = currentDate - startOfYear;
-        const oneDay = 1000 * 60 * 60 * 24;
-        const dayOfYear = Math.floor(diff / oneDay);
-
-        // Generate the seed based on the userSeed, current hour, and day of the year
-        const adSeed = (dayOfYear * 1000 + currentHour * 100 + userSeed) % images.length;
-
-        // Choose the image based on the generated seed
-        const selectedImage = images[adSeed];
-
-        // Set the image source and alt text dynamically
+        const randomIndex = Math.floor(Math.random() * images.length);
+        const selectedImage = images[randomIndex];
         const adBanner = document.getElementById("ad-banner");
         adBanner.src = `/img/ads/${selectedImage.src}`;
         adBanner.alt = selectedImage.alt;
 
         if (selectedImage.styled) {
             adBanner.classList.add('styled-ad-image');
+        } else {
+            adBanner.classList.remove('styled-ad-image');
         }
     }
 }
