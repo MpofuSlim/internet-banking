@@ -72,6 +72,7 @@ public class AuthController {
 	@GetMapping(value = "/change-password/{token}")
 	public ModelAndView changePassword(@PathVariable String token, HttpServletRequest request) {
 
+		new SecurityContextLogoutHandler().logout(request, null, null);
 		try {
 			securityService.validatePasswordResetToken(token);
 		} catch (InvalidPasswordResetTokenException e) {
