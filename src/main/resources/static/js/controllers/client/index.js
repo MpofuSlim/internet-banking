@@ -18,7 +18,7 @@ const setup = {
 
 const events = {
     acceptTerms: () => {
-        let url = `/api/client/user/acceptTerms`;
+        let url = `/api/user/acceptTerms`;
 
         $.ajax({
             type: "POST",

@@ -1,4 +1,4 @@
-package zw.co.innbucks.online.banking.controller.api.client;
+package zw.co.innbucks.online.banking.controller.api;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,8 +14,8 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(BASE_URI + "/client/user")
-public class ClientUserApiController {
+@RequestMapping(BASE_URI + "/user")
+public class UserApiController {
 
 	protected final UserService userService;
 
