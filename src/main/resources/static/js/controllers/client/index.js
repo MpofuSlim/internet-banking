@@ -40,11 +40,14 @@ const events = {
 const helper = {
     updateAdvertImage: () => {
         const images = [
-            {src: "mobile-app.png", alt: "Mobile App", styled: false},
             {src: "loans.png", alt: "Loans", styled: true},
+            {src: "mobile-app.png", alt: "Mobile App", styled: false},
+            {src: "click-send-now-remit.png", alt: "ClickSendNow", styled: true},
+            {src: "salary-switch.png", alt: "Salary Switch", styled: false},
+            {src: "mega-merchants.png", alt: "Mega Merchants", styled: true},
             {src: "ka-one.png", alt: "Ka ONE", styled: false},
-            {src: "salary-switch.png", alt: "Salary Switch", styled: true},
-            {src: "swipe-card.png", alt: "Swipe Card", styled: true}
+            {src: "swipe-card.png", alt: "Swipe Card", styled: true},
+            {src: "scratch-and-win.png", alt: "Scratch and Win", styled: true}
         ];
 
         const currentHour = new Date().getHours();
