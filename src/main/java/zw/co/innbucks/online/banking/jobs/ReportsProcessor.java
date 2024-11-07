@@ -26,6 +26,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -123,6 +124,14 @@ public class ReportsProcessor {
 
 			var transByCurrency = transactions.stream().collect(Collectors.groupingBy(Transaction::getCurrency));
 			transByCurrency.forEach(this::generateAndSendReport);
+
+			if (!transByCurrency.containsKey(Currency.USD)) {
+				generateAndSendReport(Currency.USD, new ArrayList<>());
+			}
+
+			if (!transByCurrency.containsKey(Currency.ZIG)) {
+				generateAndSendReport(Currency.ZIG, new ArrayList<>());
+			}
 
 		} catch (Exception e) {
 			log.error("Error processing daily report ", e);

@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.service;
 
+import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
@@ -55,6 +56,7 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranRejectedEma
 
 @Slf4j
 @Service
+@Transactional
 @RequiredArgsConstructor
 public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> implements TransactionService {
 
@@ -96,6 +98,19 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	public QueuedActionResponseDto initiate(Transaction transaction) {
 
+		var participantOptional = participantService.get(transaction.getClientId());
+
+		if (participantOptional.isEmpty()) {
+			log.warn("Failed to locate linked client with clientId: {}, requestedBy: {}",
+					WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return QueuedActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked client")
+					.build();
+		}
+
+		var participant = participantOptional.get();
+
 		validateTransaction(transaction);
 		transaction.setStatus(TranStatus.INITIATED);
 
@@ -113,19 +128,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				transaction = tranOptional.get();
 			}
 		}
-
-		var participantOptional = participantService.get(transaction.getClientId());
-
-		if (participantOptional.isEmpty()) {
-			log.warn("Failed to locate linked client with clientId: {}, requestedBy: {}",
-					WebUtil.getParticipantId(), WebUtil.getUserFullName());
-			return QueuedActionResponseDto.builder()
-					.responseCode("06")
-					.responseDescription("Failed to locate linked client")
-					.build();
-		}
-
-		var participant = participantOptional.get();
 
 		//initiate action
 		var queuedAction = QueuedAction.builder()

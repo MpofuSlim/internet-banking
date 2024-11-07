@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.QueuedActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
@@ -18,7 +19,6 @@ import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.List;
@@ -356,8 +356,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 						actionRequest.getAction(), ActionStatus.PENDING);
 
 		if (pendingQueuedActions.size() >= serviceConfig.getMaxUserPendingActions()) {
-			throw new ValidationException("Your account has many pending authorization requests. Please contact " +
-					"support for help or try again later");
+			throw new ValidationException("You have reached the limit for pending requests awaiting approval or " +
+					"cancellation. Please review your requests or contact support for assistance.");
 		}
 	}
 }

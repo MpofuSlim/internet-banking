@@ -64,6 +64,7 @@ const setup = {
                 helper.scrollToTop();
             },
             onPrevStep: function () {
+                authHeader.text("Processing Request");
                 tranConfirmationSwitch.prop('checked', false);
                 toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter']);
                 toggleElementsVisibility(['transferFinishBtn', 'tranDeferAuthBtn', 'transferAuthorizeBtn', 'transferAuthorizeDiv']);
@@ -132,6 +133,7 @@ const events = {
                 },
                 error: function (response) {
                     //find a way to move back or show error to user
+                    authHeader.text("Failed to initiate request");
                     toggleElementVisibility('authSpinnerDiv');
                     manageElementClass(authSpinnerText, 'text-primary');
                     manageElementClass(authSpinnerText, 'text-danger', true);
