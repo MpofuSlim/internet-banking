@@ -91,7 +91,7 @@ public class ReportsProcessor {
 									tran.getBeneficiaryAccount(),
 									tran.getBeneficiaryName(),
 									tran.getNarration(),
-									tran.getUpstreamReference()
+									tran.getReference()
 							);
 						} catch (IOException e) {
 							log.error("Error generating report ", e);

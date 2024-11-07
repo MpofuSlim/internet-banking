@@ -65,8 +65,8 @@ public class FileExportServiceImpl implements FileExportService {
 		Optional<Transaction> transactionOptional = transactionService.get(transactionId);
 
 		if (transactionOptional.isEmpty()) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-					String.format("Failed to locate requested transaction with reference: %s", transactionId));
+			log.warn("Failed to locate requested transaction with reference: {}", transactionId);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested transaction");
 		}
 
 		//todo validate if tran is completed and successfully

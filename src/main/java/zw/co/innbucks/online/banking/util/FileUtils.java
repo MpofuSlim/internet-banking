@@ -138,7 +138,7 @@ public class FileUtils {
 		paragraph.add(new Phrase("Payment Channel", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(new Phrase(":Internet Banking", NORMAL_TEXT));
+		paragraph.add(new Phrase(":Online Banking", NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
 		paragraph.add(new Phrase("Payment Type", NORMAL_TEXT));
@@ -150,7 +150,7 @@ public class FileUtils {
 
 		paragraph.add(new Phrase("Payment Reference", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(new Phrase(String.format(":%s", transaction.getUpstreamReference()), NORMAL_TEXT));
+		paragraph.add(new Phrase(String.format(":%s", transaction.getReference()), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
 		paragraph.add(new Phrase("Payment Narration", NORMAL_TEXT));

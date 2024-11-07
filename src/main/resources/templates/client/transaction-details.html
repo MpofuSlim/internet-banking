@@ -171,10 +171,10 @@
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
-                                                th:if="${transaction.upstreamReference != null}">
+                                                th:if="${transaction.reference != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Reference</span>
-                                                    <span th:text="${transaction.upstreamReference}"></span>
+                                                    <span th:text="${transaction.reference}"></span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
@@ -379,13 +379,13 @@
                 <!-- Body -->
                 <div class="modal-body pt-1">
                     <div class="row mb-2 text-center">
-                        <div class="col-md-6">
+                        <div class="col-md-5">
                             <img class="zi-2" src="/svg/logos/logo.png" alt="InnBucks Logo" style="width: 12rem;">
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-7">
                             <div class="text-center mb-1 pt-2">
                                 <h3 class="mb-1">Payment Confirmation</h3>
-                                <span class="d-block" th:text="'Reference #' + ${transaction.upstreamReference}">POP
+                                <span class="d-block" th:text="'Reference: ' + ${transaction.reference}">POP
                             #1234567</span>
                             </div>
                         </div>
