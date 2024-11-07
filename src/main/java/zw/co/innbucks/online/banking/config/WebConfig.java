@@ -25,6 +25,6 @@ public class WebConfig implements WebMvcConfigurer {
 		registry.addInterceptor(new TermsAcceptanceInterceptor())
 				.order(3)
 				.excludePathPatterns("/", "/auth/**", "/api/auth/**", "/api/multi-factor-auth/**", "/actuator/**",
-						"/api/client/user/acceptTerms", "/css/**", "/js/**", "/img/**", "/svg/**", "/vendor/**");
+						"/api/user/acceptTerms", "/css/**", "/js/**", "/img/**", "/svg/**", "/vendor/**");
 	}
 }
