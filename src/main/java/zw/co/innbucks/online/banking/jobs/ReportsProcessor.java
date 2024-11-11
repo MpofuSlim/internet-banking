@@ -129,8 +129,8 @@ public class ReportsProcessor {
 				generateAndSendReport(Currency.USD, new ArrayList<>());
 			}
 
-			if (!transByCurrency.containsKey(Currency.ZIG)) {
-				generateAndSendReport(Currency.ZIG, new ArrayList<>());
+			if (!transByCurrency.containsKey(Currency.ZWG)) {
+				generateAndSendReport(Currency.ZWG, new ArrayList<>());
 			}
 
 		} catch (Exception e) {
