@@ -411,8 +411,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			if (isSuccessful(tranResponse)) {
 				var notificationContent = getTranEmailNotification();
 				var subject = String.format(
-						"Payment Confirmation for Your Online Banking Transaction - Reference: %s | %s",
-						tranResponse.getUpstreamReference(), WebUtil.getParticipantName());
+						"Online Banking Payment Confirmation - Reference: %s | %s",
+						tranResponse.getReference(), WebUtil.getParticipantName());
 				String attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
 				var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
 				notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()},

@@ -168,6 +168,14 @@ public class FileUtils {
 
 		paragraph.add(new Phrase("Beneficiary Details", NORMAL_BOLD_TEXT));
 
+		if (StringUtils.hasText(transaction.getBeneficiaryBankName())){
+			paragraph.add(Chunk.NEWLINE);
+			paragraph.add(new Phrase("Beneficiary Bank", NORMAL_TEXT));
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryBankName()), NORMAL_TEXT));
+		}
+
 		if (StringUtils.hasText(transaction.getBeneficiaryName())){
 			paragraph.add(Chunk.NEWLINE);
 			paragraph.add(new Phrase("Beneficiary Name", NORMAL_TEXT));
