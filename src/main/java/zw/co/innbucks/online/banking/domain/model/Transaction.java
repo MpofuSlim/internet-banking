@@ -32,10 +32,12 @@ import java.util.List;
 		indexes = {
 				@Index(name = "transaction_amount_index", columnList = "amount"),
 				@Index(name = "transaction_status_index", columnList = "status"),
+				@Index(name = "transaction_client_id_index", columnList = "clientId"),
 				@Index(name = "transaction_tran_type_index", columnList = "type"),
 				@Index(name = "transaction_extended_type_index", columnList = "extendedType"),
 				@Index(name = "transaction_deleted_index", columnList = "deleted"),
 				@Index(name = "transaction_created_index", columnList = "created"),
+				@Index(name = "transaction_processed_index", columnList = "processed"),
 				@Index(name = "transaction_beneficiary_account_index", columnList = "beneficiaryAccount"),
 				@Index(name = "transaction_source_account_index", columnList = "sourceAccount")
 		})
