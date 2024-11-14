@@ -22,7 +22,7 @@ public class TokenProcessor {
 
 		log.info("Token cleaner has started");
 
-		tokenService.deleteExpiredToken(LocalDateTime.now().minusMinutes(serviceConfig.getTokenCleaner()));
+		tokenService.deleteExpiredToken(LocalDateTime.now().minusMinutes(serviceConfig.getDefaultTokenExpiry()));
 
 		log.info("Token cleaner has finished");
 

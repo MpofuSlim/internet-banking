@@ -20,7 +20,6 @@ public class ServiceConfig {
 	private int     maxStatementDays             = 365;
 	private long    defaultTokenExpiry           = 10;
 	private long    authTokenExpiry              = 15;
-	private long    tokenCleaner                 = 25;
 	private long    passwordResetTokenExpiry     = 60;
 	private boolean logClearToken                = true;
 	private boolean twoFactorAuthEnabled         = true;
