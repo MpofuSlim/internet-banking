@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 
 public interface TokenService {
 
-	void deleteExpiredToken(LocalDateTime dateTime);
+	void deleteExpiredToken(LocalDateTime asAtDateTime);
 
 	void invalidateToken(AuthToken authToken);
 

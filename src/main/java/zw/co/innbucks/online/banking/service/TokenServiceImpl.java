@@ -40,8 +40,9 @@ public class TokenServiceImpl implements TokenService {
 			"again.";
 
 	@Override
-	public void deleteExpiredToken(LocalDateTime dateTime) {
+	public void deleteExpiredToken(LocalDateTime asAtDateTime) {
 
+		tokenRepository.deleteTokenByExpiryDateBefore(asAtDateTime);
 	}
 
 	@Async
@@ -104,7 +105,7 @@ public class TokenServiceImpl implements TokenService {
 	@Override
 	public void verifyAndValidateActionToken(ActionApprovalRequest request) {
 
-		AuthToken actionAuthToken = getAndValidateToken(request.getActionId(), WebUtil.getUserId(),
+		var actionAuthToken = getAndValidateToken(request.getActionId(), WebUtil.getUserId(),
 				request.getReference());
 
 		incrementAttempts(actionAuthToken);
@@ -112,7 +113,9 @@ public class TokenServiceImpl implements TokenService {
 
 		boolean tokenMatches = bCryptPasswordEncoder.matches(request.getToken(), actionAuthToken.getToken());
 
-		if (!tokenMatches) {
+		if (tokenMatches) {
+			invalidateToken(actionAuthToken);
+		} else {
 			log.warn("Received invalid actionToken for reference {}", request.getReference());
 			throw new ValidationException(INVALID_TOKEN_ERROR);
 		}
