@@ -17,7 +17,7 @@ public class TokenProcessor {
 	protected final ServiceConfig serviceConfig;
 	protected final TokenService  tokenService;
 
-	@Scheduled(cron = "${app.job.token-cleaner.cron:0 0/25 * * * ?}")
+	@Scheduled(cron = "#{@serviceConfig.tokenCleanerCronSchedule}")
 	public void deleteDeviceTokens() {
 
 		log.info("Token cleaner has started");
