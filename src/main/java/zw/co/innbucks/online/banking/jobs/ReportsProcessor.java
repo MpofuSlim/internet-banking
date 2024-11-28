@@ -47,11 +47,11 @@ public class ReportsProcessor {
 		var endDateTime = LocalDateTime.now().with(LocalTime.of(10, 0));
 
 		if (endDateTime.getDayOfWeek() == DayOfWeek.MONDAY) {
-			// Set the start time to Friday at 10 AM
-			startDateTime = endDateTime.minus(3, ChronoUnit.DAYS);
+			// Set the start time to Friday at 12 PM
+			startDateTime = endDateTime.minus(3, ChronoUnit.DAYS).with(LocalTime.of(12, 0));
 		} else {
-			// Set the start time to 10 AM the previous day
-			startDateTime = endDateTime.minus(1, ChronoUnit.DAYS);
+			// Set the start time to 12 PM the previous day
+			startDateTime = endDateTime.minus(1, ChronoUnit.DAYS).with(LocalTime.of(12, 0));
 		}
 
 		processReportExtract(startDateTime, endDateTime);
