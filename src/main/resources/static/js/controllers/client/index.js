@@ -46,8 +46,7 @@ const helper = {
             {src: "salary-switch.png", alt: "Salary Switch", styled: true},
             {src: "mega-merchants.png", alt: "Mega Merchants", styled: true},
             {src: "ka-one.png", alt: "Ka ONE", styled: false},
-            {src: "swipe-card.png", alt: "Swipe Card", styled: true},
-            {src: "scratch-and-win.png", alt: "Scratch and Win", styled: true}
+            {src: "swipe-card.png", alt: "Swipe Card", styled: true}
         ];
 
         const randomIndex = Math.floor(Math.random() * images.length);
