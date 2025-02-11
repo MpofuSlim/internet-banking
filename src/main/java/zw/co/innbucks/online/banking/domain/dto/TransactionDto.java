@@ -53,5 +53,7 @@ public class TransactionDto extends BaseDto {
 	private String        responseCode;
 	private String        responseDescription;
 	private String        rejectedReason;
+	private boolean       imttWaived;
+	private String        imttWaiverReason;
 
 }

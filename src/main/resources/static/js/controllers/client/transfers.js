@@ -1,8 +1,8 @@
 let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput, viewTransactionBtn,
-    transferFinishBtn;
-let tranConfirmationSwitch, destinationBankInput, beneficiaryNameInput;
+    transferFinishBtn, tranConfirmationSwitch, destinationBankInput, beneficiaryNameInput;
+let imttWaiverSwitch, imttWaiverReasonInput, imttWaiverReasonDiv;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
-let destinationBankSpan, destinationBranchSpan, beneficiaryNameSpan;
+let destinationBankSpan, destinationBranchSpan, beneficiaryNameSpan, imttWaiverReasonSpan, imttWaiverReasonSpanDiv;
 let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput, beneficiaryNameHiddenInput;
 let twoStepCodeInput1, authCodeInput;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
@@ -17,7 +17,10 @@ const setup = {
         beneficiaryNameInput = $('#transferBeneficiaryName');
         tranAmountInput = $('#tranAmount');
         tranNarrationInput = $('#tranNarration');
+        imttWaiverSwitch = $('#transferImttWaiverSwitch');
         tranConfirmationSwitch = $('#tranConfirmationSwitch');
+        imttWaiverReasonInput = $('#transferImttWaiverReason');
+        imttWaiverReasonSpan = $('#imttWaiverReasonSpan');
         viewTransactionBtn = $('#viewTransactionBtn');
         transferFinishBtn = $('#transferFinishBtn');
         sourceAccountSpan = $('#sourceAccountSpan');
@@ -66,7 +69,8 @@ const setup = {
             onPrevStep: function () {
                 authHeader.text("Processing Request");
                 tranConfirmationSwitch.prop('checked', false);
-                toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter']);
+                imttWaiverSwitch.prop('checked', false);
+                toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter', 'imttWaiverReasonDiv', 'imttWaiverReasonSpanDiv']);
                 toggleElementsVisibility(['transferFinishBtn', 'tranDeferAuthBtn', 'transferAuthorizeBtn', 'transferAuthorizeDiv']);
                 toggleElementVisibility('authProcessingDisplayDiv', true);
                 toggleElementsVisibility(['tranAlertDiv', 'tranSummaryContinueBtn', 'tranConfirmationSwitchDiv']);
@@ -85,6 +89,14 @@ const setup = {
                 $(this).removeClass('is-invalid').addClass('is-valid');
             } else {
                 $(this).removeClass('is-valid').addClass('is-invalid');
+            }
+        });
+
+        imttWaiverSwitch.on('change', function () {
+            if (this.checked) {
+                toggleElementVisibility('imttWaiverReasonDiv', true);
+            } else {
+                toggleElementVisibility('imttWaiverReasonDiv', false);
             }
         });
     },
@@ -260,27 +272,29 @@ const events = {
 
 const helper = {
     populateSummary: () => {
-        const selectedAccount = helper.getSelectedAccount(sourceAccountInput.val());
 
         switch (transferType) {
             case 'Internal':
                 events.getAccountDetails(destinationAccountInput.val());
-                destinationAccountSpan.text(destinationAccountInput.val());
-                sourceAccountSpan.text(selectedAccount.mask);
-                narrationSpan.text(tranNarrationInput.val());
-                currencySpan.text(selectedAccount.currency);
-                amountSpan.text(formatAmount(tranAmountInput.val()));
                 break;
             case 'RTGS':
-                sourceAccountSpan.text(selectedAccount.mask);
-                narrationSpan.text(tranNarrationInput.val());
                 destinationBankSpan.text(destinationBankInput.find('option:selected').text());
-                destinationAccountSpan.text(destinationAccountInput.val());
                 beneficiaryNameSpan.text(beneficiaryNameInput.val());
-                currencySpan.text(selectedAccount.currency);
-                amountSpan.text(formatAmount(tranAmountInput.val()));
                 toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
         }
+
+        const selectedAccount = helper.getSelectedAccount(sourceAccountInput.val());
+        sourceAccountSpan.text(selectedAccount.mask);
+        destinationAccountSpan.text(destinationAccountInput.val());
+        narrationSpan.text(tranNarrationInput.val());
+        currencySpan.text(selectedAccount.currency);
+        amountSpan.text(formatAmount(tranAmountInput.val()));
+
+        if (imttWaiverSwitch.is(':checked')) {
+            imttWaiverReasonSpan.text(imttWaiverReasonInput.find('option:selected').text());
+            toggleElementVisibility('imttWaiverReasonSpanDiv', true);
+        }
+
     },
     scrollToTop: (el = '.js-step-form') => {
         el = document.querySelector(el)
@@ -297,30 +311,34 @@ const helper = {
     },
     getTransactionRequest: () => {
         const selectedAccount = helper.getSelectedAccount(sourceAccountInput.val());
+
+        const commonProperties = {
+            type: "TRANSFER",
+            amount: tranAmountInput.val(),
+            currency: selectedAccount.currency,
+            narration: tranNarrationInput.val(),
+            sourceAccount: selectedAccount.accountNumber,
+            beneficiaryAccount: destinationAccountInput.val(),
+        };
+
+        if (imttWaiverSwitch.is(':checked')) {
+            commonProperties.imttWaived = true;
+            commonProperties.imttWaiverReason = imttWaiverReasonInput.find('option:selected').text();
+        }
+
         switch (transferType) {
             case 'Internal':
                 return {
-                    type: "TRANSFER",
+                    ...commonProperties,
                     extendedType: "INTERNAL",
-                    amount: tranAmountInput.val(),
-                    currency: selectedAccount.currency,
-                    narration: tranNarrationInput.val(),
-                    //todo use account token here and validate in backend
-                    sourceAccount: selectedAccount.accountNumber,
-                    beneficiaryAccount: destinationAccountInput.val(),
                     beneficiaryName: beneficiaryNameHiddenInput.val()
                 }
             case 'RTGS':
                 return {
-                    type: "TRANSFER",
+                    ...commonProperties,
                     extendedType: "RTGS",
-                    amount: tranAmountInput.val(),
-                    currency: selectedAccount.currency,
-                    narration: tranNarrationInput.val(),
-                    sourceAccount: selectedAccount.accountNumber,
                     beneficiaryBankId: destinationBankInput.val(),
                     beneficiaryBankName: destinationBankInput.find('option:selected').text(),
-                    beneficiaryAccount: destinationAccountInput.val(),
                     beneficiaryName: beneficiaryNameInput.val()
                 }
         }

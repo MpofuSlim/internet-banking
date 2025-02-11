@@ -49,6 +49,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVED;
+import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVER_REASON;
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
@@ -397,6 +399,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					.extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType().name()))
 					.additionalData(new HashMap<>())
 					.build();
+
+			if (transaction.isImttWaived()) {
+				tranRequest.getAdditionalData().put(IMTT_WAIVED, "TRUE");
+				tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, transaction.getImttWaiverReason());
+			}
 
 			var tranResponse = bankersRealmClient.postTransaction(tranRequest);
 

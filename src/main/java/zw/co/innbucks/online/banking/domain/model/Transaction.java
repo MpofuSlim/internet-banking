@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.domain.model;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -73,4 +74,7 @@ public class Transaction extends AbstractEntity {
 	@Convert(converter = StringListConverter.class)
 	private List<String>  rejectedBy = new ArrayList<>();
 	private String        rejectedReason;
+	@Column(nullable = false)
+	private boolean       imttWaived = false;
+	private String        imttWaiverReason;
 }
