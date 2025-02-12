@@ -60,7 +60,7 @@ public class FileUtils {
 	}
 
 	public static void addDocTitle(Document document, AccountDetailsDto accountDetails,
-	                               LocalDateTime startDate, LocalDateTime endDate) throws DocumentException {
+	                               LocalDateTime startDate, LocalDateTime endDate, LocalDateTime generatedDate) throws DocumentException {
 
 		DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd MMMM yyyy HH:mm:ss");
 		Paragraph paragraph = new Paragraph();
@@ -83,7 +83,10 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(new Phrase("Full Statement", HEADER_BOLD_TEXT));
 		paragraph.add(Chunk.NEWLINE);
-		paragraph.add(new Phrase(String.format("Export Date: %s", LocalDateTime.now().format(formatter)),
+		paragraph.add(new Phrase(String.format("Generated Date: %s", generatedDate.format(formatter)),
+				SMALL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Phrase(String.format("Exported Date: %s", LocalDateTime.now().format(formatter)),
 				SMALL_BOLD_TEXT));
 		paragraph.setAlignment(Element.ALIGN_LEFT);
 		document.add(paragraph);

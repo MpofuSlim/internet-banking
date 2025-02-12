@@ -86,19 +86,24 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 		}
 
 		var account = accountOptional.get();
-		LocalDate startDate = startDateOptional.orElseGet(() -> LocalDate.now().minusDays(7));
-		LocalDate endDate = endDateOptional.orElseGet(LocalDate::now);
-		String referenceKey = String.format("%s:%s:%s", account.getAccountNumber(), startDate, endDate);
+		var startDate = startDateOptional.orElseGet(() -> LocalDate.now().minusDays(7));
+		var endDate = endDateOptional.orElseGet(LocalDate::now);
+		var startDateTime = startDate.atStartOfDay();
+		var endDateTime = endDateOptional.isPresent() ? endDate.atTime(LocalTime.MAX) :
+				endDate.minusDays(1).atTime(LocalTime.MAX);
+		var referenceKey = String.format("%s:%s:%s", account.getAccountNumber(), startDate, endDate);
 
-		//check if parameters are cached
-		var referenceOptional = cacheService.getStatementReference(referenceKey);
-		if (referenceOptional.isPresent()) {
-			Optional<StatementDto> optionalStatement = cacheService.getFullStatement(referenceOptional.get());
+		//if end date is not today then check if parameters are cached
+		if (!LocalDate.now().isEqual(endDateTime.toLocalDate())) {
+			var referenceOptional = cacheService.getStatementReference(referenceKey);
+			if (referenceOptional.isPresent()) {
+				Optional<StatementDto> optionalStatement = cacheService.getFullStatement(referenceOptional.get());
 
-			if (optionalStatement.isPresent()) {
-				return optionalStatement.get();
-			} else {
-				cacheService.removeStatementReference(referenceKey);
+				if (optionalStatement.isPresent()) {
+					return optionalStatement.get();
+				} else {
+					cacheService.removeStatementReference(referenceKey);
+				}
 			}
 		}
 
@@ -113,9 +118,6 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 				.additionalData(new HashMap<>())
 				.build();
 
-		LocalDateTime startDateTime = startDate.atStartOfDay();
-		LocalDateTime endDateTime = endDateOptional.isPresent() ? endDate.atTime(LocalTime.MAX) :
-				endDate.minusDays(1).atTime(LocalTime.MAX);
 		long daysBetween = ChronoUnit.DAYS.between(startDateTime, endDateTime);
 
 		if (daysBetween > serviceConfig.getMaxStatementDays()) {
@@ -134,15 +136,11 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 			StatementDto statementResponseDto = Util.fromJsonMap((LinkedHashMap) response.getAdditionalData().
 					get(AdditionalDataTag.STATEMENT), StatementDto.class);
 			statementResponseDto.setReference(UUID.randomUUID().toString());
+			statementResponseDto.setGeneratedDate(LocalDateTime.now());
 
-			//only cache if end date is not today, new transaction can happen
-			if (!LocalDate.now().isEqual(endDateTime.toLocalDate())) {
-				//cache statement by reference
-				cacheService.cacheFullStatement(statementResponseDto.getReference(), statementResponseDto);
-
-				//cache statement by parameters
-				cacheService.cacheStatementReference(referenceKey, statementResponseDto.getReference());
-			}
+			//cache statement data and parameter reference
+			cacheService.cacheFullStatement(statementResponseDto.getReference(), statementResponseDto);
+			cacheService.cacheStatementReference(referenceKey, statementResponseDto.getReference());
 			return statementResponseDto;
 		}
 

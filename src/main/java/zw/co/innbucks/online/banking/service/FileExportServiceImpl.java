@@ -106,7 +106,7 @@ public class FileExportServiceImpl implements FileExportService {
 			document.open();
 			addLogo(document, getFile("static/img/bank-logo.jpeg"), logoImageScale);
 			addDocTitle(document, statementDto.getAccountDetails(), statementDto.getStartDate(),
-					statementDto.getEndDate());
+					statementDto.getEndDate(), statementDto.getGeneratedDate());
 			createTable(document, columnNames, statementDto.getTransactions(),
 					statementDto.getAccountDetails().getCurrency());
 			addFooter(document, fileName);
