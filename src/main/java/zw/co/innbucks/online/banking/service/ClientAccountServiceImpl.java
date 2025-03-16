@@ -39,6 +39,7 @@ import static zw.co.innbucks.core.dto.enums.TransactionTypeDto.ENQUIRY;
 import static zw.co.innbucks.core.util.AdditionalDataTags.STATEMENT_END_DATE_TIME;
 import static zw.co.innbucks.core.util.AdditionalDataTags.STATEMENT_START_DATE_TIME;
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
+import static zw.co.innbucks.core.util.TransactionUtil.isWalletTransaction;
 
 @Slf4j
 @Service
@@ -51,6 +52,24 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 	final ServiceConfig           serviceConfig;
 	final TransactionService      transactionService;
 	final BankersRealmClient      bankersRealmClient;
+
+	@Override
+	public ClientAccount post(ClientAccount clientAccount) {
+
+		validateAccount(clientAccount);
+		return super.post(clientAccount);
+	}
+
+	@SneakyThrows
+	private void validateAccount(ClientAccount clientAccount) {
+
+		var accountOptional = repository.findFirstByParticipantIdAndAccountNumber(clientAccount.getParticipantId(),
+				clientAccount.getAccountNumber());
+
+		if (accountOptional.isPresent()) {
+			throw new ValidationException("Account is already linked to the client");
+		}
+	}
 
 	@Override
 	public List<ClientAccount> getClientAccounts(String clientId) {

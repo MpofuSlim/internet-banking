@@ -28,6 +28,7 @@ import zw.co.innbucks.core.jpa.AbstractEntity;
 				@Index(name = "client_accounts_type_index", columnList = "accountType"),
 				@Index(name = "client_accounts_currency_index", columnList = "currency"),
 				@Index(name = "client_accounts_number_index", columnList = "accountNumber"),
+				@Index(name = "client_accounts_mobile_number_index", columnList = "mobileNumber"),
 				@Index(name = "client_accounts_branch_id_index", columnList = "branchId"),
 				@Index(name = "client_accounts_participant_id_index", columnList = "participantId")
 		})
@@ -41,6 +42,7 @@ public class ClientAccount extends AbstractEntity {
 	private String   accountNumber;
 	private boolean  defaultAccount;
 	private String   accountType;
+	private String   mobileNumber;
 	private String   branchId;
 	private String   branchName;
 	private String   participantId;

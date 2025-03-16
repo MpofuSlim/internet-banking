@@ -14,5 +14,7 @@ public interface ClientAccountRepository extends JpaCrudRepository<ClientAccount
 
 	Optional<ClientAccount> findFirstByParticipantIdAndId(String participantId, String accountId);
 
+	Optional<ClientAccount> findFirstByParticipantIdAndAccountNumber(String participantId, String accountNumber);
+
 	long countAllByParticipantId(String participantId);
 }

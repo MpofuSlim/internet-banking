@@ -1,6 +1,7 @@
 let clientAccountsDataTable;
 let linkAccountForm, linkClientAccountModal, formResetBtn, formSubmitBtn;
-let accountNumberInput, accountNameInput, accountTypeInput, accountCurrencyInput, accountPrimaryCheckbox;
+let accountIdInput, accountNumberInput, accountNameInput, accountMobileNumberInput, accountTypeInput,
+    accountCurrencyInput, accountPrimaryCheckbox;
 let accountDetailsDiv;
 
 const setup = {
@@ -8,8 +9,10 @@ const setup = {
         linkClientAccountModal = $('#linkClientAccountModal');
         linkAccountForm = $('#linkAccountForm');
         accountDetailsDiv = $('#accountDetails');
+        accountIdInput = $('#accountId');
         accountNumberInput = $('#accountNumber');
         accountNameInput = $('#accountName');
+        accountMobileNumberInput = $('#accountMobileNumber');
         accountTypeInput = $('#accountType');
         accountPrimaryCheckbox = $('#accountPrimary');
         accountCurrencyInput = $('#accountCurrency');
@@ -31,12 +34,18 @@ const setup = {
     },
     onClickEvents: () => {
         $(document).on('click', '.getAccountDetails', function () {
-            events.getAccountDetails(accountNumberInput.val())
+
+            if (!isNullOrUndefined(accountIdInput.val())) {
+                events.getAccountDetails(accountIdInput.val())
+            } else {
+                displayToaster('Request failed', "Account Number or Wallet Msisdn is required", 'warning');
+            }
+
         });
     },
     accountModalEvents: () => {
         linkClientAccountModal.on('hidden.bs.modal', function (e) {
-            accountNumberInput.val('');
+            accountIdInput.val('');
             helpers.displayAccountDetail(false);
         })
     }
@@ -152,8 +161,7 @@ const events = {
                     events.loadTableData();
                 },
                 error: function (response) {
-                    console.log("Error response: " + response)
-                    displayToaster('Request failed', null, 'error');
+                    displayToaster('Request failed', response.responseText, 'error');
                 },
                 complete: function (data) {
                     disableFormSubmit(false, formSubmitBtn, formResetBtn);
@@ -163,19 +171,27 @@ const events = {
             displayToaster('Linking account failed', "Something went wrong linking account to client", 'warning');
         }
     },
-    getAccountDetails: (accountNumber) => {
-        if (!isNullOrUndefined(accountNumber)) {
+    getAccountDetails: (accountId) => {
+        if (!isNullOrUndefined(accountId)) {
             const successNote = 'Account details successfully retrieved';
             $.ajax({
                 type: "GET",
-                url: `/api/back-office/client/${clientId}/account/${accountNumber}/details`,
+                url: `/api/back-office/client/${clientId}/account/${accountId}/details`,
                 success: function (response) {
                     if (!isNullOrUndefined(response)) {
                         accountNameInput.val(response.name);
                         accountTypeInput.val(response.accountType);
                         accountCurrencyInput.val(response.currency);
+                        accountNumberInput.val(response.accountNumber);
+                        accountMobileNumberInput.val(response.mobileNumber);
                         helpers.displayAccountDetail(true);
+
+                        if ("WALLET" === response.accountType) {
+                            toggleElementVisibility('accountNumberDiv', true);
+                        }
+
                         displayToaster('Request processed', successNote, 'success');
+
                     } else {
                         displayToaster('Request failed', "Something went wrong looking up account details", 'warning');
                         helpers.displayAccountDetail(false);
@@ -196,9 +212,10 @@ const events = {
 const helpers = {
     getClientAccount: () => {
         return {
-            name: accountNameInput.val(),
             clientId,
+            name: accountNameInput.val(),
             accountType: accountTypeInput.val(),
+            mobileNumber: accountMobileNumberInput.val(),
             currency: accountCurrencyInput.val(),
             accountNumber: accountNumberInput.val(),
             defaultAccount: accountPrimaryCheckbox.prop("checked")
@@ -213,7 +230,6 @@ const helpers = {
             accountDetailsDiv.addClass("d-none");
             formSubmitBtn.addClass("d-none");
         }
-
     }
 }
 

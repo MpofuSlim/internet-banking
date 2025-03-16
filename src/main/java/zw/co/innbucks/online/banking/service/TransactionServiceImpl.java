@@ -12,6 +12,7 @@ import zw.co.innbucks.core.dto.BalanceDto;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.core.dto.enums.AdditionalDataTag;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
@@ -22,6 +23,7 @@ import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
+import zw.co.innbucks.core.rest.client.KinetoClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -52,6 +54,8 @@ import java.util.Optional;
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVED;
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVER_REASON;
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
+import static zw.co.innbucks.core.util.TransactionUtil.isWalletTransaction;
+import static zw.co.innbucks.core.util.Util.isMsisdn;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranRejectedEmailNotification;
@@ -62,13 +66,14 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranRejectedEma
 @RequiredArgsConstructor
 public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> implements TransactionService {
 
+	protected final BankersRealmClient    bankClient;
 	protected final TransactionRepository repository;
 	protected final UserService           userService;
+	protected final KinetoClient          walletClient;
 	protected final TokenService          tokenService;
 	protected final ActionService         actionService;
 	protected final FileExportService     fileExportService;
 	protected final ParticipantService    participantService;
-	protected final BankersRealmClient    bankersRealmClient;
 	protected final NotificationService   notificationService;
 	protected final AuthorizationService  authorizationService;
 
@@ -331,7 +336,19 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.additionalData(new HashMap<>())
 				.build();
 
-		var tranResponse = bankersRealmClient.postTransaction(tranRequest);
+		TransactionDto tranResponse;
+
+		if (isWalletTransaction(accountNumber, Currency.USD)) {
+
+			if (isMsisdn(accountNumber)) {
+				tranRequest.setSourceAccount(null);
+				tranRequest.setMsisdn(accountNumber);
+			}
+
+			tranResponse = walletClient.postTransaction(tranRequest);
+		} else {
+			tranResponse = bankClient.postTransaction(tranRequest);
+		}
 
 		if (isSuccessful(tranResponse)) {
 			return Util.fromJsonMap((LinkedHashMap) tranResponse.getAdditionalData().
@@ -347,6 +364,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var tranRequest = TransactionDto.builder()
 				.paymentType(PaymentTypeDto.ACCOUNT)
+				.currency(clientAccount.getCurrency())
 				.sourceAccount(clientAccount.getAccountNumber())
 				.currency(clientAccount.getCurrency())
 				.messageType(MessageType.REQUEST)
@@ -355,7 +373,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.additionalData(new HashMap<>())
 				.build();
 
-		var tranResponse = bankersRealmClient.postTransaction(tranRequest);
+		TransactionDto tranResponse;
+
+		if (isWalletTransaction(tranRequest.getSourceAccount(), tranRequest.getCurrency())) {
+			tranResponse = walletClient.postTransaction(tranRequest);
+		} else {
+			tranResponse = bankClient.postTransaction(tranRequest);
+		}
 
 		if (isSuccessful(tranResponse)) {
 
@@ -405,7 +429,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, transaction.getImttWaiverReason());
 			}
 
-			var tranResponse = bankersRealmClient.postTransaction(tranRequest);
+			var tranResponse = bankClient.postTransaction(tranRequest);
 
 			transaction.setStatus(TranStatus.COMPLETED);
 			transaction.setReference(tranRequest.getReference());

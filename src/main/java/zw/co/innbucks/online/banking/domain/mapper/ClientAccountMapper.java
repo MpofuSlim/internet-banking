@@ -51,8 +51,14 @@ public abstract class ClientAccountMapper extends BaseMapper<ClientAccountDto, C
 	@AfterMapping
 	public void afterMap(@MappingTarget ClientAccount clientAccount, ClientAccountDto clientAccountDto) {
 
-		if (!StringUtils.hasText(clientAccount.getMask()) && StringUtils.hasText(clientAccountDto.getAccountNumber())) {
-			clientAccount.setMask(maskAccountNumber(clientAccountDto.getAccountNumber(), '*'));
+		if (!StringUtils.hasText(clientAccount.getMask())) {
+
+			if ("WALLET".equalsIgnoreCase(clientAccountDto.getAccountType())
+					&& StringUtils.hasText(clientAccountDto.getMobileNumber())) {
+				clientAccount.setMask(maskAccountNumber(clientAccountDto.getMobileNumber(), '*'));
+			} else if (StringUtils.hasText(clientAccountDto.getAccountNumber())) {
+				clientAccount.setMask(maskAccountNumber(clientAccountDto.getAccountNumber(), '*'));
+			}
 		}
 
 		clientAccount.setParticipantId(clientAccountDto.getClientId());

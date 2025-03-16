@@ -31,6 +31,7 @@ public class ClientAccountDto extends BaseDto {
 	private String        branchName;
 	private String        accountType;
 	private String        productName;
+	private String        mobileNumber;
 	private LocalDateTime lastDebitDate;
 	private String        accountNumber;
 	private AccountStatus accountStatus;

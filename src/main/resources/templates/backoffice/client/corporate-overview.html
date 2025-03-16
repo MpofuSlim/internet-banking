@@ -136,11 +136,11 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <!-- Body -->
-          <div class="modal-body">
+          <div class="modal-body pb-0">
             <div class="mb-4">
               <div class="input-group mb-2 mb-sm-0">
-                <input type="text" class="form-control form-control-light" name="accountNumber" id="accountNumber"
-                       placeholder="Account Number" aria-label="Account Number">
+                <input type="text" class="form-control form-control-light" name="accountId" id="accountId"
+                       placeholder="Account Number or Wallet Msisdn" aria-label="Account Number or Wallet Msisdn">
                 <div class="input-group-append input-group-append-last-sm-down-none">
                   <a class="btn btn-soft-primary d-none d-sm-inline-block getAccountDetails" href="javascript:;">
                     Get Details
@@ -156,6 +156,12 @@
                 <input type="text" class="form-control form-control-light" name="accountName"
                        id="accountName" readonly>
               </div>
+              <div class="mb-4 d-none" id="accountNumberDiv">
+                <label class="form-label" for="accountNumber">Account Number</label>
+                <input type="text" class="form-control form-control-light" name="accountNumber"
+                       id="accountNumber" readonly>
+              </div>
+              <input type="hidden" name="accountMobileNumber" id="accountMobileNumber" readonly>
               <div class="mb-4">
                 <label class="form-label" for="accountType">Account Type</label>
                 <input type="text" class="form-control form-control-light" name="accountType"
