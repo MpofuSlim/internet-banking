@@ -22,6 +22,11 @@
             </li>
 
             <li class="list-inline-item">
+              <i class="bi bi-shield-check me-1"></i>
+              <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(client.authType + ' authorization')}"></span>
+            </li>
+
+            <li class="list-inline-item">
               <i class="bi-credit-card-2-front me-1"></i>
               <span th:text="${client.numberOfAccounts} + ' linked accounts'"></span>
             </li>

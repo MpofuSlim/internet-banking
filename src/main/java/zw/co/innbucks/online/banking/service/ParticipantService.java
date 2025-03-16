@@ -14,8 +14,6 @@ public interface ParticipantService extends JpaCrudService<Participant> {
 
 	long countParticipantsByType(ParticipantType participantType);
 
-	long numberOfParticipants();
-
 	Participant changeActiveStatus(String participantId, boolean isActive);
 
 	List<Participant> getParticipants();

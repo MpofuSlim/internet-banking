@@ -46,17 +46,9 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	}
 
 	@Override
-	@Cacheable(value = "participantCache")
 	public long countParticipantsByType(ParticipantType participantType) {
 
 		return repository.countAllByParticipantType(participantType);
-	}
-
-	@Override
-	@Cacheable(value = "participantCache", key = "#root.methodName")
-	public long numberOfParticipants() {
-
-		return repository.count();
 	}
 
 	@Override
