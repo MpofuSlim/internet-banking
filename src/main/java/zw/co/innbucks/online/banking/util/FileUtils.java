@@ -196,7 +196,12 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(new Phrase("Beneficiary Account", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryAccount()), NORMAL_TEXT));
+
+		if (StringUtils.hasText(transaction.getBeneficiaryMsisdn())){
+			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryMsisdn()), NORMAL_TEXT));
+		} else{
+			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryAccount()), NORMAL_TEXT));
+		}
 
 		paragraph.setAlignment(Element.ALIGN_LEFT);
 		document.add(paragraph);

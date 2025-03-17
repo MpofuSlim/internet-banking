@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -61,9 +62,12 @@ public class Transaction extends AbstractEntity {
 	private LocalDateTime processed;
 	@Enumerated(EnumType.STRING)
 	private ExtendedType  extendedType;
+	private String        sourceMsisdn;
 	private String        sourceAccount;
-	private String        sourceAccountDetails;
+	@Transient
+	private String        sourceAccountId;
 	private String        beneficiaryAccount;
+	private String        beneficiaryMsisdn;
 	private String        beneficiaryName;
 	private String        beneficiaryBankName;
 	private String        beneficiaryBankId;

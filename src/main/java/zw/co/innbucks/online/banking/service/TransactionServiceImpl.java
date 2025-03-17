@@ -4,6 +4,7 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
@@ -12,7 +13,6 @@ import zw.co.innbucks.core.dto.BalanceDto;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.core.dto.enums.AdditionalDataTag;
-import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
@@ -54,7 +54,9 @@ import java.util.Optional;
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVED;
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVER_REASON;
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
+import static zw.co.innbucks.core.util.TransactionUtil.isWalletAccount;
 import static zw.co.innbucks.core.util.TransactionUtil.isWalletTransaction;
+import static zw.co.innbucks.core.util.Util.getFormattedMsisdn;
 import static zw.co.innbucks.core.util.Util.isMsisdn;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
@@ -72,6 +74,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final KinetoClient          walletClient;
 	protected final TokenService          tokenService;
 	protected final ActionService         actionService;
+	protected final ClientAccountService  accountService;
 	protected final FileExportService     fileExportService;
 	protected final ParticipantService    participantService;
 	protected final NotificationService   notificationService;
@@ -118,8 +121,28 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var participant = participantOptional.get();
 
+		var accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(),
+				transaction.getSourceAccountId());
+
+		if (accountOptional.isEmpty()) {
+			log.warn("Failed to locate linked account with clientId: {} accountId: {}, requestedBy: {}",
+					WebUtil.getParticipantId(), transaction.getSourceAccountId(), WebUtil.getUserFullName());
+			return QueuedActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked account")
+					.build();
+		}
+
+		var account = accountOptional.get();
+		transaction.setSourceAccount(account.getAccountNumber());
+
+		if ("WALLET".equalsIgnoreCase(account.getAccountType())){
+			transaction.setSourceMsisdn(account.getMobileNumber());
+		}
+
 		validateTransaction(transaction);
 		transaction.setStatus(TranStatus.INITIATED);
+		transaction.setResponseDescription("Request initiated and now pending authorization");
 
 		if (!StringUtils.hasText(transaction.getId())) {
 			transaction = post(transaction);
@@ -274,7 +297,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			approvedBy.addAll(transaction.getApprovedBy());
 			transaction.setApprovedBy(approvedBy);
 			put(transaction);
-			return processTransaction(transaction);
+			return processApprovedTransaction(transaction);
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
 			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
 			approvedBy.addAll(transaction.getApprovedBy());
@@ -336,19 +359,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.additionalData(new HashMap<>())
 				.build();
 
-		TransactionDto tranResponse;
-
-		if (isWalletTransaction(accountNumber, Currency.USD)) {
-
-			if (isMsisdn(accountNumber)) {
-				tranRequest.setSourceAccount(null);
-				tranRequest.setMsisdn(accountNumber);
-			}
-
-			tranResponse = walletClient.postTransaction(tranRequest);
-		} else {
-			tranResponse = bankClient.postTransaction(tranRequest);
+		if (isMsisdn(accountNumber)) {
+			tranRequest.setSourceAccount(null);
+			tranRequest.setMsisdn(getFormattedMsisdn(accountNumber));
 		}
+
+		var tranResponse = processRequest(tranRequest);
 
 		if (isSuccessful(tranResponse)) {
 			return Util.fromJsonMap((LinkedHashMap) tranResponse.getAdditionalData().
@@ -373,13 +389,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.additionalData(new HashMap<>())
 				.build();
 
-		TransactionDto tranResponse;
-
-		if (isWalletTransaction(tranRequest.getSourceAccount(), tranRequest.getCurrency())) {
-			tranResponse = walletClient.postTransaction(tranRequest);
-		} else {
-			tranResponse = bankClient.postTransaction(tranRequest);
-		}
+		var tranResponse = processRequest(tranRequest);
 
 		if (isSuccessful(tranResponse)) {
 
@@ -402,18 +412,37 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
-	public TransactionDto getAccountStatement(TransactionDto tranRequest) {
+	public TransactionDto processRequest(TransactionDto tranRequest) {
 
-		TransactionDto tranResponse;
-		if (isWalletTransaction(tranRequest.getSourceAccount(), tranRequest.getCurrency())) {
-
-			tranResponse = walletClient.postTransaction(tranRequest);
-
-		} else {
-			tranResponse = bankClient.postTransaction(tranRequest);
+		switch (tranRequest.getTransactionType()) {
+			case ACCOUNT_ENQUIRY -> {
+				if (isMsisdn(tranRequest.getMsisdn()) || isWalletAccount(tranRequest.getSourceAccount())) {
+					return walletClient.postTransaction(tranRequest);
+				}
+			}
+			case ENQUIRY, BALANCE_ENQUIRY -> {
+				if (isWalletTransaction(tranRequest.getSourceAccount(), tranRequest.getCurrency())) {
+					return walletClient.postTransaction(tranRequest);
+				}
+			}
+			case TRANSFER -> {
+				if (ExtendedTypeDto.RTGS == tranRequest.getExtendedType() ||
+						ExtendedTypeDto.INTERNAL == tranRequest.getExtendedType()) {
+					if (isWalletTransaction(tranRequest.getSourceAccount(), tranRequest.getCurrency())) {
+						return walletClient.postTransaction(tranRequest);
+					}
+				} else if (ExtendedTypeDto.BANK_TO_WALLET == tranRequest.getExtendedType()) {
+					return processBankToWallet(tranRequest);
+				}
+			}
 		}
 
-		return tranResponse;
+		return bankClient.postTransaction(tranRequest);
+	}
+
+	private TransactionDto processBankToWallet(TransactionDto tranRequest) {
+
+		return null;
 	}
 
 	@Override
@@ -422,7 +451,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		return repository.findAllByClientId(clientId);
 	}
 
-	private Transaction processTransaction(Transaction transaction) {
+	private Transaction processApprovedTransaction(Transaction transaction) {
 
 		try {
 			var tranRequest = TransactionDto.builder()
@@ -444,7 +473,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, transaction.getImttWaiverReason());
 			}
 
-			var tranResponse = bankClient.postTransaction(tranRequest);
+			var tranResponse = processRequest(tranRequest);
 
 			transaction.setStatus(TranStatus.COMPLETED);
 			transaction.setReference(tranRequest.getReference());

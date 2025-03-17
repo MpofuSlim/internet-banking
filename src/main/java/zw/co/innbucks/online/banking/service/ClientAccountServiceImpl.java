@@ -1,9 +1,9 @@
 package zw.co.innbucks.online.banking.service;
 
 import jakarta.transaction.Transactional;
-import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,7 +17,6 @@ import zw.co.innbucks.core.dto.profile.StatementDto;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
-import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
@@ -39,19 +38,25 @@ import static zw.co.innbucks.core.dto.enums.TransactionTypeDto.ENQUIRY;
 import static zw.co.innbucks.core.util.AdditionalDataTags.STATEMENT_END_DATE_TIME;
 import static zw.co.innbucks.core.util.AdditionalDataTags.STATEMENT_START_DATE_TIME;
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
-import static zw.co.innbucks.core.util.TransactionUtil.isWalletTransaction;
 
 @Slf4j
 @Service
 @Transactional
-@RequiredArgsConstructor
 public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccount> implements ClientAccountService {
 
 	final ClientAccountRepository repository;
 	final CacheService            cacheService;
 	final ServiceConfig           serviceConfig;
 	final TransactionService      transactionService;
-	final BankersRealmClient      bankersRealmClient;
+
+	public ClientAccountServiceImpl(ClientAccountRepository repository, CacheService cacheService,
+	                                ServiceConfig serviceConfig, @Lazy TransactionService transactionService) {
+
+		this.repository = repository;
+		this.cacheService = cacheService;
+		this.serviceConfig = serviceConfig;
+		this.transactionService = transactionService;
+	}
 
 	@Override
 	public ClientAccount post(ClientAccount clientAccount) {
@@ -148,7 +153,7 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 		request.getAdditionalData().put(STATEMENT_START_DATE_TIME, startDateTime);
 		request.getAdditionalData().put(STATEMENT_END_DATE_TIME, endDateTime);
 
-		var response = transactionService.getAccountStatement(request);
+		var response = transactionService.processRequest(request);
 
 		if (isSuccessful(response)) {
 

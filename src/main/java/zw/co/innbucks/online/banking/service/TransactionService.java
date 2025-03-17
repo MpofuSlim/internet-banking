@@ -31,7 +31,7 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	BalanceInquiryResponse getAccountBalance(ClientAccount clientAccount);
 
-	TransactionDto getAccountStatement(TransactionDto transactionDto);
+	TransactionDto processRequest(TransactionDto transactionDto);
 
 	List<Transaction> getClientTransactions(String clientId);
 

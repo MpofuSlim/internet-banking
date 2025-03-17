@@ -33,11 +33,15 @@ public abstract class TransactionMapper extends BaseMapper<TransactionDto, Trans
 	}
 
 	@AfterMapping
-	public void afterMap(@MappingTarget TransactionDto transactionDto) {
+	public void afterMap(@MappingTarget TransactionDto transactionDto, Transaction transaction) {
 
-		if (StringUtils.hasText(transactionDto.getSourceAccount())) {
+		if (StringUtils.hasText(transaction.getSourceMsisdn())) {
+			transactionDto.setSourceAccount(maskAccountNumber(transaction.getSourceMsisdn(), '*'));
+		} else if (StringUtils.hasText(transactionDto.getSourceAccount())) {
 			transactionDto.setSourceAccount(maskAccountNumber(transactionDto.getSourceAccount(), '*'));
 		}
+
+		transactionDto.setSourceAccountId(null);
 
 	}
 }

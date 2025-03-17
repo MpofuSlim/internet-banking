@@ -3,7 +3,8 @@ let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, 
 let imttWaiverSwitch, imttWaiverReasonInput, imttWaiverReasonDiv;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
 let destinationBankSpan, destinationBranchSpan, beneficiaryNameSpan, imttWaiverReasonSpan, imttWaiverReasonSpanDiv;
-let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput, beneficiaryNameHiddenInput;
+let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput;
+let beneficiaryNameHiddenInput, beneficiaryMsisdnHiddenInput, beneficiaryAccountHiddenInput;
 let twoStepCodeInput1, authCodeInput;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
 let authHeader;
@@ -37,6 +38,8 @@ const setup = {
         tranIdHiddenInput = $('#tranIdHiddenInput');
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
         beneficiaryNameHiddenInput = $('#beneficiaryNameHiddenInput');
+        beneficiaryMsisdnHiddenInput = $('#beneficiaryMsisdnHiddenInput');
+        beneficiaryAccountHiddenInput = $('#beneficiaryAccountHiddenInput');
         twoStepCodeInput1 = $('#twoStepCodeInput1');
         authCodeInput = $('#authCodeInput');
         authSpinnerText = $('#authSpinnerText');
@@ -200,6 +203,8 @@ const events = {
                         //validate selected account currency and destination account currency
                         if (selectedAccount.currency === response.currency) {
                             beneficiaryNameHiddenInput.val(response.name);
+                            beneficiaryMsisdnHiddenInput.val(response.mobileNumber);
+                            beneficiaryAccountHiddenInput.val(response.accountNumber);
                             beneficiaryNameSpan.text(response.name);
                             toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
                         } else {
@@ -317,13 +322,20 @@ const helper = {
             amount: tranAmountInput.val(),
             currency: selectedAccount.currency,
             narration: tranNarrationInput.val(),
-            sourceAccount: selectedAccount.accountNumber,
+            sourceAccountId: selectedAccount.id,
             beneficiaryAccount: destinationAccountInput.val(),
         };
 
         if (imttWaiverSwitch.is(':checked')) {
             commonProperties.imttWaived = true;
             commonProperties.imttWaiverReason = imttWaiverReasonInput.find('option:selected').text();
+        }
+
+        if ('Internal' === transferType &&
+            commonProperties.beneficiaryAccount === beneficiaryMsisdnHiddenInput.val() &&
+            !isNullOrUndefined(beneficiaryAccountHiddenInput.val())) {
+            commonProperties.beneficiaryMsisdn = beneficiaryMsisdnHiddenInput.val();
+            commonProperties.beneficiaryAccount = beneficiaryAccountHiddenInput.val();
         }
 
         switch (transferType) {
