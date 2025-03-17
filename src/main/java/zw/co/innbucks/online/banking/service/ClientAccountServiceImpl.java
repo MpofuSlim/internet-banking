@@ -126,7 +126,7 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 			}
 		}
 
-		TransactionDto request = TransactionDto.builder()
+		var request = TransactionDto.builder()
 				.sourceAccount(account.getAccountNumber())
 				.currency(account.getCurrency())
 				.paymentType(PaymentTypeDto.ACCOUNT)
@@ -148,7 +148,7 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 		request.getAdditionalData().put(STATEMENT_START_DATE_TIME, startDateTime);
 		request.getAdditionalData().put(STATEMENT_END_DATE_TIME, endDateTime);
 
-		var response = bankersRealmClient.postTransaction(request);
+		var response = transactionService.getAccountStatement(request);
 
 		if (isSuccessful(response)) {
 

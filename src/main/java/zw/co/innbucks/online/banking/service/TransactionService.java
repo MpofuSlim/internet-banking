@@ -1,6 +1,7 @@
 package zw.co.innbucks.online.banking.service;
 
 import zw.co.innbucks.core.dto.AccountDetailsDto;
+import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
 import zw.co.innbucks.core.jpa.JpaCrudService;
@@ -29,6 +30,8 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	Transaction cancelTransaction(String transactionId);
 
 	BalanceInquiryResponse getAccountBalance(ClientAccount clientAccount);
+
+	TransactionDto getAccountStatement(TransactionDto transactionDto);
 
 	List<Transaction> getClientTransactions(String clientId);
 

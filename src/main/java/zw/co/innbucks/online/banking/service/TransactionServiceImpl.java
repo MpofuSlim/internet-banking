@@ -402,6 +402,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	public TransactionDto getAccountStatement(TransactionDto tranRequest) {
+
+		TransactionDto tranResponse;
+		if (isWalletTransaction(tranRequest.getSourceAccount(), tranRequest.getCurrency())) {
+
+			tranResponse = walletClient.postTransaction(tranRequest);
+
+		} else {
+			tranResponse = bankClient.postTransaction(tranRequest);
+		}
+
+		return tranResponse;
+	}
+
+	@Override
 	public List<Transaction> getClientTransactions(String clientId) {
 
 		return repository.findAllByClientId(clientId);
