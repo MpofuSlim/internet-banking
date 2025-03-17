@@ -68,8 +68,15 @@ public class FileUtils {
 				WordUtils.capitalizeFully(accountDetails.getFirstName()),
 				WordUtils.capitalizeFully(accountDetails.getLastName())), SMALL_BOLD_TEXT));
 		paragraph.add(Chunk.NEWLINE);
-		paragraph.add(new Phrase(String.format("Account Number: %s", accountDetails.getAccountNumber()),
-				SMALL_BOLD_TEXT));
+
+		if ("WALLET".equalsIgnoreCase(accountDetails.getType())) {
+			paragraph.add(new Phrase(String.format("Account Number: %s", accountDetails.getMobileNumber()),
+					SMALL_BOLD_TEXT));
+		} else {
+			paragraph.add(new Phrase(String.format("Account Number: %s", accountDetails.getAccountNumber()),
+					SMALL_BOLD_TEXT));
+		}
+
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(new Phrase(String.format("Account Currency: %s", accountDetails.getCurrency().toString()),
 				SMALL_BOLD_TEXT));
