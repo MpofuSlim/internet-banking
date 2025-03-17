@@ -35,7 +35,7 @@
             </a>
           </div>
 
-          <section sec:authorize="hasAnyRole('ROLE_CLIENT')">
+          <section sec:authorize="hasRole('ROLE_CLIENT')">
             <div class="nav-item">
               <a class="nav-link" th:href="@{/accounts}" data-placement="left"
                  th:classappend="${#strings.contains(servletPath, 'accounts') ? 'active':''}">
@@ -43,7 +43,7 @@
                 <span class="nav-link-title">Accounts</span>
               </a>
             </div>
-            <div class="nav-item">
+            <div class="nav-item" sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')">
               <a class="nav-link dropdown-toggle" href="#navbarVerticalMenuPagesTransactionsMenu" role="button"
                  data-bs-toggle="collapse" data-bs-target="#navbarVerticalMenuPagesTransactionsMenu"
                  th:attr="aria-expanded=${servletPath == '/transfer/rtgs' ||  servletPath == '/transfer/internal'

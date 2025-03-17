@@ -2,6 +2,7 @@ package zw.co.innbucks.online.banking.controller.view.client;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.annotation.Secured;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -19,6 +20,7 @@ import java.util.Optional;
 @Controller
 @RequiredArgsConstructor
 @RequestMapping(path = "/transfer/")
+@Secured("ROLE_CLIENT_INITIATE_TRANSACTION")
 public class TransferController {
 
 	protected final ClientAccountMapper  accountMapper;
