@@ -55,6 +55,8 @@ public class Transaction extends AbstractEntity {
 	@Enumerated(EnumType.STRING)
 	private Currency      currency;
 	private String        reference;
+	private String        debitReference;
+	private String        creditReference;
 	private String        upstreamReference;
 	private String        narration;
 	private String        initiatedBy;
@@ -72,7 +74,11 @@ public class Transaction extends AbstractEntity {
 	private String        beneficiaryBankName;
 	private String        beneficiaryBankId;
 	private String        responseCode;
+	private String        debitResponseCode;
+	private String        creditResponseCode;
 	private String        responseDescription;
+	private String        creditResponseDescription;
+	private String        debitResponseDescription;
 	@Convert(converter = StringListConverter.class)
 	private List<String>  approvedBy = new ArrayList<>();
 	@Convert(converter = StringListConverter.class)

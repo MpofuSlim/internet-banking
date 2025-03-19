@@ -14,6 +14,7 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface TransactionService extends JpaCrudService<Transaction> {
 
@@ -31,7 +32,7 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	BalanceInquiryResponse getAccountBalance(ClientAccount clientAccount);
 
-	TransactionDto processRequest(TransactionDto transactionDto);
+	TransactionDto processRequest(TransactionDto transactionDto, Optional<Transaction> persistedTransOptional);
 
 	List<Transaction> getClientTransactions(String clientId);
 
