@@ -153,7 +153,7 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 		request.getAdditionalData().put(STATEMENT_START_DATE_TIME, startDateTime);
 		request.getAdditionalData().put(STATEMENT_END_DATE_TIME, endDateTime);
 
-		var response = transactionService.processRequest(request);
+		var response = transactionService.processRequest(request, Optional.empty());
 
 		if (isSuccessful(response)) {
 

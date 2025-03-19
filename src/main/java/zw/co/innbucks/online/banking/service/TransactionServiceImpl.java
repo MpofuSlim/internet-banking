@@ -484,8 +484,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			//process bank debit - 1st leg
 			try {
-				var debitRequest = SerializationUtils.clone(transactionDto);
-				debitRequest.setDestinationAccount(serviceConfig.getBankToWalletSuspense());
 				debitResponse = bankClient.postTransaction(transactionDto);
 			} catch (Exception e) {
 				log.error("Error processing Bank To Wallet", e);
@@ -505,6 +503,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			//process wallet credit - 2nd leg
 			var creditRequest = SerializationUtils.clone(transactionDto);
 			creditRequest.setSourceAccount(serviceConfig.getWalletToBankSuspense());
+			creditRequest.setTransactionType(TransactionTypeDto.DEPOSIT);
 			var creditResponse = walletClient.postTransaction(creditRequest);
 
 			persistedTransaction.setCreditResponseCode(creditResponse.getResponseCode());
