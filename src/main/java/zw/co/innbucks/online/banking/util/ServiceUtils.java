@@ -2,20 +2,21 @@ package zw.co.innbucks.online.banking.util;
 
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang.WordUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.util.CollectionUtils;
-import zw.co.innbucks.core.dto.messenger.NotificationDto;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.enums.Action;
-import zw.co.innbucks.online.banking.domain.model.AuthToken;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.Permission;
-import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -147,5 +148,18 @@ public class ServiceUtils {
 		byte[] tokenBytes = new byte[48]; // 48 bytes for a stronger token (384  bits)
 		secureRandom.nextBytes(tokenBytes);
 		return Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
+	}
+
+	public static String getPermissionDisplayText(SystemPermission permission) {
+
+		if (Objects.isNull(permission)) {
+			return "";
+		}
+
+		var permAsString = permission.toString();
+		permAsString = StringUtils.remove(permAsString, "ROLE_BACK_");
+		permAsString = StringUtils.remove(permAsString, "ROLE_CLIENT_");
+		permAsString = StringUtils.replace(permAsString, "_", " ");
+		return WordUtils.capitalizeFully(permAsString);
 	}
 }

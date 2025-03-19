@@ -10,6 +10,7 @@ import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.repository.PermissionsRepository;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -44,5 +45,11 @@ public class PermissionServiceImpl extends AbstractJpaCrudService<Permission> im
 
 		Permission permission = repository.findFirstByName(permissionName);
 		return Objects.isNull(permission) ? Optional.empty() : Optional.of(permission);
+	}
+
+	@Override
+	public List<Permission> getUserEligiblePermissions(String rolePrefix) {
+
+		return repository.findAllByNameLike(rolePrefix);
 	}
 }
