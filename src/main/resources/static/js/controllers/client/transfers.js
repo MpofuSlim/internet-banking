@@ -4,7 +4,7 @@ let imttWaiverSwitch, imttWaiverReasonInput, imttWaiverReasonDiv;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
 let destinationBankSpan, destinationBranchSpan, beneficiaryNameSpan, imttWaiverReasonSpan, imttWaiverReasonSpanDiv;
 let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput;
-let beneficiaryNameHiddenInput, beneficiaryMsisdnHiddenInput, beneficiaryAccountHiddenInput;
+let beneficiaryNameHiddenInput, beneficiaryAccountHiddenInput;
 let twoStepCodeInput1, authCodeInput;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
 let authHeader;
@@ -38,7 +38,6 @@ const setup = {
         tranIdHiddenInput = $('#tranIdHiddenInput');
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
         beneficiaryNameHiddenInput = $('#beneficiaryNameHiddenInput');
-        beneficiaryMsisdnHiddenInput = $('#beneficiaryMsisdnHiddenInput');
         beneficiaryAccountHiddenInput = $('#beneficiaryAccountHiddenInput');
         twoStepCodeInput1 = $('#twoStepCodeInput1');
         authCodeInput = $('#authCodeInput');
@@ -203,7 +202,6 @@ const events = {
                         //validate selected account currency and destination account currency
                         if (selectedAccount.currency === response.currency) {
                             beneficiaryNameHiddenInput.val(response.name);
-                            beneficiaryMsisdnHiddenInput.val(response.mobileNumber);
                             beneficiaryAccountHiddenInput.val(response.accountNumber);
                             beneficiaryNameSpan.text(response.name);
                             toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
@@ -332,10 +330,10 @@ const helper = {
         }
 
         if ('Internal' === transferType &&
-            commonProperties.beneficiaryAccount === beneficiaryMsisdnHiddenInput.val() &&
-            !isNullOrUndefined(beneficiaryAccountHiddenInput.val())) {
-            commonProperties.beneficiaryMsisdn = beneficiaryMsisdnHiddenInput.val();
+            !isNullOrUndefined(beneficiaryAccountHiddenInput.val()) &&
+            commonProperties.beneficiaryAccount !== beneficiaryAccountHiddenInput.val()) {
             commonProperties.beneficiaryAccount = beneficiaryAccountHiddenInput.val();
+            commonProperties.beneficiaryMsisdn = destinationAccountInput.val();
         }
 
         switch (transferType) {
