@@ -91,7 +91,10 @@
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
-                                                th:if="${transaction.extendedType.name() eq 'RTGS' or transaction.getExtendedType().name() eq 'INTERNAL'}">
+                                                th:if="${transaction.extendedType.name() eq 'RTGS'
+                                                or transaction.getExtendedType().name() eq 'INTERNAL'
+                                                or transaction.getExtendedType().name() eq 'WALLET_TO_BANK'
+                                                 or transaction.getExtendedType().name() eq 'BANK_TO_WALLET'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Beneficiary Name</span>
                                                     <span th:text="${transaction.beneficiaryName}"></span>
@@ -398,22 +401,14 @@
                         </div>
                     </div>
                     <div class="row mb-2 text-center">
-                        <div class="col-md-4 mb-3 mb-md-0">
+                        <div class="col-md-6 mb-3 mb-md-0">
                             <small class="text-cap text-secondary mb-0">Tran Type:</small>
                             <span class="text-dark"
                                   th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.type)}">
                                 tran type
                             </span>
                         </div>
-
-                        <div class="col-md-4 mb-3 mb-md-0">
-                            <small class="text-cap text-secondary mb-0">Amount:</small>
-                            <span class="text-dark"
-                                  th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
-                                $1.00</span>
-                        </div>
-
-                        <div class="col-md-4 mb-3 mb-md-0">
+                        <div class="col-md-6 mb-3 mb-md-0">
                             <small class="text-cap text-secondary mb-0">Processed On:</small>
                             <span class="text-dark"
                                   th:text="${#temporals.format(transaction.updated, 'HH:mm, MMM dd, yyyy')}">

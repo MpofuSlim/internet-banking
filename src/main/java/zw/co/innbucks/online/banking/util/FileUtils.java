@@ -29,6 +29,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
 
+import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
+
 @Slf4j
 public class FileUtils {
 
@@ -154,8 +156,8 @@ public class FileUtils {
 		paragraph.add(new Phrase("Payment Type", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(new Phrase(":" + WordUtils.capitalizeFully(String.format("%s %s", transaction.getExtendedType(),
-				transaction.getType())), NORMAL_TEXT));
+		paragraph.add(new Phrase(":" + getDisplayText(String.format("%s %s",
+				transaction.getExtendedType(), transaction.getType())), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
 		paragraph.add(new Phrase("Payment Reference", NORMAL_TEXT));

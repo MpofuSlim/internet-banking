@@ -145,7 +145,7 @@ function getTranDisplayBadge(displayText, state, responseCode) {
 
 function getDisplayText(text) {
 
-    return !isNullOrUndefined(text) ? text : '- - -';
+    return !isNullOrUndefined(text) ? text.replace(/_/g, ' ') : '- - -';
 }
 
 function getFlagByCurrency(currencyCode) {

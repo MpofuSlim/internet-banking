@@ -461,6 +461,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					}
 				} else if (ExtendedTypeDto.BANK_TO_WALLET == tranRequest.getExtendedType()) {
 					return processBankToWallet(tranRequest, persistedTransOptional);
+				} else if (ExtendedTypeDto.WALLET_TO_BANK == tranRequest.getExtendedType()) {
+					return processWalletToBank(tranRequest, persistedTransOptional);
 				}
 			}
 		}
@@ -484,7 +486,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			//process bank debit - 1st leg
 			try {
-				debitResponse = bankClient.postTransaction(transactionDto);
+				var debitRequest = SerializationUtils.clone(transactionDto);
+				debitRequest.setDestinationAccount(null);
+				debitResponse = bankClient.postTransaction(debitRequest);
 			} catch (Exception e) {
 				log.error("Error processing Bank To Wallet", e);
 				transactionDto.setResponseCode("006");
@@ -502,17 +506,75 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			//process wallet credit - 2nd leg
 			var creditRequest = SerializationUtils.clone(transactionDto);
-			creditRequest.setSourceAccount(serviceConfig.getWalletToBankSuspense());
+			creditRequest.getAdditionalData().clear();
 			creditRequest.setTransactionType(TransactionTypeDto.DEPOSIT);
+			creditRequest.setSourceAccount(serviceConfig.getWalletToBankSuspense());
 			var creditResponse = walletClient.postTransaction(creditRequest);
 
 			persistedTransaction.setCreditResponseCode(creditResponse.getResponseCode());
 			persistedTransaction.setCreditResponseDescription(creditResponse.getResponseDescription());
 			persistedTransaction.setCreditReference(creditResponse.getUpstreamReference());
-			return creditResponse; //credit failure should trigger a reversal
+			return creditResponse; //todo maybe credit failure should trigger a reversal
 
 		} catch (Exception e) {
 			log.error("Error processing Bank To Wallet", e);
+			transactionDto.setResponseCode("006");
+			transactionDto.setResponseDescription("Error processing request");
+		} finally {
+			put(persistedTransaction);
+		}
+
+		return transactionDto;
+	}
+
+	private TransactionDto processWalletToBank(TransactionDto transactionDto,
+	                                           Optional<Transaction> persistedTranOptional) {
+
+		if (persistedTranOptional.isEmpty()) {
+			TransactionUtil.setResponse(transactionDto, "004", "Invalid transaction");
+			return transactionDto;
+		}
+
+		var persistedTransaction = persistedTranOptional.get();
+
+		try {
+
+			TransactionDto debitResponse;
+
+			//process wallet debit - 1st leg
+			try {
+				var debitRequest = SerializationUtils.clone(transactionDto);
+				debitRequest.setTransactionType(TransactionTypeDto.PAYMENT);
+				debitRequest.setDestinationAccount(serviceConfig.getWalletToBankSuspense());
+				debitResponse = walletClient.postTransaction(debitRequest);
+			} catch (Exception e) {
+				log.error("Error processing Wallet To Bank", e);
+				transactionDto.setResponseCode("006");
+				transactionDto.setResponseDescription("Error processing request");
+				return transactionDto;
+			}
+
+			persistedTransaction.setDebitResponseCode(debitResponse.getResponseCode());
+			persistedTransaction.setDebitResponseDescription(debitResponse.getResponseDescription());
+			persistedTransaction.setDebitReference(debitResponse.getUpstreamReference());
+
+			if (!isSuccessful(debitResponse)) {
+				return debitResponse;
+			}
+
+			//process bank credit - 2nd leg
+			var creditRequest = SerializationUtils.clone(transactionDto);
+			creditRequest.setSourceAccount(null);
+			creditRequest.getAdditionalData().clear();
+			var creditResponse = bankClient.postTransaction(creditRequest);
+
+			persistedTransaction.setCreditResponseCode(creditResponse.getResponseCode());
+			persistedTransaction.setCreditResponseDescription(creditResponse.getResponseDescription());
+			persistedTransaction.setCreditReference(creditResponse.getUpstreamReference());
+			return creditResponse; //todo maybe credit failure should trigger a reversal
+
+		} catch (Exception e) {
+			log.error("Error processing Wallet To Bank", e);
 			transactionDto.setResponseCode("006");
 			transactionDto.setResponseDescription("Error processing request");
 		} finally {
