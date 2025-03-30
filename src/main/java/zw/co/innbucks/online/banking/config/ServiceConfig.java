@@ -28,5 +28,6 @@ public class ServiceConfig {
 	private String  ipInfoToken                  = "6175a4681ff06a";
 	private String  tokenCleanerCronSchedule     = "0 0/20 * * * ?";
 	private String  walletToRtgsSuspense         = "2002256793030";
-	private String  walletToBankSuspense         = "2005888155805";
+	private String  walletToBankSuspense         = "2003726356628";
+	private String  bankToWalletSuspense         = "2005888155805";
 }
