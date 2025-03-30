@@ -45,7 +45,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	@Override
 	public QueuedActionResponseDto initiateAction(QueuedAction actionRequest) {
 
-		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
+		if (Action.TRANSACTION == actionRequest.getAction()
+				&& !WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
 			return QueuedActionResponseDto.builder()
 					.responseCode("03")
 					.responseCode("User unauthorized for requested action")
