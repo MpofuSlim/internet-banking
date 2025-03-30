@@ -217,7 +217,13 @@ public class WebUtil {
 
     public static String getDisplayText(String value) {
 
-        return StringUtils.hasText(value) ? WordUtils.capitalizeFully(value) : "- - -";
+        if (!StringUtils.hasText(value)) {
+            return "- - -";
+        }
+
+        value = org.apache.commons.lang3.StringUtils.replace(value, "_", " ");
+
+        return WordUtils.capitalizeFully(value);
     }
 
     public static String formatAmount(BigDecimal amount, String currency) {
