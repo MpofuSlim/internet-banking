@@ -508,7 +508,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			var creditRequest = SerializationUtils.clone(transactionDto);
 			creditRequest.getAdditionalData().clear();
 			creditRequest.setTransactionType(TransactionTypeDto.DEPOSIT);
-			creditRequest.setSourceAccount(serviceConfig.getWalletToBankSuspense());
+			creditRequest.setSourceAccount(serviceConfig.getBankToWalletSuspense());
 			var creditResponse = walletClient.postTransaction(creditRequest);
 
 			persistedTransaction.setCreditResponseCode(creditResponse.getResponseCode());
