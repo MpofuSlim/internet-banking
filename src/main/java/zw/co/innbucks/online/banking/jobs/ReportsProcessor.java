@@ -112,8 +112,8 @@ public class ReportsProcessor {
 			var attachmentName = String.format("RTGS-%s-Transactions-Extract-%s.csv", currency.name(),
 					LocalDate.now());
 			var emailText = "Please find the attached report";
-			notificationService.sendEmail(new String[]{"operations@innbucks.co.zw", "retail@innbucks.co.zw"},
-					new String[]{"perrence@innbucks.co.zw"}, subject, emailText, exportData, attachmentName);
+			notificationService.sendEmail(new String[]{"rtgs@innbucks.co.zw"}, new String[]{"perrence@innbucks.co.zw"},
+					subject, emailText, exportData, attachmentName);
 
 		} catch (Exception e) {
 			log.error("Error generating report ", e);
