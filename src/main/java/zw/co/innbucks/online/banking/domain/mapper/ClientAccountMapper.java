@@ -9,12 +9,14 @@ import org.mapstruct.MappingTarget;
 import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.mapper.BaseMapper;
+import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.domain.dto.ClientAccountDto;
 import zw.co.innbucks.online.banking.domain.enums.AccountStatus;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 
 import java.util.List;
 
+import static zw.co.innbucks.core.util.Util.isMsisdn;
 import static zw.co.innbucks.core.util.Util.maskAccountNumber;
 
 @Mapper(componentModel = "spring", builder = @Builder(disableBuilder = true))
@@ -54,11 +56,16 @@ public abstract class ClientAccountMapper extends BaseMapper<ClientAccountDto, C
 		if (!StringUtils.hasText(clientAccount.getMask())) {
 
 			if ("WALLET".equalsIgnoreCase(clientAccountDto.getAccountType())
-					&& StringUtils.hasText(clientAccountDto.getMobileNumber())) {
+					&& StringUtils.hasText(clientAccountDto.getMobileNumber())
+					&& isMsisdn(clientAccountDto.getMobileNumber())) {
 				clientAccount.setMask(maskAccountNumber(clientAccountDto.getMobileNumber(), '*'));
 			} else if (StringUtils.hasText(clientAccountDto.getAccountNumber())) {
 				clientAccount.setMask(maskAccountNumber(clientAccountDto.getAccountNumber(), '*'));
 			}
+		}
+
+		if (StringUtils.hasText(clientAccount.getMobileNumber()) && !Util.isMsisdn(clientAccount.getMobileNumber())) {
+			clientAccount.setMobileNumber(null);
 		}
 
 		clientAccount.setParticipantId(clientAccountDto.getClientId());
