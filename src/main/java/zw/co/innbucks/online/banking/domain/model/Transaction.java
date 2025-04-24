@@ -34,7 +34,9 @@ import java.util.List;
 		indexes = {
 				@Index(name = "transaction_amount_index", columnList = "amount"),
 				@Index(name = "transaction_status_index", columnList = "status"),
+				@Index(name = "transaction_response_code_index", columnList = "responseCode"),
 				@Index(name = "transaction_client_id_index", columnList = "clientId"),
+				@Index(name = "transaction_batch_id_index", columnList = "batchId"),
 				@Index(name = "transaction_tran_type_index", columnList = "type"),
 				@Index(name = "transaction_extended_type_index", columnList = "extendedType"),
 				@Index(name = "transaction_deleted_index", columnList = "deleted"),
@@ -52,6 +54,7 @@ public class Transaction extends AbstractEntity {
 	@Enumerated(EnumType.STRING)
 	private TranStatus    status;
 	private String        clientId;
+	private String        batchId;
 	@Enumerated(EnumType.STRING)
 	private Currency      currency;
 	private String        reference;

@@ -15,7 +15,7 @@ import zw.co.innbucks.online.banking.domain.enums.Action;
 @ToString(callSuper = true)
 @SuperBuilder(toBuilder = true)
 @EqualsAndHashCode(callSuper = true)
-public class QueuedActionResponseDto extends AuthInterfaceResponseDto {
+public class ActionResponseDto extends AuthInterfaceResponseDto {
 
 	private Action action;
 	private String actionId;

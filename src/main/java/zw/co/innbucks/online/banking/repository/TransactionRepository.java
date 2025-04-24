@@ -1,7 +1,13 @@
 package zw.co.innbucks.online.banking.repository;
 
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
@@ -17,4 +23,54 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	                                                                                 String responseCode,
 	                                                                                 LocalDateTime startDateTime,
 	                                                                                 LocalDateTime endDateTime);
+
+	List<Transaction> findAllByClientIdAndBatchId(String clientId, String batchId);
+
+	List<Transaction> findAllByBatchIdNotNullAndStatusAndExtendedTypeInOrderByCreatedAsc(TranStatus status,
+	                                                                                     List<ExtendedType> types);
+
+	@Query("SELECT " +
+			"COUNT(t) as totalEntries, " +
+			"COALESCE(SUM(t.amount), 0) as totalAmount, " +
+			"SUM(CASE WHEN (t.status = 'COMPLETED' OR t.status = 'ERROR') AND t.responseCode != '000' " +
+			"   THEN 1 ELSE 0 END) as failedEntries, " +
+			"SUM(CASE WHEN (t.status = 'COMPLETED' OR t.status = 'ERROR') AND t.responseCode != '000' " +
+			"   THEN t.amount ELSE 0 END) as failedAmount, " +
+			"SUM(CASE WHEN t.status = 'COMPLETED' AND t.responseCode = '000' " +
+			"   THEN 1 ELSE 0 END) as successfulEntries, " +
+			"SUM(CASE WHEN t.status = 'COMPLETED' AND t.responseCode = '000' " +
+			"   THEN t.amount ELSE 0 END) as successfulAmount, " +
+			"SUM(CASE WHEN t.status = 'AUTH_APPROVED' " +
+			"   THEN 1 ELSE 0 END) as pendingEntries, " +
+			"SUM(CASE WHEN t.status = 'AUTH_APPROVED' " +
+			"   THEN t.amount ELSE 0 END) as pendingAmount " +
+			"FROM Transaction t WHERE t.batchId = :batchId and t.clientId = :clientId")
+	BatchTransactionSummary getBatchTransactionSummary(@Param("clientId") String clientId,
+	                                                   @Param("batchId") String batchId);
+
+	@Modifying
+	@Transactional
+	@Query("UPDATE Transaction t " +
+			"SET t.status = 'CANCELLED', t.responseDescription = 'Request cancelled by initiator'" +
+			" WHERE t.batchId = :batchId")
+	int cancelBatchTransactions(@Param("batchId") String batchId);
+
+	@Modifying
+	@Transactional
+	@Query("UPDATE Transaction t " +
+			"SET t.status = 'AUTH_APPROVED', t.approvedBy = :approvedBy " +
+			"WHERE t.batchId = :batchId")
+	int approveBatchTransactions(@Param("batchId") String batchId, @Param("approvedBy") List<String>  approvedBy);
+
+	@Modifying
+	@Transactional
+	@Query("UPDATE Transaction t " +
+			"SET t.status = 'REJECTED', t.rejectedReason = :rejectedReason, t.rejectedBy = :rejectedBy," +
+			"t.responseDescription = 'Request was rejected' " +
+			"WHERE t.batchId = :batchId")
+	int rejectBatchTransactions(@Param("batchId") String batchId, @Param("rejectedBy") List<String>  rejectedBy
+			, @Param("rejectedReason") String rejectedReason);
+
+
+	long countAllByClientIdAndStatus(String clientId, TranStatus status);
 }

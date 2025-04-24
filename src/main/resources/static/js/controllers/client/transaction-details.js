@@ -25,7 +25,7 @@ const setup = {
     },
     onClickEvents: () => {
         $(document).on('click', '.cancelTranBtn', function () {
-            helper.confirmationPrompt(events.cancelTransaction, 'Cancel Transaction');
+            confirmationPrompt(events.cancelTransaction, 'Cancel Transaction');
         });
 
         $(document).on('click', '.resentTokenBtn', function () {
@@ -110,7 +110,7 @@ const events = {
                 },
                 success: function () {
                     displayToaster('Request processed', successNote, 'success');
-                    helper.reloadPage();
+                    reloadPage();
                 },
                 error: function (response) {
                     displayToaster('Request failed', response.responseText, 'error');
@@ -240,7 +240,7 @@ const events = {
                         toggleElementVisibility('tranProcessingDisplayDiv');
                     }
 
-                    helper.reloadPage();
+                    reloadPage();
                 },
                 error: function (response) {
                     helper.resetAuthInputTextBox();
@@ -272,7 +272,7 @@ const events = {
                 success: function (response) {
                     if (isResponseCode(response, '02')) {
                         displayToaster('Request processed', response.responseDescription, 'success');
-                        helper.reloadPage();
+                        reloadPage();
                     } else {
                         displayToaster('Request failed', response.responseDescription, 'error');
                     }
@@ -320,28 +320,6 @@ const helper = {
     },
     resetAuthInputTextBox: () => {
         $('.code-input').val('');
-    },
-    reloadPage: (waitPeriod = 4000) => {
-        setTimeout(function () {
-            location.reload();
-        }, waitPeriod);
-    },
-    confirmationPrompt: (callBackFunc, confirmationTitle,) => {
-
-        if (!isNullOrUndefined(confirmationTitle)) {
-            $('#confirmationTitle').text(confirmationTitle);
-        }
-
-        let confirmBtn = $('#confirmBtn');
-        let confirmationDialog = $('#confirmationDialog');
-
-        confirmBtn.off('click');
-        confirmationDialog.modal("show");
-
-        confirmBtn.click(function () {
-            callBackFunc();
-            confirmationDialog.modal('hide');
-        });
     }
 }
 

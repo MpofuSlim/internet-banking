@@ -1,0 +1,303 @@
+package zw.co.innbucks.online.banking.service;
+
+import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.util.CollectionUtils;
+import org.springframework.web.multipart.MultipartFile;
+import zw.co.innbucks.core.exception.ResourceNotFoundException;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLine;
+import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
+import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.BatchType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.model.Batch;
+import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.repository.BatchRepository;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import java.io.IOException;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements BatchService {
+
+	protected final BatchRepository      repository;
+	protected final ActionService        actionService;
+	protected final ClientAccountService accountService;
+	protected final TransactionService   transactionService;
+	protected final AuthorizationService authorizationService;
+
+	@Override
+	public JpaCrudRepository<Batch> getRepository() {
+
+		return repository;
+	}
+
+	@Override
+	@SneakyThrows
+	public ActionResponseDto initiateApproval(String batchId) {
+
+		var batchOptional = get(batchId);
+
+		if (batchOptional.isEmpty()) {
+			log.warn("Failed to locate batch with id: {} for clientId: {}, requestedBy: {}",
+					batchId, WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked batch")
+					.build();
+		}
+
+		var batch = batchOptional.get();
+
+		//validate batch status
+		if (TranStatus.INITIATED != batch.getStatus() && TranStatus.PENDING != batch.getStatus()
+				&& TranStatus.PARTIALLY_APPROVED != batch.getStatus()) {
+			throw new ValidationException("The batch is no longer eligible for approval");
+		}
+
+		var queuedActionOptional = actionService.getActionByResource(batch.getId(), WebUtil.getParticipantId());
+
+		if (queuedActionOptional.isEmpty()) {
+			log.warn("Failed to locate linked action for batchId: {} linked to clientId: {}, requestedBy: {}",
+					batch.getId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked request")
+					.build();
+		}
+
+		return authorizationService.initiateActionApproval(queuedActionOptional.get());
+	}
+
+	@Override
+	@SneakyThrows
+	public Batch cancelBatch(String batchId) {
+
+		var batchOptional = get(batchId);
+
+		if (batchOptional.isEmpty()) {
+			log.warn("Failed to locate batch with id: {} for clientId: {}, requestedBy: {}",
+					batchId, WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			throw new ResourceNotFoundException("Failed to locate linked transaction");
+		}
+
+		var batch = batchOptional.get();
+
+		//check if status is valid to be canceled
+		if (TranStatus.INITIATED != batch.getStatus() && TranStatus.PENDING != batch.getStatus()
+				&& TranStatus.PARTIALLY_APPROVED != batch.getStatus()) {
+			throw new ValidationException("The batch is no longer eligible for cancellation");
+		}
+
+		batch.setStatus(TranStatus.CANCELLED);
+		transactionService.cancelBatchTransactions(batchId);
+		return put(batch);
+	}
+
+	@Override
+	public ActionResponseDto processApproval(ActionApprovalRequest request) {
+
+		//verify queued action exist
+		Optional<QueuedAction> queuedActionOptional;
+
+		if (ApprovalStatus.APPROVED == request.getStatus()) {
+			queuedActionOptional = actionService.get(request.getActionId());
+		} else {
+			queuedActionOptional = actionService.getActionByResource(request.getResourceId(),
+					WebUtil.getParticipantId());
+		}
+
+		if (queuedActionOptional.isEmpty()) {
+			log.warn("Failed to locate linked action for resourceId: {} linked to clientId: {}, requestedBy: {}",
+					request.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("04")
+					.responseCode("Failed to locate linked request")
+					.build();
+		}
+
+		var queuedAction = queuedActionOptional.get();
+		var batchOptional = get(queuedAction.getResourceId());
+
+		if (batchOptional.isEmpty()) {
+			log.warn("Failed to locate batch with id: {} for clientId: {}, requestedBy: {}",
+					queuedAction.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked transaction")
+					.build();
+		}
+
+		var batch = batchOptional.get();
+
+		//authorize request
+		var authResponse = authorizationService.authorizeAction(request, queuedAction);
+
+		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
+			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			approvedBy.addAll(batch.getApprovedBy());
+			batch.setApprovedBy(approvedBy);
+			batch.setStatus(TranStatus.AUTH_APPROVED);
+			put(batch);
+			transactionService.syncBatchApproval(batch);
+		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
+			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			approvedBy.addAll(batch.getApprovedBy());
+			batch.setApprovedBy(approvedBy);
+			batch.setResponseCode(authResponse.getResponseCode());
+			batch.setResponseDescription(authResponse.getResponseDescription());
+			put(batch);
+			batch.setResponseDescription("Your batch has been partially approved and is now pending " +
+					"final authorization from another user.");
+		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
+			List<String> rejectedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			rejectedBy.addAll(batch.getRejectedBy());
+			batch.setRejectedBy(rejectedBy);
+			batch.setStatus(TranStatus.REJECTED);
+			batch.setRejectedReason(request.getMessage());
+			batch.setResponseCode(authResponse.getResponseCode());
+			batch.setResponseDescription(authResponse.getResponseDescription());
+			put(batch);
+			transactionService.syncBatchApproval(batch);
+		}
+
+		return authResponse;
+	}
+
+	@Override
+	public ActionResponseDto processBatchUpload(MultipartFile batchFile, String batchReference,
+	                                            String batchSourceAccountId, BatchType batchType,
+	                                            String batchImttWaiverReason) {
+
+		if (batchFile.isEmpty()) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to read file, please try again later!")
+					.build();
+		}
+
+		// todo validate if user can initiate batch transaction
+		var accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(), batchSourceAccountId);
+
+		if (accountOptional.isEmpty()) {
+			log.warn("Failed to locate linked account with clientId: {} accountId: {}, requestedBy: {}",
+					WebUtil.getParticipantId(), batchSourceAccountId, WebUtil.getUserFullName());
+
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked account")
+					.build();
+		}
+
+		var account = accountOptional.get();
+		var batch = Batch.builder()
+				.type(batchType)
+				.reference(batchReference)
+				.status(TranStatus.SUBMITTED)
+				.initiatedBy(WebUtil.getUserId())
+				.initiatorName(WebUtil.getUserFullName())
+				.clientId(WebUtil.getParticipantId())
+				.currency(account.getCurrency())
+				.sourceAccount(account.getAccountNumber())
+				.build();
+
+		if (!"None".equalsIgnoreCase(batchImttWaiverReason)) {
+			batch.setImttWaived(true);
+			batch.setImttWaiverReason(batchImttWaiverReason);
+		}
+
+		try {
+
+			if (BatchType.INTERNAL_TRANSFER == batchType) {
+				var internalEntries = Util.readCsv(TransferCsvLive.class, batchFile.getInputStream(), true);
+				batch.setInternalTransferEntries(internalEntries);
+			} else {
+				var rtgsEntries = Util.readCsv(RtgsCsvLine.class, batchFile.getInputStream(), true);
+				batch.setRtgsTransferEntries(rtgsEntries);
+			}
+
+		} catch (IOException e) {
+			log.error("Error processing batch upload", e);
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Error processing request, please try again later")
+					.build();
+		}
+
+		if (CollectionUtils.isEmpty(batch.getInternalTransferEntries()) &&
+				CollectionUtils.isEmpty(batch.getRtgsTransferEntries())) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("No batch transaction in uploaded file!")
+					.build();
+		}
+
+		batch = this.post(batch);
+
+		//initiate action
+		var queuedAction = QueuedAction.builder()
+				.resourceId(batch.getId())
+				.status(ActionStatus.PENDING)
+				.createdBy(WebUtil.getUserId())
+				.action(Action.BATCH_TRANSACTIONS)
+				.clientId(batch.getClientId())
+				.build();
+
+		var actionResponse = authorizationService.initiateAction(queuedAction);
+
+		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+			batch.setStatus(TranStatus.ERROR);
+			put(batch);
+			return actionResponse;
+		}
+
+		//post transactions async
+		transactionService.postBatchTransactions(batch, account.getAccountType(), this);
+
+		return ActionResponseDto.builder()
+				.responseCode("00")
+				.responseDescription("Batch has been successfully submitted")
+				.resourceId(batch.getId())
+				.build();
+	}
+
+	@Override
+	public List<Batch> getClientBatches(String clientId) {
+
+		return repository.findAllByClientId(clientId);
+	}
+
+	@Override
+	public List<Batch> getPendingBatches() {
+
+		return repository.findAllByStatus(TranStatus.AUTH_APPROVED);
+	}
+
+	@Override
+	public Optional<Batch> getClientBatch(String clientId, String batchId) {
+
+		return repository.findAllByIdAndClientId(batchId, clientId);
+	}
+
+	@Override
+	public List<Transaction> getClientBatchTransactions(String clientId, String batchId) {
+
+		return transactionService.getClientBatchTransactions(clientId, batchId);
+	}
+}

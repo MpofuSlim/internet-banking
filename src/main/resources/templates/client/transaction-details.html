@@ -27,23 +27,23 @@
                               th:if="${transaction.status.name() eq 'CANCELLED'}">
                             <span class="legend-indicator bg-white"></span>TRAN CANCELLED
                         </span>
-                                <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                        <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
                                       th:if="${transaction.status.name() eq 'INITIATED'}">
                             <span class="legend-indicator bg-primary"></span>AUTH APPROVAL PENDING
                         </span>
-                                <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                        <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
                                       th:if="${transaction.status.name() eq 'COMPLETED'}">
                             <span class="legend-indicator bg-info"></span>AUTH APPROVED
                         </span>
-                                <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                        <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
                                       th:if="${transaction.status.name() eq 'REJECTED'}">
                             <span class="legend-indicator bg-danger"></span>AUTH REJECTED
                         </span>
-                                <span class="badge bg-soft-success text-success ms-sm-3"
+                        <span class="badge bg-soft-success text-success ms-sm-3"
                                       th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}">
                             <span class="legend-indicator bg-success"></span>TRAN SUCCESSFUL
                         </span>
-                                <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                        <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
                                       th:if="${(transaction.status.name() eq 'COMPLETED' or transaction.status.name() eq 'ERROR') and transaction.responseCode ne '000'}">
                             <span class="legend-indicator bg-danger"></span>TRAN FAILED
                         </span>
@@ -97,7 +97,8 @@
                                                  or transaction.getExtendedType().name() eq 'BANK_TO_WALLET'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Beneficiary Name</span>
-                                                    <span th:text="${transaction.beneficiaryName}"></span>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.beneficiaryName)}">
+                                                    </span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark">
@@ -196,7 +197,8 @@
                                                     </span>
                                                 </div>
                                             </li>
-                                            <li class="list-group-item text-dark">
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.responseDescription != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Response Description</span>
                                                     <span th:text="${transaction.responseDescription}">

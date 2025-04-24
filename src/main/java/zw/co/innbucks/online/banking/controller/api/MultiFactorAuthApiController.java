@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
-import zw.co.innbucks.online.banking.domain.dto.QueuedActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.service.SecurityService;
 
@@ -25,8 +25,8 @@ public class MultiFactorAuthApiController {
 	private final SecurityService securityService;
 
 	@PostMapping()
-	ResponseEntity<QueuedActionResponseDto> approveTransaction(@RequestBody @Valid ActionApprovalRequest request,
-	                                                           HttpServletRequest servletRequest) {
+	ResponseEntity<ActionResponseDto> approveTransaction(@RequestBody @Valid ActionApprovalRequest request,
+	                                                     HttpServletRequest servletRequest) {
 
 		request.setStatus(ApprovalStatus.APPROVED);
 		var response = securityService.processMultiFactorAuth(request, servletRequest);

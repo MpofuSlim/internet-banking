@@ -20,10 +20,11 @@ import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
-import zw.co.innbucks.online.banking.domain.dto.QueuedActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -42,13 +43,14 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RequestMapping(BASE_URI + "/client/transaction/")
 public class TransactionApiController {
 
-	final TransactionMapper  transactionMapper;
-	final TransactionService transactionService;
-	final FileExportService  fileExportService;
+	protected final TransactionMapper    transactionMapper;
+	protected final FileExportService    fileExportService;
+	protected final TransactionService   transactionService;
+	protected final AuthorizationService authorizationService;
 
 	@PostMapping(value = "initiate")
 	@Secured("ROLE_CLIENT_INITIATE_TRANSACTION")
-	ResponseEntity<QueuedActionResponseDto> initiateTransaction(@RequestBody @Valid TransactionDto request) {
+	ResponseEntity<ActionResponseDto> initiateTransaction(@RequestBody @Valid TransactionDto request) {
 
 		var response = transactionService.initiate(transactionMapper.mapToDomain(request));
 		return ResponseEntity.ok(response);
@@ -56,7 +58,7 @@ public class TransactionApiController {
 	}
 
 	@PostMapping(value = "initiate/approval")
-	ResponseEntity<QueuedActionResponseDto> initiateTransactionApproval(@RequestBody @Valid ActionRequestDto request) {
+	ResponseEntity<ActionResponseDto> initiateTransactionApproval(@RequestBody @Valid ActionRequestDto request) {
 
 		var response = transactionService.initiateApproval(request.getRequestId());
 		return ResponseEntity.ok(response);
@@ -92,9 +94,9 @@ public class TransactionApiController {
 	}
 
 	@PostMapping("resendToken")
-	public ResponseEntity<QueuedActionResponseDto> resendToken(@RequestBody @Valid ActionTokenRequestDto request) {
+	public ResponseEntity<ActionResponseDto> resendToken(@RequestBody @Valid ActionTokenRequestDto request) {
 
-		var response = transactionService.resendToken(request);
+		var response = authorizationService.resendActionToken(request);
 		return ResponseEntity.ok(response);
 	}
 

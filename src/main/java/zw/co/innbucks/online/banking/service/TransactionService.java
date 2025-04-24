@@ -1,14 +1,16 @@
 package zw.co.innbucks.online.banking.service;
 
-import zw.co.innbucks.core.dto.AccountDetailsDto;
+import org.springframework.scheduling.annotation.Async;
 import zw.co.innbucks.core.dto.TransactionDto;
-import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
 import zw.co.innbucks.core.jpa.JpaCrudService;
+import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
-import zw.co.innbucks.online.banking.domain.dto.QueuedActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
@@ -18,17 +20,26 @@ import java.util.Optional;
 
 public interface TransactionService extends JpaCrudService<Transaction> {
 
-	QueuedActionResponseDto initiate(Transaction transaction);
+	ActionResponseDto initiate(Transaction transaction);
 
-	QueuedActionResponseDto initiateApproval(String transactionId);
+	ActionResponseDto initiateApproval(String transactionId);
 
-	QueuedActionResponseDto resendToken(ActionTokenRequestDto request);
-
-	AccountDetailsDto getAccountDetails(String accountNumber);
+	AccountInquiryResponseDto getAccountDetails(String accountNumber);
 
 	Transaction processApproval(ActionApprovalRequest approvalRequest);
 
 	Transaction cancelTransaction(String transactionId);
+
+	@Async
+	void cancelBatchTransactions(String batchId);
+
+	@Async
+	void syncBatchApproval(Batch batch);
+
+	@Async
+	void updateTransactionAsync(Transaction transaction);
+
+	Transaction processApprovedTransaction(Transaction transaction);
 
 	BalanceInquiryResponse getAccountBalance(ClientAccount clientAccount);
 
@@ -38,4 +49,15 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	List<Transaction> getTransactions(TranType type, ExtendedType extendedType,
 	                                  LocalDateTime startDateTime, LocalDateTime endDateTime);
+
+	List<Transaction> getClientBatchTransactions(String clientId, String batchId);
+
+	List<Transaction> getPendingBatchTransactions();
+
+	long getPendingBatchTransactions(String batchId);
+
+	BatchTransactionSummary getBatchTransactionSummary(String clientId, String batchId);
+
+	@Async
+	void postBatchTransactions(Batch batch, String sourceAccountType, BatchService batchService);
 }

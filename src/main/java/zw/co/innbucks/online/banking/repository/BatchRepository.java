@@ -1,0 +1,18 @@
+package zw.co.innbucks.online.banking.repository;
+
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.model.Batch;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface BatchRepository extends JpaCrudRepository<Batch> {
+
+	List<Batch> findAllByClientId(String clientId);
+
+	List<Batch> findAllByStatus(TranStatus status);
+
+	Optional<Batch> findAllByIdAndClientId(String batchId, String clientId);
+
+}

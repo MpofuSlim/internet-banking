@@ -4,6 +4,8 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.collections4.ListUtils;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.SerializationUtils;
@@ -11,7 +13,6 @@ import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.dto.BalanceDto;
 import zw.co.innbucks.core.dto.TransactionDto;
-import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.core.dto.enums.AdditionalDataTag;
 import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.MessageType;
@@ -27,16 +28,20 @@ import zw.co.innbucks.core.rest.client.KinetoClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
-import zw.co.innbucks.online.banking.domain.dto.QueuedActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
@@ -45,6 +50,7 @@ import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -59,9 +65,13 @@ import static zw.co.innbucks.core.util.TransactionUtil.isWalletAccount;
 import static zw.co.innbucks.core.util.TransactionUtil.isWalletTransaction;
 import static zw.co.innbucks.core.util.Util.getFormattedMsisdn;
 import static zw.co.innbucks.core.util.Util.isMsisdn;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.BANK_TO_WALLET;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.WALLET_TO_BANK;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranRejectedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.mapTransferType;
 
 @Slf4j
 @Service
@@ -108,14 +118,36 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
-	public QueuedActionResponseDto initiate(Transaction transaction) {
+	public void cancelBatchTransactions(String batchId) {
+
+		repository.cancelBatchTransactions(batchId);
+	}
+
+	@Override
+	public void syncBatchApproval(Batch batch) {
+
+		if (TranStatus.AUTH_APPROVED == batch.getStatus()) {
+			repository.approveBatchTransactions(batch.getId(), batch.getApprovedBy());
+		} else if (TranStatus.REJECTED == batch.getStatus()) {
+
+			repository.rejectBatchTransactions(batch.getId(), batch.getRejectedBy(), batch.getRejectedReason());
+		}
+	}
+
+	@Override
+	public void updateTransactionAsync(Transaction transaction) {
+		put(transaction);
+	}
+
+	@Override
+	public ActionResponseDto initiate(Transaction transaction) {
 
 		var participantOptional = participantService.get(transaction.getClientId());
 
 		if (participantOptional.isEmpty()) {
 			log.warn("Failed to locate linked client with clientId: {}, requestedBy: {}",
 					WebUtil.getParticipantId(), WebUtil.getUserFullName());
-			return QueuedActionResponseDto.builder()
+			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("Failed to locate linked client")
 					.build();
@@ -129,7 +161,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (accountOptional.isEmpty()) {
 			log.warn("Failed to locate linked account with clientId: {} accountId: {}, requestedBy: {}",
 					WebUtil.getParticipantId(), transaction.getSourceAccountId(), WebUtil.getUserFullName());
-			return QueuedActionResponseDto.builder()
+			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("Failed to locate linked account")
 					.build();
@@ -146,21 +178,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		transaction.setStatus(TranStatus.INITIATED);
 		transaction.setResponseDescription("Request initiated and now pending authorization");
 
-
-		if (TranType.TRANSFER == transaction.getType() && ExtendedType.INTERNAL == transaction.getExtendedType()) {
-
-			//map wallet to bank
-			if ("WALLET".equalsIgnoreCase(account.getAccountType()) &&
-					!isWalletAccount(transaction.getBeneficiaryAccount())) {
-				transaction.setExtendedType(ExtendedType.WALLET_TO_BANK);
-
-			}
-
-			//map bank to wallet
-			if (!"WALLET".equalsIgnoreCase(account.getAccountType()) &&
-					isWalletAccount(transaction.getBeneficiaryAccount())) {
-				transaction.setExtendedType(ExtendedType.BANK_TO_WALLET);
-			}
+		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
+			mapTransferType(transaction, account.getAccountType());
 		}
 
 		if (!StringUtils.hasText(transaction.getId())) {
@@ -169,7 +188,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			var tranOptional = get(transaction.getId());
 
 			if (tranOptional.isEmpty()) {
-				return QueuedActionResponseDto.builder()
+				return ActionResponseDto.builder()
 						.responseCode("06")
 						.responseCode("Failed to locate linked transaction")
 						.build();
@@ -211,7 +230,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					notificationService.sendEmail(approverEmails, subject, notificationContent, true);
 				}
 
-				return QueuedActionResponseDto.builder()
+				return ActionResponseDto.builder()
 						.resourceId(transaction.getId())
 						.responseCode(transaction.getResponseCode())
 						.responseDescription("Your transaction has been successfully initiated and is now pending " +
@@ -227,15 +246,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 	}
 
-	@Override
-	public QueuedActionResponseDto resendToken(ActionTokenRequestDto request) {
-
-		return authorizationService.resendActionToken(request);
-	}
-
 	@SneakyThrows
 	@Override
-	public QueuedActionResponseDto initiateApproval(String transactionId) {
+	public ActionResponseDto initiateApproval(String transactionId) {
 
 		//todo get transactions by clientId
 		var tranOptional = get(transactionId);
@@ -243,7 +256,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (tranOptional.isEmpty()) {
 			log.warn("Failed to locate transaction with id: {} for clientId: {}, requestedBy: {}",
 					transactionId, WebUtil.getParticipantId(), WebUtil.getUserFullName());
-			return QueuedActionResponseDto.builder()
+			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("Failed to locate linked transaction")
 					.build();
@@ -262,7 +275,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (queuedActionOptional.isEmpty()) {
 			log.warn("Failed to locate linked action for resourceId: {} linked to clientId: {}, requestedBy: {}",
 					transaction.getId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
-			return QueuedActionResponseDto.builder()
+			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("Failed to locate linked request")
 					.build();
@@ -367,7 +380,84 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
-	public AccountDetailsDto getAccountDetails(String accountNumber) {
+	public List<Transaction> getClientBatchTransactions(String clientId, String batchId) {
+
+		return repository.findAllByClientIdAndBatchId(clientId, batchId);
+	}
+
+	@Override
+	public List<Transaction> getPendingBatchTransactions() {
+
+		return repository.findAllByBatchIdNotNullAndStatusAndExtendedTypeInOrderByCreatedAsc(TranStatus.AUTH_APPROVED,
+				Arrays.asList(INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK));
+	}
+
+	@Override
+	public long getPendingBatchTransactions(String batchId) {
+
+		return repository.countAllByClientIdAndStatus(batchId, TranStatus.AUTH_APPROVED);
+	}
+
+	@Override
+	public BatchTransactionSummary getBatchTransactionSummary(String clientId, String batchId) {
+
+		return repository.getBatchTransactionSummary(clientId, batchId);
+	}
+
+	@Override
+	public void postBatchTransactions(Batch batch, String sourceAccountType, BatchService batchService) {
+
+		if (BatchType.INTERNAL_TRANSFER == batch.getType()) {
+			var batchEntries = batch.getInternalTransferEntries();
+			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
+
+			partitionList.parallelStream().forEach(partition -> partition.parallelStream().forEach(batchEntry -> {
+				var transaction = Transaction.builder()
+						.batchId(batch.getId())
+						.initiatedBy(batch.getInitiatedBy())
+						.initiatorName(batch.getInitiatorName())
+						.clientId(batch.getClientId())
+						.currency(batch.getCurrency())
+						.status(TranStatus.INITIATED)
+						.sourceAccount(batch.getSourceAccount())
+						.imttWaived(batch.isImttWaived())
+						.imttWaiverReason(batch.getImttWaiverReason())
+						.type(TranType.TRANSFER)
+						.extendedType(INTERNAL)
+						.build();
+
+				BeanUtils.copyProperties(batchEntry, transaction);
+				mapTransferType(transaction, sourceAccountType);
+				this.post(transaction);
+			}));
+		} else if (BatchType.RTGS_TRANSFER == batch.getType()) {
+			var batchEntries = batch.getInternalTransferEntries();
+			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
+
+			partitionList.parallelStream().forEach(partition -> partition.parallelStream().forEach(batchEntry -> {
+				var transaction = Transaction.builder()
+						.batchId(batch.getId())
+						.clientId(batch.getClientId())
+						.currency(batch.getCurrency())
+						.status(TranStatus.INITIATED)
+						.sourceAccount(batch.getSourceAccount())
+						.type(TranType.TRANSFER)
+						.status(TranStatus.PENDING)
+						.extendedType(ExtendedType.RTGS)
+						.build();
+
+				BeanUtils.copyProperties(batchEntry, transaction);
+				this.post(transaction);
+			}));
+		}
+
+		batch.setStatus(TranStatus.INITIATED);
+		batchService.put(batch);
+
+	}
+
+	@Override
+	public AccountInquiryResponseDto getAccountDetails(String accountNumber) {
 
 		var tranRequest = TransactionDto.builder()
 				.sourceAccount(accountNumber)
@@ -384,14 +474,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		var tranResponse = processRequest(tranRequest, Optional.empty());
+		var response = AccountInquiryResponseDto.builder()
+				.responseCode(tranResponse.getResponseCode())
+				.responseDescription(tranResponse.getResponseDescription())
+				.build();
 
 		if (isSuccessful(tranResponse)) {
-			return Util.fromJsonMap((LinkedHashMap) tranResponse.getAdditionalData().
+			var accountDetails = Util.fromJsonMap((LinkedHashMap) tranResponse.getAdditionalData().
 					get(AdditionalDataTag.ACCOUNT_DETAIL), AccountDetailsDto.class);
+			BeanUtils.copyProperties(accountDetails, response);
 		}
 
-		//todo send proper response here
-		return null;
+		return response;
 	}
 
 	@Override
@@ -427,7 +521,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					.build();
 		}
 
-		return BalanceInquiryResponse.builder().responseCode("02").responseCode("Request failed").build();
+		return BalanceInquiryResponse.builder().responseCode("02").responseCode(tranResponse.getResponseDescription()).build();
 	}
 
 	@Override
@@ -590,7 +684,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		return repository.findAllByClientId(clientId);
 	}
 
-	private Transaction processApprovedTransaction(Transaction transaction) {
+	@Override
+	public Transaction processApprovedTransaction(Transaction transaction) {
 
 		try {
 			var tranRequest = TransactionDto.builder()
@@ -622,7 +717,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setProcessed(LocalDateTime.now());
 			put(transaction);
 
-			if (isSuccessful(tranResponse)) {
+			//only notify non batch transactions
+			if (isSuccessful(tranResponse) && !StringUtils.hasText(transaction.getBatchId())) {
 				var notificationContent = getTranEmailNotification();
 				var subject = String.format(
 						"Online Banking Payment Confirmation - Reference: %s | %s",

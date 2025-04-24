@@ -108,7 +108,7 @@ function getDisplayStatus(status) {
     }
 }
 
-function getTranDisplayBadge(displayText, state, responseCode) {
+function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) {
 
     if (isNullOrUndefined(displayText)) {
         displayText = '---';
@@ -117,18 +117,29 @@ function getTranDisplayBadge(displayText, state, responseCode) {
     let badgeColor = '';
     let legendColor = '';
 
-    if (state === 'COMPLETED' && responseCode === "000") {
+    if (state === 'COMPLETED' && isBatch) {
+        displayText = "BATCH COMPLETED";
+        legendColor = 'bg-success';
+        badgeColor = 'bg-soft-success text-success';
+    } else if (state === 'COMPLETED' && responseCode === "000") {
         displayText = "TRAN SUCCESSFUL";
         legendColor = 'bg-success';
         badgeColor = 'bg-soft-success text-success';
-    }else if (state === 'COMPLETED' && responseCode !== "000") {
+    } else if (state === 'COMPLETED' && responseCode !== "000") {
         displayText = "TRAN FAILED";
         legendColor = 'bg-danger';
         badgeColor = 'bg-soft-danger text-danger';
-    }else if (state === 'INITIATED') {
-        displayText = 'PENDING APPROVAL'
+    } else if (state === 'INITIATED') {
+        displayText = 'PENDING APPROVAL';
         legendColor = 'bg-primary';
         badgeColor = 'bg-soft-primary text-primary';
+    } else if (state === 'AUTH_APPROVED') {
+        displayText = 'AUTH APPROVED';
+        legendColor = 'bg-info';
+        badgeColor = 'bg-soft-info text-info';
+    } else if (state === 'REJECTED') {
+        legendColor = 'bg-danger';
+        badgeColor = 'bg-soft-danger text-danger';
     } else if (state === 'ERROR' || state === 'FAILED') {
         legendColor = 'bg-danger';
         badgeColor = 'bg-soft-danger text-danger';
@@ -606,10 +617,40 @@ function logout() {
     });
 }
 
+function reloadPage(waitPeriod = 4000) {
+    setTimeout(function () {
+        location.reload();
+    }, waitPeriod);
+}
+
+function redirectToUrl(url, waitPeriod = 4000) {
+    setTimeout(function () {
+        window.location.href = url;
+    }, waitPeriod);
+}
+
 function resetOtpInputFields() {
     const inputs = document.querySelectorAll("#otp-input input");
     inputs.forEach(input => input.value = ''); // Clear all inputs
     if (inputs.length > 0) {
         inputs[0].focus(); // Focus on the first input
     }
+}
+
+function confirmationPrompt(callBackFunc, confirmationTitle) {
+
+    if (!isNullOrUndefined(confirmationTitle)) {
+        $('#confirmationTitle').text(confirmationTitle);
+    }
+
+    let confirmBtn = $('#confirmBtn');
+    let confirmationDialog = $('#confirmationDialog');
+
+    confirmBtn.off('click');
+    confirmationDialog.modal("show");
+
+    confirmBtn.click(function () {
+        callBackFunc();
+        confirmationDialog.modal('hide');
+    });
 }

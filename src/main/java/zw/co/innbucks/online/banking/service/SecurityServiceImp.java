@@ -10,7 +10,7 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
-import zw.co.innbucks.online.banking.domain.dto.QueuedActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
@@ -27,7 +27,6 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 @Slf4j
 @Service
@@ -118,14 +117,14 @@ public class SecurityServiceImp implements SecurityService {
 	}
 
 	@Override
-	public QueuedActionResponseDto processMultiFactorAuth(ActionApprovalRequest request,
-	                                                      HttpServletRequest servletRequest) {
+	public ActionResponseDto processMultiFactorAuth(ActionApprovalRequest request,
+	                                                HttpServletRequest servletRequest) {
 
 		var queuedActionOptional = actionService.get(request.getActionId());
 
 		if (queuedActionOptional.isEmpty()) {
 			log.warn(String.format("Failed to locate requested action with id: %s", request.getActionId()));
-			return QueuedActionResponseDto.builder()
+			return ActionResponseDto.builder()
 					.responseCode("04")
 					.responseDescription("Unable to complete authentication. Please try again or start the process " +
 							"over.")

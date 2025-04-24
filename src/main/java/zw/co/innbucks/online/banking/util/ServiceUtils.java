@@ -8,7 +8,9 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.util.CollectionUtils;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
@@ -19,6 +21,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+
+import static zw.co.innbucks.core.util.TransactionUtil.isWalletAccount;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 
 @Slf4j
 public class ServiceUtils {
@@ -161,5 +166,22 @@ public class ServiceUtils {
 		permAsString = StringUtils.remove(permAsString, "ROLE_CLIENT_");
 		permAsString = StringUtils.replace(permAsString, "_", " ");
 		return WordUtils.capitalizeFully(permAsString);
+	}
+
+	public static void mapTransferType(Transaction transaction, String sourceAccountType) {
+
+		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
+			//map wallet to bank
+			if ("WALLET".equalsIgnoreCase(sourceAccountType) &&
+					!isWalletAccount(transaction.getBeneficiaryAccount())) {
+				transaction.setExtendedType(ExtendedType.WALLET_TO_BANK);
+			}
+
+			//map bank to wallet
+			if (!"WALLET".equalsIgnoreCase(sourceAccountType) &&
+					isWalletAccount(transaction.getBeneficiaryAccount())) {
+				transaction.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			}
+		}
 	}
 }

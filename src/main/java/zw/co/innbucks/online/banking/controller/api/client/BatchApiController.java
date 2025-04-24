@@ -1,0 +1,116 @@
+package zw.co.innbucks.online.banking.controller.api.client;
+
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.BatchDto;
+import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.BatchType;
+import zw.co.innbucks.online.banking.domain.mapper.BatchMapper;
+import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BatchService;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import java.util.List;
+
+import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
+
+@Slf4j
+@Validated
+@RestController
+@RequiredArgsConstructor
+@RequestMapping(BASE_URI + "/client/batch/")
+public class BatchApiController {
+
+	protected final BatchService         service;
+	protected final BatchMapper          batchMapper;
+	protected final TransactionMapper    transactionMapper;
+	protected final AuthorizationService authorizationService;
+
+	@PostMapping(value = "initiate/approval")
+	ResponseEntity<ActionResponseDto> initiateBatchApproval(@RequestBody @Valid ActionRequestDto request) {
+
+		var response = service.initiateApproval(request.getRequestId());
+		return ResponseEntity.ok(response);
+
+	}
+
+	@PostMapping(value = "approve")
+	ResponseEntity<ActionResponseDto> approveBatch(@RequestBody @Valid ActionApprovalRequest request) {
+
+		request.setStatus(ApprovalStatus.APPROVED);
+		var response = service.processApproval(request);
+		return ResponseEntity.ok(response);
+	}
+
+	@PostMapping(value = "cancel")
+	ResponseEntity<BatchDto> cancelBatch(@RequestBody @Valid ActionRequestDto request) {
+
+		var response = service.cancelBatch(request.getRequestId());
+		return ResponseEntity.ok(batchMapper.mapFromDomain(response));
+	}
+
+	@PostMapping(value = "reject")
+	ResponseEntity<ActionResponseDto> rejectBatch(@RequestBody @Valid ActionRejectionRequest request) {
+
+		var approvalRequest = ActionApprovalRequest.builder()
+				.resourceId(request.getRequestId())
+				.message(request.getMessage())
+				.status(ApprovalStatus.REJECTED)
+				.build();
+
+		var response = service.processApproval(approvalRequest);
+		return ResponseEntity.ok(response);
+	}
+
+	@PostMapping("resendToken")
+	public ResponseEntity<ActionResponseDto> resendToken(@RequestBody @Valid ActionTokenRequestDto request) {
+
+		var response = authorizationService.resendActionToken(request);
+		return ResponseEntity.ok(response);
+	}
+
+	@GetMapping("all")
+	ResponseEntity<List<BatchDto>> getBatches() {
+
+		var clientBatches = service.getClientBatches(WebUtil.getParticipantId());
+		return ResponseEntity.ok(batchMapper.mapFromDomainList(clientBatches));
+	}
+
+	@GetMapping("{batchId}/transactions")
+	ResponseEntity<List<TransactionDto>> getBatchTransactions(@PathVariable String batchId) {
+
+		var clientBatchTransactions = service.getClientBatchTransactions(WebUtil.getParticipantId(), batchId);
+		return ResponseEntity.ok(transactionMapper.mapFromDomainList(clientBatchTransactions));
+	}
+
+	@PostMapping()
+	ResponseEntity<ActionResponseDto> uploadBatch(@RequestParam("batchFile") MultipartFile batchFile,
+	                                              @RequestParam("batchReference") String batchReference,
+	                                              @RequestParam("batchImttWaiverReason") String batchImttWaiverReason,
+	                                              @RequestParam(value = "batchSourceAccountId") String batchSourceAccountId,
+	                                              @RequestParam(value = "batchType") BatchType batchType) {
+
+		var response = service.processBatchUpload(batchFile, batchReference, batchSourceAccountId, batchType,
+				batchImttWaiverReason);
+		return ResponseEntity.ok(response);
+	}
+
+}

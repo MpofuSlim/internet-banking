@@ -41,4 +41,6 @@ public class ClientAccountDto extends BaseDto {
 	private BigDecimal    lastDebitAmount;
 	private BigDecimal    lastCreditAmount;
 	private LocalDate     accountOpenedDate;
+	private String        responseCode;
+	private String        responseDescription;
 }

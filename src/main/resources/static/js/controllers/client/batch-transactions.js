@@ -1,0 +1,342 @@
+let approveBatchForm, rejectBatchForm, batchAuthorizationModal
+let twoStepCodeInput1, authCodeInput, actionIdHiddenInput, tokenReferenceHiddenInput, rejectionMessageInput;
+let authSpinnerText, verificationCodeSpan, authInputText, tranResponseMessageHeader;
+const setup = {
+    bindUI: () => {
+        rejectBatchForm = $('#rejectBatchForm');
+        approveBatchForm = $('#approveBatchForm');
+        rejectionMessageInput = $('#rejectionMessageInput');
+        batchAuthorizationModal = $('#batchAuthorizationModal');
+        verificationCodeSpan = $('#verificationCodeSpan');
+        authSpinnerText = $('#authSpinnerText');
+        authInputText = $('#authInputText');
+        authCodeInput = $('#authCodeInput');
+        twoStepCodeInput1 = $('#twoStepCodeInput1');
+        actionIdHiddenInput = $('#actionIdHiddenInput');
+        tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
+        tranResponseMessageHeader = $('#tranResponseMessageHeader');
+    },
+    loadData: () => {
+        events.loadTableData();
+    },
+    onClickEvents: () => {
+        $(document).on('click', '.cancelTranBtn', function () {
+            confirmationPrompt(events.cancelBatch, 'Cancel Batch');
+        });
+
+        $(document).on('click', '.initiateBatchAuthorizationBtn', function () {
+            events.initiateBatchAproval();
+            batchAuthorizationModal.modal('show');
+        });
+    },
+    onFormSubmit: () => {
+        approveBatchForm.submit(function (ev) {
+                if (ev.target.checkValidity()) {
+                    ev.preventDefault();
+                    helper.resetAuthInputHelperText();
+                    events.approveBatch();
+                } else {
+                    authInputText.text("Enter complete verification code");
+                    toggleElementVisibility('authInputTextDiv', true);
+                }
+            }
+        );
+        rejectBatchForm.submit(function (ev) {
+                if (ev.target.checkValidity()) {
+                    ev.preventDefault();
+                    events.rejectBatch();
+                }
+            }
+        );
+    },
+    modalEvents: () => {
+        batchAuthorizationModal.on('hidden.bs.modal', function (e) {
+            authInputText.text("");
+            $('.code-input').val('');
+            toggleElementVisibility('authInputTextDiv');
+            toggleProperty('authorizeBatchBtn', 'disabled', 'disabled', true);
+            toggleElementVisibility('authProcessingDisplayDiv', true);
+            toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+            toggleElementVisibility('authSpinnerDiv', true);
+            manageElementClass(authSpinnerText, 'text-primary', true);
+            manageElementClass(authSpinnerText, 'text-danger');
+            authSpinnerText.text("Processing...");
+        })
+    },
+    initializeUtils: () => {
+        HSBsValidation.init('.js-validate', {
+            onSubmit: data => {
+            }
+        });
+    }
+}
+
+const events = {
+    loadTableData: () => {
+        $.ajax({
+            type: "GET",
+            url: `/api/client/batch/${batchId}/transactions`,
+            success: function (response) {
+                if (!isNullOrUndefined(response)) {
+                    const customOptions = {
+                        data: response,
+                        pagination: "datatablePagination",
+                        "columnDefs": [{
+                            "targets": [6],
+                            "orderable": false
+                        }],
+                        "info": {
+                            "totalQty": "#datatableWithPaginationInfoTotalQty"
+                        },
+                        columns: [
+                            {
+                                "data": "created",
+                                render: function (data, type, row) {
+                                    if (type === "sort" || type === "type") {
+                                        return data;
+                                    }
+                                    return moment(data).format("DD MMM YYYY HH:mm");
+                                }
+                            },
+                            {
+                                "data": "type",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    $(nTd).html(toTitleCase(`${oData.extendedType} ${oData.type}`));
+                                }
+                            },
+                            {
+                                "data": "beneficiaryAccount",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    $(nTd).html(!isNullOrUndefined(oData.beneficiaryMsisdn) ? oData.beneficiaryMsisdn : oData.beneficiaryAccount);
+                                }
+                            },
+                            {
+                                "data": "amount",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    $(nTd).html(formatAmount(oData.amount, oData.currency));
+                                }
+                            },
+                            {
+                                "data": "narration"
+                            },
+
+                            {
+                                "data": "status",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    $(nTd).html(getTranDisplayBadge(oData.status, oData.status, oData.responseCode));
+                                }
+                            },
+                            {
+                                "data": "id",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    $(nTd).html("<a class='btn btn-white btn-sm'" +
+                                        " href='/transactions/" + oData.id + "'><i" +
+                                        " class='bi-eye'></i> View</a>");
+                                }
+                            }
+                        ]
+                    };
+                    const dataTableOptions = $.extend(true, {}, getDefaultDatatableOptions(), customOptions);
+                    HSCore.components.HSDatatables.init($('#clientTransactionDataTable'), dataTableOptions);
+                } else {
+                    HSCore.components.HSDatatables.init($('#clientTransactionDataTable'), {});
+                }
+            },
+            error: function (response) {
+                HSCore.components.HSDatatables.init($('#clientTransactionDataTable'), {});
+            }
+        });
+    },
+    initiateBatchAproval: () => {
+        let URL = '/api/client/batch/initiate/approval';
+        let httpMethod = 'POST';
+        const tranRequest = helper.getActionRequest();
+
+        if (!isNullOrUndefined(tranRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(tranRequest),
+                beforeSend: function (msg) {
+                },
+                success: function (response) {
+                    if (isSuccessfulResponse(response)) {
+                        verificationCodeSpan.text(response.reference);
+                        actionIdHiddenInput.val(response.actionId);
+                        tokenReferenceHiddenInput.val(response.reference);
+                        toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                        toggleElementVisibility('authProcessingDisplayDiv');
+                        toggleProperty('authorizeBatchBtn', 'disabled');
+                        twoStepCodeInput1.focus();
+                    } else {
+                        toggleElementVisibility('authSpinnerDiv');
+                        manageElementClass(authSpinnerText, 'text-primary');
+                        manageElementClass(authSpinnerText, 'text-danger', true);
+                        authSpinnerText.text(response.responseDescription);
+                    }
+                },
+                error: function (response) {
+                    toggleElementVisibility('authSpinnerDiv');
+                    manageElementClass(authSpinnerText, 'text-primary');
+                    manageElementClass(authSpinnerText, 'text-danger', true);
+                    authSpinnerText.text(response.responseText);
+                }
+            });
+        }
+    },
+    approveBatch: () => {
+        let URL = '/api/client/batch/approve';
+        let httpMethod = 'POST';
+        const approveBatchRequest = helper.getBatchApprovalRequest();
+
+        if (!isNullOrUndefined(approveBatchRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(approveBatchRequest),
+                beforeSend: function (msg) {
+                    toggleProperty('authorizeBatchBtn', 'disabled', 'disabled', true);
+                },
+                success: function (response) {
+                    toggleElementVisibility('authorizeBatchBtn');
+
+                    if (isSuccessfulResponse(response)) {
+                        tranResponseMessageHeader.text("Your batch is approved and now scheduled for processing!")
+                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
+                        toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
+                    } else if (isResponseCode(response, '01')) {
+                        tranReferenceHeader.text(response.responseDescription);
+                        tranResponseMessageHeader.text("Your batch is partially approved")
+                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv', 'tranReferenceHeader'], true);
+                        toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
+                    } else {
+                        //if invalid token, stay on page and update error message
+                        tranResponseMessageHeader.text(`Request failed: ${response.responseDescription}`)
+                        toggleElementVisibility('tranResponseDisplayDiv', true);
+                        toggleElementVisibility('tranProcessingDisplayDiv');
+                    }
+
+                    reloadPage();
+                },
+                error: function (response) {
+                    helper.resetAuthInputTextBox();
+                    authInputText.text(response.responseText);
+                    manageElementClass(authInputText, 'text-danger', true);
+                    toggleProperty('authorizeBatchBtn', 'disabled');
+                    toggleElementVisibility('authProcessingDisplayDiv');
+                    toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
+                }
+            });
+        }
+    },
+    cancelBatch: () => {
+        let URL = '/api/client/batch/cancel';
+        let httpMethod = 'POST';
+        const successNote = 'Batch was successfully cancelled';
+        const cancelBatchRequest = helper.getActionRequest();
+
+        if (!isNullOrUndefined(cancelBatchRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(cancelBatchRequest),
+                beforeSend: function () {
+                    // toggleElementVisibility('requestProcessingDiv', true);
+                    // toggleElementVisibility('tranOptionsDiv');
+                },
+                success: function () {
+                    displayToaster('Request processed', successNote, 'success');
+                    reloadPage();
+                },
+                error: function (response) {
+                    displayToaster('Request failed', response.responseText, 'error');
+                },
+                complete: function (data) {
+                    // toggleElementVisibility('requestProcessingDiv');
+                }
+            });
+        }
+    },
+    rejectBatch: () => {
+        let URL = '/api/client/batch/reject';
+        let httpMethod = 'POST';
+        const rejectBatchRequest = helper.getBatchRejectionRequest();
+
+        if (!isNullOrUndefined(rejectBatchRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(rejectBatchRequest),
+                beforeSend: function () {
+                    $('#rejectTranModal').modal('hide');
+                    // toggleElementVisibility('requestProcessingDiv', true);
+                    // toggleElementVisibility('tranOptionsDiv');
+                },
+                success: function (response) {
+                    if (isResponseCode(response, '02')) {
+                        displayToaster('Request processed', response.responseDescription, 'success');
+                        reloadPage();
+                    } else {
+                        displayToaster('Request failed', response.responseDescription, 'error');
+                    }
+                },
+                error: function () {
+                    displayToaster('Request failed', 'Error processing request', 'error');
+                },
+                complete: function (data) {
+                    // toggleElementVisibility('requestProcessingDiv');
+                }
+            });
+        }
+    },
+}
+
+const helper = {
+    getActionRequest: () => {
+        return {
+            requestId: batchId
+        }
+    },
+    getResendAuthTokenRequest: () => {
+        return {
+            actionId: actionIdHiddenInput.val(),
+            reference: tokenReferenceHiddenInput.val()
+        }
+    },
+    getBatchApprovalRequest: () => {
+        return {
+            reference: tokenReferenceHiddenInput.val(),
+            actionId: actionIdHiddenInput.val(),
+            token: authCodeInput.val()
+        }
+    },
+    getBatchRejectionRequest: () => {
+        return {
+            requestId: batchId,
+            message: rejectionMessageInput.val(),
+        }
+    },
+    resetAuthInputHelperText: () => {
+        authInputText.text("");
+        authSpinnerText.text("");
+        toggleElementsVisibility(['authInputTextDiv', 'authSpinnerText']);
+    },
+    resetAuthInputTextBox: () => {
+        $('.code-input').val('');
+    }
+}
+
+$(document).ready(function () {
+    setup.bindUI();
+    initializeCsrf();
+    setup.modalEvents();
+    setup.onFormSubmit();
+    initializeOtpEvents();
+    setup.onClickEvents();
+    setup.initializeUtils();
+    setup.loadData();
+});

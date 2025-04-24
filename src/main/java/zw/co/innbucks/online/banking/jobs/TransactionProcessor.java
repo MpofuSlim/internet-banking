@@ -1,0 +1,132 @@
+package zw.co.innbucks.online.banking.jobs;
+
+import lombok.AllArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.util.CollectionUtils;
+import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.service.BatchService;
+import zw.co.innbucks.online.banking.service.TransactionService;
+
+import java.util.Objects;
+
+@Slf4j
+@Service
+@AllArgsConstructor
+public class TransactionProcessor {
+
+	protected final BatchService       batchService;
+	protected final TransactionService transactionService;
+
+	@Scheduled(fixedDelayString = "${app.job.schedule.pending-batch-transactions:3000}",
+			initialDelayString = "4500")
+	public void processBatchTransactions() {
+
+		//get batch transactions still pending processing
+		//todo get x transactions per time
+		var transactions = transactionService.getPendingBatchTransactions();
+
+		if (!CollectionUtils.isEmpty(transactions)) {
+			log.info("Processing {} pending batch transaction(s)", transactions.size());
+		} else {
+			log.debug("No pending batch transactions found for processing");
+		}
+
+		transactions.parallelStream().forEach(transaction -> {
+			try {
+				//if internal, do account inquiry first, if fails do not process further
+				if (TranType.TRANSFER == transaction.getType() &&
+						(ExtendedType.INTERNAL == transaction.getExtendedType() ||
+								ExtendedType.BANK_TO_WALLET == transaction.getExtendedType() ||
+								ExtendedType.WALLET_TO_BANK == transaction.getExtendedType())) {
+
+					if (isBeneficiaryAccountValid(transaction)) {
+						transactionService.processApprovedTransaction(transaction);
+					}
+				} else {
+					//process transaction
+					transactionService.processApprovedTransaction(transaction);
+				}
+			} catch (Exception e) {
+				log.error("Error processing batch transaction {}", transaction.getBatchId());
+			} finally {
+				transactionService.updateTransactionAsync(transaction);
+			}
+		});
+	}
+
+	@Scheduled(fixedDelayString = "${app.job.schedule.batch-reporter:3000}", initialDelayString = "4500")
+	public void processBatchReporter() {
+		//get batches still processing
+		var pendingBatches = batchService.getPendingBatches();
+
+		if (!CollectionUtils.isEmpty(pendingBatches)) {
+			log.info("Processing reporting for {} batch(es)", pendingBatches.size());
+		} else {
+			log.debug("No scheduled batches found for reporting");
+		}
+
+		pendingBatches.parallelStream().forEach(batch -> {
+			try {
+				//check if there is still pending transactions
+				var pendingEntries = transactionService.getPendingBatchTransactions(batch.getId());
+
+				if (pendingEntries == 0) {
+					batch.setStatus(TranStatus.COMPLETED);
+					batch.setResponseCode("000");
+					batch.setResponseCode("Batch processing has completed");
+					//todo generate report and send to initiator
+				}
+
+			} catch (Exception e) {
+				log.error("Error processing batch reporting for {}", batch.getId());
+			} finally {
+				batchService.put(batch);
+			}
+		});
+	}
+
+	private boolean isBeneficiaryAccountValid(Transaction transaction) {
+
+		//1. process linked account lookup
+		var accountResponse = transactionService.getAccountDetails(transaction.getBeneficiaryAccount());
+
+		//2. validate response
+		if (!Objects.isNull(accountResponse)
+				&& !Objects.isNull(accountResponse.getResponseCode())
+				&& accountResponse.getResponseCode().equalsIgnoreCase("000")) {
+
+			// 3. validate currency matches
+			if (transaction.getCurrency() == accountResponse.getCurrency()) {
+				transaction.setBeneficiaryName(String.format("%s %s", accountResponse.getFirstName(),
+						accountResponse.getLastName()));
+
+				if (Util.isMsisdn(transaction.getBeneficiaryAccount())) {
+					transaction.setBeneficiaryMsisdn(transaction.getBeneficiaryAccount());
+					transaction.setBeneficiaryAccount(accountResponse.getAccountNumber());
+				}
+
+				return true;
+			} else {
+				transaction.setResponseCode("Cross currency is not allowed");
+			}
+		}
+
+		transaction.setStatus(TranStatus.COMPLETED);
+
+		if (!Objects.isNull(accountResponse)
+				&& !Objects.isNull(accountResponse.getResponseDescription())) {
+			transaction.setResponseDescription(accountResponse.getResponseDescription());
+		} else {
+			transaction.setCreditResponseDescription("Failed to lookup account details");
+		}
+
+		return false;
+	}
+
+}
