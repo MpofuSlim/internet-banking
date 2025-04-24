@@ -184,4 +184,10 @@ public class ServiceUtils {
 			}
 		}
 	}
+
+	public static String calculatePercentage(long part, long whole) {
+		if (whole == 0) return "0.00%";
+		double percentage = (100.0 * part) / whole;
+		return String.format("%.2f%%", percentage);
+	}
 }

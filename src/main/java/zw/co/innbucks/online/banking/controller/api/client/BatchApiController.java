@@ -3,6 +3,10 @@ package zw.co.innbucks.online.banking.controller.api.client;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,10 +30,14 @@ import zw.co.innbucks.online.banking.domain.mapper.BatchMapper;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BatchService;
+import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import java.io.ByteArrayInputStream;
+import java.time.LocalDateTime;
 import java.util.List;
 
+import static org.springframework.http.ResponseEntity.ok;
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 
 @Slf4j
@@ -42,6 +50,7 @@ public class BatchApiController {
 	protected final BatchService         service;
 	protected final BatchMapper          batchMapper;
 	protected final TransactionMapper    transactionMapper;
+	protected final FileExportService    fileExportService;
 	protected final AuthorizationService authorizationService;
 
 	@PostMapping(value = "initiate/approval")
@@ -111,6 +120,19 @@ public class BatchApiController {
 		var response = service.processBatchUpload(batchFile, batchReference, batchSourceAccountId, batchType,
 				batchImttWaiverReason);
 		return ResponseEntity.ok(response);
+	}
+
+	@GetMapping(value = "{batchId}")
+	public ResponseEntity<Resource> downloadReport(@PathVariable String batchId) {
+
+		ByteArrayInputStream stream = fileExportService.generateBatchReport(WebUtil.getParticipantId(), batchId);
+		var file = new InputStreamResource(stream);
+		String filename = String.format("Batch-Summary-Report-%s.pdf", LocalDateTime.now());
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.parseMediaType(String.format("application/%s", "pdf")))
+				.body(file);
 	}
 
 }

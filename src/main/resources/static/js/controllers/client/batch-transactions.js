@@ -28,6 +28,10 @@ const setup = {
             events.initiateBatchAproval();
             batchAuthorizationModal.modal('show');
         });
+
+        $(document).on('click', '.downloadBatchReportBtn', function () {
+            events.downloadBatchReport();
+        });
     },
     onFormSubmit: () => {
         approveBatchForm.submit(function (ev) {
@@ -293,6 +297,15 @@ const events = {
             });
         }
     },
+    downloadBatchReport: () => {
+        let url = `/api/client/batch/${batchId}`;
+        const win = window.open(url, '_blank');
+        if (win) {
+            win.focus();
+        } else {
+            alert('Please allow popups for this website');
+        }
+    }
 }
 
 const helper = {

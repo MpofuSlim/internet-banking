@@ -11,4 +11,6 @@ public interface FileExportService {
 
 	ByteArrayInputStream generateTransactionConfirmation(String transactionId);
 
+	ByteArrayInputStream generateBatchReport(String clientId, String batchId);
+
 }

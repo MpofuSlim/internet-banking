@@ -19,8 +19,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
+import static zw.co.innbucks.online.banking.util.FileUtils.addBatchDetails;
+import static zw.co.innbucks.online.banking.util.FileUtils.addBatchReportFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addDocTitle;
-import static zw.co.innbucks.online.banking.util.FileUtils.addFooter;
+import static zw.co.innbucks.online.banking.util.FileUtils.addStatementFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addLogo;
 import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionDetails;
 import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionFooter;
@@ -32,11 +34,14 @@ import static zw.co.innbucks.online.banking.util.FileUtils.getFile;
 public class FileExportServiceImpl implements FileExportService {
 
 	final CacheService       cacheService;
+	final BatchService       batchService;
 	final TransactionService transactionService;
 
-	public FileExportServiceImpl(CacheService cacheService, @Lazy TransactionService transactionService) {
+	public FileExportServiceImpl(CacheService cacheService, @Lazy BatchService batchService,
+	                             @Lazy TransactionService transactionService) {
 
 		this.cacheService = cacheService;
+		this.batchService = batchService;
 		this.transactionService = transactionService;
 	}
 
@@ -92,6 +97,40 @@ public class FileExportServiceImpl implements FileExportService {
 		}
 	}
 
+	@Override
+	@SneakyThrows
+	public ByteArrayInputStream generateBatchReport(String clientId, String batchId) {
+
+		var batchOptional = batchService.getClientBatch(clientId, batchId);
+
+		if (batchOptional.isEmpty()) {
+			log.warn("Failed to locate requested batch id {} for client with reference: {}", batchId, clientId);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested batch");
+		}
+
+		var batchTranSummary = transactionService.getBatchTransactionSummary(clientId, batchId);
+
+		var outputStream = new ByteArrayOutputStream();
+		var document = new Document();
+		var logoImageScale = new Float[]{22.5F, 22.5F};
+
+		try {
+			PdfWriter.getInstance(document, outputStream);
+			document.open();
+			addLogo(document, getFile("static/img/bank-logo.jpeg"), logoImageScale);
+			addBatchDetails(document, batchOptional.get(), batchTranSummary);
+			addBatchReportFooter(document);
+			document.close();
+
+			return new ByteArrayInputStream(outputStream.toByteArray());
+
+		} catch (DocumentException e) {
+			log.error("Error generating pdf report ", e);
+			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Service currently not available, " +
+					"please try again later");
+		}
+	}
+
 	@SneakyThrows
 	public ByteArrayInputStream generatePdfReport(StatementDto statementDto) {
 
@@ -109,7 +148,7 @@ public class FileExportServiceImpl implements FileExportService {
 					statementDto.getEndDate(), statementDto.getGeneratedDate());
 			createTable(document, columnNames, statementDto.getTransactions(),
 					statementDto.getAccountDetails().getCurrency());
-			addFooter(document, fileName);
+			addStatementFooter(document, fileName);
 			document.close();
 
 			return new ByteArrayInputStream(outputStream.toByteArray());

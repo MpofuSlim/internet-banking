@@ -20,6 +20,9 @@ import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.dto.profile.FullStatementDatumDto;
+import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
+import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.io.IOException;
@@ -28,7 +31,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
+import static zw.co.innbucks.online.banking.util.ServiceUtils.calculatePercentage;
 import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 
 @Slf4j
@@ -199,11 +204,120 @@ public class FileUtils {
 		paragraph.add(new Phrase("Beneficiary Account", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 
-		if (StringUtils.hasText(transaction.getBeneficiaryMsisdn())){
+		if (StringUtils.hasText(transaction.getBeneficiaryMsisdn())) {
 			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryMsisdn()), NORMAL_TEXT));
-		} else{
+		} else {
 			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryAccount()), NORMAL_TEXT));
 		}
+
+		paragraph.setAlignment(Element.ALIGN_LEFT);
+		document.add(paragraph);
+	}
+
+	public static void addBatchDetails(Document document, Batch batch, BatchTransactionSummary batchSummary) throws DocumentException {
+
+		var paragraph = new Paragraph();
+		paragraph.add(new Phrase("Batch Summary Report", SMALL_HEADER_BOLD_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase("Date", NORMAL_BOLD_TEXT));
+		var formatter = DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm:ss");
+		paragraph.add(new Phrase(String.format(": %s", LocalDateTime.now().format(formatter)), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("This is a notification from InnBucks MicroBank Limited confirming that the " +
+				"following batch has been processed", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Batch Details", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Client", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s",
+				Objects.requireNonNull(WebUtil.getCurrentUser()).getParticipantName()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Source Account", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", Util.maskAccountNumber(batch.getSourceAccount(), '*')),
+				NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Initiated On", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		var tranDateFormatter = DateTimeFormatter.ofPattern("dd MMMM yyyy");
+		paragraph.add(new Phrase(String.format(":%s", batch.getCreated().format(tranDateFormatter)), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Processed On", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", batch.getUpdated().format(tranDateFormatter)), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Reference", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", batch.getReference()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Authorizations", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Initiated By", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", batch.getInitiatorName()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Approved By", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		String approvalsDisplayList = batch.getApprovedBy().stream()
+				.collect(Collectors.collectingAndThen(
+						Collectors.joining(", "),
+						s -> s.isEmpty() ? "None" :
+								s.replaceFirst(", ([^,]+)$", " and $1")));
+		paragraph.add(new Phrase(String.format(":%s", approvalsDisplayList), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Transactions Summary", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Total Transactions", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s%s (%s)", batch.getCurrency(),
+				batchSummary.getTotalAmount(), batchSummary.getTotalEntries()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Successful Transactions", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s%s (%s) - %s", batch.getCurrency(),
+				batchSummary.getSuccessfulAmount(), batchSummary.getSuccessfulEntries(),
+				calculatePercentage(batchSummary.getSuccessfulEntries(), batchSummary.getTotalEntries())),
+				NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Failed Transactions", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s%s (%s) - %s", batch.getCurrency(),
+				batchSummary.getFailedAmount(), batchSummary.getFailedEntries(),
+				calculatePercentage(batchSummary.getFailedEntries(), batchSummary.getTotalEntries())),
+				NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
 
 		paragraph.setAlignment(Element.ALIGN_LEFT);
 		document.add(paragraph);
@@ -261,7 +375,7 @@ public class FileUtils {
 		return pdfCell;
 	}
 
-	public static void addFooter(Document document, String reportFileName) throws DocumentException {
+	public static void addStatementFooter(Document document, String reportFileName) throws DocumentException {
 
 		Paragraph paragraph = new Paragraph();
 		paragraph.add(Chunk.NEWLINE);
@@ -286,9 +400,8 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(new Phrase("This payment notification is being sent to you by InnBucks MicroBank at the " +
 				"request of our customer (the Payer). Please reach out to the payer directly for any inquiries " +
-				"regarding " +
-				"the contents of this notification. For all other inquiries, please contact the InnBucks MicroBank " +
-				"Contact Centre at Tel: +263569.", NORMAL_TEXT));
+				"regarding the contents of this notification. For all other inquiries, please contact the InnBucks " +
+				"MicroBank Contact Centre at Tel: +263569.", NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(Chunk.NEWLINE);
 
@@ -309,6 +422,43 @@ public class FileUtils {
 		paragraph.add(Chunk.TABBING);
 
 		paragraph.add(new Phrase("End of Payment Confirmation", SMALL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Chunk(new DottedLineSeparator()));
+		paragraph.setAlignment(Element.ALIGN_JUSTIFIED);
+		document.add(paragraph);
+	}
+
+	public static void addBatchReportFooter(Document document) throws DocumentException {
+
+		Paragraph paragraph = new Paragraph();
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Chunk(new DottedLineSeparator()));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Phrase("This report has been generated by InnBucks MicroBank for our customer (the Client)" +
+				" in relation to their payment instructions. Please reach out to the client directly for any " +
+				"inquiries regarding the contents of this report. For all other inquiries, please contact the InnBucks " +
+				"MicroBank Contact Centre at Tel: +263569.", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Payment confirmations for individual successful transactions are available for " +
+				"download via the Online Banking platform.", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("InnBucks MicroBank will never send you an email asking for your personal " +
+				"information or private identification and/or authentication details.", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+
+		paragraph.add(new Phrase("End of Batch Summary Report", SMALL_BOLD_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
 		paragraph.add(new Chunk(new DottedLineSeparator()));
