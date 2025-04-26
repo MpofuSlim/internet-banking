@@ -16,7 +16,7 @@ import java.util.List;
 
 public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
-	List<Transaction> findAllByClientId(String clientId);
+	List<Transaction> findAllByClientIdAndBatchIdIsNull(String clientId);
 
 	List<Transaction> findAllByTypeAndExtendedTypeAndResponseCodeAndProcessedBetween(TranType type,
 	                                                                                 ExtendedType extendedType,

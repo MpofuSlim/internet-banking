@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title th:text="${#authentication.getPrincipal().getParticipantName() + ' - Batches'}">Batches</title>
+    <title th:text="${#authentication.getPrincipal().getParticipantName() + ' - Batche Payments'}">Batch Payments</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -11,7 +11,7 @@
     <div class="page-header transactions-background mb-3">
         <div class="row align-items-center">
             <div class="col">
-                <h1 class="page-header-title fw-normal text-white m-lg-8">Batches</h1>
+                <h1 class="page-header-title fw-normal text-white m-lg-8">Batch Payments</h1>
             </div>
         </div>
     </div>
@@ -29,8 +29,8 @@
                                     <div class="input-group-prepend input-group-text">
                                         <i class="bi-search"></i>
                                     </div>
-                                    <input aria-label="Search batches" class="form-control" id="datatableSearch"
-                                           placeholder="Search batches"
+                                    <input aria-label="Search batch payments" class="form-control" id="datatableSearch"
+                                           placeholder="Search batch payments"
                                            type="search">
                                 </div>
                                 <!-- End Search -->
@@ -40,6 +40,10 @@
                             <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
                                data-bs-target="#batchUploadModal">
                                 <i class="bi bi-upload me-2"></i>Upload New Batch
+                            </a>
+                            <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
+                               data-bs-target="#batchPaymentInfoModal">
+                                <i class="bi bi-patch-question me-2"></i>How it works
                             </a>
                         </div>
                     </div>
@@ -113,7 +117,7 @@
         </div>
     </div>
 
-    <!-- batch modal -->
+    <!-- new batch upload modal -->
     <div class="modal fade" id="batchUploadModal" tabindex="-1" aria-labelledby="batchUploadModal"
          aria-hidden="true">
         <div class="modal-dialog">
@@ -218,6 +222,165 @@
             </div>
         </div>
     </div>
+    <!-- new batch upload modal -->
+
+    <!-- batch information modal -->
+    <div class="modal fade" id="batchPaymentInfoModal" tabindex="-1" aria-labelledby="batchPaymentInfoModalLabel"
+         role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
+            <div class="modal-content">
+                <!-- Header -->
+                <div class="modal-header">
+                    <h4 class="modal-title" id="batchPaymentInfoModalLabel">How batch payments work</h4>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <!-- End Header -->
+
+                <!-- Body -->
+                <div class="modal-body pb-2 pt-3">
+                    <div class="row">
+                        <div class="col-md">
+                            <!-- Card -->
+                            <div class="card card-lg form-check form-check-select-stretched h-100 zi-1">
+                                <div class="card-header text-center">
+                                    <!-- Form Check -->
+                                    <input type="checkbox" class="form-check-input" name="billingPricingRadio"
+                                           id="billingPricingRadio1" value="basic">
+                                    <label class="form-check-label" for="billingPricingRadio1"></label>
+                                    <!-- End Form Check -->
+                                    <h4 class="card-title text-dark">1. Choose Your Batch Type</h4>
+                                </div>
+                                <div class="card-body pt-2 pb-2">
+                                    <p>We support different batch payment types depending on your needs</p>
+                                    <ul class="list-unstyled">
+                                        <li>
+                                            <div class="card-title h-5 text-dark">Internal Transfers</div>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+                                                <li class="list-checked-item">Transfer funds between accounts or
+                                                    wallets within InnBucks
+                                                </li>
+                                                <li class="list-checked-item">Instant settlement for all successful
+                                                    batch transactions
+                                                </li>
+                                            </ul>
+                                        </li>
+                                        <li>
+                                            <div class="card-title h-5 mt-3 text-dark">RTGS Transfers</div>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+                                                <li class="list-checked-item">Send funds to accounts at other banks</li>
+                                                <li class="list-checked-item">Settles at most T+1 day (depending on
+                                                    recipient bank)
+                                                </li>
+                                            </ul>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                            <!-- End Card -->
+                        </div>
+                        <!-- End Col -->
+
+                        <div class="col-md">
+                            <!-- Card -->
+                            <div class="card card-lg form-check form-check-select-stretched h-100 zi-1">
+                                <div class="card-header text-center">
+                                    <!-- Form Check -->
+                                    <input type="checkbox" class="form-check-input" name="billingPricingRadio"
+                                           id="billingPricingRadio2" value="starter">
+                                    <label class="form-check-label" for="billingPricingRadio2"></label>
+                                    <!-- End Form Check -->
+                                    <h4 class="card-title text-dark">2. Prepare Your Payment File</h4>
+                                </div>
+
+                                <div class="card-body pt-3 pb-2">
+                                    <p>All batch files must be in CSV format</p>
+                                    <ul class="list-unstyled">
+                                        <li>
+                                            <div class="card-title h-5 text-dark">File Format Requirements</div>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+                                                <li class="list-checked-item">
+                                                    Column headers must match our template (see samples below)
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    Commas (,) separate values (no other delimiters)
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    No special characters in amount fields (e.g., 1000.00 instead of
+                                                    $1,000)
+                                                </li>
+                                            </ul>
+                                        </li>
+                                        <li>
+                                            <div class="card-title h-5 mt-3 text-dark">Download Sample Files</div>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+                                                <li class="list-checked-item">Internal Transfer -</li>
+                                                <li class="list-checked-item">RTGS Transfer -
+                                                </li>
+                                            </ul>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                            <!-- End Card -->
+                        </div>
+                        <!-- End Col -->
+
+                        <div class="col-md">
+                            <!-- Card -->
+                            <div class="card card-lg form-check form-check-select-stretched h-100 zi-1">
+                                <div class="card-header text-center">
+                                    <!-- Form Check -->
+                                    <input type="checkbox" class="form-check-input" name="billingPricingRadio"
+                                           id="billingPricingRadio3" value="enterprise">
+                                    <label class="form-check-label" for="billingPricingRadio3"></label>
+                                    <!-- End Form Check -->
+                                    <h4 class="card-title text-dark">3. Upload, Authorize & Process</h4>
+                                </div>
+
+                                <div class="card-body pt-2 pb-2">
+                                    <p>Once you are happy with the file</p>
+                                    <ul class="list-unstyled">
+                                        <li>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+                                                <li class="list-checked-item">Go to Batch Payments → Upload New Batch
+                                                </li>
+                                                <li class="list-checked-item">Select batch type
+                                                </li>
+                                                <li class="list-checked-item">Select source account
+                                                </li>
+                                                <li class="list-checked-item">Enter your batch reference
+                                                </li>
+                                                <li class="list-checked-item">Select IMTT waiver if it applies
+                                                </li>
+                                                <li class="list-checked-item">Upload your CSV file
+                                                </li>
+                                                <li class="list-checked-item">Review and submit batch
+                                                </li>
+                                            </ul>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                            <!-- End Card -->
+                        </div>
+                        <!-- End Col -->
+                    </div>
+                    <!-- End Row -->
+                </div>
+                <!-- End Body -->
+
+                <div class="modal-footer pt-2 pb-2">
+                    <div class="modal-footer-text">
+                        Batch payments enable processing hundreds or even thousands of transactions in a
+                        single upload, minimizing errors through structured CSV files
+                        while providing both summary reports and individual payment
+                        confirmations for complete tracking.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- batch information modal -->
 
 </div>
 

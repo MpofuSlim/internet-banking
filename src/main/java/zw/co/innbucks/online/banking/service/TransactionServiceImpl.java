@@ -681,7 +681,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	public List<Transaction> getClientTransactions(String clientId) {
 
-		return repository.findAllByClientId(clientId);
+		return repository.findAllByClientIdAndBatchIdIsNull(clientId);
 	}
 
 	@Override
