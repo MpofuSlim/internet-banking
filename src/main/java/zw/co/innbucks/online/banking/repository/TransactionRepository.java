@@ -16,7 +16,7 @@ import java.util.List;
 
 public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
-	List<Transaction> findAllByClientIdAndBatchIdIsNull(String clientId);
+	List<Transaction> findAllByClientIdAndBatchIdIsNullOrderByCreatedDesc(String clientId);
 
 	List<Transaction> findAllByTypeAndExtendedTypeAndResponseCodeAndProcessedBetween(TranType type,
 	                                                                                 ExtendedType extendedType,
@@ -24,7 +24,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	                                                                                 LocalDateTime startDateTime,
 	                                                                                 LocalDateTime endDateTime);
 
-	List<Transaction> findAllByClientIdAndBatchId(String clientId, String batchId);
+	List<Transaction> findAllByClientIdAndBatchIdOrderByCreatedDesc(String clientId, String batchId);
 
 	List<Transaction> findAllByBatchIdNotNullAndStatusAndExtendedTypeInOrderByCreatedAsc(TranStatus status,
 	                                                                                     List<ExtendedType> types);

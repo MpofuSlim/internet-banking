@@ -280,7 +280,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	@Override
 	public List<Batch> getClientBatches(String clientId) {
 
-		return repository.findAllByClientId(clientId);
+		return repository.findAllByClientIdOrderByCreatedDesc(clientId);
 	}
 
 	@Override

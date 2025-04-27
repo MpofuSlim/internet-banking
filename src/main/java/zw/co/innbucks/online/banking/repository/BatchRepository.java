@@ -9,7 +9,7 @@ import java.util.Optional;
 
 public interface BatchRepository extends JpaCrudRepository<Batch> {
 
-	List<Batch> findAllByClientId(String clientId);
+	List<Batch> findAllByClientIdOrderByCreatedDesc(String clientId);
 
 	List<Batch> findAllByStatus(TranStatus status);
 

@@ -382,7 +382,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	public List<Transaction> getClientBatchTransactions(String clientId, String batchId) {
 
-		return repository.findAllByClientIdAndBatchId(clientId, batchId);
+		return repository.findAllByClientIdAndBatchIdOrderByCreatedDesc(clientId, batchId);
 	}
 
 	@Override
@@ -681,7 +681,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	public List<Transaction> getClientTransactions(String clientId) {
 
-		return repository.findAllByClientIdAndBatchIdIsNull(clientId);
+		return repository.findAllByClientIdAndBatchIdIsNullOrderByCreatedDesc(clientId);
 	}
 
 	@Override
