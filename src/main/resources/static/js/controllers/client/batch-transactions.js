@@ -32,6 +32,10 @@ const setup = {
         $(document).on('click', '.downloadBatchReportBtn', function () {
             events.downloadBatchReport();
         });
+
+        $(document).on('click', '.downloadFailedPaymentsBtn', function () {
+            events.downloadFailedPaymentsExtract();
+        });
     },
     onFormSubmit: () => {
         approveBatchForm.submit(function (ev) {
@@ -298,7 +302,16 @@ const events = {
         }
     },
     downloadBatchReport: () => {
-        let url = `/api/client/batch/${batchId}`;
+        let url = `/api/client/batch/${batchId}/report`;
+        const win = window.open(url, '_blank');
+        if (win) {
+            win.focus();
+        } else {
+            alert('Please allow popups for this website');
+        }
+    },
+    downloadFailedPaymentsExtract: () => {
+        let url = `/api/client/batch/${batchId}/failed/extract`;
         const win = window.open(url, '_blank');
         if (win) {
             win.focus();

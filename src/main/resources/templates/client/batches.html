@@ -241,14 +241,9 @@
                     <div class="row">
                         <div class="col-md">
                             <!-- Card -->
-                            <div class="card card-lg form-check form-check-select-stretched h-100 zi-1">
+                            <div class="card card-lg h-100 zi-1">
                                 <div class="card-header text-center">
-                                    <!-- Form Check -->
-                                    <input type="checkbox" class="form-check-input" name="billingPricingRadio"
-                                           id="billingPricingRadio1" value="basic">
-                                    <label class="form-check-label" for="billingPricingRadio1"></label>
-                                    <!-- End Form Check -->
-                                    <h4 class="card-title text-dark">1. Choose Your Batch Type</h4>
+                                    <h2 class="card-title text-dark">1. Choose Your Batch Type</h2>
                                 </div>
                                 <div class="card-body pt-2 pb-2">
                                     <p>We support different batch payment types depending on your needs</p>
@@ -268,8 +263,8 @@
                                             <div class="card-title h-5 mt-3 text-dark">RTGS Transfers</div>
                                             <ul class="list-checked list-checked-soft-bg-primary mb-0">
                                                 <li class="list-checked-item">Send funds to accounts at other banks</li>
-                                                <li class="list-checked-item">Settles at most T+1 day (depending on
-                                                    recipient bank)
+                                                <li class="list-checked-item">Settles at most T+1 business day
+                                                    (depending on recipient bank)
                                                 </li>
                                             </ul>
                                         </li>
@@ -282,16 +277,10 @@
 
                         <div class="col-md">
                             <!-- Card -->
-                            <div class="card card-lg form-check form-check-select-stretched h-100 zi-1">
+                            <div class="card card-lg h-100 zi-1">
                                 <div class="card-header text-center">
-                                    <!-- Form Check -->
-                                    <input type="checkbox" class="form-check-input" name="billingPricingRadio"
-                                           id="billingPricingRadio2" value="starter">
-                                    <label class="form-check-label" for="billingPricingRadio2"></label>
-                                    <!-- End Form Check -->
                                     <h4 class="card-title text-dark">2. Prepare Your Payment File</h4>
                                 </div>
-
                                 <div class="card-body pt-3 pb-2">
                                     <p>All batch files must be in CSV format</p>
                                     <ul class="list-unstyled">
@@ -305,16 +294,21 @@
                                                     Commas (,) separate values (no other delimiters)
                                                 </li>
                                                 <li class="list-checked-item">
-                                                    No special characters in amount fields (e.g., 1000.00 instead of
-                                                    $1,000)
+                                                    No special characters in amount fields (e.g., 1000.00 is
+                                                    allowed instead of $1,000)
                                                 </li>
                                             </ul>
                                         </li>
                                         <li>
                                             <div class="card-title h-5 mt-3 text-dark">Download Sample Files</div>
                                             <ul class="list-checked list-checked-soft-bg-primary mb-0">
-                                                <li class="list-checked-item">Internal Transfer -</li>
-                                                <li class="list-checked-item">RTGS Transfer -
+                                                <li class="list-checked-item">
+                                                    <a th:href="@{~/samples/internalTransferBatchPaymentSample.csv}"
+                                                       class="text-info">Internal Transfer</a>
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    <a th:href="@{~/samples/rtgsTransferBatchPaymentSample.csv}"
+                                                       class="text-info">RTGS Transfer</a>
                                                 </li>
                                             </ul>
                                         </li>
@@ -327,13 +321,8 @@
 
                         <div class="col-md">
                             <!-- Card -->
-                            <div class="card card-lg form-check form-check-select-stretched h-100 zi-1">
+                            <div class="card card-lg h-100 zi-1">
                                 <div class="card-header text-center">
-                                    <!-- Form Check -->
-                                    <input type="checkbox" class="form-check-input" name="billingPricingRadio"
-                                           id="billingPricingRadio3" value="enterprise">
-                                    <label class="form-check-label" for="billingPricingRadio3"></label>
-                                    <!-- End Form Check -->
                                     <h4 class="card-title text-dark">3. Upload, Authorize & Process</h4>
                                 </div>
 
@@ -344,18 +333,14 @@
                                             <ul class="list-checked list-checked-soft-bg-primary mb-0">
                                                 <li class="list-checked-item">Go to Batch Payments → Upload New Batch
                                                 </li>
-                                                <li class="list-checked-item">Select batch type
+                                                <li class="list-checked-item">Select batch type</li>
+                                                <li class="list-checked-item">Select source account (determines
+                                                    currency for the whole batch)
                                                 </li>
-                                                <li class="list-checked-item">Select source account
-                                                </li>
-                                                <li class="list-checked-item">Enter your batch reference
-                                                </li>
-                                                <li class="list-checked-item">Select IMTT waiver if it applies
-                                                </li>
-                                                <li class="list-checked-item">Upload your CSV file
-                                                </li>
-                                                <li class="list-checked-item">Review and submit batch
-                                                </li>
+                                                <li class="list-checked-item">Enter your batch reference</li>
+                                                <li class="list-checked-item">Select IMTT waiver if it applies</li>
+                                                <li class="list-checked-item">Upload your CSV file</li>
+                                                <li class="list-checked-item">Review and submit batch payment</li>
                                             </ul>
                                         </li>
                                     </ul>

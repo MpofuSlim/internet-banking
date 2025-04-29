@@ -386,6 +386,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	public List<Transaction> getClientFailedBatchTransactions(String clientId, String batchId) {
+
+		return repository.findAllByClientIdAndBatchIdAndResponseCodeNotOrderByCreatedDesc(clientId, batchId,
+				"000");
+	}
+
+	@Override
 	public List<Transaction> getPendingBatchTransactions() {
 
 		return repository.findAllByBatchIdNotNullAndStatusAndExtendedTypeInOrderByCreatedAsc(TranStatus.AUTH_APPROVED,
@@ -431,18 +438,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				this.post(transaction);
 			}));
 		} else if (BatchType.RTGS_TRANSFER == batch.getType()) {
-			var batchEntries = batch.getInternalTransferEntries();
+			var batchEntries = batch.getRtgsTransferEntries();
 			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
 
 			partitionList.parallelStream().forEach(partition -> partition.parallelStream().forEach(batchEntry -> {
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
 						.clientId(batch.getClientId())
+						.initiatedBy(batch.getInitiatedBy())
+						.initiatorName(batch.getInitiatorName())
 						.currency(batch.getCurrency())
 						.status(TranStatus.INITIATED)
 						.sourceAccount(batch.getSourceAccount())
+						.imttWaived(batch.isImttWaived())
+						.imttWaiverReason(batch.getImttWaiverReason())
 						.type(TranType.TRANSFER)
-						.status(TranStatus.PENDING)
 						.extendedType(ExtendedType.RTGS)
 						.build();
 

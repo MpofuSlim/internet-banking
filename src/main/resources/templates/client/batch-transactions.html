@@ -160,10 +160,16 @@
                 <img class="avatar avatar-xl avatar-4x3 mb-2" src="/svg/illustrations-light/oc-growing.svg"
                      alt="Image Description" data-hs-theme-appearance="dark" style="min-height: 6rem;">
                 <span class="text-cap text-body">Batch Options</span>
-                <button type="button" class="btn btn-soft-primary downloadBatchReportBtn"
+                <button type="button" class="btn btn-soft-primary m-1 downloadBatchReportBtn"
                         th:if="${batch.status.name() eq 'COMPLETED'}">
                     <i class="bi-file-earmark-arrow-down-fill me-1"></i>
                     Download Batch Report (PDF)
+                </button>
+
+                <button type="button" class="btn btn-soft-primary m-1 downloadFailedPaymentsBtn"
+                        th:if="${batch.status.name() eq 'COMPLETED' and batch.failedEntries > 0}">
+                    <i class="bi-file-earmark-arrow-down-fill me-1"></i>
+                    Download Failed Payment(s) File (CSV)
                 </button>
                 <div id="approvalDiv"
                      th:if="${batch.status.name() eq 'INITIATED' or batch.status.name() eq 'PARTIALLY_APPROVED'}">

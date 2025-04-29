@@ -13,4 +13,6 @@ public interface FileExportService {
 
 	ByteArrayInputStream generateBatchReport(String clientId, String batchId);
 
+	ByteArrayInputStream generateFailedPaymentsExtract(String clientId, String batchId);
+
 }

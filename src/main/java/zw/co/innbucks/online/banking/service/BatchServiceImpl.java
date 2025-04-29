@@ -29,6 +29,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 @Slf4j
@@ -192,7 +193,23 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 					.build();
 		}
 
-		// todo validate if user can initiate batch transaction
+		if (!"text/csv".equals(batchFile.getContentType()) &&
+				(Objects.isNull(batchFile.getOriginalFilename()) ||
+						!batchFile.getOriginalFilename().endsWith(".csv"))) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Only CSV files are allowed, please try again!")
+					.build();
+		}
+
+		long maxFileSize = 5 * 1024 * 1024; // 5MB
+		if (batchFile.getSize() > maxFileSize) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("File size exceeds the maximum limit (5MB), please try again!")
+					.build();
+		}
+
 		var accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(), batchSourceAccountId);
 
 		if (accountOptional.isEmpty()) {

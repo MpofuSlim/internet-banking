@@ -5,16 +5,20 @@ import com.itextpdf.text.DocumentException;
 import com.itextpdf.text.pdf.PdfWriter;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVPrinter;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.dto.profile.StatementDto;
+import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.ReportType;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.PrintWriter;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -22,8 +26,8 @@ import java.util.Optional;
 import static zw.co.innbucks.online.banking.util.FileUtils.addBatchDetails;
 import static zw.co.innbucks.online.banking.util.FileUtils.addBatchReportFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addDocTitle;
-import static zw.co.innbucks.online.banking.util.FileUtils.addStatementFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addLogo;
+import static zw.co.innbucks.online.banking.util.FileUtils.addStatementFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionDetails;
 import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.createTable;
@@ -128,6 +132,53 @@ public class FileExportServiceImpl implements FileExportService {
 			log.error("Error generating pdf report ", e);
 			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Service currently not available, " +
 					"please try again later");
+		}
+	}
+
+	@Override
+	@SneakyThrows
+	public ByteArrayInputStream generateFailedPaymentsExtract(String clientId, String batchId) {
+
+		var batchOptional = batchService.getClientBatch(clientId, batchId);
+
+		if (batchOptional.isEmpty()) {
+			log.warn("Failed to locate requested batch id {} for client with reference: {}", batchId, clientId);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested batch");
+		}
+
+		var batch = batchOptional.get();
+		var failedTransactions = transactionService.getClientFailedBatchTransactions(clientId, batchId);
+
+		CSVFormat csvFormat;
+		if (BatchType.RTGS_TRANSFER == batch.getType()) {
+			csvFormat = CSVFormat.DEFAULT.builder()
+					.setHeader("beneficiary_bank", "beneficiary_account", "beneficiary_name", "narration", "amount")
+					.setRecordSeparator("\n")
+					.setSkipHeaderRecord(false)
+					.build();
+		} else {
+			csvFormat = CSVFormat.DEFAULT.builder()
+					.setHeader("beneficiary_account", "narration", "amount")
+					.setRecordSeparator("\n")
+					.setSkipHeaderRecord(false)
+					.build();
+		}
+
+		try (var out = new ByteArrayOutputStream();
+		     var csvPrinter = new CSVPrinter(new PrintWriter(out), csvFormat)) {
+
+			for (var transaction : failedTransactions) {
+				if (BatchType.RTGS_TRANSFER == batch.getType()) {
+					csvPrinter.printRecord(transaction.getBeneficiaryBankName(), transaction.getBeneficiaryAccount(),
+							transaction.getBeneficiaryName(), transaction.getNarration(), transaction.getAmount());
+				} else {
+					csvPrinter.printRecord(transaction.getBeneficiaryAccount(), transaction.getNarration(),
+							transaction.getAmount());
+				}
+			}
+
+			csvPrinter.flush();
+			return new ByteArrayInputStream(out.toByteArray());
 		}
 	}
 

@@ -26,6 +26,9 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
 	List<Transaction> findAllByClientIdAndBatchIdOrderByCreatedDesc(String clientId, String batchId);
 
+	List<Transaction> findAllByClientIdAndBatchIdAndResponseCodeNotOrderByCreatedDesc(String clientId, String batchId,
+	                                                                            String responseCodeNot);
+
 	List<Transaction> findAllByBatchIdNotNullAndStatusAndExtendedTypeInOrderByCreatedAsc(TranStatus status,
 	                                                                                     List<ExtendedType> types);
 

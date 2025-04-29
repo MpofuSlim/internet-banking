@@ -122,16 +122,29 @@ public class BatchApiController {
 		return ResponseEntity.ok(response);
 	}
 
-	@GetMapping(value = "{batchId}")
+	@GetMapping(value = "{batchId}/report")
 	public ResponseEntity<Resource> downloadReport(@PathVariable String batchId) {
 
-		ByteArrayInputStream stream = fileExportService.generateBatchReport(WebUtil.getParticipantId(), batchId);
+		var stream = fileExportService.generateBatchReport(WebUtil.getParticipantId(), batchId);
 		var file = new InputStreamResource(stream);
-		String filename = String.format("Batch-Summary-Report-%s.pdf", LocalDateTime.now());
+		var filename = String.format("Batch-Summary-Report-%s.pdf", LocalDateTime.now());
 
 		return ok()
 				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
-				.contentType(MediaType.parseMediaType(String.format("application/%s", "pdf")))
+				.contentType(MediaType.parseMediaType("application/pdf"))
+				.body(file);
+	}
+
+	@GetMapping(value = "{batchId}/failed/extract")
+	public ResponseEntity<Resource> downloadFailedPaymentsExtract(@PathVariable String batchId) {
+
+		var stream = fileExportService.generateFailedPaymentsExtract(WebUtil.getParticipantId(),batchId);
+		var file = new InputStreamResource(stream);
+		var filename = String.format("Batch-Failed-Payments-%s.csv", LocalDateTime.now());
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.parseMediaType("application/csv"))
 				.body(file);
 	}
 
