@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
+import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.enums.Currency;
@@ -27,6 +28,7 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -39,6 +41,7 @@ public class ReportsProcessor {
 	private final NotificationService notificationService;
 	private final ParticipantService  participantService;
 	private final TransactionService  transactionService;
+	private final Environment         environment;
 
 	@Scheduled(cron = "0 5 8 * * MON-FRI")
 	public void dailyReportExtractOne() {
@@ -122,6 +125,13 @@ public class ReportsProcessor {
 	}
 
 	private void processReportExtract(LocalDateTime startDateTime, LocalDateTime endDateTime) {
+
+		boolean isProduction = Arrays.stream(environment.getActiveProfiles())
+				.anyMatch(e -> e.equalsIgnoreCase("prod"));
+
+		if (!isProduction){
+			return;
+		}
 
 		log.info("Daily RTGS report extract generation has started");
 
