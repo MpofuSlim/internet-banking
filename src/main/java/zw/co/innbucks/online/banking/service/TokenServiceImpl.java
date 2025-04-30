@@ -25,6 +25,7 @@ import static zw.co.innbucks.core.util.Util.getRandomNumber;
 import static zw.co.innbucks.core.util.Util.getRandomText;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getAuthEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getOtpEmailNotification;
+import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 
 @Slf4j
 @Service
@@ -74,13 +75,13 @@ public class TokenServiceImpl implements TokenService {
 		}
 
 		switch (queuedAction.getAction()) {
-			case TRANSACTION -> {
+			case TRANSACTION, BATCH_TRANSACTIONS -> {
 				if (TokenDeliveryChannel.EMAIL == deliveryChannel) {
 					//send token to logged in user
 					var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,
 							authToken.getReference());
 					var subject = String.format("%s Authorization for Your Online Banking | %s [%s]",
-							WordUtils.capitalizeFully(String.valueOf(queuedAction.getAction())),
+							getDisplayText(String.valueOf(queuedAction.getAction())),
 							WebUtil.getParticipantName(), StringUtils.substring(queuedAction.getId(), 0, 4));
 					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
 							notificationContent, true);
