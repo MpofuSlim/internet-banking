@@ -38,10 +38,10 @@ public class BatchDto extends BaseDto {
 	private BigDecimal   successfulAmount;
 	private BigDecimal   failedAmount;
 	private BigDecimal   pendingAmount;
-	private long         totalEntries;
-	private long         successfulEntries;
-	private long         failedEntries;
-	private long         pendingEntries;
+	private long         totalEntries      = 0L;
+	private long         successfulEntries = 0L;
+	private long         failedEntries     = 0L;
+	private long         pendingEntries    = 0L;
 	private List<String> approvedBy;
 	private List<String> rejectedBy;
 	private String       rejectedReason;

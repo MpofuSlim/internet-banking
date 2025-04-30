@@ -18,6 +18,8 @@ import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import static zw.co.innbucks.core.util.Util.copyNonNullProperties;
+
 @Slf4j
 @Controller
 @RequiredArgsConstructor
@@ -55,7 +57,7 @@ public class BatchController {
 		var batchDto = batchMapper.mapFromDomain(batchOptional.get());
 		var batchTranSummary = transactionService.getBatchTransactionSummary(WebUtil.getParticipantId(),
 				batchDto.getId());
-		BeanUtils.copyProperties(batchTranSummary, batchDto);
+		copyNonNullProperties(batchTranSummary, batchDto);
 
 		var modelView = new ModelAndView("client/batch-transactions");
 		modelView.addObject("batch", batchDto);

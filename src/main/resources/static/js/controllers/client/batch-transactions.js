@@ -24,17 +24,31 @@ const setup = {
             confirmationPrompt(events.cancelBatch, 'Cancel Batch');
         });
 
+        $(document).on('click', '.resentTokenBtn', function () {
+            authSpinnerText.text("Processing...");
+            $('.code-input').val('');
+            helper.resetAuthInputHelperText();
+            manageElementClass(authSpinnerText, 'text-danger');
+            manageElementClass(authSpinnerText, 'text-primary', true);
+            toggleElementsVisibility(['authProcessingDisplayDiv', 'authSpinnerDiv'], true);
+            events.resendAuthToken();
+        });
+
         $(document).on('click', '.initiateBatchAuthorizationBtn', function () {
             events.initiateBatchAproval();
             batchAuthorizationModal.modal('show');
         });
 
-        $(document).on('click', '.downloadBatchReportBtn', function () {
-            events.downloadBatchReport();
+        $(document).on('click', '.downloadSummaryReportBtn', function () {
+            events.downloadSummaryReport();
         });
 
-        $(document).on('click', '.downloadFailedPaymentsBtn', function () {
-            events.downloadFailedPaymentsExtract();
+        $(document).on('click', '.downloadFailedReportBtn', function () {
+            events.downloadFailedReport();
+        });
+
+        $(document).on('click', '.downloadDetailedReportBtn', function () {
+            events.downloadDetailedReport();
         });
     },
     onFormSubmit: () => {
@@ -42,6 +56,8 @@ const setup = {
                 if (ev.target.checkValidity()) {
                     ev.preventDefault();
                     helper.resetAuthInputHelperText();
+                    toggleElementVisibility('authProcessingDisplayDiv', true);
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
                     events.approveBatch();
                 } else {
                     authInputText.text("Enter complete verification code");
@@ -193,6 +209,44 @@ const events = {
             });
         }
     },
+    resendAuthToken: () => {
+        let URL = '/api/client/batch/resendToken';
+        let httpMethod = 'POST';
+        const resendAuthTokenRequest = helper.getResendAuthTokenRequest();
+
+        if (!isNullOrUndefined(resendAuthTokenRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(resendAuthTokenRequest),
+                beforeSend: function (msg) {
+                    toggleElementVisibility('authProcessingDisplayDiv', true);
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+                    toggleProperty('transferFinishBtn', 'disabled', 'disabled', true);
+                },
+                success: function (response) {
+                    if (isSuccessfulResponse(response)) {
+                        verificationCodeSpan.text(response.reference);
+                        actionIdHiddenInput.val(response.actionId);
+                        tokenReferenceHiddenInput.val(response.reference);
+                        displayToaster('Request processed', response.responseDescription, 'success');
+                    } else {
+                        displayToaster('Request failed', response.responseDescription, 'error');
+                    }
+                },
+                error: function (response) {
+                    displayToaster('Request failed', response.responseText, 'error');
+                },
+                complete: function (response) {
+                    toggleProperty('transferFinishBtn', 'disabled');
+                    toggleElementVisibility('authProcessingDisplayDiv');
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                    twoStepCodeInput1.focus();
+                }
+            });
+        }
+    },
     approveBatch: () => {
         let URL = '/api/client/batch/approve';
         let httpMethod = 'POST';
@@ -212,12 +266,11 @@ const events = {
 
                     if (isSuccessfulResponse(response)) {
                         tranResponseMessageHeader.text("Your batch is approved and now scheduled for processing!")
-                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
+                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else if (isResponseCode(response, '01')) {
-                        tranReferenceHeader.text(response.responseDescription);
                         tranResponseMessageHeader.text("Your batch is partially approved")
-                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv', 'tranReferenceHeader'], true);
+                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else {
                         //if invalid token, stay on page and update error message
@@ -301,8 +354,8 @@ const events = {
             });
         }
     },
-    downloadBatchReport: () => {
-        let url = `/api/client/batch/${batchId}/report`;
+    downloadSummaryReport: () => {
+        let url = `/api/client/batch/${batchId}/report/summary`;
         const win = window.open(url, '_blank');
         if (win) {
             win.focus();
@@ -310,8 +363,17 @@ const events = {
             alert('Please allow popups for this website');
         }
     },
-    downloadFailedPaymentsExtract: () => {
-        let url = `/api/client/batch/${batchId}/failed/extract`;
+    downloadFailedReport: () => {
+        let url = `/api/client/batch/${batchId}/report/failed`;
+        const win = window.open(url, '_blank');
+        if (win) {
+            win.focus();
+        } else {
+            alert('Please allow popups for this website');
+        }
+    },
+    downloadDetailedReport: () => {
+        let url = `/api/client/batch/${batchId}/report/detailed`;
         const win = window.open(url, '_blank');
         if (win) {
             win.focus();

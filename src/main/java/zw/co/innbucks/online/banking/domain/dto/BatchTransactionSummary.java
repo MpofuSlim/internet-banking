@@ -1,16 +1,22 @@
 package zw.co.innbucks.online.banking.domain.dto;
 
+import lombok.AllArgsConstructor;
+import lombok.Data;
+
 import java.math.BigDecimal;
 
-public interface BatchTransactionSummary {
+@Data
+@AllArgsConstructor
+public class BatchTransactionSummary {
 
-	long getTotalEntries();
-	BigDecimal getTotalAmount();
-	long getFailedEntries();
-	BigDecimal getFailedAmount();
-	long getSuccessfulEntries();
-	BigDecimal getSuccessfulAmount();
-	long getPendingEntries();
-	BigDecimal getPendingAmount();
+	private long       totalEntries;
+	private BigDecimal totalAmount;
+	private long       failedEntries;
+	private BigDecimal failedAmount;
+	private long       successfulEntries;
+	private BigDecimal successfulAmount;
+	private long       pendingEntries;
+	private BigDecimal pendingAmount;
+
 
 }

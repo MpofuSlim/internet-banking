@@ -3,8 +3,8 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title th:text="${#authentication.getPrincipal().getParticipantName() + ' - Batch Transactions'}">
-        Batch Transactions
+    <title th:text="${#authentication.getPrincipal().getParticipantName() + ' - Batch Payment'}">
+        Batch Payment
     </title>
 </head>
 <body>
@@ -14,8 +14,8 @@
         <div class="row align-items-center">
             <div class="col">
                 <h1 class="page-header-title fw-normal text-white m-lg-8"
-                    th:text="${'Batch Transactions -  ' + batch.reference}">
-                    Batch Transactions
+                    th:text="${'Batch Payment -  ' + batch.reference}">
+                    Batch Payment
                 </h1>
             </div>
         </div>
@@ -160,17 +160,29 @@
                 <img class="avatar avatar-xl avatar-4x3 mb-2" src="/svg/illustrations-light/oc-growing.svg"
                      alt="Image Description" data-hs-theme-appearance="dark" style="min-height: 6rem;">
                 <span class="text-cap text-body">Batch Options</span>
-                <button type="button" class="btn btn-soft-primary m-1 downloadBatchReportBtn"
-                        th:if="${batch.status.name() eq 'COMPLETED'}">
-                    <i class="bi-file-earmark-arrow-down-fill me-1"></i>
-                    Download Batch Report (PDF)
-                </button>
+                <div class="btn-group" role="group"
+                     th:if="${batch.status.name() eq 'COMPLETED'}">
+                    <button type="button" class="btn btn-sm btn-soft-primary">
+                        <i class="bi-file-earmark-arrow-down-fill me-1"></i> Download Reports
+                    </button>
 
-                <button type="button" class="btn btn-soft-primary m-1 downloadFailedPaymentsBtn"
-                        th:if="${batch.status.name() eq 'COMPLETED' and batch.failedEntries > 0}">
-                    <i class="bi-file-earmark-arrow-down-fill me-1"></i>
-                    Download Failed Payment(s) File (CSV)
-                </button>
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-soft-primary dropdown-toggle" id="uploadGroupDropdown"
+                                data-bs-toggle="dropdown" aria-expanded="false"></button>
+                        <div class="dropdown-menu dropdown-menu-end" aria-labelledby="uploadGroupDropdown">
+                            <a class="dropdown-item downloadSummaryReportBtn" href="#">
+                                <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Summary Report (PDF)
+                            </a>
+                            <a class="dropdown-item downloadDetailedReportBtn" href="#">
+                                <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Detailed Report (CSV)
+                            </a>
+                            <a class="dropdown-item downloadFailedReportBtn" href="#"
+                               th:if="${batch.status.name() eq 'COMPLETED' and batch.failedEntries > 0}">
+                                <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Failed Payments (CSV)
+                            </a>
+                        </div>
+                    </div>
+                </div>
                 <div id="approvalDiv"
                      th:if="${batch.status.name() eq 'INITIATED' or batch.status.name() eq 'PARTIALLY_APPROVED'}">
                     <button class="btn btn-soft-success initiateBatchAuthorizationBtn"
@@ -527,10 +539,6 @@
                                      alt="Image Description" data-hs-theme-appearance="dark">
                             </div>
                             <h4 id="tranResponseMessageHeader"></h4>
-                            <h4 id="tranReferenceHeader" class="d-none"></h4>
-                            <p id="tranProofOfPaymentParagraph" class="d-none">
-                                You will receive an email confirmation with a proof of payment
-                            </p>
                         </div>
                     </div>
                     <div class="modal-footer" id="tranAuthFooter">

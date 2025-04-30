@@ -241,7 +241,7 @@
                                         </a>
                                     </div>
                                     <div id="approvalDiv"
-                                         th:if="${transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED'}">
+                                         th:if="${transaction.batchId == null and (transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED')}">
                                         <hr class="my-4">
                                         <div class="row gx-3">
                                             <div class="col-sm mb-2 mb-sm-0">

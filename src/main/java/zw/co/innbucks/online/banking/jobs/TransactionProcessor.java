@@ -5,15 +5,19 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
+import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
 import java.util.Objects;
+import java.util.Optional;
 
 @Slf4j
 @Service
@@ -22,6 +26,8 @@ public class TransactionProcessor {
 
 	protected final BatchService       batchService;
 	protected final TransactionService transactionService;
+	protected final AuthProfileService authProfileService;
+	protected final ServiceConfig      serviceConfig;
 
 	@Scheduled(fixedDelayString = "${app.job.schedule.pending-batch-transactions:3000}",
 			initialDelayString = "4500")
@@ -29,7 +35,7 @@ public class TransactionProcessor {
 
 		//get batch transactions still pending processing
 		//todo get x transactions per time
-		var transactions = transactionService.getPendingBatchTransactions();
+		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit());
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Processing {} pending batch transaction(s)", transactions.size());
@@ -50,10 +56,12 @@ public class TransactionProcessor {
 					}
 				} else {
 					//process transaction
-					transactionService.processApprovedTransaction(transaction);
+					if (isBeneficiaryBankValid(transaction)) {
+						transactionService.processApprovedTransaction(transaction);
+					}
 				}
 			} catch (Exception e) {
-				log.error("Error processing batch transaction {}", transaction.getBatchId());
+				log.error("Error processing batch transaction {}", transaction.getBatchId(), e);
 			} finally {
 				transactionService.updateTransactionAsync(transaction);
 			}
@@ -74,9 +82,10 @@ public class TransactionProcessor {
 		pendingBatches.parallelStream().forEach(batch -> {
 			try {
 				//check if there is still pending transactions
-				var pendingEntries = transactionService.getPendingBatchTransactions(batch.getId());
+				var batchTranSummary = transactionService.getBatchTransactionSummary(batch.getClientId(),
+						batch.getId());
 
-				if (pendingEntries == 0) {
+				if (batchTranSummary.getFailedEntries() + batchTranSummary.getSuccessfulEntries() == batchTranSummary.getTotalEntries()) {
 					batch.setStatus(TranStatus.COMPLETED);
 					batch.setResponseCode("000");
 					batch.setResponseCode("Batch processing has completed");
@@ -84,11 +93,33 @@ public class TransactionProcessor {
 				}
 
 			} catch (Exception e) {
-				log.error("Error processing batch reporting for {}", batch.getId());
+				log.error("Error processing batch reporting for {}", batch.getId(), e);
 			} finally {
 				batchService.put(batch);
 			}
 		});
+	}
+
+	private boolean isBeneficiaryBankValid(Transaction transaction) {
+
+		//1. get all banks
+		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
+
+		//2. validate provided bank against the bank list
+		var mappedBank = rtgsBanks.stream()
+				.filter(bankDto -> bankDto.getName().toLowerCase().contains(transaction.getBeneficiaryBankName().toLowerCase()))
+				.findFirst();
+
+		if (mappedBank.isPresent()) {
+			transaction.setBeneficiaryBankId(mappedBank.get().getId());
+			transaction.setBeneficiaryBankName(mappedBank.get().getName());
+			return true;
+		} else {
+			transaction.setResponseDescription("Beneficiary bank not valid");
+			transaction.setStatus(TranStatus.COMPLETED);
+			return false;
+		}
+
 	}
 
 	private boolean isBeneficiaryAccountValid(Transaction transaction) {

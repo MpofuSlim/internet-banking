@@ -7,6 +7,7 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -137,6 +138,57 @@ public class FileExportServiceImpl implements FileExportService {
 
 	@Override
 	@SneakyThrows
+	public ByteArrayInputStream generateDetailedBatchReport(String clientId, String batchId) {
+
+		var batchOptional = batchService.getClientBatch(clientId, batchId);
+
+		if (batchOptional.isEmpty()) {
+			log.warn("Failed to locate requested batch id {} for client with reference: {}", batchId, clientId);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested batch");
+		}
+
+		var batch = batchOptional.get();
+		var failedTransactions = transactionService.getClientBatchTransactions(clientId, batchId);
+
+		CSVFormat csvFormat;
+		if (BatchType.RTGS_TRANSFER == batch.getType()) {
+			csvFormat = CSVFormat.DEFAULT.builder()
+					.setHeader("beneficiary_bank", "beneficiary_account", "beneficiary_name", "narration", "amount",
+							"reference", "processed_on")
+					.setRecordSeparator("\n")
+					.setSkipHeaderRecord(false)
+					.build();
+		} else {
+			csvFormat = CSVFormat.DEFAULT.builder()
+					.setHeader("beneficiary_account", "narration", "amount", "reference", "processed_on")
+					.setRecordSeparator("\n")
+					.setSkipHeaderRecord(false)
+					.build();
+		}
+
+		try (var out = new ByteArrayOutputStream();
+		     var csvPrinter = new CSVPrinter(new PrintWriter(out), csvFormat)) {
+
+			for (var transaction : failedTransactions) {
+				if (BatchType.RTGS_TRANSFER == batch.getType()) {
+					csvPrinter.printRecord(transaction.getBeneficiaryBankName(), transaction.getBeneficiaryAccount(),
+							transaction.getBeneficiaryName(), transaction.getNarration(), transaction.getAmount(),
+							transaction.getResponseDescription(), transaction.getProcessed());
+				} else {
+					csvPrinter.printRecord(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn()) ?
+									transaction.getBeneficiaryMsisdn() : transaction.getBeneficiaryAccount(),
+							transaction.getNarration(), transaction.getAmount(), transaction.getResponseDescription(),
+							transaction.getProcessed());
+				}
+			}
+
+			csvPrinter.flush();
+			return new ByteArrayInputStream(out.toByteArray());
+		}
+	}
+
+	@Override
+	@SneakyThrows
 	public ByteArrayInputStream generateFailedPaymentsExtract(String clientId, String batchId) {
 
 		var batchOptional = batchService.getClientBatch(clientId, batchId);
@@ -172,8 +224,9 @@ public class FileExportServiceImpl implements FileExportService {
 					csvPrinter.printRecord(transaction.getBeneficiaryBankName(), transaction.getBeneficiaryAccount(),
 							transaction.getBeneficiaryName(), transaction.getNarration(), transaction.getAmount());
 				} else {
-					csvPrinter.printRecord(transaction.getBeneficiaryAccount(), transaction.getNarration(),
-							transaction.getAmount());
+					csvPrinter.printRecord(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn()) ?
+									transaction.getBeneficiaryMsisdn() : transaction.getBeneficiaryAccount(),
+							transaction.getNarration(), transaction.getAmount());
 				}
 			}
 

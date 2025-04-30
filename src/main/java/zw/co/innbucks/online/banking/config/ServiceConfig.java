@@ -21,6 +21,7 @@ public class ServiceConfig {
 	private long    defaultTokenExpiry                 = 10;
 	private long    authTokenExpiry                    = 15;
 	private long    passwordResetTokenExpiry           = 60;
+	private int     tranPollerLimit                    = 100;
 	private int     partitionSize                      = 50;
 	private boolean logClearToken                      = true;
 	private boolean twoFactorAuthEnabled               = true;

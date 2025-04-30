@@ -122,12 +122,12 @@ public class BatchApiController {
 		return ResponseEntity.ok(response);
 	}
 
-	@GetMapping(value = "{batchId}/report")
-	public ResponseEntity<Resource> downloadReport(@PathVariable String batchId) {
+	@GetMapping(value = "{batchId}/report/summary")
+	public ResponseEntity<Resource> downloadSummaryReport(@PathVariable String batchId) {
 
 		var stream = fileExportService.generateBatchReport(WebUtil.getParticipantId(), batchId);
 		var file = new InputStreamResource(stream);
-		var filename = String.format("Batch-Summary-Report-%s.pdf", LocalDateTime.now());
+		var filename = String.format("Batch-Payment-Summary-Report-%s.pdf", LocalDateTime.now());
 
 		return ok()
 				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
@@ -135,12 +135,25 @@ public class BatchApiController {
 				.body(file);
 	}
 
-	@GetMapping(value = "{batchId}/failed/extract")
-	public ResponseEntity<Resource> downloadFailedPaymentsExtract(@PathVariable String batchId) {
+	@GetMapping(value = "{batchId}/report/detailed")
+	public ResponseEntity<Resource> downloadDetailedReport(@PathVariable String batchId) {
+
+		var stream = fileExportService.generateDetailedBatchReport(WebUtil.getParticipantId(), batchId);
+		var file = new InputStreamResource(stream);
+		var filename = String.format("Batch-Payment-Detailed-Report-%s.csv", LocalDateTime.now());
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.parseMediaType("application/csv"))
+				.body(file);
+	}
+
+	@GetMapping(value = "{batchId}/report/failed")
+	public ResponseEntity<Resource> downloadFailedPaymentsReport(@PathVariable String batchId) {
 
 		var stream = fileExportService.generateFailedPaymentsExtract(WebUtil.getParticipantId(),batchId);
 		var file = new InputStreamResource(stream);
-		var filename = String.format("Batch-Failed-Payments-%s.csv", LocalDateTime.now());
+		var filename = String.format("Batch-Payment-Failed-Report-%s.csv", LocalDateTime.now());
 
 		return ok()
 				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)

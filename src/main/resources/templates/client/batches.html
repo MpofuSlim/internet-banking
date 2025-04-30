@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
-      layout:decorate="~{layouts/layout}">
+      layout:decorate="~{layouts/layout}" xmlns:sec="http://www.w3.org/1999/xhtml">
 <head>
     <title th:text="${#authentication.getPrincipal().getParticipantName() + ' - Batche Payments'}">Batch Payments</title>
 </head>
@@ -38,7 +38,8 @@
                         </div>
                         <div class="d-grid d-sm-flex gap-2">
                             <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
-                               data-bs-target="#batchUploadModal">
+                               data-bs-target="#batchUploadModal"
+                               sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')">
                                 <i class="bi bi-upload me-2"></i>Upload New Batch
                             </a>
                             <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
@@ -231,7 +232,7 @@
             <div class="modal-content">
                 <!-- Header -->
                 <div class="modal-header">
-                    <h4 class="modal-title" id="batchPaymentInfoModalLabel">How batch payments work</h4>
+                    <h2 class="modal-title" id="batchPaymentInfoModalLabel">How batch payments work</h2>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <!-- End Header -->
@@ -243,7 +244,7 @@
                             <!-- Card -->
                             <div class="card card-lg h-100 zi-1">
                                 <div class="card-header text-center">
-                                    <h2 class="card-title text-dark">1. Choose Your Batch Type</h2>
+                                    <h4 class="card-title text-dark">1. Choose Your Batch Type</h4>
                                 </div>
                                 <div class="card-body pt-2 pb-2">
                                     <p>We support different batch payment types depending on your needs</p>
@@ -309,6 +310,10 @@
                                                 <li class="list-checked-item">
                                                     <a th:href="@{~/samples/rtgsTransferBatchPaymentSample.csv}"
                                                        class="text-info">RTGS Transfer</a>
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    <a th:href="@{~/samples/rtgsBanks.csv}"
+                                                       class="text-info">RTGS Banks</a>
                                                 </li>
                                             </ul>
                                         </li>

@@ -54,9 +54,7 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	List<Transaction> getClientFailedBatchTransactions(String clientId, String batchId);
 
-	List<Transaction> getPendingBatchTransactions();
-
-	long getPendingBatchTransactions(String batchId);
+	List<Transaction> getPendingBatchTransactions(int limit);
 
 	BatchTransactionSummary getBatchTransactionSummary(String clientId, String batchId);
 

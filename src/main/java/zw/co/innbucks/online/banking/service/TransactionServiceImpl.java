@@ -6,6 +6,7 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
 import org.springframework.beans.BeanUtils;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.SerializationUtils;
@@ -67,6 +68,7 @@ import static zw.co.innbucks.core.util.Util.getFormattedMsisdn;
 import static zw.co.innbucks.core.util.Util.isMsisdn;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.BANK_TO_WALLET;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.WALLET_TO_BANK;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
@@ -393,16 +395,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
-	public List<Transaction> getPendingBatchTransactions() {
+	public List<Transaction> getPendingBatchTransactions(int limit) {
 
 		return repository.findAllByBatchIdNotNullAndStatusAndExtendedTypeInOrderByCreatedAsc(TranStatus.AUTH_APPROVED,
-				Arrays.asList(INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK));
-	}
-
-	@Override
-	public long getPendingBatchTransactions(String batchId) {
-
-		return repository.countAllByClientIdAndStatus(batchId, TranStatus.AUTH_APPROVED);
+				Arrays.asList(INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK, RTGS), PageRequest.of(0, limit));
 	}
 
 	@Override
@@ -447,13 +443,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.clientId(batch.getClientId())
 						.initiatedBy(batch.getInitiatedBy())
 						.initiatorName(batch.getInitiatorName())
+						.beneficiaryBankName(batchEntry.getBeneficiaryBank())
 						.currency(batch.getCurrency())
 						.status(TranStatus.INITIATED)
 						.sourceAccount(batch.getSourceAccount())
 						.imttWaived(batch.isImttWaived())
 						.imttWaiverReason(batch.getImttWaiverReason())
 						.type(TranType.TRANSFER)
-						.extendedType(ExtendedType.RTGS)
+						.extendedType(RTGS)
 						.build();
 
 				BeanUtils.copyProperties(batchEntry, transaction);
