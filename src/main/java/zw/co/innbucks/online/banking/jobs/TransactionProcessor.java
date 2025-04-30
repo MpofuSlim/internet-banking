@@ -115,6 +115,7 @@ public class TransactionProcessor {
 			transaction.setBeneficiaryBankName(mappedBank.get().getName());
 			return true;
 		} else {
+			transaction.setResponseCode("004");
 			transaction.setResponseDescription("Beneficiary bank not valid");
 			transaction.setStatus(TranStatus.COMPLETED);
 			return false;
@@ -144,7 +145,8 @@ public class TransactionProcessor {
 
 				return true;
 			} else {
-				transaction.setResponseCode("Cross currency is not allowed");
+				transaction.setResponseCode("006");
+				transaction.setResponseDescription("Cross currency is not allowed");
 			}
 		}
 
@@ -152,8 +154,10 @@ public class TransactionProcessor {
 
 		if (!Objects.isNull(accountResponse)
 				&& !Objects.isNull(accountResponse.getResponseDescription())) {
+			transaction.setResponseCode(accountResponse.getResponseCode());
 			transaction.setResponseDescription(accountResponse.getResponseDescription());
 		} else {
+			transaction.setResponseCode("004");
 			transaction.setCreditResponseDescription("Failed to lookup account details");
 		}
 
