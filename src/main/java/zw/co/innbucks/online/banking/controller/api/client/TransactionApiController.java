@@ -43,7 +43,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RequestMapping(BASE_URI + "/client/transaction/")
 public class TransactionApiController {
 
-	protected final TransactionMapper    transactionMapper;
+	protected final TransactionMapper    mapper;
 	protected final FileExportService    fileExportService;
 	protected final TransactionService   transactionService;
 	protected final AuthorizationService authorizationService;
@@ -52,7 +52,7 @@ public class TransactionApiController {
 	@Secured("ROLE_CLIENT_INITIATE_TRANSACTION")
 	ResponseEntity<ActionResponseDto> initiateTransaction(@RequestBody @Valid TransactionDto request) {
 
-		var response = transactionService.initiate(transactionMapper.mapToDomain(request));
+		var response = transactionService.initiate(mapper.mapToDomain(request));
 		return ResponseEntity.ok(response);
 
 	}
@@ -70,14 +70,14 @@ public class TransactionApiController {
 
 		request.setStatus(ApprovalStatus.APPROVED);
 		var response = transactionService.processApproval(request);
-		return ResponseEntity.ok(transactionMapper.mapFromDomain(response));
+		return ResponseEntity.ok(mapper.mapFromDomain(response));
 	}
 
 	@PostMapping(value = "cancel")
 	ResponseEntity<TransactionDto> cancelTransaction(@RequestBody @Valid ActionRequestDto request) {
 
 		var response = transactionService.cancelTransaction(request.getRequestId());
-		return ResponseEntity.ok(transactionMapper.mapFromDomain(response));
+		return ResponseEntity.ok(mapper.mapFromDomain(response));
 	}
 
 	@PostMapping(value = "reject")
@@ -90,7 +90,7 @@ public class TransactionApiController {
 				.build();
 
 		var response = transactionService.processApproval(approvalRequest);
-		return ResponseEntity.ok(transactionMapper.mapFromDomain(response));
+		return ResponseEntity.ok(mapper.mapFromDomain(response));
 	}
 
 	@PostMapping("resendToken")
@@ -104,7 +104,7 @@ public class TransactionApiController {
 	ResponseEntity<List<TransactionDto>> getClientTransactions() {
 
 		var transactions = transactionService.getClientTransactions(WebUtil.getParticipantId());
-		return ResponseEntity.ok(transactionMapper.mapFromDomainList(transactions));
+		return ResponseEntity.ok(mapper.mapFromDomainList(transactions));
 	}
 
 	@GetMapping(value = "{reference}")

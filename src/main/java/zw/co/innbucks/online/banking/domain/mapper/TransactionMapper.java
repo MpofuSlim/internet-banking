@@ -29,6 +29,10 @@ public abstract class TransactionMapper extends BaseMapper<TransactionDto, Trans
 			transaction.setInitiatedBy(WebUtil.getUserId());
 			transaction.setInitiatorName(WebUtil.getUserFullName());
 			transaction.setClientId(WebUtil.getParticipantId());
+
+			if (StringUtils.hasText(transaction.getNarration())) {
+				transaction.setNarration(transaction.getNarration().trim());
+			}
 		}
 	}
 
