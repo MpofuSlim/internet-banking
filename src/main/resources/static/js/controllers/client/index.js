@@ -40,13 +40,12 @@ const events = {
 const helper = {
     updateAdvertImage: () => {
         const images = [
-            {src: "loans.png", alt: "Loans", styled: true},
-            {src: "mobile-app.png", alt: "Mobile App", styled: false},
-            {src: "click-send-now-remit.png", alt: "ClickSendNow", styled: true},
+            {src: "pension-loans.jpg", alt: "Pension Loans", styled: false},
+            {src: "click-send-now-remit-v2.jpg", alt: "ClickSendNow", styled: false},
             {src: "salary-switch.png", alt: "Salary Switch", styled: true},
-            {src: "mega-merchants.png", alt: "Mega Merchants", styled: true},
-            {src: "ka-one.png", alt: "Ka ONE", styled: false},
-            {src: "swipe-card.png", alt: "Swipe Card", styled: true}
+            {src: "ka-one-v2.jpg", alt: "Ka ONE", styled: false},
+            {src: "swipe-card.png-v2.jpg", alt: "Swipe Card", styled: false},
+            {src: "mobile-app.png", alt: "Mobile App", styled: false}
         ];
 
         const randomIndex = Math.floor(Math.random() * images.length);
