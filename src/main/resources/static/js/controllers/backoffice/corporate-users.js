@@ -102,6 +102,9 @@ const events = {
                                 "data": "email",
                             },
                             {
+                                "data": "credential.username",
+                            },
+                            {
                                 "data": "active"
                             },
                             {
