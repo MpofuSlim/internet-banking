@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
@@ -153,12 +154,12 @@ public class TransactionProcessor {
 		transaction.setStatus(TranStatus.COMPLETED);
 
 		if (!Objects.isNull(accountResponse)
-				&& !Objects.isNull(accountResponse.getResponseDescription())) {
+				&& StringUtils.hasText(accountResponse.getResponseDescription())) {
 			transaction.setResponseCode(accountResponse.getResponseCode());
 			transaction.setResponseDescription(accountResponse.getResponseDescription());
 		} else {
 			transaction.setResponseCode("004");
-			transaction.setCreditResponseDescription("Failed to lookup account details");
+			transaction.setResponseDescription("Failed to lookup account details");
 		}
 
 		return false;
