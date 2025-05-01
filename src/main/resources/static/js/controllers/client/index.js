@@ -44,8 +44,8 @@ const helper = {
             {src: "click-send-now-remit-v2.jpg", alt: "ClickSendNow", styled: false},
             {src: "salary-switch.png", alt: "Salary Switch", styled: true},
             {src: "ka-one-v2.jpg", alt: "Ka ONE", styled: false},
-            {src: "swipe-card.png-v2.jpg", alt: "Swipe Card", styled: false},
-            {src: "mobile-app.png", alt: "Mobile App", styled: false}
+            {src: "swipe-card-v2.jpg", alt: "Swipe Card", styled: false},
+            {src: "mobile-app.png", alt: "Mobile App", styled: true}
         ];
 
         const randomIndex = Math.floor(Math.random() * images.length);
