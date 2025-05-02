@@ -272,7 +272,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 				.resourceId(batch.getId())
 				.status(ActionStatus.PENDING)
 				.createdBy(WebUtil.getUserId())
-				.action(Action.BATCH_TRANSACTIONS)
+				.action(Action.BATCH_PAYMENT)
 				.clientId(batch.getClientId())
 				.build();
 

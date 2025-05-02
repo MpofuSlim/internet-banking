@@ -45,7 +45,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	@Override
 	public ActionResponseDto initiateAction(QueuedAction actionRequest) {
 
-		if ((Action.TRANSACTION == actionRequest.getAction() || Action.BATCH_TRANSACTIONS == actionRequest.getAction())
+		if ((Action.TRANSACTION == actionRequest.getAction() || Action.BATCH_PAYMENT == actionRequest.getAction())
 						&& !WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
 			return ActionResponseDto.builder()
 					.responseCode("03")
@@ -149,7 +149,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case AUTH -> {
 				// all users should be able to process auth action
 			}
-			case TRANSACTION, BATCH_TRANSACTIONS -> {
+			case TRANSACTION, BATCH_PAYMENT -> {
 				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION))) {
 					return ActionResponseDto.builder()
 							.responseCode("03")

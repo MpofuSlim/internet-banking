@@ -60,6 +60,9 @@
                 <span class="text-cap mb-2 text-body"
                       th:text="${'Source Account: ' + batch.sourceAccount + ' - ' + batch.currency}">Account
                 </span>
+                <span class="text-cap mb-2 text-body" th:if="${batch.isImttWaived()}"
+                      th:text="${'IMT Tax Waiver Reason: ' + batch.imttWaiverReason}">IMT Tax Waiver Reason
+                </span>
                 <span class="text-cap mb-2 text-body"
                       th:text="${'Initiated on ' + #temporals.format(batch.created,'dd MMM yyyy HH:mm') + ' by ' + batch.getInitiatorName()}">
                     Initiator

@@ -20,6 +20,7 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintWriter;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -154,17 +155,20 @@ public class FileExportServiceImpl implements FileExportService {
 		if (BatchType.RTGS_TRANSFER == batch.getType()) {
 			csvFormat = CSVFormat.DEFAULT.builder()
 					.setHeader("beneficiary_bank", "beneficiary_account", "beneficiary_name", "narration", "amount",
-							"reference", "processed_on")
+							"reference", "response_description", "processed_on")
 					.setRecordSeparator("\n")
 					.setSkipHeaderRecord(false)
 					.build();
 		} else {
 			csvFormat = CSVFormat.DEFAULT.builder()
-					.setHeader("beneficiary_account", "narration", "amount", "reference", "processed_on")
+					.setHeader("beneficiary_account", "narration", "amount", "reference", "response_description",
+							"processed_on")
 					.setRecordSeparator("\n")
 					.setSkipHeaderRecord(false)
 					.build();
 		}
+
+		var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm");
 
 		try (var out = new ByteArrayOutputStream();
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out), csvFormat)) {
@@ -173,12 +177,14 @@ public class FileExportServiceImpl implements FileExportService {
 				if (BatchType.RTGS_TRANSFER == batch.getType()) {
 					csvPrinter.printRecord(transaction.getBeneficiaryBankName(), transaction.getBeneficiaryAccount(),
 							transaction.getBeneficiaryName(), transaction.getNarration(), transaction.getAmount(),
-							transaction.getResponseDescription(), transaction.getProcessed());
+							transaction.getReference(), transaction.getResponseDescription(),
+							transaction.getProcessed().format(formatter));
 				} else {
 					csvPrinter.printRecord(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn()) ?
 									transaction.getBeneficiaryMsisdn() : transaction.getBeneficiaryAccount(),
-							transaction.getNarration(), transaction.getAmount(), transaction.getResponseDescription(),
-							transaction.getProcessed());
+							transaction.getNarration(), transaction.getAmount(),
+							transaction.getReference(), transaction.getResponseDescription(),
+							transaction.getProcessed().format(formatter));
 				}
 			}
 

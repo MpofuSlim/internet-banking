@@ -4,7 +4,6 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.lang.WordUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -75,7 +74,7 @@ public class TokenServiceImpl implements TokenService {
 		}
 
 		switch (queuedAction.getAction()) {
-			case TRANSACTION, BATCH_TRANSACTIONS -> {
+			case TRANSACTION, BATCH_PAYMENT -> {
 				if (TokenDeliveryChannel.EMAIL == deliveryChannel) {
 					//send token to logged in user
 					var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,

@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
 
 import static zw.co.innbucks.core.util.TransactionUtil.isWalletAccount;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
+import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 
 @Slf4j
 public class ServiceUtils {
@@ -55,7 +56,7 @@ public class ServiceUtils {
 		messageBuilder.append("font-family:Verdana'>");
 		messageBuilder.append(String.format("Hello %s,<br/><br/>", WebUtil.getUserFullName()));
 		messageBuilder.append(String.format("To authorize your %s, please use the following code:",
-				action.name().toLowerCase()));
+				getDisplayText(String.valueOf(action)).toLowerCase()));
 		messageBuilder.append(String.format("<h4>Passcode: %s</h4>", token));
 		messageBuilder.append(String.format("<h4>Reference: %s</h4>", tokenReference));
 		messageBuilder.append("<h4>This code will expire in 10 minutes</h4>" +

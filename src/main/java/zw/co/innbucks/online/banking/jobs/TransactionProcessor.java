@@ -89,7 +89,7 @@ public class TransactionProcessor {
 				if (batchTranSummary.getFailedEntries() + batchTranSummary.getSuccessfulEntries() == batchTranSummary.getTotalEntries()) {
 					batch.setStatus(TranStatus.COMPLETED);
 					batch.setResponseCode("000");
-					batch.setResponseCode("Batch processing has completed");
+					batch.setResponseDescription("Batch processing has completed");
 					//todo generate report and send to initiator
 				}
 

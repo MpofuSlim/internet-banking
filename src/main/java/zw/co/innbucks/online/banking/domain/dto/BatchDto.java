@@ -45,5 +45,7 @@ public class BatchDto extends BaseDto {
 	private List<String> approvedBy;
 	private List<String> rejectedBy;
 	private String       rejectedReason;
+	private boolean      imttWaived;
+	private String       imttWaiverReason;
 
 }

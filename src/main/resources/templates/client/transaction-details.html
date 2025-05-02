@@ -240,6 +240,13 @@
                                             <i class="bi-receipt-cutoff me-1"></i> Payment Confirmation
                                         </a>
                                     </div>
+                                    <div id="batchPaymentDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
+                                         th:if="${transaction.batchId != null}">
+                                        <a class="btn btn-soft-info"
+                                           th:href="@{/batches/{batchId}(batchId=${transaction.batchId})}">
+                                            <i class="bi-journals me-1"></i> View Linked Batch Payment
+                                        </a>
+                                    </div>
                                     <div id="approvalDiv"
                                          th:if="${transaction.batchId == null and (transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED')}">
                                         <hr class="my-4">
