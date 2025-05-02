@@ -17,6 +17,7 @@ import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
+import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -119,6 +120,7 @@ public class TransactionProcessor {
 			transaction.setResponseCode("004");
 			transaction.setResponseDescription("Beneficiary bank not valid");
 			transaction.setStatus(TranStatus.COMPLETED);
+			transaction.setProcessed(LocalDateTime.now());
 			return false;
 		}
 
@@ -152,6 +154,7 @@ public class TransactionProcessor {
 		}
 
 		transaction.setStatus(TranStatus.COMPLETED);
+		transaction.setProcessed(LocalDateTime.now());
 
 		if (!Objects.isNull(accountResponse)
 				&& StringUtils.hasText(accountResponse.getResponseDescription())) {
