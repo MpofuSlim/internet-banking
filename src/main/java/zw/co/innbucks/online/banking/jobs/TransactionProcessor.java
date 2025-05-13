@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.model.BankTranType;
+import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
@@ -121,6 +122,7 @@ public class TransactionProcessor {
 			transaction.setResponseDescription("Beneficiary bank not valid");
 			transaction.setStatus(TranStatus.COMPLETED);
 			transaction.setProcessed(LocalDateTime.now());
+			transaction.setReference(TransactionUtil.getStan("OB"));
 			return false;
 		}
 
@@ -155,6 +157,7 @@ public class TransactionProcessor {
 
 		transaction.setStatus(TranStatus.COMPLETED);
 		transaction.setProcessed(LocalDateTime.now());
+		transaction.setReference(TransactionUtil.getStan("OB"));
 
 		if (!Objects.isNull(accountResponse)
 				&& StringUtils.hasText(accountResponse.getResponseDescription())) {
