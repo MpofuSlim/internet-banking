@@ -22,6 +22,7 @@ import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.List;
+import java.util.Objects;
 
 import static zw.co.innbucks.online.banking.util.ServiceUtils.validateResendAttempts;
 
@@ -31,8 +32,8 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.validateResendAtte
 @RequiredArgsConstructor
 public class AuthorizationServiceImpl implements AuthorizationService {
 
-	public static final String              SAME_INITIATOR_AND_APPROVER_ERROR  = "User unauthorized to initiate and " +
-			"authorize the same request";
+	public static final String SAME_INITIATOR_AND_APPROVER_ERROR =
+			"User unauthorized to initiate and authorize the same request";
 	public static final String              REQUEST_APPROVED_MESSAGE           = "Request was approved";
 	public static final String              REQUEST_PARTIALLY_APPROVED_MESSAGE = "Request is partially approved";
 	public static final String              REQUEST_REJECTED_MESSAGE           = "Request was rejected";
@@ -40,7 +41,6 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	final               ActionService       actionService;
 	final               ServiceConfig       serviceConfig;
 	final               ParticipantService  participantService;
-	final               NotificationService notificationService;
 
 	@Override
 	public ActionResponseDto initiateAction(QueuedAction actionRequest) {
@@ -135,8 +135,9 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	public ActionResponseDto authorizeAction(ActionApprovalRequest request, QueuedAction queuedAction) {
 
 		//validate if queued action is still valid
-		if (queuedAction.getStatus() != ActionStatus.PENDING &&
-				queuedAction.getStatus() != ActionStatus.PARTIALLY_APPROVED) {
+		if ((Objects.nonNull(request.getResourceEntryId()) && queuedAction.getStatus() != ActionStatus.PENDING)
+				|| (queuedAction.getStatus() != ActionStatus.PENDING &&
+				queuedAction.getStatus() != ActionStatus.PARTIALLY_APPROVED)) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription(String.format("Operation not allowed, requested is already: %s",
@@ -195,8 +196,11 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				.reference(request.getReference())
 				.build();
 
-		queuedAction.getActionEvents().add(queuedActionEvent);
-		queuedAction = actionService.put(queuedAction);
+		//resource entry approval do not affect queued action state so do not save
+		if (!queuedAction.isResourceEntry()) {
+			queuedAction.getActionEvents().add(queuedActionEvent);
+			queuedAction = actionService.put(queuedAction);
+		}
 
 		if (Action.AUTH == queuedAction.getAction()) {
 			return processSimpleApproval(request, queuedAction, queuedActionEvent);
@@ -287,8 +291,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 		}
 
-		queuedActionEvent.setState(ApprovalState.COMPLETED);
-		actionService.put(queuedAction);
+		//resource entry approval do not affect queued action state so do not save
+		if (!queuedAction.isResourceEntry()) {
+			queuedActionEvent.setState(ApprovalState.COMPLETED);
+			actionService.put(queuedAction);
+		}
+
 		return response;
 	}
 
@@ -322,8 +330,6 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			response.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
 		} else {
 
-
-
 			if (ApprovalStatus.APPROVED == request.getStatus()) {
 				//validate token only for approval
 				tokenService.verifyAndValidateActionToken(request);
@@ -354,8 +360,11 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			}
 		}
 
-		queuedActionEvent.setState(ApprovalState.COMPLETED);
-		actionService.put(queuedAction);
+		//resource entry approval do not affect queued action state so do not save
+		if (!queuedAction.isResourceEntry()) {
+			queuedActionEvent.setState(ApprovalState.COMPLETED);
+			actionService.put(queuedAction);
+		}
 		return response;
 	}
 

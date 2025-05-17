@@ -27,5 +27,6 @@ public class ActionApprovalRequest {
 	private ApprovalStatus status;
 	private String         message;
 	private String         resourceId;
+	private String         resourceEntryId;
 
 }

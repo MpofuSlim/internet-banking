@@ -3,6 +3,7 @@ package zw.co.innbucks.online.banking.service;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.web.multipart.MultipartFile;
@@ -27,6 +28,7 @@ import zw.co.innbucks.online.banking.repository.BatchRepository;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -53,7 +55,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	@SneakyThrows
 	public ActionResponseDto initiateApproval(String batchId) {
 
-		var batchOptional = get(batchId);
+		var batchOptional = getClientBatch(WebUtil.getParticipantId(), batchId);
 
 		if (batchOptional.isEmpty()) {
 			log.warn("Failed to locate batch with id: {} for clientId: {}, requestedBy: {}",
@@ -90,15 +92,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	@SneakyThrows
 	public Batch cancelBatch(String batchId) {
 
-		var batchOptional = get(batchId);
-
-		if (batchOptional.isEmpty()) {
-			log.warn("Failed to locate batch with id: {} for clientId: {}, requestedBy: {}",
-					batchId, WebUtil.getParticipantId(), WebUtil.getUserFullName());
-			throw new ResourceNotFoundException("Failed to locate linked transaction");
-		}
-
-		var batch = batchOptional.get();
+		var batch = getAndValidateClientBatch(WebUtil.getParticipantId(), batchId);
 
 		//check if status is valid to be canceled
 		if (TranStatus.INITIATED != batch.getStatus() && TranStatus.PENDING != batch.getStatus()
@@ -141,7 +135,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 					queuedAction.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("Failed to locate linked transaction")
+					.responseDescription("Failed to locate linked batch payment")
 					.build();
 		}
 
@@ -151,14 +145,16 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		var authResponse = authorizationService.authorizeAction(request, queuedAction);
 
 		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
-			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			//batch approved
+			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
 			approvedBy.addAll(batch.getApprovedBy());
 			batch.setApprovedBy(approvedBy);
 			batch.setStatus(TranStatus.AUTH_APPROVED);
 			put(batch);
 			transactionService.syncBatchApproval(batch);
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
-			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			//batch partially approved
+			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
 			approvedBy.addAll(batch.getApprovedBy());
 			batch.setApprovedBy(approvedBy);
 			batch.setResponseCode(authResponse.getResponseCode());
@@ -167,7 +163,8 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			batch.setResponseDescription("Your batch has been partially approved and is now pending " +
 					"final authorization from another user.");
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
-			List<String> rejectedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			//rejected
+			List<String> rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
 			rejectedBy.addAll(batch.getRejectedBy());
 			batch.setRejectedBy(rejectedBy);
 			batch.setStatus(TranStatus.REJECTED);
@@ -309,7 +306,21 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	@Override
 	public Optional<Batch> getClientBatch(String clientId, String batchId) {
 
-		return repository.findAllByIdAndClientId(batchId, clientId);
+		return repository.findFirstByIdAndClientId(batchId, clientId);
+	}
+
+	@SneakyThrows
+	public Batch getAndValidateClientBatch(String clientId, String batchId) {
+
+		var batchOptional = repository.findFirstByIdAndClientId(batchId, clientId);
+
+		if (batchOptional.isEmpty()) {
+			log.warn("Failed to locate batch with id: {} for clientId: {}, requestedBy: {}",
+					batchId, clientId, WebUtil.getUserFullName());
+			throw new ResourceNotFoundException("Failed to locate linked batch");
+		}
+
+		return batchOptional.get();
 	}
 
 	@Override

@@ -146,7 +146,7 @@ const events = {
                                 "data": "id",
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     $(nTd).html("<a class='btn btn-white btn-sm'" +
-                                        " href='/batches/" + oData.id + "'><i" +
+                                        " href='/batch-payments/" + oData.id + "'><i" +
                                         " class='bi-eye'></i> View</a>");
                                 }
                             }
@@ -179,7 +179,7 @@ const events = {
                     batchUploadModal.modal('hide');
                     displayToaster('Request processed', response.responseDescription, 'success');
                     csvDropzone.removeAllFiles(true);
-                    redirectToUrl(`/batches/${response.resourceId}`);
+                    redirectToUrl(`/batch-payments/${response.resourceId}`);
                 } else {
                     displayToaster('Request failed', response.responseDescription, 'error');
                 }

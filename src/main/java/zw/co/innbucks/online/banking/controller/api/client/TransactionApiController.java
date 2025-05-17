@@ -85,6 +85,7 @@ public class TransactionApiController {
 
 		var approvalRequest = ActionApprovalRequest.builder()
 				.resourceId(request.getRequestId())
+				.resourceEntryId(request.getRequestEntryId())
 				.message(request.getMessage())
 				.status(ApprovalStatus.REJECTED)
 				.build();

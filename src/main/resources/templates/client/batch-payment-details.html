@@ -24,7 +24,7 @@
 
     <!-- Batch Summary -->
     <div class="row col-lg-divider mb-4">
-        <div class="col-lg-4">
+        <div class="col-lg-3">
             <!-- Card -->
             <div class="text-center">
                 <img class="avatar avatar-xl avatar-4x3 mb-2" src="/svg/illustrations/oc-project-development.svg"
@@ -109,7 +109,7 @@
             <!-- End Card -->
         </div>
 
-        <div class="col-lg-5">
+        <div class="col-lg-6">
             <!-- Card -->
             <div class="text-center">
                 <img class="avatar avatar-xl avatar-4x3 mb-2" src="/svg/illustrations/oc-money-profits.svg"
@@ -144,8 +144,9 @@
                                th:text="${batch.currency +  ' ' +
                                T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.failedAmount, '')}">
                              $1.00</span>
-                        <span class="d-block text-danger" th:text="${'Failed (' + batch.failedEntries + ')'}">
-                            Failed (0)</span>
+                        <span class="d-block text-danger"
+                              th:text="${'Failed/Cancelled/Rejected (' + batch.failedEntries + ')'}">
+                            Failed/Cancelled/Rejected (0)</span>
                     </div>
                     <!-- End Col -->
                 </div>

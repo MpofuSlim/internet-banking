@@ -8,6 +8,7 @@ import lombok.Data;
 public class ActionRejectionRequest {
 
 	private String requestId;
+	private String requestEntryId;
 	private String message;
 
 }

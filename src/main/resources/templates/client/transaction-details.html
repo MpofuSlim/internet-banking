@@ -243,15 +243,16 @@
                                     <div id="batchPaymentDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
                                          th:if="${transaction.batchId != null}">
                                         <a class="btn btn-soft-info"
-                                           th:href="@{/batches/{batchId}(batchId=${transaction.batchId})}">
+                                           th:href="@{/batch-payments/{batchId}(batchId=${transaction.batchId})}">
                                             <i class="bi-journals me-1"></i> View Linked Batch Payment
                                         </a>
                                     </div>
                                     <div id="approvalDiv"
-                                         th:if="${transaction.batchId == null and (transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED')}">
+                                         th:if="${transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED'}">
                                         <hr class="my-4">
                                         <div class="row gx-3">
-                                            <div class="col-sm mb-2 mb-sm-0">
+                                            <div class="col-sm mb-2 mb-sm-0"
+                                                 th:if="${transaction.batchId == null}">
                                                 <div class="d-grid">
                                                     <button class="btn btn-soft-success initiateAuthorizationTranBtn"
                                                             type="button"
@@ -690,6 +691,7 @@
     <script th:inline="javascript">
         /*<![CDATA[*/
         transactionId = /*[[${transaction.id}]]*/ 'default';
+        batchId = /*[[${transaction.batchId}]]*/ 'default';
         /*]]>*/
     </script>
     <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>

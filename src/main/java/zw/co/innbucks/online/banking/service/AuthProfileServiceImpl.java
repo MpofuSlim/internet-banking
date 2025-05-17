@@ -22,7 +22,6 @@ public class AuthProfileServiceImpl implements AuthProfileService {
 	final AuthProfileInterfaceClient authProfileClient;
 
 	@Override
-	@Cacheable(value = "available-banks")
 	public List<BankDto> getBanksByTranType(Optional<BankTranType> optionalTranType) {
 
 		List<BankDto> banks = authProfileClient.getBanks();

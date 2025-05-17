@@ -15,6 +15,8 @@ public interface BatchService extends JpaCrudService<Batch> {
 
 	ActionResponseDto initiateApproval(String batchId);
 
+	Batch getAndValidateClientBatch(String clientId, String batchId);
+
 	Batch cancelBatch(String batchId);
 
 	ActionResponseDto processApproval(ActionApprovalRequest approvalRequest);

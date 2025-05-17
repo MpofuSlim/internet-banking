@@ -85,7 +85,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final TransactionRepository repository;
 	protected final UserService           userService;
 	protected final KinetoClient          walletClient;
-	protected final TokenService          tokenService;
 	protected final ServiceConfig         serviceConfig;
 	protected final ActionService         actionService;
 	protected final ClientAccountService  accountService;
@@ -94,29 +93,36 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final NotificationService   notificationService;
 	protected final AuthorizationService  authorizationService;
 
-	@SneakyThrows
 	@Override
+	@SneakyThrows
 	public Transaction cancelTransaction(String transactionId) {
 
 		//get transaction
-		Optional<Transaction> transactionOptional = get(transactionId);
+		Optional<Transaction> transactionOptional = repository.findFirstByIdAndClientId(transactionId,
+				WebUtil.getParticipantId());
 
 		if (transactionOptional.isEmpty()) {
 			log.warn("Failed to locate transaction with id: {} for clientId: {}, requestedBy: {}",
 					transactionId, WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			throw new ResourceNotFoundException("Failed to locate linked transaction");
 		}
-		var transaction = transactionOptional.get();
+
+		return cancelTransaction(transactionOptional.get());
+	}
+
+	@SneakyThrows
+	private Transaction cancelTransaction(Transaction transaction) {
 
 		//check if status is valid to be canceled
-		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()
-				&& TranStatus.PARTIALLY_APPROVED != transaction.getStatus()) {
+		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()) {
 			throw new ValidationException("The transaction is no longer eligible for cancellation");
 		}
 
 		transaction.setStatus(TranStatus.CANCELLED);
+		transaction.setResponseCode("02");
 		transaction.setResponseDescription("Request cancelled by initiator");
 		return put(transaction);
+
 	}
 
 	@Override
@@ -291,10 +297,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		//verify queued action exist
 		Optional<QueuedAction> queuedActionOptional;
+		var isBatchTran = StringUtils.hasText(request.getResourceId())
+				&& StringUtils.hasText(request.getResourceEntryId());
 
 		if (ApprovalStatus.APPROVED == request.getStatus()) {
 			queuedActionOptional = actionService.get(request.getActionId());
-
 		} else {
 			queuedActionOptional = actionService.getActionByResource(request.getResourceId(),
 					WebUtil.getParticipantId());
@@ -310,7 +317,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		var queuedAction = queuedActionOptional.get();
-		var transactionOptional = get(queuedAction.getResourceId());
+		queuedAction.setResourceEntry(isBatchTran);
+		var transactionOptional = isBatchTran ?
+				repository.findFirstByIdAndBatchIdAndClientId(request.getResourceEntryId(), request.getResourceId(),
+						queuedAction.getClientId()) :
+				repository.findFirstByIdAndClientId(request.getResourceId(), queuedAction.getClientId());
 
 		if (transactionOptional.isEmpty()) {
 			log.warn("Failed to locate transaction with id: {} for clientId: {}, requestedBy: {}",
@@ -327,12 +338,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var authResponse = authorizationService.authorizeAction(request, queuedAction);
 
 		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
+			//approved
 			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
 			approvedBy.addAll(transaction.getApprovedBy());
 			transaction.setApprovedBy(approvedBy);
 			put(transaction);
 			return processApprovedTransaction(transaction);
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
+			//partially approved
 			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
 			approvedBy.addAll(transaction.getApprovedBy());
 			transaction.setApprovedBy(approvedBy);
@@ -343,6 +356,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					"final authorization from another user.");
 			return transaction;
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
+			//rejected
 			List<String> rejectedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
 			rejectedBy.addAll(transaction.getApprovedBy());
 			transaction.setRejectedBy(rejectedBy);
@@ -354,7 +368,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			var initiatorOptional = userService.get(transaction.getInitiatedBy());
 
-			if (initiatorOptional.isPresent()) {
+			if (initiatorOptional.isPresent() && !isBatchTran) {
 				var notificationContent = getTranRejectedEmailNotification(transaction);
 				var subject = String.format("Your Transaction Has Been Rejected on Online Banking | %s [%s]",
 						WebUtil.getParticipantName(), Util.getRandomText(5));

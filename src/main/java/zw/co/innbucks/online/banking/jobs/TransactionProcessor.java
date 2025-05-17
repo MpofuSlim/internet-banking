@@ -37,7 +37,6 @@ public class TransactionProcessor {
 	public void processBatchTransactions() {
 
 		//get batch transactions still pending processing
-		//todo get x transactions per time
 		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit());
 
 		if (!CollectionUtils.isEmpty(transactions)) {

@@ -14,10 +14,15 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
 	List<Transaction> findAllByClientIdAndBatchIdIsNullOrderByCreatedDesc(String clientId);
+
+	Optional<Transaction> findFirstByIdAndClientId(String id, String clientId);
+
+	Optional<Transaction> findFirstByIdAndBatchIdAndClientId(String id, String batchId, String clientId);
 
 	List<Transaction> findAllByTypeAndExtendedTypeAndResponseCodeAndProcessedBetween(TranType type,
 	                                                                                 ExtendedType extendedType,
@@ -36,17 +41,19 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Query(" SELECT new zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary(" +
 			"COALESCE(COUNT(t), 0), " +
 			"COALESCE(SUM(t.amount), 0), " +
-			"COALESCE(SUM(CASE WHEN (t.status = 'COMPLETED' OR t.status = 'ERROR') AND t.responseCode != '000' " +
+			"COALESCE(SUM(CASE WHEN (t.status = 'COMPLETED' OR t.status = 'ERROR'OR t.status = 'CANCELLED' OR " +
+			"t.status = 'REJECTED') AND t.responseCode != '000' " +
 			"   THEN 1 ELSE 0 END), 0), " +
-			"COALESCE(SUM(CASE WHEN (t.status = 'COMPLETED' OR t.status = 'ERROR') AND t.responseCode != '000' " +
+			"COALESCE(SUM(CASE WHEN (t.status = 'COMPLETED' OR t.status = 'ERROR' OR t.status = 'CANCELLED' OR " +
+			"t.status = 'REJECTED') AND t.responseCode != '000' " +
 			"   THEN t.amount ELSE 0 END), 0), " +
 			"COALESCE(SUM(CASE WHEN t.status = 'COMPLETED' AND t.responseCode = '000' " +
 			"   THEN 1 ELSE 0 END), 0), " +
 			"COALESCE(SUM(CASE WHEN t.status = 'COMPLETED' AND t.responseCode = '000' " +
 			"   THEN t.amount ELSE 0 END), 0), " +
-			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' " +
+			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' or t.status = 'INITIATED' " +
 			"   THEN 1 ELSE 0 END), 0), " +
-			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' " +
+			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' or t.status = 'INITIATED' " +
 			"   THEN t.amount ELSE 0 END), 0)) " +
 			"FROM Transaction t WHERE t.batchId = :batchId and t.clientId = :clientId")
 	BatchTransactionSummary getBatchTransactionSummary(@Param("clientId") String clientId,
@@ -63,7 +70,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Transactional
 	@Query("UPDATE Transaction t " +
 			"SET t.status = 'AUTH_APPROVED', t.approvedBy = :approvedBy " +
-			"WHERE t.batchId = :batchId")
+			"WHERE t.batchId = :batchId AND t.status = 'INITIATED'")
 	int approveBatchTransactions(@Param("batchId") String batchId, @Param("approvedBy") List<String>  approvedBy);
 
 	@Modifying
@@ -71,10 +78,8 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Query("UPDATE Transaction t " +
 			"SET t.status = 'REJECTED', t.rejectedReason = :rejectedReason, t.rejectedBy = :rejectedBy," +
 			"t.responseDescription = 'Request was rejected' " +
-			"WHERE t.batchId = :batchId")
+			"WHERE t.batchId = :batchId AND t.status = 'INITIATED'")
 	int rejectBatchTransactions(@Param("batchId") String batchId, @Param("rejectedBy") List<String>  rejectedBy
 			, @Param("rejectedReason") String rejectedReason);
 
-
-	long countAllByBatchIdAndStatus(String batchId, TranStatus status);
 }

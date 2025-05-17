@@ -309,7 +309,8 @@ const helper = {
     },
     getTranRejectionRequest: () => {
         return {
-            requestId: transactionId,
+            requestId: !isNullOrUndefined(batchId) ? batchId : transactionId,
+            requestEntryId: !isNullOrUndefined(batchId) ? transactionId : null,
             message: rejectionMessageInput.val(),
         }
     },

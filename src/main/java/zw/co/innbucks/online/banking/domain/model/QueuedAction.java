@@ -9,6 +9,7 @@ import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -44,6 +45,8 @@ public class QueuedAction extends AbstractEntity {
 	private String                  createdBy;
 	private String                  clientId;
 	private String                  resourceId;
+	@Transient
+	private boolean                 isResourceEntry;
 	@Enumerated(EnumType.STRING)
 	private AuthType                authType;
 	@JoinColumn(name = "actionId")

@@ -13,6 +13,6 @@ public interface BatchRepository extends JpaCrudRepository<Batch> {
 
 	List<Batch> findAllByStatus(TranStatus status);
 
-	Optional<Batch> findAllByIdAndClientId(String batchId, String clientId);
+	Optional<Batch> findFirstByIdAndClientId(String batchId, String clientId);
 
 }
