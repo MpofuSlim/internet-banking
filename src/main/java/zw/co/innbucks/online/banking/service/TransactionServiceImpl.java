@@ -107,11 +107,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			throw new ResourceNotFoundException("Failed to locate linked transaction");
 		}
 
-		return cancelTransaction(transactionOptional.get());
-	}
-
-	@SneakyThrows
-	private Transaction cancelTransaction(Transaction transaction) {
+		var transaction = transactionOptional.get();
 
 		//check if status is valid to be canceled
 		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()) {
@@ -319,9 +315,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var queuedAction = queuedActionOptional.get();
 		queuedAction.setResourceEntry(isBatchTran);
 		var transactionOptional = isBatchTran ?
-				repository.findFirstByIdAndBatchIdAndClientId(request.getResourceEntryId(), request.getResourceId(),
+				repository.findFirstByIdAndBatchIdAndClientId(request.getResourceEntryId(),
+						queuedAction.getResourceId(),
 						queuedAction.getClientId()) :
-				repository.findFirstByIdAndClientId(request.getResourceId(), queuedAction.getClientId());
+				repository.findFirstByIdAndClientId(queuedAction.getResourceId(), queuedAction.getClientId());
 
 		if (transactionOptional.isEmpty()) {
 			log.warn("Failed to locate transaction with id: {} for clientId: {}, requestedBy: {}",

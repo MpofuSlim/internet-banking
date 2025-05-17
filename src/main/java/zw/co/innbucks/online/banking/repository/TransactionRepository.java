@@ -63,7 +63,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Transactional
 	@Query("UPDATE Transaction t " +
 			"SET t.status = 'CANCELLED', t.responseDescription = 'Request cancelled by initiator'" +
-			" WHERE t.batchId = :batchId")
+			" WHERE t.batchId = :batchId AND t.status = 'INITIATED'")
 	int cancelBatchTransactions(@Param("batchId") String batchId);
 
 	@Modifying
