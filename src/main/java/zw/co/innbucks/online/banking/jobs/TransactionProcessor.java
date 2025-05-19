@@ -22,6 +22,8 @@ import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.Optional;
 
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
+
 @Slf4j
 @Service
 @AllArgsConstructor
@@ -121,7 +123,7 @@ public class TransactionProcessor {
 			transaction.setResponseDescription("Beneficiary bank not valid");
 			transaction.setStatus(TranStatus.COMPLETED);
 			transaction.setProcessed(LocalDateTime.now());
-			transaction.setReference(TransactionUtil.getStan("OB"));
+			transaction.setReference(getReference(transaction));
 			return false;
 		}
 
@@ -156,7 +158,7 @@ public class TransactionProcessor {
 
 		transaction.setStatus(TranStatus.COMPLETED);
 		transaction.setProcessed(LocalDateTime.now());
-		transaction.setReference(TransactionUtil.getStan("OB"));
+		transaction.setReference(getReference(transaction));
 
 		if (!Objects.isNull(accountResponse)
 				&& StringUtils.hasText(accountResponse.getResponseDescription())) {

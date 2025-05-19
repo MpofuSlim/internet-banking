@@ -70,6 +70,7 @@ import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.BANK_TO_WA
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.WALLET_TO_BANK;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranRejectedEmailNotification;
@@ -114,8 +115,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			throw new ValidationException("The transaction is no longer eligible for cancellation");
 		}
 
-		transaction.setStatus(TranStatus.CANCELLED);
 		transaction.setResponseCode("02");
+		transaction.setStatus(TranStatus.CANCELLED);
+		transaction.setProcessed(LocalDateTime.now());
+		transaction.setReference(getReference(transaction));
 		transaction.setResponseDescription("Request cancelled by initiator");
 		return put(transaction);
 
@@ -359,6 +362,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setRejectedBy(rejectedBy);
 			transaction.setStatus(TranStatus.REJECTED);
 			transaction.setRejectedReason(request.getMessage());
+			transaction.setProcessed(LocalDateTime.now());
+			transaction.setReference(getReference(transaction));
 			transaction.setResponseCode(authResponse.getResponseCode());
 			transaction.setResponseDescription(authResponse.getResponseDescription());
 			put(transaction);
@@ -713,7 +718,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					.destinationAccount(transaction.getBeneficiaryAccount())
 					.messageType(MessageType.REQUEST)
 					.paymentType(PaymentTypeDto.ACCOUNT)
-					.reference(TransactionUtil.getStan("OB"))
+					.reference(getReference(transaction))
 					.narration(transaction.getNarration())
 					.transactionType(TransactionTypeDto.valueOf(transaction.getType().name()))
 					.extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType().name()))

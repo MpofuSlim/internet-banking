@@ -7,6 +7,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.util.CollectionUtils;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
@@ -190,5 +191,11 @@ public class ServiceUtils {
 		if (whole == 0) return "0.00%";
 		double percentage = (100.0 * part) / whole;
 		return String.format("%.2f%%", percentage);
+	}
+
+	public static String getReference(Transaction transaction) {
+
+		var tranRefPrefix = StringUtils.isNotBlank(transaction.getBatchId()) ? "OBBP" : "OB";
+		return TransactionUtil.getStan(tranRefPrefix);
 	}
 }
