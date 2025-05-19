@@ -37,7 +37,7 @@
       </div>
     </div>
   </div>
-  <div class="row mb-4" th:if="${transferType ne 'Own Account'}">
+  <div class="row mb-4" th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
     <label for="tranDestinationAccount"
            class="col-sm-3 offset-sm-1 col-form-label form-label">
       Beneficiary Account
@@ -48,6 +48,20 @@
                id="tranDestinationAccount" placeholder="Beneficiary account"
                required aria-label="Beneficiary account">
         <span class="invalid-feedback">Please enter a beneficiary account</span>
+      </div>
+    </div>
+  </div>
+  <div class="row mb-4" th:if="${transferType eq 'Internal'}">
+    <label for="tranDestinationAccount"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Beneficiary Account
+    </label>
+    <div class="col-sm-6">
+      <div class="js-form-message">
+        <input type="text" class="form-control" name="transferDestinationAccount"
+               id="tranDestinationAccount" placeholder="Beneficiary account or mobile number"
+               required aria-label="Beneficiary account or mobile number">
+        <span class="invalid-feedback">Please enter a beneficiary account or mobile number</span>
       </div>
     </div>
   </div>
