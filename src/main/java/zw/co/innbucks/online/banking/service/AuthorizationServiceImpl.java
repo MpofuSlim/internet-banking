@@ -285,17 +285,18 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			response.setResponseCode("00");
 			response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
 		} else {
-			queuedAction.setStatus(ActionStatus.REJECTED);
+			//resource entry approval do not affect queued action state so do not update
+			if (!queuedAction.isResourceEntry()) {
+				queuedAction.setStatus(ActionStatus.REJECTED);
+			}
+
 			queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 			response.setResponseCode("02");
 			response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 		}
 
-		//resource entry approval do not affect queued action state so do not save
-		if (!queuedAction.isResourceEntry()) {
-			queuedActionEvent.setState(ApprovalState.COMPLETED);
-			actionService.put(queuedAction);
-		}
+		queuedActionEvent.setState(ApprovalState.COMPLETED);
+		actionService.put(queuedAction);
 
 		return response;
 	}
@@ -353,18 +354,20 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 							REQUEST_PARTIALLY_APPROVED_MESSAGE);
 				}
 			} else {
-				queuedAction.setStatus(ActionStatus.REJECTED);
+
+				//resource entry approval do not affect queued action state so do not update
+				if (!queuedAction.isResourceEntry()) {
+					queuedAction.setStatus(ActionStatus.REJECTED);
+				}
+
 				queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 				response.setResponseCode("02");
 				response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 			}
 		}
 
-		//resource entry approval do not affect queued action state so do not save
-		if (!queuedAction.isResourceEntry()) {
-			queuedActionEvent.setState(ApprovalState.COMPLETED);
-			actionService.put(queuedAction);
-		}
+		queuedActionEvent.setState(ApprovalState.COMPLETED);
+		actionService.put(queuedAction);
 		return response;
 	}
 
