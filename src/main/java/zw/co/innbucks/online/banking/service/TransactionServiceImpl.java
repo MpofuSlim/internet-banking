@@ -33,6 +33,8 @@ import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
+import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLine;
+import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
@@ -430,7 +432,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			var batchEntries = batch.getInternalTransferEntries();
 			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
 
-			partitionList.parallelStream().forEach(partition -> partition.parallelStream().forEach(batchEntry -> {
+			partitionList.parallelStream().forEach(partition -> partition.parallelStream()
+					.filter(TransferCsvLive::isValidRequest)
+					.forEach(batchEntry -> {
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
 						.initiatedBy(batch.getInitiatedBy())
@@ -453,7 +457,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			var batchEntries = batch.getRtgsTransferEntries();
 			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
 
-			partitionList.parallelStream().forEach(partition -> partition.parallelStream().forEach(batchEntry -> {
+			partitionList.parallelStream().forEach(partition -> partition.parallelStream()
+					.filter(RtgsCsvLine::isValidRequest)
+					.forEach(batchEntry -> {
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
 						.clientId(batch.getClientId())
