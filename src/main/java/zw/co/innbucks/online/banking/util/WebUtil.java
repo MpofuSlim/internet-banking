@@ -251,4 +251,25 @@ public class WebUtil {
 
         return "- - -";
     }
+
+    public static String formatStatementAmount(BigDecimal amount) {
+
+        if (!Objects.isNull(amount)) {
+
+            boolean isAmountNegative = amount.compareTo(BigDecimal.ZERO) < 0;
+            amount = amount.abs();
+
+            String formattedAmount = String.format("%.2f", amount);
+
+            StringBuilder sb = new StringBuilder(formattedAmount);
+            for (int i = formattedAmount.indexOf('.') - 3; i > 0; i -= 3) {
+                sb.insert(i, ',');
+            }
+
+            return isAmountNegative ? String.format("(-%s)", sb) :
+                    String.format("%s", sb);
+        }
+
+        return "";
+    }
 }

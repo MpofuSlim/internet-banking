@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
+import static zw.co.innbucks.core.util.Util.isMsisdn;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.calculatePercentage;
 import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 
@@ -76,13 +77,15 @@ public class FileUtils {
 				WordUtils.capitalizeFully(accountDetails.getLastName())), SMALL_BOLD_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
-		if ("WALLET".equalsIgnoreCase(accountDetails.getType())) {
-			paragraph.add(new Phrase(String.format("Account Number: %s", accountDetails.getMobileNumber()),
-					SMALL_BOLD_TEXT));
-		} else {
-			paragraph.add(new Phrase(String.format("Account Number: %s", accountDetails.getAccountNumber()),
-					SMALL_BOLD_TEXT));
+		var accountNumber = accountDetails.getAccountNumber();
+
+		if (isMsisdn(accountDetails.getMobileNumber())
+				&& accountDetails.getAccountNumber().startsWith("300")) {
+			accountNumber = accountDetails.getMobileNumber();
 		}
+
+		paragraph.add(new Phrase(String.format("Account Number: %s", accountNumber),
+				SMALL_BOLD_TEXT));
 
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(new Phrase(String.format("Account Currency: %s", accountDetails.getCurrency().toString()),

@@ -7,6 +7,7 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
+import org.apache.commons.lang.WordUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
@@ -25,6 +26,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
+import static zw.co.innbucks.core.util.Util.isMsisdn;
 import static zw.co.innbucks.online.banking.util.FileUtils.addBatchDetails;
 import static zw.co.innbucks.online.banking.util.FileUtils.addBatchReportFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addDocTitle;
@@ -34,6 +36,8 @@ import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionDetails
 import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.createTable;
 import static zw.co.innbucks.online.banking.util.FileUtils.getFile;
+import static zw.co.innbucks.online.banking.util.WebUtil.formatStatementAmount;
+import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 
 @Slf4j
 @Service
@@ -63,6 +67,10 @@ public class FileExportServiceImpl implements FileExportService {
 
 		if (reportType == ReportType.PDF) {
 			return generatePdfReport(optionalStatementDto.get());
+		}
+
+		if (reportType == ReportType.CSV) {
+			return generateCsvReport(optionalStatementDto.get());
 		}
 
 		throw new ResponseStatusException(HttpStatus.BAD_REQUEST, String.format("Requested report type: %s is not " +
@@ -270,4 +278,48 @@ public class FileExportServiceImpl implements FileExportService {
 		}
 	}
 
+	@SneakyThrows
+	public ByteArrayInputStream generateCsvReport(StatementDto statementDto) {
+
+		var accountDetails = statementDto.getAccountDetails();
+		var accountNumber = accountDetails.getAccountNumber();
+
+		if (isMsisdn(accountDetails.getMobileNumber())
+				&& accountDetails.getAccountNumber().startsWith("300")) {
+			accountNumber = accountDetails.getMobileNumber();
+		}
+
+		var formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+		var metaDateFormatter = DateTimeFormatter.ofPattern("dd MMMM yyyy HH:mm:ss");
+		try (var out = new ByteArrayOutputStream();
+		     var csvPrinter = new CSVPrinter(new PrintWriter(out), CSVFormat.DEFAULT)) {
+
+			// Metadata Header
+			csvPrinter.printRecord("Customer: ", String.format("%s %s",
+					WordUtils.capitalizeFully(accountDetails.getFirstName()),
+					WordUtils.capitalizeFully(accountDetails.getLastName())));
+			csvPrinter.printRecord("Account Number: ", accountNumber);
+			csvPrinter.printRecord("Account Currency: ", accountDetails.getCurrency());
+			csvPrinter.printRecord("Statement Start Date:", statementDto.getStartDate().format(metaDateFormatter));
+			csvPrinter.printRecord("Statement End Date:", statementDto.getEndDate().format(metaDateFormatter));
+			csvPrinter.printRecord("Generated Date", statementDto.getGeneratedDate().format(metaDateFormatter));
+			csvPrinter.println();
+
+			csvPrinter.printRecord("Date", "Description", "Reference", "Debit", "Credit", "Balance");
+
+			for (var tran : statementDto.getTransactions()) {
+				csvPrinter.printRecord(
+						formatter.format(tran.getTransactionDate()),
+						getDisplayText(tran.getNarration()),
+						getDisplayText(tran.getReference()),
+						formatStatementAmount(tran.getDebitAmount()),
+						formatStatementAmount(tran.getCreditAmount()),
+						formatStatementAmount(tran.getBalance())
+				);
+			}
+
+			csvPrinter.flush();
+			return new ByteArrayInputStream(out.toByteArray());
+		}
+	}
 }

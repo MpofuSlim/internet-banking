@@ -29,6 +29,10 @@ const setup = {
         $(document).on('click', '.exportPdfStatement', function () {
             events.downloadStatementReport('PDF')
         });
+
+        $(document).on('click', '.exportCsvStatement', function () {
+            events.downloadStatementReport('CSV')
+        });
     },
     initializeUtils: () => {
         HSCore.components.HSTomSelect.init('.js-select')
