@@ -102,7 +102,7 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 	public StatementDto getAccountStatement(String clientId, String accountId, Optional<LocalDate> startDateOptional,
 	                                        Optional<LocalDate> endDateOptional) {
 
-		var accountOptional = get(accountId);
+		var accountOptional = getClientAccount(clientId, accountId);
 
 		if (accountOptional.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,

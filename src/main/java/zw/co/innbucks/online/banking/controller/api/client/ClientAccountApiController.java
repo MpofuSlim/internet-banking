@@ -20,6 +20,7 @@ import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.io.ByteArrayInputStream;
 import java.time.LocalDate;
@@ -44,8 +45,7 @@ public class ClientAccountApiController {
 	ResponseEntity<BalanceInquiryResponse> getAccountBalance(@PathVariable String clientId,
 	                                                         @PathVariable String accountId) {
 
-		//todo validate clientId if user is client and return error if client does not match
-		return ResponseEntity.ok(clientAccountService.getAccountBalance(clientId, accountId));
+		return ResponseEntity.ok(clientAccountService.getAccountBalance(WebUtil.getParticipantId(), accountId));
 	}
 
 	@GetMapping(value = {"{accountId}/statement", "{accountId}/statement/{startDate}/{endDate}"})
@@ -56,8 +56,7 @@ public class ClientAccountApiController {
 	                                                 @DateTimeFormat(pattern = "yyyy-MM-dd")
 	                                                 @PathVariable Optional<LocalDate> endDate) {
 
-		//todo validate clientId if user is client and return error if client does not match
-		var accountStatement = clientAccountService.getAccountStatement(clientId, accountId, startDate, endDate);
+		var accountStatement = clientAccountService.getAccountStatement(WebUtil.getParticipantId(), accountId, startDate, endDate);
 		return ResponseEntity.ok(accountStatement);
 	}
 
@@ -66,8 +65,7 @@ public class ClientAccountApiController {
 	                                                   @PathVariable String accountId) {
 
 
-		//todo validate clientId if user is client and return error if client does not match
-		var accountDetailsDto = clientAccountService.getClientAccountDetails(clientId, accountId);
+		var accountDetailsDto = clientAccountService.getClientAccountDetails(WebUtil.getParticipantId(), accountId);
 		return ResponseEntity.ok(mapper.mapFromDomain(accountDetailsDto));
 	}
 

@@ -198,6 +198,22 @@
         </div>
         <div class="toast-body"></div>
     </div>
+
+    <!-- Session Expiry Modal -->
+    <div class="modal fade" id="sessionTimeoutModal" tabindex="-1" role="dialog"
+         aria-labelledby="sessionTimeoutModalLabel">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-body text-center">
+                    <p class="display-5">Your session is about to expire in!</p>
+                    <span class="js-counter display-3 text-dark" id="countdownTimerSpan">60</span>
+                    <span class="js-counter display-3 text-dark">seconds</span>
+                    <p class="display-5 mt-3">Click anywhere to extend session</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- End Session Expiry Modal -->
 </main>
 
 <script th:replace="~{fragments/scripts}"></script>

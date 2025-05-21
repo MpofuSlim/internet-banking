@@ -8,11 +8,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
-import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.util.WebUtil;
-
-import java.util.Optional;
 
 @Slf4j
 @Controller
@@ -52,15 +49,14 @@ public class AccountController {
 
 	private void addAccountToModel(String accountId, ModelAndView modelView) {
 		//get account details
-		Optional<ClientAccount> accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(),
-				accountId);
+		var accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(), accountId);
 
 		//validate if account is linked to logged in participant
-		if (accountOptional.isEmpty()) {
-			//todo invalid request, turn around and warn user
+		if (accountOptional.isPresent()) {
+			modelView.addObject("account", accountMapper.mapFromDomain(accountOptional.get()));
+		} else {
+			modelView = new ModelAndView("redirect:/");
 		}
-
-		modelView.addObject("account", accountMapper.mapFromDomain(accountOptional.get()));
 	}
 
 }

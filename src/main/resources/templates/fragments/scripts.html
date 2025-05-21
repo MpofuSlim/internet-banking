@@ -55,3 +55,11 @@
     })()
 </script>
 <!-- End Style Switcher JS -->
+
+<script th:inline="javascript">
+    /*<![CDATA[*/
+    const sessionTimeout = /*[[${sessionTimeoutSeconds}]]*/ 180;
+    /*]]>*/
+</script>
+<script th:src="@{/js/controllers/utils/helper.js}"></script>
+<script th:src="@{/js/controllers/auth/session.js}"></script>
