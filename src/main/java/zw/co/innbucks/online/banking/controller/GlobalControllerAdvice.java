@@ -15,7 +15,7 @@ public class GlobalControllerAdvice {
 
 	@ModelAttribute
 	public void addAttributes(Model model) {
-		model.addAttribute("sessionTimeoutSeconds", sessionTimeout.toMillis());
+		model.addAttribute("sessionTimeoutMillis", sessionTimeout.toMillis());
 	}
 
 }

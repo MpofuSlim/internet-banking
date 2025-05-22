@@ -58,7 +58,7 @@
 
 <script th:inline="javascript">
     /*<![CDATA[*/
-    const sessionTimeout = /*[[${sessionTimeoutSeconds}]]*/ 180;
+    const sessionTimeout = /*[[${sessionTimeoutMillis}]]*/ 600000;
     /*]]>*/
 </script>
 <script th:src="@{/js/controllers/utils/helper.js}"></script>
