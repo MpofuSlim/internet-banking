@@ -1,5 +1,5 @@
 let batchUploadModal, batchUploadForm;
-let csvDropzone, sourceAccountInput, batchReferenceInput, batchTypeInput, batchImttWaiverReasonInput;
+let csvFileInput, sourceAccountInput, batchReferenceInput, batchTypeInput, batchImttWaiverReasonInput;
 let formResetBtn, formSubmitBtn;
 
 const setup = {
@@ -12,6 +12,7 @@ const setup = {
         batchTypeInput = $('#batchType');
         formResetBtn = $('#formResetBtn');
         formSubmitBtn = $('#formSubmitBtn');
+        csvFileInput = $('#batchCsvFile');
     },
     loadData: () => {
         events.loadTableData();
@@ -19,52 +20,6 @@ const setup = {
     initializeComponents: () => {
         HSCore.components.HSTomSelect.init('.js-select');
         HSBsValidation.init('.js-validate');
-        csvDropzone = new Dropzone("#csvDropzone", {
-            url: "/",
-            autoProcessQueue: false,
-            maxFiles: 1,
-            acceptedFiles: ".csv",
-            dictInvalidFileType: "Only CSV files are allowed!",
-            addRemoveLinks: true,
-            thumbnailWidth: 300,
-            thumbnailHeight: 300,
-            dictRemoveFile: "",
-            previewTemplate: '<div class="col h-100 mb-4">' +
-                '    <div class="dz-preview dz-file-preview">' +
-                '      <div class="d-flex justify-content-end dz-close-icon">' +
-                '        <small class="bi-x" data-dz-remove></small>' +
-                '      </div>' +
-                '      <div class="dz-details d-flex">' +
-                '        <div class="dz-img flex-shrink-0">' +
-                '         <img class="img-fluid dz-img-inner" data-dz-thumbnail>' +
-                '        </div>' +
-                '        <div class="dz-file-wrapper flex-grow-1">' +
-                '         <h6 class="dz-filename">' +
-                '          <span class="dz-title" data-dz-name></span>' +
-                '         </h6>' +
-                '         <div class="dz-size" data-dz-size></div>' +
-                '        </div>' +
-                '      </div>' +
-                '    </div>' +
-                '</div>',
-            init: function () {
-                this.on("addedfile", function (file) {
-                    // Disable Dropzone when a file is added
-                    if (this.files.length > 1) {
-                        this.removeFile(this.files[0]); // Remove older file
-                    }
-                    this.disable();
-                    toggleElementVisibility('dzMessage');
-                    toggleElementVisibility('fileRequiredSpan');
-                });
-
-                this.on("removedfile", function () {
-                    this.enable(); // Re-enable Dropzone when file is removed
-                    toggleElementVisibility('fileRequiredSpan');
-                    toggleElementVisibility('dzMessage', true);
-                });
-            }
-        });
     },
     onFormSubmit: () => {
         batchUploadForm.submit(function (event) {
@@ -72,17 +27,13 @@ const setup = {
                 event.stopPropagation();
 
                 if (event.target.checkValidity()) {
-                    if (csvDropzone.getAcceptedFiles().length !== 0) {
                         const formData = new FormData(this);
-                        formData.append("batchFile", csvDropzone.getAcceptedFiles()[0]);
+                        formData.append("batchFile", csvFileInput.prop('files')[0]);
                         formData.append("batchReference", batchReferenceInput.val());
                         formData.append("batchSourceAccountId", sourceAccountInput.val());
                         formData.append("batchType", batchTypeInput.val());
                         formData.append("batchImttWaiverReason", batchImttWaiverReasonInput.val());
                         events.uploadNewBatch(formData);
-                    } else {
-                        toggleElementVisibility('fileRequiredSpan', true);
-                    }
                 }
             }
         );
@@ -93,6 +44,7 @@ const setup = {
             sourceAccountInput.value = "";
             batchImttWaiverReasonInput.value = "";
             batchTypeInput.value = "";
+            csvFileInput.val('');
         })
     }
 }
@@ -178,7 +130,6 @@ const events = {
                 if (isSuccessfulResponse(response)) {
                     batchUploadModal.modal('hide');
                     displayToaster('Request processed', response.responseDescription, 'success');
-                    csvDropzone.removeAllFiles(true);
                     redirectToUrl(`/batch-payments/${response.resourceId}`);
                 } else {
                     displayToaster('Request failed', response.responseDescription, 'error');
