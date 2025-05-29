@@ -18,12 +18,21 @@ const authSetup = {
             }
         });
 
+        sessionTimeoutModal.on('hidden.bs.modal', function (e) {
+            helpers.throttledKeepSessionAlive();
+        });
+
         ['click', 'keydown', 'scroll'].forEach(evt =>
             document.addEventListener(evt, () => {
-                authEvents.resetSessionTimers();
-                authEvents.keepSessionAlive();
+                helpers.throttledKeepSessionAlive();
             })
         );
+
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden) {
+                helpers.throttledKeepSessionAlive();
+            }
+        });
     }
 
 }
@@ -49,6 +58,7 @@ const authEvents = {
             method: 'POST',
             success: function() {
                 localStorage.setItem("session-keep-alive", Date.now());
+                authEvents.resetSessionTimers();
             },
             error: function() {
                 authEvents.autoLogout();
@@ -62,12 +72,20 @@ const authEvents = {
     resetSessionTimers: () => {
         clearTimeout(warningTimer);
         clearTimeout(logoutTimer);
-        clearInterval(countdownInterval); // Stop existing countdown
+
+        if (countdownInterval) {
+            clearInterval(countdownInterval);
+            countdownInterval = null;
+        }
 
         warningTimer = setTimeout(authEvents.showTimeoutModal, sessionTimeout - warningBefore);
         logoutTimer = setTimeout(authEvents.autoLogout, sessionTimeout);
         sessionTimeoutModal.modal('hide');
     }
+}
+
+const helpers = {
+    throttledKeepSessionAlive: throttle(authEvents.keepSessionAlive, 30000)
 }
 
 $(document).ready(function () {

@@ -55,7 +55,7 @@ const events = {
     loadTableData: () => {
         $.ajax({
             type: "GET",
-            url: `/api/back-office/client/${clientId}/account/all`,
+            url: `/api/back-office/accounts/client/${clientId}`,
             success: function (response) {
                 if (!isNullOrUndefined(response)) {
 
@@ -141,7 +141,7 @@ const events = {
     },
     linkAccount: () => {
         const successNote = 'Account was successfully linked';
-        let URL = `/api/back-office/client/${clientId}/account`;
+        let URL = `/api/back-office/accounts`;
         let httpMethod = 'POST';
         const clientAccount = helpers.getClientAccount();
 
@@ -176,7 +176,7 @@ const events = {
             const successNote = 'Account details successfully retrieved';
             $.ajax({
                 type: "GET",
-                url: `/api/back-office/client/${clientId}/account/${accountId}/details`,
+                url: `/api/back-office/accounts/${accountId}/details`,
                 success: function (response) {
                     if (!isNullOrUndefined(response)) {
                         accountNameInput.val(response.name);

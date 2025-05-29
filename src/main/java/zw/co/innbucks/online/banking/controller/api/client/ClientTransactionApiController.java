@@ -41,7 +41,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping(BASE_URI + "/client/transaction/")
-public class TransactionApiController {
+public class ClientTransactionApiController {
 
 	protected final TransactionMapper    mapper;
 	protected final FileExportService    fileExportService;
@@ -49,7 +49,6 @@ public class TransactionApiController {
 	protected final AuthorizationService authorizationService;
 
 	@PostMapping(value = "initiate")
-	@Secured("ROLE_CLIENT_INITIATE_TRANSACTION")
 	ResponseEntity<ActionResponseDto> initiateTransaction(@RequestBody @Valid TransactionDto request) {
 
 		var response = transactionService.initiate(mapper.mapToDomain(request));
@@ -108,10 +107,10 @@ public class TransactionApiController {
 		return ResponseEntity.ok(mapper.mapFromDomainList(transactions));
 	}
 
-	@GetMapping(value = "{reference}")
-	public ResponseEntity<Resource> downloadConfirmation(@PathVariable String reference) {
+	@GetMapping(value = "{transactionId}/report")
+	public ResponseEntity<Resource> downloadConfirmation(@PathVariable String transactionId) {
 
-		ByteArrayInputStream stream = fileExportService.generateTransactionConfirmation(reference);
+		ByteArrayInputStream stream = fileExportService.generateTransactionConfirmation(transactionId);
 		InputStreamResource file = new InputStreamResource(stream);
 		String filename = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
 

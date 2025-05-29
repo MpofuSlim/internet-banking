@@ -122,7 +122,7 @@ const events = {
         }
     },
     downloadTranConfirmation: () => {
-        let url = `/api/client/transaction/${transactionId}`;
+        let url = `/api/client/transaction/${transactionId}/report`;
         const win = window.open(url, '_blank');
         if (win) {
             win.focus();

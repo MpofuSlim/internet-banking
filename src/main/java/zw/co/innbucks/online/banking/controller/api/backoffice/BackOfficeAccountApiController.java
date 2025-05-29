@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import zw.co.innbucks.core.api.AbstractApi;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.core.mapper.BaseMapper;
+import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ClientAccountDto;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
@@ -23,14 +24,14 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(BASE_URI + "/back-office/client/{clientId}/account")
+@RequestMapping(BASE_URI + "/back-office/accounts")
 public class BackOfficeAccountApiController extends AbstractApi<ClientAccountDto, ClientAccount> {
 
 	final TransactionService   transactionService;
 	final ClientAccountService clientAccountService;
 	final ClientAccountMapper  mapper;
 
-	@GetMapping(value = "/all")
+	@GetMapping(value = "/client/{clientId}")
 	ResponseEntity<List<ClientAccountDto>> getClientAccounts(@PathVariable String clientId) {
 
 		var clientAccounts = clientAccountService.getClientAccounts(clientId);
@@ -38,11 +39,10 @@ public class BackOfficeAccountApiController extends AbstractApi<ClientAccountDto
 	}
 
 	@GetMapping(value = "/{accountNumber}/details")
-	ResponseEntity<ClientAccountDto> getAccountDetails(@PathVariable String clientId,
-	                                                   @PathVariable String accountNumber) {
+	ResponseEntity<AccountInquiryResponseDto> getAccountDetails(@PathVariable String accountNumber) {
 
-		var accountDetail = transactionService.getAccountDetails(accountNumber);
-		return ResponseEntity.ok(mapper.mapFromDomain(accountDetail));
+		var responseDto = transactionService.getAccountDetails(accountNumber);
+		return ResponseEntity.ok(responseDto);
 	}
 
 	@Override

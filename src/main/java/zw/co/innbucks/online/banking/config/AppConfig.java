@@ -12,6 +12,7 @@ import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.Credential;
@@ -61,6 +62,7 @@ public class AppConfig {
 
 			Participant participant = Participant.builder()
 					.participantType(ParticipantType.BACK_OFFICE)
+					.authType(AuthType.BASIC)
 					.active(true)
 					.email("info@innbucks.co.zw")
 					.name("InnBucks Back Office")
@@ -88,7 +90,7 @@ public class AppConfig {
 			String encodedPassword = bCryptPasswordEncoder.encode(defaultPassword);
 
 			Credential credential = Credential.builder()
-					.username("admin.WebBanking")
+					.username("admin.OnlineBanking")
 					.password(encodedPassword)
 					.locked(false)
 					.active(true)
@@ -99,7 +101,7 @@ public class AppConfig {
 					.firstName("Super")
 					.lastName("Admin")
 					.active(true)
-					.email("admin@web.banking.com")
+					.email("banking.innbucks.co.zw")
 					.permissions(permissions)
 					.credential(credential)
 					.build();

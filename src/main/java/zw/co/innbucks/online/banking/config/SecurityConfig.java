@@ -60,9 +60,8 @@ public class SecurityConfig {
 				.sessionManagement( config -> config
 						.invalidSessionUrl("/auth/login?expired=invalid")
 						.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
-						.sessionFixation().newSession()
+						.sessionFixation().migrateSession()
 						.maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
-						.maxSessionsPreventsLogin(true)
 						.sessionRegistry(sessionRegistry())
 						.expiredUrl("/auth/login?expired=session"))
 					.exceptionHandling(config -> config
