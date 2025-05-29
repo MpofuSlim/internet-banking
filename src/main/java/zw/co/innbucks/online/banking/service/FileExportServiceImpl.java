@@ -16,7 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.dto.profile.StatementDto;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.ReportType;
-import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -81,9 +81,9 @@ public class FileExportServiceImpl implements FileExportService {
 	@Override
 	public ByteArrayInputStream generateTransactionConfirmation(String transactionId) {
 
-		Optional<Transaction> transactionOptional = transactionService.get(transactionId);
+		var tranOptional = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId);
 
-		if (transactionOptional.isEmpty()) {
+		if (tranOptional.isEmpty()) {
 			log.warn("Failed to locate requested transaction with reference: {}", transactionId);
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested transaction");
 		}
@@ -98,7 +98,7 @@ public class FileExportServiceImpl implements FileExportService {
 			PdfWriter.getInstance(document, outputStream);
 			document.open();
 			addLogo(document, getFile("static/img/bank-logo.jpeg"), logoImageScale);
-			addTransactionDetails(document, transactionOptional.get());
+			addTransactionDetails(document, tranOptional.get());
 			addTransactionFooter(document);
 			document.close();
 

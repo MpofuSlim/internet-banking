@@ -72,6 +72,7 @@ import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.BANK_TO_WA
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.WALLET_TO_BANK;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
@@ -163,24 +164,32 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		var participant = participantOptional.get();
+		var accountType = "";
 
-		var accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(),
-				transaction.getSourceAccountId());
+		//validate account for clients
+		if (WebUtil.hasPermission(String.valueOf(ROLE_CLIENT))) {
+			var accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(),
+					transaction.getSourceAccountId());
 
-		if (accountOptional.isEmpty()) {
-			log.warn("Failed to locate linked account with clientId: {} accountId: {}, requestedBy: {}",
-					WebUtil.getParticipantId(), transaction.getSourceAccountId(), WebUtil.getUserFullName());
-			return ActionResponseDto.builder()
-					.responseCode("06")
-					.responseDescription("Failed to locate linked account")
-					.build();
-		}
+			if (accountOptional.isEmpty()) {
+				log.warn("Failed to locate linked account with clientId: {} accountId: {}, requestedBy: {}",
+						WebUtil.getParticipantId(), transaction.getSourceAccountId(), WebUtil.getUserFullName());
+				return ActionResponseDto.builder()
+						.responseCode("06")
+						.responseDescription("Failed to locate linked account")
+						.build();
+			}
 
-		var account = accountOptional.get();
-		transaction.setSourceAccount(account.getAccountNumber());
+			var account = accountOptional.get();
+			transaction.setSourceAccount(account.getAccountNumber());
+			accountType = account.getAccountType();
 
-		if ("WALLET".equalsIgnoreCase(account.getAccountType())) {
-			transaction.setSourceMsisdn(account.getMobileNumber());
+			if ("WALLET".equalsIgnoreCase(accountType)) {
+				transaction.setSourceMsisdn(account.getMobileNumber());
+			}
+
+		} else {
+			transaction.setSourceAccount(transaction.getSourceAccountId());
 		}
 
 		validateTransaction(transaction);
@@ -188,7 +197,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		transaction.setResponseDescription("Request initiated and now pending authorization");
 
 		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
-			mapTransferType(transaction, account.getAccountType());
+			mapTransferType(transaction, accountType);
 		}
 
 		if (!StringUtils.hasText(transaction.getId())) {
@@ -711,6 +720,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	public List<Transaction> getClientTransactions(String clientId) {
 
 		return repository.findAllByClientIdAndBatchIdIsNullOrderByCreatedDesc(clientId);
+	}
+
+	@Override
+	public Optional<Transaction> getClientTransaction(String clientId, String transactionId) {
+
+		return repository.findFirstByIdAndClientId(transactionId, clientId);
 	}
 
 	@Override

@@ -410,6 +410,26 @@ function toggleProperty(elementId, propertyName, propertyValue = '', addProperty
     }
 }
 
+function debounce(func, wait) {
+    let timeout;
+    return function() {
+        const context = this, args = arguments;
+        clearTimeout(timeout);
+        timeout = setTimeout(() => func.apply(context, args), wait);
+    };
+}
+
+function throttle(fn, limit) {
+    let inThrottle;
+    return function(...args) {
+        if (!inThrottle) {
+            fn.apply(this, args);
+            inThrottle = true;
+            setTimeout(() => inThrottle = false, limit);
+        }
+    };
+}
+
 function isSuccessfulResponse(response) {
     if (isNullOrUndefined(response) || isNullOrUndefined(response.responseCode)) {
         return false;
@@ -479,15 +499,10 @@ function dateFilterDisplayCallBack(
 }
 
 function areInputsValid(inputArray) {
-    let isValid = true;
-    inputArray.forEach(function (inputId) {
-        const inputElement = $(inputId)[0];
-        if (!inputElement.checkValidity()) {
-            isValid = false;
-            return false; // Exit loop early if any input is invalid
-        }
+    return inputArray.every(inputId => {
+        const input = $(inputId)[0];
+        return !(input.required && !input.value.trim()) && input.checkValidity();
     });
-    return isValid;
 }
 
 function initializeOtpEvents() {

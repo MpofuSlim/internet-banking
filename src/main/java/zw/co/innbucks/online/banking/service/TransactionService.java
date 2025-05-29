@@ -47,6 +47,8 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	List<Transaction> getClientTransactions(String clientId);
 
+	Optional<Transaction> getClientTransaction(String clientId, String transactionId);
+
 	List<Transaction> getTransactions(TranType type, ExtendedType extendedType,
 	                                  LocalDateTime startDateTime, LocalDateTime endDateTime);
 
