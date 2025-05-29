@@ -19,18 +19,18 @@ const authSetup = {
         });
 
         sessionTimeoutModal.on('hidden.bs.modal', function (e) {
-            helpers.throttledKeepSessionAlive();
+            authHelpers.throttledKeepSessionAlive();
         });
 
         ['click', 'keydown', 'scroll'].forEach(evt =>
             document.addEventListener(evt, () => {
-                helpers.throttledKeepSessionAlive();
+                authHelpers.throttledKeepSessionAlive();
             })
         );
 
         document.addEventListener("visibilitychange", () => {
             if (!document.hidden) {
-                helpers.throttledKeepSessionAlive();
+                authHelpers.throttledKeepSessionAlive();
             }
         });
     }
@@ -84,7 +84,7 @@ const authEvents = {
     }
 }
 
-const helpers = {
+const authHelpers = {
     throttledKeepSessionAlive: throttle(authEvents.keepSessionAlive, 30000)
 }
 

@@ -42,7 +42,7 @@ public class SecurityConfig {
 							.permitAll()
 						.requestMatchers("/back-office/**","/api/back-office/**")
 							.hasAnyRole("ADMIN", "BACK_OFFICE", "BACK_OFFICE_SUPERVISOR")
-						.requestMatchers("/accounts/**", "/transactions/**","/transfer/**","/api/client/**")
+						.requestMatchers("/accounts/**","/batch-payments/**", "/transactions/**","/transfer/**","/api/client/**")
 							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())

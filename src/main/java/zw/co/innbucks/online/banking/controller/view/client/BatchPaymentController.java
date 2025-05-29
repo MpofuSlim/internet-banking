@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
-import zw.co.innbucks.core.exception.ValidationException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.online.banking.domain.mapper.BatchMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.service.BatchService;
@@ -42,10 +42,16 @@ public class BatchPaymentController {
 
 	@SneakyThrows
 	@GetMapping(value = "/{batchId}")
-	public ModelAndView batchDetails(@PathVariable String batchId) {
+	public ModelAndView batchDetails(@PathVariable String batchId, RedirectAttributes redirectAttributes) {
 
-		var batch = batchService.getAndValidateClientBatch(WebUtil.getParticipantId(), batchId);
-		var batchDto = batchMapper.mapFromDomain(batch);
+		var batchOptional = batchService.getClientBatch(WebUtil.getParticipantId(), batchId);
+
+		if (batchOptional.isEmpty()) {
+			redirectAttributes.addFlashAttribute("error", "Batch not found");
+			return new ModelAndView("redirect:/batch-payments");
+		}
+
+		var batchDto = batchMapper.mapFromDomain(batchOptional.get());
 		var batchTranSummary = transactionService.getBatchTransactionSummary(WebUtil.getParticipantId(),
 				batchDto.getId());
 		copyNonNullProperties(batchTranSummary, batchDto);
