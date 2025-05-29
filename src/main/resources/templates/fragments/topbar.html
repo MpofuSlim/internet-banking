@@ -27,7 +27,7 @@
       <!-- Navbar -->
       <ul class="navbar-nav">
         <li class="nav-item d-none d-sm-inline-block">
-          <h5 class="card-title mb-0" th:text="${#authentication.getPrincipal().getParticipantName()}">
+          <h5 class="card-title mb-0" th:text="${#authentication?.principal?.participantName}">
             Client Name
           </h5>
           <p class="card-text text-body" th:text="${#authentication.getPrincipal().getFullName()}">Logged In User</p>

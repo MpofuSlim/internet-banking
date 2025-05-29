@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}" xmlns:sec="http://www.w3.org/1999/xhtml">
 <head>
-    <title th:text="${#authentication.getPrincipal().getParticipantName() + ' - Batche Payments'}">Batch Payments</title>
+    <title th:text="${#authentication?.principal?.participantName + ' - Batche Payments'}">Batch Payments</title>
 </head>
 <body>
 <div layout:fragment="content">

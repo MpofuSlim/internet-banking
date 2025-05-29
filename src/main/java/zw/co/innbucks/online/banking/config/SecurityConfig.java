@@ -17,6 +17,7 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import zw.co.innbucks.online.banking.security.handlers.AccessDeniedHandlerImpl;
 import zw.co.innbucks.online.banking.security.handlers.CustomAuthenticationSuccessHandler;
@@ -54,17 +55,20 @@ public class SecurityConfig {
 						.logoutUrl("/auth/logout")
 						.clearAuthentication(true)
 						.invalidateHttpSession(true)
-						.logoutSuccessUrl("/auth/login")
+						.logoutSuccessUrl("/auth/login?logout=success")
 						.deleteCookies("JSESSIONID", "remember-me"))
 				.sessionManagement( config -> config
-						.invalidSessionUrl("/auth/login")
+						.invalidSessionUrl("/auth/login?expired=invalid")
 						.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
 						.sessionFixation().newSession()
 						.maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
+						.maxSessionsPreventsLogin(true)
 						.sessionRegistry(sessionRegistry())
-						.expiredUrl("/auth/login"))
+						.expiredUrl("/auth/login?expired=session"))
 					.exceptionHandling(config -> config
-					.accessDeniedHandler(accessDeniedHandler()))
+						.accessDeniedHandler(accessDeniedHandler())
+						.authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint("/auth/login?error=unauth"))
+					)
 				.headers(headers -> headers
 						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
 				);

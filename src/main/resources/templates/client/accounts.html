@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title th:text="${#authentication.getPrincipal().getParticipantName() + '  - Accounts'}">Accounts</title>
+    <title th:text="${#authentication?.principal?.participantName + '  - Accounts'}">Accounts</title>
 </head>
 <body>
 <div layout:fragment="content">

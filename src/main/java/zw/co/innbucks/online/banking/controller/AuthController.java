@@ -18,6 +18,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 import zw.co.innbucks.online.banking.domain.exception.InvalidPasswordResetTokenException;
 import zw.co.innbucks.online.banking.service.SecurityService;
@@ -35,10 +36,27 @@ public class AuthController {
 	protected static final String          ERROR_MESSAGE = "errorMessage";
 
 	@GetMapping(value = "/login")
-	public ModelAndView login(HttpServletRequest request) {
+	public ModelAndView login(HttpServletRequest request,
+	                          @RequestParam(required = false) String error,
+	                          @RequestParam(required = false) String expired,
+	                          @RequestParam(required = false) String logout) {
 
 		var modelAndView = new ModelAndView("auth/login");
 		var session = request.getSession(false);
+
+		if ("success".equals(logout)) {
+			modelAndView.addObject(ERROR_MESSAGE, "You have been logged out successfully!");
+		}
+
+		if ("invalid".equals(expired)) {
+			modelAndView.addObject(ERROR_MESSAGE, "Invalid session, please login again");
+		} else if ("session".equals(expired)) {
+			modelAndView.addObject(ERROR_MESSAGE, "Session expired, please login again");
+		}
+
+		if ("unauth".equals(error)) {
+			modelAndView.addObject(ERROR_MESSAGE, "Please login to access this page");
+		}
 
 		if (!Objects.isNull(session)) {
 			var ex = (AuthenticationException) session.getAttribute(WebAttributes.AUTHENTICATION_EXCEPTION);
@@ -52,10 +70,11 @@ public class AuthController {
 					errorMessage = "An active session has been detected. Please log out of any other devices or " +
 							"browsers and try again.";
 				} else if (ex instanceof InvalidPasswordResetTokenException) {
-					errorMessage = "The link you used is invalid or expired. Please request a new one or contact support for assistance.";
+					errorMessage = "Invalid or expired password reset link. Please request a new one or " +
+							"contact support for assistance.";
 				} else if (ex instanceof LockedException || ex instanceof DisabledException
 						|| ex instanceof AccountExpiredException || ex instanceof CredentialsExpiredException) {
-					errorMessage = "Your account is locked or inactive. Please contact support.";
+					errorMessage = "Your account is locked or inactive. Please contact support for assistance.";
 				} else {
 					log.error("Error processing authentication", ex);
 					errorMessage = "Something went wrong. Please try again shortly.";
