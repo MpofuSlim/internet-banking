@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Transaction Details</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <!-- Page Header -->
+    <div class="page-header transactions-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8">Transaction Details</h1>
+            </div>
+        </div>
+    </div>
+    <!-- End Page Header -->
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-10">
+            <div class="row">
+                <div class="col-md-8 mb-3 mb-lg-0">
+                    <div class="card mb-lg-5">
+                        <div class="card-header card-header-content-between">
+                            <div class="d-sm-flex align-items-sm-center">
+                        <span class="badge bg-secondary ms-2 ms-sm-3"
+                              th:if="${transaction.status.name() eq 'CANCELLED'}">
+                            <span class="legend-indicator bg-white"></span>TRAN CANCELLED
+                        </span>
+                        <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'INITIATED'}">
+                            <span class="legend-indicator bg-primary"></span>AUTH APPROVAL PENDING
+                        </span>
+                        <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'COMPLETED'}">
+                            <span class="legend-indicator bg-info"></span>AUTH APPROVED
+                        </span>
+                        <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'REJECTED'}">
+                            <span class="legend-indicator bg-danger"></span>AUTH REJECTED
+                        </span>
+                        <span class="badge bg-soft-success text-success ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}">
+                            <span class="legend-indicator bg-success"></span>TRAN SUCCESSFUL
+                        </span>
+                        <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                                      th:if="${(transaction.status.name() eq 'COMPLETED' or transaction.status.name() eq 'ERROR') and transaction.responseCode ne '000'}">
+                            <span class="legend-indicator bg-danger"></span>TRAN FAILED
+                        </span>
+                                <span class="ms-2 ms-sm-3">
+                            <i class="bi-calendar-week"></i>
+                            <span th:if="${transaction.processed != null}"
+                                  th:text="${#temporals.format(transaction.processed, 'MMM dd, yyyy, HH:mm')}">
+                               May 03, 2024, 5:48
+                            </span>
+                            <span th:if="${transaction.processed == null}"
+                                  th:text="${#temporals.format(transaction.updated, 'MMM dd, yyyy, HH:mm')}">
+                                May 03, 2024, 5:48
+                            </span>
+                        </span>
+                            </div>
+                        </div>
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col mx-auto">
+                                        <ul class="list-group mb-4">
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Tran Type</span>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.getType())}">
+                                                    </span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Source Account</span>
+                                                    <span th:text="${transaction.sourceAccount}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Source Account Name</span>
+                                                    <span th:text="${transaction.sourceAccountName}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Beneficiary Bank</span>
+                                                    <span th:text="${transaction.beneficiaryBankName}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Beneficiary Account</span>
+                                                    <span th:text="${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Beneficiary Name</span>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.beneficiaryName)}">
+                                                    </span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Narration</span>
+                                                    <span th:text="${transaction.narration}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.isImttWaived()}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>IMT Tax Waiver Reason</span>
+                                                    <span th:text="${transaction.imttWaiverReason}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Initiated On</span>
+                                                    <span
+                                                            th:text="${#temporals.format(transaction.created,'dd MMM yyyy HH:mm')}">
+                                                    </span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Initiated By</span>
+                                                    <span
+                                                            th:text="${transaction.initiatorName}">
+                                                    </span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.approvedBy != null and !transaction.approvedBy.isEmpty()}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Approved By</span>
+                                                    <span>
+                                                       <div class="flex-grow-1 ms-3"
+                                                            th:each="user : ${transaction.approvedBy}">
+                                                            <span class="card-title text-inherit">
+                                                                <span th:text="${user}"></span>
+                                                                   <i
+                                                                           class="bi-patch-check-fill text-success"
+                                                                           data-bs-toggle="tooltip"
+                                                                           data-bs-placement="top"
+                                                                           aria-label="Approved"
+                                                                           data-bs-original-title="Approved">
+
+                                                                   </i>
+                                                            </span>
+                                                        </div>
+                                                    </span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.rejectedBy != null and !transaction.rejectedBy.isEmpty()}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Rejected By</span>
+                                                    <span>
+                                                       <div class="flex-grow-1 ms-3"
+                                                            th:each="user : ${transaction.rejectedBy}">
+                                                            <span class="card-title text-inherit">
+                                                                <span th:text="${user}"></span>
+                                                                   <i
+                                                                           class="bi-patch-check-fill text-danger"
+                                                                           data-bs-toggle="tooltip"
+                                                                           data-bs-placement="top"
+                                                                           aria-label="Rejected"
+                                                                           data-bs-original-title="Rejected">
+
+                                                                   </i>
+                                                            </span>
+                                                        </div>
+                                                    </span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.rejectedBy != null and !transaction.rejectedBy.isEmpty() and transaction.rejectedReason != null}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Rejection Reason</span>
+                                                    <span th:text="${transaction.rejectedReason}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.reference != null}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Reference</span>
+                                                    <span th:text="${transaction.reference}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.processed != null}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Processed On</span>
+                                                    <span
+                                                            th:text="${#temporals.format(transaction.processed,'dd MMM yyyy HH:mm')}">
+                                                    </span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.responseDescription != null}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Response Description</span>
+                                                    <span th:text="${transaction.responseDescription}">
+                                                    </span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item list-group-item-light text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <strong>Amount</strong>
+                                                    <strong>
+                                                        <span th:text="${transaction.currency}">currency</span>
+                                                        <span
+                                                                th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
+                                                        </span>
+                                                    </strong>
+                                                </div>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-4">
+                        <div id="stickyBlockStartPoint">
+                            <div class="js-sticky-block" data-hs-sticky-block-options='{
+                                   "parentSelector": "#stickyBlockStartPoint",
+                                   "breakpoint": "lg",
+                                   "startPoint": "#stickyBlockStartPoint",
+                                   "endPoint": "#stickyBlockEndPoint",
+                                   "stickyOffsetTop": 20
+                                 }'>
+                                <div id="tranOptionsDiv">
+                                    <div id="popDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
+                                         th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}">
+                                        <a class="btn btn-soft-primary" href="javascript:" data-bs-toggle="modal"
+                                           data-bs-target="#paymentConfirmationModal">
+                                            <i class="bi-receipt-cutoff me-1"></i> Payment Confirmation
+                                        </a>
+                                    </div>
+                                    <div id="batchPaymentDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
+                                         th:if="${transaction.batchId != null}">
+                                        <a class="btn btn-soft-info"
+                                           th:href="@{/batch-payments/{batchId}(batchId=${transaction.batchId})}">
+                                            <i class="bi-journals me-1"></i> View Linked Batch Payment
+                                        </a>
+                                    </div>
+                                    <div id="approvalDiv"
+                                         th:if="${transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED'}">
+                                        <hr class="my-4">
+                                        <div class="row gx-3">
+                                            <div class="col-sm mb-2 mb-sm-0"
+                                                 th:if="${transaction.batchId == null}">
+                                                <div class="d-grid">
+                                                    <button class="btn btn-soft-success initiateAuthorizationTranBtn"
+                                                            type="button"
+                                                            id="initiateAuthorizationTranBtn">
+                                                        <i class="bi-check2-circle"></i> Approve
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div class="col-sm"
+                                                 th:if="${transaction.initiatedBy ne #authentication.getPrincipal().getId()}">
+                                                <div class="d-grid">
+                                                    <button class="btn btn-soft-danger" type="button" id="rejectTranBtn"
+                                                            data-bs-toggle="modal" data-bs-target="#rejectTranModal">
+                                                        <i class="bi-x-octagon"></i> Reject
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div class="col-sm"
+                                                 th:if="${transaction.initiatedBy eq #authentication.getPrincipal().getId()}">
+                                                <div class="d-grid">
+                                                    <button class="btn btn-soft-danger cancelTranBtn" type="button"
+                                                            id="cancelTranBtn">
+                                                        <i class="bi-x-octagon"></i> Cancel
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <hr class="my-4">
+                                    </div>
+                                </div>
+                                <div id="requestProcessingDiv" class="text-center d-none">
+                                    <div class="spinner-border text-primary" role="status"
+                                         style="width: 5rem; height: 5rem;">
+                                        <span class="visually-hidden">Loading...</span>
+                                    </div>
+                                    <h3 class="mt-2 text-primary">
+                                        Processing request . . .
+                                    </h3>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    <div class="modal fade" id="confirmationDialog" tabindex="-1" role="dialog"
+         aria-labelledby="confirmationDialogLabel" aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center">
+                    <img class="img-fluid mb-3" src="/svg/illustrations/oc-looking-for-answers.svg"
+                         alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
+                    <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-looking-for-answers.svg"
+                         alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+                    <div class="mb-4">
+                        <h2 id="confirmationTitle">ABC Request</h2>
+                        <p id="confirmMessage">Are you sure you want to proceed?</p>
+                    </div>
+                    <div class="d-flex justify-content-center gap-3">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">
+                            <i class="bi-chevron-left"></i> No
+                        </button>
+                        <button type="submit" class="btn btn-primary" id="confirmBtn">
+                            <i class="bi-check2-square"></i> Yes
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reject Transaction Modal -->
+    <div class="modal fade" id="rejectTranModal" tabindex="-1" role="dialog"
+         aria-labelledby="rejectTranModalLabel" aria-hidden="true"
+         th:if="${(transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED') and
+         transaction.initiatedBy ne #authentication.getPrincipal().getId()}">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="rejectTranForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body text-center pt-0">
+                        <img class="img-fluid mb-3" src="/svg/illustrations/oc-thinking.svg"
+                             alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
+                        <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-thinking.svg"
+                             alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+                        <div class="mb-4">
+                            <h2>Reject Transaction</h2>
+                            <div class="mb-3 js-form-message">
+                                <textarea id="rejectionMessageInput" class="form-control" required
+                                          placeholder="Enter a reason why you are rejecting this transaction" rows="3"
+                                          maxlength="100"></textarea>
+                                <span class="invalid-feedback">Please enter a rejection reason</span>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-center gap-3">
+                            <button type="button" class="btn btn-white" data-bs-dismiss="modal">
+                                <i class="bi-chevron-left"></i> Close
+                            </button>
+                            <button type="submit" class="btn btn-soft-danger" id="rejectTranSubmitBtn">
+                                <i class="bi-x-octagon"></i> Reject
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- End Reject Transaction Modal -->
+
+    <!-- Payment Confirmation Modal -->
+    <div th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}"
+         class="modal fade" data-bs-backdrop="static" id="paymentConfirmationModal" tabindex="-1" role="dialog"
+         aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <!-- Header -->
+                <div class="modal-top-cover bg-dark text-center">
+                    <figure class="position-absolute end-0 bottom-0 start-0">
+                        <svg preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" x="0px" y="0px"
+                             viewBox="0 0 1920 100.1">
+                            <path fill="#fff" d="M0,0c0,0,934.4,93.4,1920,0v100.1H0L0,0z"/>
+                        </svg>
+                    </figure>
+
+                    <div class="modal-close">
+                        <button type="button" class="btn-close btn-close-light" data-bs-dismiss="modal"
+                                aria-label="Close"></button>
+                    </div>
+                </div>
+                <!-- End Header -->
+
+                <div class="modal-top-cover-icon">
+                  <span class="icon icon-lg icon-light icon-circle icon-centered shadow-sm">
+                    <i class="bi-receipt fs-2"></i>
+                  </span>
+                </div>
+
+                <!-- Body -->
+                <div class="modal-body pt-1">
+                    <div class="row mb-2 text-center">
+                        <div class="col-md-5">
+                            <img class="zi-2" src="/svg/logos/logo.png" alt="InnBucks Logo" style="width: 12rem;">
+                        </div>
+                        <div class="col-md-7">
+                            <div class="text-center mb-1 pt-2">
+                                <h3 class="mb-1">Payment Confirmation</h3>
+                                <span class="d-block" th:text="'Reference: ' + ${transaction.reference}">POP
+                            #1234567</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row mb-2 text-center">
+                        <div class="col-md-6 mb-3 mb-md-0">
+                            <small class="text-cap text-secondary mb-0">Tran Type:</small>
+                            <span class="text-dark"
+                                  th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.type)}">
+                                tran type
+                            </span>
+                        </div>
+                        <div class="col-md-6 mb-3 mb-md-0">
+                            <small class="text-cap text-secondary mb-0">Processed On:</small>
+                            <span class="text-dark"
+                                  th:text="${#temporals.format(transaction.updated, 'HH:mm, MMM dd, yyyy')}">
+                                May 03, 2024
+                            </span>
+                        </div>
+                    </div>
+
+                    <small class="text-cap mb-2">Summary</small>
+
+                    <ul class="list-group mb-2">
+                        <li class="list-group-item text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span>Source Account</span>
+                                <span th:text="${transaction.sourceAccount}"></span>
+                            </div>
+                        </li>
+                        <li class="list-group-item text-dark"
+                            th:if="${transaction.extendedType.name() eq 'RTGS'}">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span>Beneficiary Bank</span>
+                                <span th:text="${transaction.beneficiaryBankName}"></span>
+                            </div>
+                        </li>
+                        <li class="list-group-item text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span>Beneficiary Account</span>
+                                <span th:text="${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"></span>
+                            </div>
+                        </li>
+                        <li class="list-group-item text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span>Beneficiary Name</span>
+                                <span th:text="${transaction.beneficiaryName}"></span>
+                            </div>
+                        </li>
+                        <li class="list-group-item text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span>Narration</span>
+                                <span th:text="${transaction.narration}"></span>
+                            </div>
+                        </li>
+                        <li class="list-group-item text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span>Response</span>
+                                <span th:text="${transaction.responseDescription}"></span>
+                            </div>
+                        </li>
+                        <li class="list-group-item list-group-item-light text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <strong>Amount Sent</strong>
+                                <strong>
+                                    <span th:text="${transaction.currency}">currency</span>
+                                    <span
+                                            th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
+                                                            amount</span>
+                                </strong>
+                            </div>
+                        </li>
+                    </ul>
+
+                    <div class="d-flex justify-content-end">
+                        <button type="button" class="btn btn-white btn-sm downloadTranConfirmationBtn">
+                            <i class="bi-file-earmark-arrow-down-fill me-1"></i>
+                            Download PDF
+                        </button>
+                    </div>
+
+                    <hr class="my-3">
+
+                    <p class="modal-footer-text">For any queries, contact us on
+                        <a class="link" href="mailto:retail@innbucks.co.zw">retail@innbucks.co.zw</a> or call
+                        <a class="link text-nowrap" href="#">+263569</a></p>
+                </div>
+                <!-- End Body -->
+            </div>
+        </div>
+    </div>
+    <!-- End Payment Confirmation Modal -->
+
+    <div class="modal fade" data-bs-backdrop="static" id="tranAuthorizationModal" tabindex="-1" role="dialog"
+         aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="approveTranForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body text-center">
+                        <div id="tranProcessingDisplayDiv">
+                            <div class="mb-2">
+                                <img class="avatar avatar-xxl avatar-4x3"
+                                     src="/svg/illustrations/oc-unlock.svg"
+                                     alt="Image Description"
+                                     data-hs-theme-appearance="default">
+                                <img class="avatar avatar-xxl avatar-4x3"
+                                     src="/svg/illustrations-light/oc-unlock.svg"
+                                     alt="Image Description" data-hs-theme-appearance="dark">
+                            </div>
+                            <div class="mb-2">
+                                <h3 class="display-5">2-Step Transaction Authorization</h3>
+                                <div id="authProcessingDisplayDiv">
+                                    <div id="authSpinnerDiv" class="d-flex justify-content-center">
+                                        <div class="spinner-border text-primary" role="status"
+                                             style="width: 3rem; height: 3rem;">
+                                            <span class="visually-hidden">Loading...</span>
+                                        </div>
+                                    </div>
+                                    <h3 id="authSpinnerText" class="mt-2 text-primary">
+
+                                    </h3>
+                                </div>
+                                <div id="authReferenceDisplayDiv" class="d-none">
+                                    <p class="mb-0">We sent a verification code to your email with reference
+                                        <span class="h4" id="verificationCodeSpan"></span>
+                                    </p>
+                                    <p>Enter the code from the email below</p>
+                                </div>
+                            </div>
+                            <div id="authInputDisplayDiv" class="d-none">
+                                <div class="row col text-center d-none" id="authInputTextDiv">
+                                    <h4 id="authInputText" class="text-danger"></h4>
+                                </div>
+                                <div class="row gx-2 gx-sm-3" id="otp-input">
+                                    <div class="col">
+                                        <!-- Form -->
+                                        <div class="mb-4">
+                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
+                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                   name="code1" id="twoStepCodeInput1" required
+                                                   placeholder="" aria-label=""
+                                                   autocomplete="off" autocapitalize="off"
+                                                   spellcheck="false" autofocus>
+                                        </div>
+                                        <!-- End Form -->
+                                    </div>
+
+                                    <div class="col">
+                                        <!-- Form -->
+                                        <div class="mb-4">
+                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
+                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                   name="code2" id="twoStepCodeInput2" required
+                                                   placeholder="" aria-label="" 
+                                                   autocomplete="off" autocapitalize="off"
+                                                   spellcheck="false">
+                                        </div>
+                                        <!-- End Form -->
+                                    </div>
+
+                                    <div class="col">
+                                        <!-- Form -->
+                                        <div class="mb-4">
+                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
+                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                   name="code3" id="twoStepCodeInput3" required
+                                                   placeholder="" aria-label="" 
+                                                   autocomplete="off" autocapitalize="off"
+                                                   spellcheck="false">
+                                        </div>
+                                        <!-- End Form -->
+                                    </div>
+
+                                    <div class="col">
+                                        <!-- Form -->
+                                        <div class="mb-4">
+                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
+                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                   name="code4" id="twoStepCodeInput4" required
+                                                   placeholder="" aria-label="" 
+                                                   autocomplete="off" autocapitalize="off"
+                                                   spellcheck="false">
+                                        </div>
+                                        <!-- End Form -->
+                                    </div>
+
+                                    <div class="col">
+                                        <!-- Form -->
+                                        <div class="mb-4">
+                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
+                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                   name="code5" id="twoStepCodeInput5" required
+                                                   placeholder="" aria-label="" 
+                                                   autocomplete="off" autocapitalize="off"
+                                                   spellcheck="false">
+                                        </div>
+                                        <!-- End Form -->
+                                    </div>
+
+                                    <div class="col">
+                                        <!-- Form -->
+                                        <div class="mb-4">
+                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
+                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                   name="code6" id="twoStepCodeInput6" required
+                                                   placeholder="" aria-label="" 
+                                                   autocomplete="off" autocapitalize="off"
+                                                   spellcheck="false">
+                                        </div>
+                                        <!-- End Form -->
+                                    </div>
+                                </div>
+                                <input type="hidden" name="authCodeInput" id="authCodeInput">
+                                <div class="text-center">
+                                    <h5>Haven't received it?</h5>
+                                    <div class="row gx-3">
+                                        <div class="col-sm mb-2 mb-sm-0">
+                                            <div class="d-grid">
+                                                <button type="button"
+                                                        class="btn btn-sm btn-ghost-primary resentTokenBtn">
+                                                    Resend a new code
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm">
+                                            <div class="d-grid">
+                                                <button type="button"
+                                                        class="btn btn-sm btn-ghost-primary alternativeTokenChannelBtn">
+                                                    Receive the code another way
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <input type="hidden" id="actionIdHiddenInput">
+                            <input type="hidden" id="tokenReferenceHiddenInput">
+                        </div>
+                        <div id="tranResponseDisplayDiv" class="mb-4 d-none">
+                            <div id="tranSuccessImageDiv" class="d-none">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     src="/svg/illustrations/oc-hi-five.svg"
+                                     alt="Image Description"
+                                     data-hs-theme-appearance="default">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     src="/svg/illustrations-light/oc-hi-five.svg"
+                                     alt="Image Description" data-hs-theme-appearance="dark">
+                            </div>
+                            <div id="tranErrorImageDiv">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     src="/svg/illustrations/oc-error.svg"
+                                     alt="Image Description"
+                                     data-hs-theme-appearance="default">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     src="/svg/illustrations-light/oc-error.svg"
+                                     alt="Image Description" data-hs-theme-appearance="dark">
+                            </div>
+                            <h4 id="tranResponseMessageHeader"></h4>
+                            <h4 id="tranReferenceHeader" class="d-none"></h4>
+                            <p id="tranProofOfPaymentParagraph" class="d-none">
+                                You will receive an email confirmation with a proof of payment
+                            </p>
+                        </div>
+                    </div>
+                    <div class="modal-footer" id="tranAuthFooter">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">Close</button>
+                        <button id="authorizeTranBtn" type="submit" class="btn btn-primary authorizeTranBtn"
+                                disabled>
+                            <i class="bi-cursor-fill me-1"></i>Authorize
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        transactionId = /*[[${transaction.id}]]*/ 'default';
+        batchId = /*[[${transaction.batchId}]]*/ 'default';
+        /*]]>*/
+    </script>
+    <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/retail/transaction-details.js}"></script>
+</section>
+</body>
+</html>

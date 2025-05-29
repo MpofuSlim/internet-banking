@@ -106,6 +106,29 @@
               </a>
             </div>
             <div class="nav-item">
+              <a class="nav-link dropdown-toggle" href="#navbarBackOfficeTransactionsMenu" role="button"
+                 data-bs-toggle="collapse" data-bs-target="#navbarBackOfficeTransactionsMenu"
+                 th:attr="aria-expanded=${servletPath == '/transfer/rtgs' ||  servletPath == '/transfer/internal'
+                 ? 'true' : 'false'}"
+                 th:classappend="${servletPath == '/transfer/rtgs' ||  servletPath == '/transfer/internal'
+                    ? 'active':'collapsed'}"
+                 aria-controls="navbarBackOfficeTransactionsMenu">
+                <i class="bi bi-send-plus nav-icon"></i>
+                <span class="nav-link-title">Transactions</span>
+              </a>
+              <div class="nav-collapse collapse" data-bs-parent="#navbarBackOfficeTransactionsMenu"
+                   id="navbarBackOfficeTransactionsMenu"
+                   th:classappend="${servletPath == '/back-office/retail/transactions/rtgs-transfer' ||
+                    servletPath == '/back-office/transactions' ? 'show':''}">
+                <a class="nav-link "
+                   th:classappend="${servletPath == '/back-office/retail/transactions/rtgs-transfer' ? 'active':''}"
+                   th:href="@{/back-office/transactions/rtgs-transfer}">RTGS Transfer</a>
+                <a class="nav-link "
+                   th:classappend="${servletPath == '/back-office/retail/transactions' ? 'active' : '' }"
+                   th:href="@{/back-office/transactions}">Transaction History</a>
+              </div>
+            </div>
+            <div class="nav-item">
               <a class="nav-link" th:href="@{/back-office/authorizations}" data-placement="left"
                  th:classappend="${servletPath == '/back-office/authorizations' ? 'active':''}">
                 <i class="bi-ui-checks-grid nav-icon"></i>
