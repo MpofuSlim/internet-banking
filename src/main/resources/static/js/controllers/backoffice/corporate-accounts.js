@@ -178,9 +178,9 @@ const events = {
                 type: "GET",
                 url: `/api/back-office/accounts/${accountId}/details`,
                 success: function (response) {
-                    if (!isNullOrUndefined(response)) {
-                        accountNameInput.val(response.name);
-                        accountTypeInput.val(response.accountType);
+                    if (isSuccessfulResponse(response)) {
+                        accountNameInput.val(`${response.firstName} ${response.lastName}`);
+                        accountTypeInput.val(response.type);
                         accountCurrencyInput.val(response.currency);
                         accountNumberInput.val(response.accountNumber);
                         accountMobileNumberInput.val(response.mobileNumber);

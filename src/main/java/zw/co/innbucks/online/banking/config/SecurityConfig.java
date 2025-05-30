@@ -58,7 +58,7 @@ public class SecurityConfig {
 						.logoutSuccessUrl("/auth/login?logout=success")
 						.deleteCookies("JSESSIONID", "remember-me"))
 				.sessionManagement( config -> config
-						.invalidSessionUrl("/auth/login?expired=invalid")
+						.invalidSessionUrl("/auth/login")
 						.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
 						.sessionFixation().migrateSession()
 						.maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
