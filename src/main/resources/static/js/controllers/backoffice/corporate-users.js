@@ -105,7 +105,19 @@ const events = {
                                 "data": "credential.username",
                             },
                             {
-                                "data": "active"
+                                "data": "active",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    let activeStatus = oData.active === true ?
+                                        '<span class="badge bg-soft-success text-success">ACTIVE</span>'
+                                        : '<span class="badge bg-danger text-danger">INACTIVE</span>';
+
+                                    let lockedStatus = (oData.credential.active === false
+                                        || oData.credential.locked === true) ?
+                                        ' <span class="badge bg-danger text-danger">LOCKED</span>'
+                                        : ' <span class="badge bg-soft-success text-success">UNLOCKED</span>';
+
+                                    $(nTd).html(activeStatus + lockedStatus);
+                                }
                             },
                             {
                                 "data": "credential.lastLogin",
@@ -147,7 +159,7 @@ const events = {
                                                       <i class="bi-unlock-fill dropdown-item-icon"></i> UnLock
                                                   </a>
                                                   <a class="dropdown-item" href="#">
-                                                      <i class="bi-trash dropdown-item-icon"></i> Delete
+                                                      <i class="bi-trash dropdown-item-icon"></i> DeActivate
                                                   </a>
                                                   <a class="dropdown-item initiatePasswordReset"
                                                      data-item-id="${oData.id}" type="button">

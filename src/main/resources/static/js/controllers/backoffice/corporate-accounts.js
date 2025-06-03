@@ -80,9 +80,6 @@ const events = {
                                 "data": "currency"
                             },
                             {
-                                "data": "defaultAccount"
-                            },
-                            {
                                 "data": "accountType"
                             },
                             {
@@ -97,9 +94,25 @@ const events = {
                             {
                                 "data": "id",
                                 fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html("<a class='btn btn-white btn-sm'" +
-                                        " href='/back-office/clients/corporates/" + oData.id + "'><i" +
-                                        " class='bi-eye'></i> View</a>");
+                                    $(nTd).html(
+                                        `
+                                          <div class="hs-unfold">
+                                            <button type="button" class="btn btn-ghost-secondary btn-icon btn-sm rounded-circle" id="settingsDropdown1" data-bs-toggle="dropdown" aria-expanded="false">
+                                              <i class="bi-three-dots-vertical"></i>
+                                            </button>
+
+                                              <div class="dropdown-menu dropdown-menu-end mt-1"
+                                                   aria-labelledby="settingsDropdown1">
+                                                  <a class="dropdown-item" href="#">
+                                                      <i class="bi-x-octagon dropdown-item-icon"></i> UnLink
+                                                  </a>
+                                                  <a class="dropdown-item" href="#">
+                                                      <i class="bi-arrow-repeat dropdown-item-icon"></i> Sync Details
+                                                  </a>
+                                              </div>
+                                          </div>
+                                        `
+                                    );
                                 }
                             }
                         ]

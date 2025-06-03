@@ -90,13 +90,31 @@ const events = {
                                 "data": "authType",
                             },
                             {
-                                "data": "numberOfAccounts"
+                                "data": "numberOfAccounts",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    let activeStatus = oData.numberOfAccounts === 0 ?
+                                        '<span class="badge bg-warning rounded-pill ms-1 text-black">0</span>'
+                                        : `<span class="badge bg-info rounded-pill ms-1">${oData.numberOfAccounts}</span>`;
+                                    $(nTd).html(activeStatus);
+                                }
                             },
                             {
-                                "data": "numberOfUsers"
+                                "data": "numberOfUsers",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    let activeStatus = oData.numberOfUsers === 0 ?
+                                        '<span class="badge bg-warning rounded-pill ms-1 text-black">0</span>'
+                                        : `<span class="badge bg-primary rounded-pill ms-1">${oData.numberOfUsers}</span>`;
+                                    $(nTd).html(activeStatus);
+                                }
                             },
                             {
-                                "data": "active"
+                                "data": "active",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    let activeStatus = oData.active === true ?
+                                        '<span class="badge bg-soft-success text-success">ACTIVE</span>'
+                                        : '<span class="badge bg-soft-danger text-danger">BLOCKED</span>';
+                                    $(nTd).html(activeStatus);
+                                }
                             },
                             {
                                 "data": "created",
