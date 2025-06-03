@@ -32,6 +32,7 @@ import java.util.Set;
 		indexes = {
 				@Index(name = "user_email_index", columnList = "email"),
 				@Index(name = "user_msisdn_index", columnList = "msisdn"),
+				@Index(name = "user_participant_id_index", columnList = "participantId")
 		})
 @Where(clause = "deleted is null")
 public class User extends AbstractEntity {
