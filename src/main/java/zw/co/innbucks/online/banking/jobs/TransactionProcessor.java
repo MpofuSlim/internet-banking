@@ -7,7 +7,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.model.BankTranType;
-import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
@@ -154,20 +153,20 @@ public class TransactionProcessor {
 				transaction.setResponseCode("006");
 				transaction.setResponseDescription("Cross currency is not allowed");
 			}
+		} else {
+			if (!Objects.isNull(accountResponse)
+					&& StringUtils.hasText(accountResponse.getResponseDescription())) {
+				transaction.setResponseCode(accountResponse.getResponseCode());
+				transaction.setResponseDescription(accountResponse.getResponseDescription());
+			} else {
+				transaction.setResponseCode("004");
+				transaction.setResponseDescription("Failed to lookup account details");
+			}
 		}
 
 		transaction.setStatus(TranStatus.COMPLETED);
 		transaction.setProcessed(LocalDateTime.now());
 		transaction.setReference(getReference(transaction));
-
-		if (!Objects.isNull(accountResponse)
-				&& StringUtils.hasText(accountResponse.getResponseDescription())) {
-			transaction.setResponseCode(accountResponse.getResponseCode());
-			transaction.setResponseDescription(accountResponse.getResponseDescription());
-		} else {
-			transaction.setResponseCode("004");
-			transaction.setResponseDescription("Failed to lookup account details");
-		}
 
 		return false;
 	}
