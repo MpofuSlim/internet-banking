@@ -109,11 +109,11 @@ const events = {
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     let activeStatus = oData.active === true ?
                                         '<span class="badge bg-soft-success text-success">ACTIVE</span>'
-                                        : '<span class="badge bg-danger text-danger">INACTIVE</span>';
+                                        : '<span class="badge bg-soft-danger text-danger">INACTIVE</span>';
 
                                     let lockedStatus = (oData.credential.active === false
                                         || oData.credential.locked === true) ?
-                                        ' <span class="badge bg-danger text-danger">LOCKED</span>'
+                                        ' <span class="badge bg-soft-danger text-danger">LOCKED</span>'
                                         : ' <span class="badge bg-soft-success text-success">UNLOCKED</span>';
 
                                     $(nTd).html(activeStatus + lockedStatus);
