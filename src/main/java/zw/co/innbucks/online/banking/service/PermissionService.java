@@ -9,7 +9,12 @@ import java.util.Optional;
 
 public interface PermissionService extends JpaCrudService<Permission> {
 
+	long getNumberOfPermissions();
+
 	Optional<Permission> getPermissionByName(SystemPermission permission);
 
 	List<Permission> getUserEligiblePermissions(String rolePrefix);
+
+	List<Permission> getSystemPermissions();
+
 }
