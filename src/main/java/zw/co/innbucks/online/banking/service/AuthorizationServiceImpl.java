@@ -151,7 +151,10 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				// all users should be able to process auth action
 			}
 			case TRANSACTION, BATCH_PAYMENT -> {
-				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION))) {
+				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION)) ||
+						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR)) ||
+						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR))
+				) {
 					return ActionResponseDto.builder()
 							.responseCode("03")
 							.responseDescription("User unauthorized for requested action")
@@ -159,7 +162,9 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				}
 			}
 			case ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT -> {
-				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_SUPERVISOR))) {
+				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT)) ||
+						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR)) ||
+						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN))) {
 					return ActionResponseDto.builder()
 							.responseCode("03")
 							.responseDescription("User unauthorized for requested action")

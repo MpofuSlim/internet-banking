@@ -200,7 +200,11 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				user.getUserPermissions().forEach(userPermissions -> permissions.add(SystemPermission.valueOf(
 						"ROLE_CLIENT_".concat(userPermissions))));
 			}
-			case BACK_OFFICE -> permissions.add(SystemPermission.ROLE_BACK_OFFICE);
+			case BACK_OFFICE -> {
+				permissions.add(SystemPermission.ROLE_BACK_OFFICE);
+				user.getUserPermissions().forEach(userPermissions -> permissions.add(SystemPermission.valueOf(
+						"ROLE_BACK_OFFICE_".concat(userPermissions))));
+			}
 		}
 
 		if (!CollectionUtils.isEmpty(permissions)) {

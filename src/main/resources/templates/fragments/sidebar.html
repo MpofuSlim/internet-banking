@@ -105,7 +105,7 @@
                 <span class="nav-link-title">Corporates</span>
               </a>
             </div>
-            <div class="nav-item">
+            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR')">
               <a class="nav-link dropdown-toggle" href="#navbarBackOfficeTransactionsMenu" role="button"
                  data-bs-toggle="collapse" data-bs-target="#navbarBackOfficeTransactionsMenu"
                  th:attr="aria-expanded=${servletPath == '/transfer/rtgs' ||  servletPath == '/transfer/internal'
@@ -127,13 +127,6 @@
                    th:classappend="${servletPath == '/back-office/retail/transactions' ? 'active' : '' }"
                    th:href="@{/back-office/transactions}">Transaction History</a>
               </div>
-            </div>
-            <div class="nav-item">
-              <a class="nav-link" th:href="@{/back-office/authorizations}" data-placement="left"
-                 th:classappend="${servletPath == '/back-office/authorizations' ? 'active':''}">
-                <i class="bi-ui-checks-grid nav-icon"></i>
-                <span class="nav-link-title">Authorizations</span>
-              </a>
             </div>
           </section>
 

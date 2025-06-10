@@ -164,7 +164,7 @@ public class ServiceUtils {
 		}
 
 		var permAsString = permission.toString();
-		permAsString = StringUtils.remove(permAsString, "ROLE_BACK_");
+		permAsString = StringUtils.remove(permAsString, "ROLE_BACK_OFFICE_");
 		permAsString = StringUtils.remove(permAsString, "ROLE_CLIENT_");
 		permAsString = StringUtils.replace(permAsString, "_", " ");
 		return WordUtils.capitalizeFully(permAsString);

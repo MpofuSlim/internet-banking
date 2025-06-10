@@ -15,6 +15,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.util.ArrayList;
 import java.util.List;
 
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_BACK_OFFICE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION;
@@ -41,10 +42,11 @@ public class UserController {
 
 		} else {
 			userEligiblePermissions =
-					permissionService.getUserEligiblePermissions(String.valueOf(SystemPermission.ROLE_BACK_OFFICE));
+					permissionService.getUserEligiblePermissions(String.valueOf(ROLE_BACK_OFFICE));
 		}
 
-		userEligiblePermissions.stream().filter(permission -> ROLE_CLIENT != permission.getName())
+		userEligiblePermissions.stream().filter(permission -> ROLE_CLIENT != permission.getName()
+						&& ROLE_BACK_OFFICE != permission.getName())
 				.forEach(permission -> {
 					var userRoleMatrix = UserRoleMatrix.builder()
 							.name(getPermissionDisplayText(permission.getName()))
