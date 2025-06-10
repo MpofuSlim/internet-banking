@@ -129,7 +129,7 @@ const events = {
                                 "data": "id",
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     $(nTd).html("<a class='btn btn-white btn-sm'" +
-                                        " href='/back-office/clients/corporates/" + oData.id + "'><i" +
+                                        " href='/admin/clients/corporates/" + oData.id + "'><i" +
                                         " class='bi-eye'></i> View</a>");
                                 }
                             }

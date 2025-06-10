@@ -1,4 +1,4 @@
-package zw.co.innbucks.online.banking.controller.view.backoffice;
+package zw.co.innbucks.online.banking.controller.view.admin;
 
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
@@ -16,8 +16,8 @@ import zw.co.innbucks.online.banking.service.ParticipantService;
 @Slf4j
 @Controller
 @RequiredArgsConstructor
-@RequestMapping(path = "/back-office/clients/")
-public class ClientController {
+@RequestMapping(path = "/admin/clients/")
+public class AdminClientController {
 
 	final               ParticipantService service;
 	final               ParticipantMapper  mapper;

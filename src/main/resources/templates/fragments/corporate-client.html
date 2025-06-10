@@ -55,28 +55,28 @@
       <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'accounts' ? 'active' : ''}"
-           th:href="@{/back-office/clients/corporates/{corporateId}/accounts(corporateId=${client.id})}">
+           th:href="@{/admin/clients/corporates/{corporateId}/accounts(corporateId=${client.id})}">
           Accounts
         </a>
       </li>
       <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'transactions' ? 'active' : ''}"
-           th:href="@{/back-office/clients/corporates/{corporateId}/transactions(corporateId=${client.id})}">
+           th:href="@{/admin/clients/corporates/{corporateId}/transactions(corporateId=${client.id})}">
           Transactions
         </a>
       </li>
       <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'authorizations' ? 'active' : ''}"
-           th:href="@{/back-office/clients/corporates/{corporateId}/authorizations(corporateId=${client.id})}">
+           th:href="@{/admin/clients/corporates/{corporateId}/authorizations(corporateId=${client.id})}">
           Authorizations
         </a>
       </li>
       <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'users' ? 'active' : ''}"
-           th:href="@{/back-office/clients/corporates/{corporateId}/users(corporateId=${client.id})}">
+           th:href="@{/admin/clients/corporates/{corporateId}/users(corporateId=${client.id})}">
           Users
         </a>
       </li>

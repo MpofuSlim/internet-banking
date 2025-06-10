@@ -16,7 +16,7 @@ import zw.co.innbucks.online.banking.service.TransactionService;
 @Controller
 @RequiredArgsConstructor
 @RequestMapping(path = "/transactions")
-public class TransactionController {
+public class ClientTransactionController {
 
 	final TransactionService service;
 	final TransactionMapper  mapper;

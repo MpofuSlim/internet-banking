@@ -15,7 +15,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 @Controller
 @RequiredArgsConstructor
 @RequestMapping(path = "/accounts")
-public class AccountController {
+public class ClientAccountController {
 
 	protected final ClientAccountService accountService;
 	protected final ClientAccountMapper  accountMapper;

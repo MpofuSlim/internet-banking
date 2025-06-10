@@ -21,7 +21,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 @RequestMapping(path = "/transfer/")
 @Secured("ROLE_CLIENT_INITIATE_TRANSACTION")
-public class TransferController {
+public class ClientTransferController {
 
 	protected final ClientAccountMapper  accountMapper;
 	protected final ClientAccountService accountService;

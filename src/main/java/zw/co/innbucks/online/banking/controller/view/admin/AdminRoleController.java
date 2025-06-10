@@ -6,22 +6,21 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
-import zw.co.innbucks.online.banking.service.UserService;
-import zw.co.innbucks.online.banking.util.WebUtil;
+import zw.co.innbucks.online.banking.service.PermissionService;
 
 @Slf4j
 @Controller
 @RequiredArgsConstructor
-@RequestMapping(path = "/admin/users")
-public class UsersController {
+@RequestMapping(path = "/admin/roles")
+public class AdminRoleController {
 
-	protected final UserService service;
+	protected final PermissionService service;
 
 	@GetMapping()
 	public ModelAndView getBackOfficeUsers() {
 
-		var modelView = new ModelAndView("admin/users");
-		modelView.addObject("numberOfUsers", service.getNumberOfUsers(WebUtil.getParticipantId()));
+		var modelView = new ModelAndView("admin/system-roles");
+		modelView.addObject("numberOfRoles", service.getNumberOfPermissions());
 		return modelView;
 	}
 

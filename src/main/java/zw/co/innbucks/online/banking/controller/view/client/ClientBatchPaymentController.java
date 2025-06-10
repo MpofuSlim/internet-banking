@@ -22,7 +22,7 @@ import static zw.co.innbucks.core.util.Util.copyNonNullProperties;
 @Controller
 @RequiredArgsConstructor
 @RequestMapping(path = {"/batch-payments", "/batches"})
-public class BatchPaymentController {
+public class ClientBatchPaymentController {
 
 	protected final BatchMapper          batchMapper;
 	protected final BatchService         batchService;
