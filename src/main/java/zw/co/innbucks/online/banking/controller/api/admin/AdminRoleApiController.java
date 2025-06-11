@@ -18,7 +18,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping(BASE_URI + "/admin/role")
-public class AdminRoleController {
+public class AdminRoleApiController {
 
 	protected final PermissionService service;
 	protected final PermissionMapper  mapper;

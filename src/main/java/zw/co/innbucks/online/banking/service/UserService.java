@@ -18,7 +18,9 @@ import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.UserStatusUpdateRequestDto;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.enums.UserStatus;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.online.banking.domain.model.PasswordResetToken;
 import zw.co.innbucks.online.banking.domain.model.Permission;
@@ -175,6 +177,26 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 	}
 
+	public void updateUserStatus(String clientId, UserStatusUpdateRequestDto requestDto) {
+
+		//get user
+		var userOptional = userRepository.findFirstByParticipantIdAndId(clientId, requestDto.getUserId());
+
+		if (userOptional.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+					String.format("Failed to locate requested user with id: %s", requestDto.getUserId()));
+		}
+		var user = userOptional.get();
+		user.setActive(UserStatus.ACTIVE == requestDto.getStatus());
+
+		if (Objects.nonNull(user.getCredential())) {
+			user.getCredential().setActive(UserStatus.ACTIVE == requestDto.getStatus());
+		}
+
+		userRepository.saveAndFlush(user);
+
+	}
+
 	public void initiatePasswordReset(String userId, String clientId) {
 
 		var optionalUser = get(userId);
@@ -262,7 +284,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.msisdn(user.getMsisdn())
 				.username(credential.getUsername())
 				.password(credential.getPassword())
-				.isEnabled(credential.isActive())
+				.isEnabled(user.isActive())
 				.isAccountNonLocked(!credential.isLocked())
 				.isCredentialsNonExpired(credential.isActive())
 				.isTermsAccepted(user.isTermsAccepted())

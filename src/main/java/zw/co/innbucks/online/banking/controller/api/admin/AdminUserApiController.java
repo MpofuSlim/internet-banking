@@ -25,7 +25,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping(BASE_URI + "/admin/user")
-public class AdminUserController extends AbstractApi<UserDto, User> {
+public class AdminUserApiController extends AbstractApi<UserDto, User> {
 
 	protected final UserService userService;
 	protected final UserMapper  mapper;

@@ -13,7 +13,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 @Controller
 @RequiredArgsConstructor
 @RequestMapping(path = "/admin/users")
-public class AdminUsersController {
+public class AdminUserController {
 
 	protected final UserService service;
 

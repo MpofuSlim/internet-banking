@@ -8,6 +8,7 @@ import org.springframework.util.ObjectUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -16,6 +17,7 @@ import zw.co.innbucks.core.api.AbstractApi;
 import zw.co.innbucks.core.dto.UserDto;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.core.mapper.BaseMapper;
+import zw.co.innbucks.online.banking.domain.dto.UserStatusUpdateRequestDto;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.service.UserService;
@@ -49,10 +51,18 @@ public class BackOfficeClientUserApiController extends AbstractApi<UserDto, User
 		String userId = request.getOrDefault("userId", null);
 
 		if (ObjectUtils.isEmpty(userId)) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "userId and roles fields required");
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "user Id is required");
 		}
 
 		userService.initiatePasswordReset(userId, clientId);
+		return ResponseEntity.ok().build();
+	}
+
+	@PutMapping(value = "/status")
+	ResponseEntity<String> updateUserStatus(@PathVariable String clientId,
+	                                        @RequestBody UserStatusUpdateRequestDto request) {
+
+		userService.updateUserStatus(clientId, request);
 		return ResponseEntity.ok().build();
 	}
 

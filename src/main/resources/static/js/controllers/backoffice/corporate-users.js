@@ -34,6 +34,16 @@ const setup = {
             const itemId = $(this).attr('data-item-id');
             events.initiatePasswordReset(itemId)
         });
+
+        $(document).on('click', '.activateUser', function () {
+            const itemId = $(this).attr('data-item-id');
+            events.updateUserStatus(itemId, 'ACTIVE');
+        });
+
+        $(document).on('click', '.deActivateUser', function () {
+            const itemId = $(this).attr('data-item-id');
+            events.updateUserStatus(itemId, 'INACTIVE');
+        });
     }
 }
 
@@ -152,18 +162,17 @@ const events = {
                                                   <a class="dropdown-item" href="#">
                                                       <i class="bi-pencil-fill dropdown-item-icon"></i> Edit
                                                   </a>
-                                                  <a class="dropdown-item" href="#">
-                                                      <i class="bi-person-fill-lock dropdown-item-icon"></i> Lock
+                                                  <a class="dropdown-item activateUser" 
+                                                  data-item-id="${oData.id}" type="button">
+                                                      <i class="bi-unlock dropdown-item-icon"></i> Activate
                                                   </a>
-                                                  <a class="dropdown-item" href="#">
-                                                      <i class="bi-unlock-fill dropdown-item-icon"></i> UnLock
-                                                  </a>
-                                                  <a class="dropdown-item" href="#">
-                                                      <i class="bi-trash dropdown-item-icon"></i> DeActivate
+                                                  <a class="dropdown-item deActivateUser" 
+                                                  data-item-id="${oData.id}" type="button">
+                                                      <i class="bi-ban dropdown-item-icon"></i> Deactivate
                                                   </a>
                                                   <a class="dropdown-item initiatePasswordReset"
                                                      data-item-id="${oData.id}" type="button">
-                                                      <i class="bi-radioactive dropdown-item-icon"></i> Reset Password
+                                                      <i class="bi-recycle dropdown-item-icon"></i> Reset Password
                                                   </a>
                                               </div>
                                           </div>
@@ -238,34 +247,63 @@ const events = {
         } else {
             displayToaster('Adding client user failed', "Something went wrong adding client user", 'warning');
         }
-                                },
-                                initiatePasswordReset: (userId) => {
-                                    const successNote = 'Password reset link sent to user by email';
-                                    let URL = `/api/back-office/client/${clientId}/user/initiatePasswordReset`;
-                                    let httpMethod = 'POST';
-                                    const clientUser = {
-                                        userId: userId
-                                    }
+    },
+    initiatePasswordReset: (userId) => {
+        const successNote = 'Password reset link sent to user by email';
+        let URL = `/api/back-office/client/${clientId}/user/initiatePasswordReset`;
+        let httpMethod = 'POST';
+        const clientUser = {
+            userId: userId
+        }
 
-                                    if (!isNullOrUndefined(clientUser)) {
-                                        $.ajax({
-                                            type: httpMethod,
-                                            url: URL,
-                                            contentType: "application/json; charset=utf-8",
-                                            data: JSON.stringify(clientUser),
-                                            success: function (response) {
-                                                displayToaster('Request processed', successNote, 'success');
-                                            },
-                                            error: function (response) {
-                                                console.log("Error response: " + response)
-                                                displayToaster('Request failed', null, 'error');
-                                            }
-                                        });
-                                    } else {
-                                        displayToaster('Adding client user failed', "Something went wrong adding client user", 'warning');
-                                    }
-                                }
-                            }
+        if (!isNullOrUndefined(clientUser)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(clientUser),
+                success: function (response) {
+                    displayToaster('Request processed', successNote, 'success');
+                },
+                error: function (response) {
+                    console.log("Error response: " + response)
+                    displayToaster('Request failed', null, 'error');
+                }
+            });
+        } else {
+            displayToaster('Adding client user failed', "Something went wrong adding client user", 'warning');
+        }
+    },
+    updateUserStatus: (userId, status) => {
+        const successNote = status === 'ACTIVE' ? 'User has been successfully activated'
+            : 'User has been successfully deactivated';
+        let URL = `/api/back-office/client/${clientId}/user/status`;
+        let httpMethod = 'PUT';
+        const request = {
+            userId,
+            status
+        }
+
+        if (!isNullOrUndefined(request)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(request),
+                success: function (response) {
+                    displayToaster('Request processed', successNote, 'success');
+                    events.loadTableData();
+                },
+                error: function (response) {
+                    console.log("Error response: " + response)
+                    displayToaster('Request failed', null, 'error');
+                }
+            });
+        } else {
+            displayToaster('Adding client user failed', "Something went wrong adding client user", 'warning');
+        }
+    }
+}
 
 const helpers = {
     getClientUser: () => {
