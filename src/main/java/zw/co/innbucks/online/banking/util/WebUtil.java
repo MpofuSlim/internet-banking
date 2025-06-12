@@ -11,13 +11,16 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import ua_parser.Parser;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
+import zw.co.innbucks.online.banking.domain.model.Permission;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 @Slf4j
 public class WebUtil {
@@ -44,6 +47,20 @@ public class WebUtil {
         Optional<SimpleGrantedAuthority> grantedAuthority = getCurrentUser().getAuthorities()
                 .stream()
                 .filter(s -> s.getAuthority().equalsIgnoreCase(finalPermission))
+                .findFirst();
+
+        return grantedAuthority.isPresent();
+    }
+
+    public static boolean hasPermission(SystemPermission permission, Set<Permission> authorities) {
+
+        if (Objects.isNull(permission) || CollectionUtils.isEmpty(authorities)) {
+            return false;
+        }
+
+	    var grantedAuthority = authorities
+                .stream()
+                .filter(s -> s.getName() == (permission))
                 .findFirst();
 
         return grantedAuthority.isPresent();

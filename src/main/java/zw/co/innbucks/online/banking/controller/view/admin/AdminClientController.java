@@ -8,10 +8,14 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
+import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.PermissionService;
+import zw.co.innbucks.online.banking.service.UserService;
 
 @Slf4j
 @Controller
@@ -19,16 +23,20 @@ import zw.co.innbucks.online.banking.service.ParticipantService;
 @RequestMapping(path = "/admin/clients/")
 public class AdminClientController {
 
-	final               ParticipantService service;
-	final               ParticipantMapper  mapper;
-	public static final String             NUMBER_OF_CORPORATES_TAG  = "numberOfCorporates";
+	protected final     ParticipantService participantService;
+	protected final     PermissionService  permissionService;
+	protected final     UserService        userService;
+	protected final     ParticipantMapper  participantMapper;
+	protected final     UserMapper         userMapper;
+	public static final String             NUMBER_OF_CORPORATES_TAG = "numberOfCorporates";
 	public static final String             NUMBER_OF_INDIVIDUALS_TAG = "numberOfIndividuals";
 
 	@GetMapping(value = "corporates")
 	public ModelAndView getCorporates() {
 
 		var modelView = new ModelAndView("backoffice/client/corporates");
-		modelView.addObject(NUMBER_OF_CORPORATES_TAG, service.countParticipantsByType(ParticipantType.CORPORATE));
+		modelView.addObject(NUMBER_OF_CORPORATES_TAG,
+				participantService.countParticipantsByType(ParticipantType.CORPORATE));
 		return modelView;
 	}
 
@@ -65,24 +73,47 @@ public class AdminClientController {
 		return modelView;
 	}
 
+	@GetMapping(value = "corporates/{corporateId}/users/{userId}")
+	public ModelAndView getCorporateUser(@PathVariable String corporateId, @PathVariable String userId,
+	                                     RedirectAttributes redirectAttributes) {
+
+		var modelView = new ModelAndView("backoffice/client/corporate-user");
+		mapClient(corporateId, modelView);
+
+		var userOptional = userService.getClientUser(corporateId, userId);
+
+		if (userOptional.isEmpty()) {
+			redirectAttributes.addFlashAttribute("error", "User not found");
+			return new ModelAndView("redirect:/admin/clients/corporates/" + corporateId + "/users");
+		}
+
+		var user = userOptional.get();
+		var userRolesMatrix = permissionService.getUserRoleMatrix(user.getPermissions());
+		modelView.addObject("user", userMapper.mapFromDomain(user));
+		modelView.addObject("userRolesMatrix", userRolesMatrix);
+
+		return modelView;
+	}
+
 	@GetMapping(value = "individuals")
 	public ModelAndView getIndividuals() {
 
 		var modelView = new ModelAndView("backoffice/client/individuals");
-		modelView.addObject(NUMBER_OF_INDIVIDUALS_TAG, service.countParticipantsByType(ParticipantType.INDIVIDUAL));
+		modelView.addObject(NUMBER_OF_INDIVIDUALS_TAG,
+				participantService.countParticipantsByType(ParticipantType.INDIVIDUAL));
 		return modelView;
 	}
 
 	@SneakyThrows
 	private void mapClient(String corporateId, ModelAndView modelView) {
 
-		var clientOptional = service.get(corporateId);
+		var clientOptional = participantService.get(corporateId);
 
 		if (clientOptional.isEmpty()) {
 			throw new ValidationException(String.format("Unknown corporate id %s", corporateId));
 		}
 
-		modelView.addObject("client", mapper.mapFromDomain(clientOptional.get()));
+		modelView.addObject("client", participantMapper.mapFromDomain(clientOptional.get()));
 	}
 
 }

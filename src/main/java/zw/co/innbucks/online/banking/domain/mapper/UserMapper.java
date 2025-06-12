@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.domain.mapper;
 
+import org.apache.commons.lang.WordUtils;
 import org.mapstruct.AfterMapping;
 import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
@@ -31,6 +32,13 @@ public abstract class UserMapper extends BaseMapper<UserDto, User> {
 		if (CollectionUtils.isEmpty(user.getPermissions())) {
 			user.setPermissions(new HashSet<>());
 		}
+	}
+
+	@AfterMapping
+	public void afterMap(@MappingTarget UserDto userDto) {
+
+		userDto.setInitials(WordUtils.initials(String.format("%s %s", WordUtils.capitalizeFully(userDto.getFirstName()),
+				WordUtils.capitalizeFully(userDto.getFirstName()))));
 	}
 
 

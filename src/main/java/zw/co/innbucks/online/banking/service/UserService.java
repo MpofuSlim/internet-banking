@@ -148,9 +148,9 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return Optional.ofNullable(userRepository.findFirstByCredential_Username(username));
 	}
 
-	public Optional<User> getUserById(String userId) {
+	public Optional<User> getClientUser(String clientId, String userId) {
 
-		return userRepository.findById(userId);
+		return userRepository.findFirstByParticipantIdAndId(clientId, userId);
 	}
 
 	public User changeUserPassword(String userId, String password) throws ValidationException {

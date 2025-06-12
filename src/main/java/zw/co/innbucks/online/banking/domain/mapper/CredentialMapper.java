@@ -13,12 +13,6 @@ import zw.co.innbucks.online.banking.domain.model.Credential;
 public abstract class CredentialMapper extends BaseMapper<CredentialDto, Credential> {
 
 	@AfterMapping
-	public void afterMap(@MappingTarget CredentialDto credentialDto) {
-
-		credentialDto.setPassword(null);
-	}
-
-	@AfterMapping
 	public void afterMap(@MappingTarget Credential credential) {
 
 		if (!StringUtils.hasText(credential.getId())) {
