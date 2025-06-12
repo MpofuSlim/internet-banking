@@ -499,7 +499,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var tranRequest = TransactionDto.builder()
 				.sourceAccount(accountNumber)
-				.paymentType(PaymentTypeDto.ACCOUNT)
+				.paymentType(PaymentTypeDto.NONE)
 				.messageType(MessageType.REQUEST)
 				.reference(TransactionUtil.getStan())
 				.transactionType(TransactionTypeDto.ACCOUNT_ENQUIRY)
