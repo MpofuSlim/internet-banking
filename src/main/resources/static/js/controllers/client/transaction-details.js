@@ -224,23 +224,23 @@ const events = {
                     toggleElementVisibility('authorizeTranBtn');
 
                     if (isSuccessfulResponse(response)) {
-                        tranReferenceHeader.text(`Reference: ${response.upstreamReference}`);
+                        tranReferenceHeader.text(`Reference: ${response.reference}`);
                         tranResponseMessageHeader.text("Your transfer was successful!")
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
+                        reloadPage();
                     } else if (isResponseCode(response, '01')) {
                         tranReferenceHeader.text(response.responseDescription);
                         tranResponseMessageHeader.text("Your transfer is partially approved")
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv', 'tranReferenceHeader'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
+                        reloadPage();
                     } else {
                         //if invalid token, stay on page and update error message
                         tranResponseMessageHeader.text(`Request failed: ${response.responseDescription}`)
                         toggleElementVisibility('tranResponseDisplayDiv', true);
                         toggleElementVisibility('tranProcessingDisplayDiv');
                     }
-
-                    reloadPage();
                 },
                 error: function (response) {
                     helper.resetAuthInputTextBox();
