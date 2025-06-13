@@ -34,6 +34,16 @@ const setup = {
             const itemId = $(this).attr('data-item-id');
             events.initiatePasswordReset(itemId)
         });
+
+        $(document).on('click', '.activateUser', function () {
+            const itemId = $(this).attr('data-item-id');
+            events.updateUserStatus(itemId, 'ACTIVE');
+        });
+
+        $(document).on('click', '.deActivateUser', function () {
+            const itemId = $(this).attr('data-item-id');
+            events.updateUserStatus(itemId, 'INACTIVE');
+        });
     }
 }
 
@@ -149,21 +159,20 @@ const events = {
 
                                               <div class="dropdown-menu dropdown-menu-end mt-1"
                                                    aria-labelledby="settingsDropdown1">
-                                                  <a class="dropdown-item" href="#">
-                                                      <i class="bi-pencil-fill dropdown-item-icon"></i> Edit
+                                                  <a class="dropdown-item" href="/admin/clients/users/${oData.id}">
+                                                      <i class="bi-eye dropdown-item-icon"></i> View
                                                   </a>
-                                                  <a class="dropdown-item" href="#">
-                                                      <i class="bi-person-fill-lock dropdown-item-icon"></i> Lock
+                                                  <a class="dropdown-item activateUser" 
+                                                  data-item-id="${oData.id}" type="button">
+                                                      <i class="bi-unlock dropdown-item-icon"></i> Activate
                                                   </a>
-                                                  <a class="dropdown-item" href="#">
-                                                      <i class="bi-unlock-fill dropdown-item-icon"></i> UnLock
-                                                  </a>
-                                                  <a class="dropdown-item" href="#">
-                                                      <i class="bi-trash dropdown-item-icon"></i> DeActivate
+                                                  <a class="dropdown-item deActivateUser" 
+                                                  data-item-id="${oData.id}" type="button">
+                                                      <i class="bi-ban dropdown-item-icon"></i> Deactivate
                                                   </a>
                                                   <a class="dropdown-item initiatePasswordReset"
                                                      data-item-id="${oData.id}" type="button">
-                                                      <i class="bi-radioactive dropdown-item-icon"></i> Reset Password
+                                                      <i class="bi-recycle dropdown-item-icon"></i> Reset Password
                                                   </a>
                                               </div>
                                           </div>
@@ -263,6 +272,35 @@ const events = {
             });
         } else {
             displayToaster('Password reset failed', "Something went wrong initiating password reset", 'warning');
+        }
+    },
+    updateUserStatus: (userId, status) => {
+        const successNote = status === 'ACTIVE' ? 'User has been successfully activated'
+            : 'User has been successfully deactivated';
+        let URL = `/api/admin/user/${userId}/status`;
+        let httpMethod = 'PUT';
+        const request = {
+            userId,
+            status
+        }
+
+        if (!isNullOrUndefined(request)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(request),
+                success: function (response) {
+                    displayToaster('Request processed', successNote, 'success');
+                    events.loadTableData();
+                },
+                error: function (response) {
+                    console.log("Error response: " + response)
+                    displayToaster('Request failed', null, 'error');
+                }
+            });
+        } else {
+            displayToaster('Update user status failed', "Something went wrong updating user status", 'warning');
         }
     }
 }

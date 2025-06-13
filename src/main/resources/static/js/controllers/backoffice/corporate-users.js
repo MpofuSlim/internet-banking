@@ -300,7 +300,7 @@ const events = {
                 }
             });
         } else {
-            displayToaster('Adding client user failed', "Something went wrong adding client user", 'warning');
+            displayToaster('Update client user status failed', "Something went wrong updating client user status", 'warning');
         }
     }
 }
