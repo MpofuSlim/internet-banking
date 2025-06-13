@@ -38,7 +38,7 @@ public abstract class UserMapper extends BaseMapper<UserDto, User> {
 	public void afterMap(@MappingTarget UserDto userDto) {
 
 		userDto.setInitials(WordUtils.initials(String.format("%s %s", WordUtils.capitalizeFully(userDto.getFirstName()),
-				WordUtils.capitalizeFully(userDto.getFirstName()))));
+				WordUtils.capitalizeFully(userDto.getLastName()))));
 	}
 
 
