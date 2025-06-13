@@ -62,7 +62,7 @@
             </div>
             <!-- End Profile Header -->
             <div class="row">
-                <div class="col-lg-3">
+                <div class="col-md-3 offset-md-1">
                     <!-- Navbar -->
                     <div class="navbar-expand-lg navbar-vertical mb-3 mb-lg-5">
                         <!-- Navbar Toggle -->
@@ -118,7 +118,7 @@
                     </div>
                     <!-- End Navbar -->
                 </div>
-                <div class="col-lg-9">
+                <div class="col-md-7">
                     <div class="d-grid gap-3 gap-lg-5">
                         <!-- Card -->
                         <div class="card" id="basicInfoSection">
@@ -130,48 +130,57 @@
                             <div class="card-body">
                                 <!-- Form -->
                                 <form>
-                                    <!-- Form -->
                                     <div class="row mb-4">
-                                        <label class="col-sm-3 col-form-label form-label">Full
-                                            name </label>
+                                        <label class="col-sm-3 col-form-label form-label" for="firstName">First Name</label>
 
                                         <div class="col-sm-9">
                                             <div class="input-group input-group-sm-vertical">
-                                                <input type="text" class="form-control" name="firstName"
-                                                       id="firstNameLabel" readonly aria-label="User first name"
-                                                       th:value="${user.firstName}"
-                                                       value="Mark">
+                                                <input type="text" required class="form-control" name="firstName"
+                                                       id="firstName" aria-label="User first name"
+                                                       th:value="${user.firstName}">
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="row mb-4">
+                                        <label class="col-sm-3 col-form-label form-label" for="lastName">Last Name</label>
+
+                                        <div class="col-sm-9">
+                                            <div class="input-group input-group-sm-vertical">
                                                 <input type="text" class="form-control" name="lastName"
-                                                       id="lastNameLabel" readonly aria-label="User last name"
+                                                       id="lastName" required aria-label="User last name"
                                                        th:value="${user.lastName}">
                                             </div>
                                         </div>
                                     </div>
-                                    <!-- End Form -->
-
-                                    <!-- Form -->
                                     <div class="row mb-4">
-                                        <label class="col-sm-3 col-form-label form-label">Email</label>
+                                        <label class="col-sm-3 col-form-label form-label" for="username">Username</label>
                                         <div class="col-sm-9">
-                                            <input type="email" readonly class="form-control" name="email"
-                                                   id="emailLabel" aria-label="Email"
+                                            <input type="text" required class="form-control" name="username"
+                                                   id="username" aria-label="Username"
+                                                   th:value="${user.credential.username}">
+                                        </div>
+                                    </div>
+                                    <div class="row mb-4">
+                                        <label class="col-sm-3 col-form-label form-label" for="email">Email</label>
+                                        <div class="col-sm-9">
+                                            <input type="email" required class="form-control" name="email"
+                                                   id="email" aria-label="Email"
                                                    th:value="${user.email}">
                                         </div>
                                     </div>
-                                    <!-- End Form -->
-
-                                    <!-- Form -->
                                     <div class="row mb-4">
                                         <label class="col-sm-3 col-form-label form-label" for="mobileNumber">Mobile
                                             Number
                                         </label>
                                         <div class="col-sm-9">
-                                            <input class="form-control" id="mobileNumber" name="mobileNumber"
-                                                   readonly th:value="${user.msisdn}"
+                                            <input class="form-control" required id="mobileNumber" name="mobileNumber"
+                                                   th:value="${user.msisdn}"
                                                    type="text">
                                         </div>
                                     </div>
-                                    <!-- End Form -->
+                                    <div class="d-flex justify-content-end">
+                                        <button type="submit" disabled class="btn btn-primary">Save changes</button>
+                                    </div>
                                 </form>
                                 <!-- End Form -->
                             </div>
@@ -203,6 +212,10 @@
                                                     <!-- End Col -->
 
                                                     <div class="col-sm-auto">
+<!--                                                        <div class="form-check form-switch">-->
+<!--                                                            <input class="form-check-input" type="checkbox" id="connectedAccounts1">-->
+<!--                                                            <label class="form-check-label" for="connectedAccounts1"></label>-->
+<!--                                                        </div>-->
                                                          <span class="badge bg-soft-success text-success"
                                                                th:if="${userRole.assigned}">
                                                             <span class="legend-indicator bg-success"></span>
@@ -222,6 +235,9 @@
                                     </div>
                                     <!-- End Item -->
                                 </div>
+                                <div class="d-flex justify-content-end">
+                                    <button type="submit" disabled class="btn btn-primary">Save changes</button>
+                                </div>
                             </div>
                         </div>
                         <div id="userOptionsSelection" class="card">
@@ -229,7 +245,20 @@
                                 <h4 class="card-title">Options</h4>
                             </div>
                             <div class="card-body">
-
+                                <div class="d-flex justify-content-center">
+                                    <a href="javascript:;" class="btn btn-sm btn-soft-primary m-2">
+                                        <i class="bi bi-unlock me-2"></i>
+                                        Activate  User
+                                    </a>
+                                    <a href="javascript:;" class="btn btn-sm btn-soft-primary m-2">
+                                        <i class="bi bi-ban me-2"></i>
+                                        Deactivate  User
+                                    </a>
+                                    <a href="javascript:;" class="btn btn-sm btn-soft-primary m-2">
+                                        <i class="bi bi-recycle me-2"></i>
+                                        Reset User Password
+                                    </a>
+                                </div>
                             </div>
                         </div>
                     </div>
