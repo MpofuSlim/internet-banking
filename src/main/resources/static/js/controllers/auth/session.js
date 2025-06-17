@@ -91,6 +91,5 @@ const authHelpers = {
 $(document).ready(function () {
     authSetup.bindUI();
     authSetup.events();
-    initializeCsrf();
-    authEvents.resetSessionTimers();
+    authHelpers.throttledKeepSessionAlive();
 });
