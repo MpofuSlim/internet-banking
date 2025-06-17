@@ -628,6 +628,9 @@ function logout() {
         url: '/auth/logout',
         success: function () {
             window.location.href = "/auth/login";
+        },
+        error: function () {
+            reloadPage();
         }
     });
 }
