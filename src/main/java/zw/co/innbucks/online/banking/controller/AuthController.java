@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.online.banking.domain.exception.InvalidPasswordResetTokenException;
 import zw.co.innbucks.online.banking.service.SecurityService;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -69,9 +70,6 @@ public class AuthController {
 				} else if (ex instanceof SessionAuthenticationException) {
 					errorMessage = "An active session has been detected. Please log out of any other devices or " +
 							"browsers and try again.";
-				} else if (ex instanceof InvalidPasswordResetTokenException) {
-					errorMessage = "Invalid or expired password reset link. Please request a new one or " +
-							"contact support for assistance.";
 				} else if (ex instanceof LockedException || ex instanceof DisabledException
 						|| ex instanceof AccountExpiredException || ex instanceof CredentialsExpiredException) {
 					errorMessage = "Your account is locked or inactive. Please contact support for assistance.";
@@ -89,7 +87,8 @@ public class AuthController {
 	}
 
 	@GetMapping(value = "/change-password/{token}")
-	public ModelAndView changePassword(@PathVariable String token, HttpServletRequest request) {
+	public ModelAndView changePassword(@PathVariable String token, HttpServletRequest request,
+	                                   RedirectAttributes redirectAttributes) {
 
 		new SecurityContextLogoutHandler().logout(request, null, null);
 		try {
@@ -97,8 +96,8 @@ public class AuthController {
 		} catch (InvalidPasswordResetTokenException e) {
 			log.warn("Invalid password reset token '{}' received from {}  with IP: {}",
 					token, WebUtil.getDeviceDetails(), WebUtil.getClientIpAddress());
-			HttpSession session = request.getSession(true);
-			session.setAttribute(WebAttributes.AUTHENTICATION_EXCEPTION, e);
+			redirectAttributes.addFlashAttribute(ERROR_MESSAGE, "Invalid or expired password reset link. Please " +
+					"request a new one or contact support for assistance.");
 			return new ModelAndView("redirect:/auth/login");
 		}
 
@@ -109,34 +108,32 @@ public class AuthController {
 	}
 
 	@GetMapping(value = "/multi-factor-auth")
-	public ModelAndView multiFactorAuth(HttpServletRequest request) {
+	public ModelAndView multiFactorAuth(HttpServletRequest request, RedirectAttributes redirectAttributes) {
 
 		HttpSession session = request.getSession(false);
 
-		if (Objects.isNull(session)) {
-			new SecurityContextLogoutHandler().logout(request, null, null);
-			return new ModelAndView("redirect:/auth/login");
+		if (Objects.nonNull(session)) {
+			var multiFactorActionId = (String) session.getAttribute("multiFactorActionId");
+			var multiFactorTokenReference = (String) session.getAttribute("multiFactorTokenReference");
+			var tokenDeliveryChannel = (String) session.getAttribute("tokenDeliveryChannel");
+			var multiFactorAuthenticated = (String) session.getAttribute("multiFactorAuthenticated");
+
+			if (StringUtils.hasText(multiFactorAuthenticated) && "true".equalsIgnoreCase(multiFactorAuthenticated)) {
+				return new ModelAndView("redirect:/");
+			} else if (StringUtils.hasText(multiFactorActionId) && StringUtils.hasText(multiFactorTokenReference)
+					&& StringUtils.hasText(tokenDeliveryChannel)) {
+				var modelAndView = new ModelAndView("auth/multi-factor-auth");
+
+				modelAndView.addObject("actionId", multiFactorActionId);
+				modelAndView.addObject("reference", multiFactorTokenReference);
+				modelAndView.addObject("deliveryChannel", tokenDeliveryChannel);
+
+				return modelAndView;
+			}
 		}
 
-		var multiFactorActionId = (String) session.getAttribute("multiFactorActionId");
-		var multiFactorTokenReference = (String) session.getAttribute("multiFactorTokenReference");
-		var tokenDeliveryChannel = (String) session.getAttribute("tokenDeliveryChannel");
-		var multiFactorAuthenticated = (String) session.getAttribute("multiFactorAuthenticated");
-
-		if (StringUtils.hasText(multiFactorAuthenticated) && "true".equalsIgnoreCase(multiFactorAuthenticated)) {
-			return new ModelAndView("redirect:/");
-		} else if (StringUtils.hasText(multiFactorActionId) && StringUtils.hasText(multiFactorTokenReference)
-				&& StringUtils.hasText(tokenDeliveryChannel)) {
-			var modelAndView = new ModelAndView("auth/multi-factor-auth");
-
-			modelAndView.addObject("actionId", multiFactorActionId);
-			modelAndView.addObject("reference", multiFactorTokenReference);
-			modelAndView.addObject("deliveryChannel", tokenDeliveryChannel);
-
-			return modelAndView;
-		}
-
-		//todo maybe add some error message
+		new SecurityContextLogoutHandler().logout(request, null, null);
+		redirectAttributes.addFlashAttribute(ERROR_MESSAGE, "Invalid session, please login");
 		return new ModelAndView("redirect:/auth/login");
 	}
 
