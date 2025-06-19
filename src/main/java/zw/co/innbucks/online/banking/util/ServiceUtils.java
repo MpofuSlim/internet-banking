@@ -63,6 +63,7 @@ public class ServiceUtils {
 		messageBuilder.append("<h4>This code will expire in 10 minutes</h4>" +
 				"<p>For your security, please do not share this code with anyone. <br/>InnBucks will never call, " +
 				"email or text you asking for this passcode.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>");
@@ -81,6 +82,7 @@ public class ServiceUtils {
 				"<h4>This code will expire in 10 minutes</h4>" +
 				"<p>For your security, please do not share this code with anyone. <br/>InnBucks will never call, " +
 				"email or text you asking for this passcode.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>";
@@ -99,6 +101,7 @@ public class ServiceUtils {
 						"profile.<br/><br/>", clientName) +
 				"For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>";
@@ -121,6 +124,7 @@ public class ServiceUtils {
 		emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>", transaction.getRejectedReason()));
 		emailBuilder.append("For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>");
@@ -134,6 +138,7 @@ public class ServiceUtils {
 				"font-family:Verdana'>" +
 				String.format("Hello %s,<br/><br/>", WebUtil.getUserFullName()) +
 				"<p>Thank you for your payment. <br/>Please find the payment confirmation details attached.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>";
