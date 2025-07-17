@@ -15,6 +15,7 @@ import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.dto.BalanceDto;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.enums.AdditionalDataTag;
+import zw.co.innbucks.core.dto.enums.Channel;
 import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
@@ -25,7 +26,7 @@ import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
-import zw.co.innbucks.core.rest.client.KinetoClient;
+import zw.co.innbucks.core.rest.client.VeenguClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
@@ -88,7 +89,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final BankersRealmClient    bankClient;
 	protected final TransactionRepository repository;
 	protected final UserService           userService;
-	protected final KinetoClient          walletClient;
+	protected final VeenguClient          walletClient;
 	protected final ServiceConfig         serviceConfig;
 	protected final ActionService         actionService;
 	protected final ClientAccountService  accountService;
@@ -502,6 +503,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.paymentType(PaymentTypeDto.NONE)
 				.messageType(MessageType.REQUEST)
 				.reference(TransactionUtil.getStan())
+				.participantId(serviceConfig.getBankToWalletParticipantId())
 				.transactionType(TransactionTypeDto.ACCOUNT_ENQUIRY)
 				.additionalData(new HashMap<>())
 				.build();
@@ -565,6 +567,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	public TransactionDto processRequest(TransactionDto tranRequest, Optional<Transaction> persistedTransOptional) {
 
+		tranRequest.setChannel(Channel.WEB);
 		switch (tranRequest.getTransactionType()) {
 			case ACCOUNT_ENQUIRY -> {
 				if (isMsisdn(tranRequest.getMsisdn()) || isWalletAccount(tranRequest.getSourceAccount())) {

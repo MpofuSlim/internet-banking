@@ -64,6 +64,9 @@ public class TransactionProcessor {
 					}
 				}
 			} catch (Exception e) {
+				transaction.setStatus(TranStatus.ERROR);
+				transaction.setResponseCode("96");
+				transaction.setResponseDescription("Unexpected error occurred processing request");
 				log.error("Error processing batch transaction {}", transaction.getBatchId(), e);
 			} finally {
 				transactionService.updateTransactionAsync(transaction);
