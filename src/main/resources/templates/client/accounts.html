@@ -32,6 +32,12 @@
                                     <h5>
                                         <span th:text="${account.name}"></span>
                                         <span class="badge bg-primary ms-1" th:if="${account.isDefaultAccount()}">Primary</span>
+                                        <span class="badge bg-secondary ms-1"
+                                              th:if="${account.isReadOnlyAccount()}">Read-Only
+                                        </span>
+                                        <span class="badge bg-success ms-1"
+                                              th:if="${!account.isReadOnlyAccount()}">Full-Access
+                                        </span>
                                     </h5>
                                 </div>
                                 <!-- Media -->

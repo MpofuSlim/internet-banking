@@ -1,7 +1,7 @@
 let clientAccountsDataTable;
 let linkAccountForm, linkClientAccountModal, formResetBtn, formSubmitBtn;
 let accountIdInput, accountNumberInput, accountNameInput, accountMobileNumberInput, accountTypeInput,
-    accountCurrencyInput, accountPrimaryCheckbox;
+    accountCurrencyInput, accountPrimaryCheckbox, accountReadOnlyCheckbox;
 let accountDetailsDiv;
 
 const setup = {
@@ -15,6 +15,7 @@ const setup = {
         accountMobileNumberInput = $('#accountMobileNumber');
         accountTypeInput = $('#accountType');
         accountPrimaryCheckbox = $('#accountPrimary');
+        accountReadOnlyCheckbox = $('#accountReadOnly');
         accountCurrencyInput = $('#accountCurrency');
         clientAccountsDataTable = $('#clientAccountsDataTable');
         formResetBtn = $('#formResetBtn');
@@ -81,6 +82,16 @@ const events = {
                             },
                             {
                                 "data": "accountType"
+                            },
+                            {
+                                "data": "readOnlyAccount",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    let displaySpan = oData.readOnlyAccount === true ?
+                                        '<span class="badge bg-soft-primary text-bg-info">READ-ONLY</span>'
+                                        : '<span class="badge bg-soft-success text-success">FULL-ACCESS</span>';
+
+                                    $(nTd).html(displaySpan);
+                                }
                             },
                             {
                                 "data": "created",
@@ -231,7 +242,8 @@ const helpers = {
             mobileNumber: accountMobileNumberInput.val(),
             currency: accountCurrencyInput.val(),
             accountNumber: accountNumberInput.val(),
-            defaultAccount: accountPrimaryCheckbox.prop("checked")
+            defaultAccount: accountPrimaryCheckbox.prop("checked"),
+            readOnlyAccount: accountReadOnlyCheckbox.prop("checked")
         }
     },
     displayAccountDetail: (shouldDisable) => {

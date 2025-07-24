@@ -12,7 +12,7 @@ import java.util.Optional;
 
 public interface ClientAccountService extends JpaCrudService<ClientAccount> {
 
-	List<ClientAccount> getClientAccounts(String clientId);
+	List<ClientAccount> getClientAccounts(String clientId, boolean excludeReadOnlyAccounts);
 
 	BalanceInquiryResponse getAccountBalance(String clientId, String accountId);
 

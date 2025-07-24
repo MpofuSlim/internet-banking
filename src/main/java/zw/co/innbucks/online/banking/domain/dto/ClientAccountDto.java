@@ -37,6 +37,7 @@ public class ClientAccountDto extends BaseDto {
 	private AccountStatus accountStatus;
 	private BigDecimal    minimumBalance;
 	private boolean       defaultAccount;
+	private boolean       readOnlyAccount;
 	private LocalDateTime lastCreditDate;
 	private BigDecimal    lastDebitAmount;
 	private BigDecimal    lastCreditAmount;

@@ -24,7 +24,7 @@ public class ClientAccountController {
 	public ModelAndView index() {
 
 		var modelView = new ModelAndView("client/accounts");
-		var accounts = accountService.getClientAccounts(WebUtil.getParticipantId());
+		var accounts = accountService.getClientAccounts(WebUtil.getParticipantId(), false);
 		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
 		modelView.addObject("clientId", WebUtil.getParticipantId());
 		return modelView;

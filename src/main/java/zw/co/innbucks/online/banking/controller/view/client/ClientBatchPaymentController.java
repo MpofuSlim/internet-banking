@@ -35,7 +35,7 @@ public class ClientBatchPaymentController {
 
 		var modelView = new ModelAndView("client/batch-payments");
 		modelView.addObject("clientId", WebUtil.getParticipantId());
-		var accounts = accountService.getClientAccounts(WebUtil.getParticipantId());
+		var accounts = accountService.getClientAccounts(WebUtil.getParticipantId(), true);
 		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
 		return modelView;
 	}

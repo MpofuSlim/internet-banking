@@ -34,7 +34,7 @@ public class BackOfficeAccountApiController extends AbstractApi<ClientAccountDto
 	@GetMapping(value = "/client/{clientId}")
 	ResponseEntity<List<ClientAccountDto>> getClientAccounts(@PathVariable String clientId) {
 
-		var clientAccounts = clientAccountService.getClientAccounts(clientId);
+		var clientAccounts = clientAccountService.getClientAccounts(clientId, false);
 		return ResponseEntity.ok(mapper.mapFromDomainList(clientAccounts));
 	}
 

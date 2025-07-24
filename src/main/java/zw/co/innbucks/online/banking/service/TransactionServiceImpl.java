@@ -182,6 +182,16 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			}
 
 			var account = accountOptional.get();
+
+			if (account.isReadOnlyAccount()) {
+				log.warn("Attempt to transact with read-only account blocked for clientId: {} accountNumber: {}, requestedBy: {}"
+						, WebUtil.getParticipantId(), account.getAccountNumber(), WebUtil.getUserFullName());
+				return ActionResponseDto.builder()
+						.responseCode("06")
+						.responseDescription("Account is read-only and cannot be used for transactions")
+						.build();
+			}
+
 			transaction.setSourceAccount(account.getAccountNumber());
 			accountType = account.getAccountType();
 

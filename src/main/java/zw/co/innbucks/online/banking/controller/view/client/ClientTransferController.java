@@ -74,7 +74,7 @@ public class ClientTransferController {
 		var participant = participantOptional.get();
 		modelView.addObject("clientId", participant.getId());
 		modelView.addObject("authType", participant.getAuthType());
-		var accounts = accountService.getClientAccounts(participant.getId());
+		var accounts = accountService.getClientAccounts(participant.getId(), true);
 		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
 		return modelView;
 	}
