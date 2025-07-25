@@ -87,7 +87,7 @@ const events = {
                                 "data": "readOnlyAccount",
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     let displaySpan = oData.readOnlyAccount === true ?
-                                        '<span class="badge bg-soft-primary text-bg-info">READ-ONLY</span>'
+                                        '<span class="badge bg-secondary text-bg-secondary">READ-ONLY</span>'
                                         : '<span class="badge bg-soft-success text-success">FULL-ACCESS</span>';
 
                                     $(nTd).html(displaySpan);
