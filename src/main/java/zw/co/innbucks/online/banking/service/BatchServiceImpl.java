@@ -186,7 +186,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		if (batchFile.isEmpty()) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("Failed to read file, please try again later!")
+					.responseDescription("Failed to read file, please check the file and try again!")
 					.build();
 		}
 
@@ -195,7 +195,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 						!batchFile.getOriginalFilename().endsWith(".csv"))) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("Only CSV files are allowed, please try again!")
+					.responseDescription("Only CSV files are allowed, please check the file and try again!")
 					.build();
 		}
 
@@ -203,7 +203,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		if (batchFile.getSize() > maxFileSize) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("File size exceeds the maximum limit (5MB), please try again!")
+					.responseDescription("File size exceeds the maximum limit (5MB), please check the file and try again!!")
 					.build();
 		}
 
@@ -250,7 +250,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			log.error("Error processing batch upload", e);
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("Error processing request, please try again later")
+					.responseDescription("Upload failed, please check the file content and try again.")
 					.build();
 		}
 
