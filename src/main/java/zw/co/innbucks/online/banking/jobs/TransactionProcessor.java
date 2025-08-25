@@ -6,18 +6,31 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
+import zw.co.innbucks.core.dto.TransactionDto;
+import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
+import zw.co.innbucks.core.dto.enums.MessageType;
+import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
+import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
 import zw.co.innbucks.core.model.BankTranType;
+import zw.co.innbucks.core.rest.client.BankersRealmClient;
+import zw.co.innbucks.core.rest.client.VeenguClient;
+import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.SafType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.BatchService;
+import zw.co.innbucks.online.banking.service.SafTransactionService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -28,10 +41,13 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
 @AllArgsConstructor
 public class TransactionProcessor {
 
-	protected final BatchService       batchService;
-	protected final TransactionService transactionService;
-	protected final AuthProfileService authProfileService;
-	protected final ServiceConfig      serviceConfig;
+	protected final BatchService          batchService;
+	protected final ServiceConfig         serviceConfig;
+	protected final VeenguClient          veenguClient;
+	protected final TransactionService    transactionService;
+	protected final AuthProfileService    authProfileService;
+	protected final BankersRealmClient    bankersRealmClient;
+	protected final SafTransactionService safTransactionService;
 
 	@Scheduled(fixedDelayString = "${app.job.schedule.pending-batch-transactions:3000}",
 			initialDelayString = "4500")
@@ -106,6 +122,102 @@ public class TransactionProcessor {
 		});
 	}
 
+	@Scheduled(fixedDelayString = "${app.jobschedule..saf-transactions:30000}", initialDelayString = "30000")
+	public void processFailedTransactions() {
+
+		log.debug("Failed transactions poller has started");
+		//get transactions failed in the last x minutes that do not have reversals
+		var failedTransactions = transactionService.getFailedTransactions(LocalDateTime.now().minusHours(2));
+
+		if (!CollectionUtils.isEmpty(failedTransactions)) {
+			log.info("Processing {} failed transaction(s) with no saf entries", failedTransactions.size());
+		} else {
+			log.debug("No failed transactions found for processing");
+		}
+
+		failedTransactions.parallelStream().forEach(transaction -> {
+
+			if (CollectionUtils.isEmpty(transaction.getSafTransactions())) {
+				transaction.setSafTransactions(new ArrayList<>());
+			}
+
+			try {
+				//filter responses that need only credit reversal
+				if (serviceConfig.getReverseDebitOnlyResponseCodes().contains(transaction.getCreditResponseCode())) {
+					var debitSaf = getSafTransaction(transaction);
+					debitSaf.setType(SafType.DEBIT_REVERSAL);
+					transaction.getSafTransactions().add(debitSaf);
+				} else if (serviceConfig.getReverseCreditResponseCodes().contains(transaction.getCreditResponseCode())) {
+					//todo impl debit and credit reversal
+				}
+			} catch (Exception e) {
+				log.error("Error processing failed transaction {}", transaction.getReference(), e);
+			} finally {
+				transactionService.updateTransactionAsync(transaction);
+			}
+		});
+
+
+		if (!CollectionUtils.isEmpty(failedTransactions)) {
+			log.info("Failed transactions poller has completed");
+		}
+	}
+
+	@Scheduled(fixedDelayString = "${app.job.schedule.reversals:70000}", initialDelayString = "45000")
+	public void processPendingReversals() {
+
+		//todo add limit on transaction polled
+		var safTransactions = safTransactionService.getTransactions(TranStatus.PENDING);
+
+		if (!CollectionUtils.isEmpty(safTransactions)) {
+			log.info("Processing {} pending saf transaction(s)", safTransactions.size());
+		} else {
+			log.debug("No saf transactions found for processing");
+		}
+
+		safTransactions.forEach(safTransaction -> {
+			var originalTran = safTransaction.getTransaction();
+			try {
+				if (serviceConfig.getMaxReversalAttempts() > safTransaction.getAttempts()) {
+					safTransaction.setAttempts(safTransaction.getAttempts() + serviceConfig.getReversalWindowHours());
+					safTransaction.setLastAttempt(LocalDateTime.now());
+
+					switch (safTransaction.getType()) {
+						case DEBIT_REVERSAL -> {
+							var reversal = getReversalReversal(originalTran);
+							if (ExtendedType.BANK_TO_WALLET == originalTran.getExtendedType()) {
+								var reversalResponse = bankersRealmClient.postTransaction(reversal);
+
+								safTransaction.setResponseCode(reversalResponse.getResponseCode());
+								safTransaction.setResponseDescription(reversalResponse.getResponseDescription());
+
+								if (TransactionUtil.isSuccessful(reversalResponse)) {
+									safTransaction.setStatus(TranStatus.COMPLETED);
+									safTransaction.getTransaction().setDebitReversed(true);
+								} else if (serviceConfig.getReversalFinalResponseCodes().contains(reversalResponse.getResponseCode())) {
+									safTransaction.setStatus(TranStatus.COMPLETED);
+								}
+							}
+						}
+						default -> safTransaction.setResponseDescription("Invalid saf type: " + safTransaction.getType());
+					}
+				} else {
+					safTransaction.setStatus(TranStatus.ABORTED);
+					safTransaction.setResponseDescription(String.format("Reversal aborted, max attempt limit of %s reached",
+							serviceConfig.getMaxReversalAttempts()));
+				}
+			} catch (Exception e) {
+				safTransaction.setResponseDescription("Error processing request");
+				log.error("Error processing saf transaction with reference {}",
+						safTransaction.getTransaction().getReference(), e);
+			} finally {
+				safTransactionService.updateAsync(safTransaction);
+				transactionService.updateTransactionAsync(originalTran);
+			}
+		});
+
+	}
+
 	private boolean isBeneficiaryBankValid(Transaction transaction) {
 
 		//1. get all banks
@@ -172,6 +284,31 @@ public class TransactionProcessor {
 		transaction.setReference(getReference(transaction));
 
 		return false;
+	}
+
+	private SafTransaction getSafTransaction(Transaction transaction) {
+
+		return SafTransaction.builder()
+				.transaction(transaction)
+				.status(TranStatus.PENDING)
+				.build();
+	}
+
+	public static TransactionDto getReversalReversal(Transaction originalTran) {
+
+		return TransactionDto.builder()
+				.amount(TransactionUtil.getAmountInMinorCurrency(originalTran.getAmount()))
+				.currency(originalTran.getCurrency())
+				.sourceAccount(originalTran.getSourceAccount())
+				.narration("Reversal")
+				.reference(String.format("rev-%s", originalTran.getReference()))
+				.originalReference(originalTran.getReference())
+				.paymentType(PaymentTypeDto.ACCOUNT)
+				.messageType(MessageType.REVERSAL)
+				.transactionType(TransactionTypeDto.valueOf(originalTran.getType().name()))
+				.extendedType(ExtendedTypeDto.valueOf(originalTran.getExtendedType().name()))
+				.additionalData(new HashMap<>())
+				.build();
 	}
 
 }

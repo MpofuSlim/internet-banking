@@ -82,4 +82,16 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	int rejectBatchTransactions(@Param("batchId") String batchId, @Param("rejectedBy") List<String>  rejectedBy
 			, @Param("rejectedReason") String rejectedReason);
 
+
+	@Query(value = "select t.* from transactions as t" +
+			" left join saf_transactions as st on t.id = st.original_transaction_id and t.deleted is null" +
+			" and st.deleted is null" +
+			" where t.debit_response_code = '000'" +
+			" and t.credit_response_code != '000'" +
+			" and t.type = 'TRANSFER'" +
+			" and t.extended_type = 'BANK_TO_WALLET'" +
+			" and t.created >= to_timestamp(:createdAfter, 'YYYY-MM-DD HH24:MI') and st.id is null",
+			nativeQuery = true)
+	List<Transaction> getFailedTransactions(@Param("createdAfter") String createdAfter);
+
 }

@@ -1,11 +1,14 @@
 package zw.co.innbucks.online.banking.domain.model;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Index;
+import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
@@ -49,46 +52,50 @@ import java.util.List;
 public class Transaction extends AbstractEntity {
 
 	@Enumerated(EnumType.STRING)
-	private TranType      type;
-	private BigDecimal    amount;
+	private TranType             type;
+	private BigDecimal           amount;
 	@Enumerated(EnumType.STRING)
-	private TranStatus    status;
-	private String        clientId;
-	private String        batchId;
+	private TranStatus           status;
+	private String               clientId;
+	private String               batchId;
 	@Enumerated(EnumType.STRING)
-	private Currency      currency;
-	private String        reference;
-	private String        debitReference;
-	private String        creditReference;
-	private String        upstreamReference;
-	private String        narration;
-	private String        initiatedBy;
-	private String        initiatorName;
-	private LocalDateTime processed;
+	private Currency             currency;
+	private String               reference;
+	private String               debitReference;
+	private String               creditReference;
+	private String               upstreamReference;
+	private String               narration;
+	private String               initiatedBy;
+	private String               initiatorName;
+	private LocalDateTime        processed;
 	@Enumerated(EnumType.STRING)
-	private ExtendedType  extendedType;
-	private String        sourceMsisdn;
-	private String        sourceAccount;
-	private String        sourceAccountName;
+	private ExtendedType         extendedType;
+	private String               sourceMsisdn;
+	private String               sourceAccount;
+	private String               sourceAccountName;
 	@Transient
-	private String        sourceAccountId;
-	private String        beneficiaryAccount;
-	private String        beneficiaryMsisdn;
-	private String        beneficiaryName;
-	private String        beneficiaryBankName;
-	private String        beneficiaryBankId;
-	private String        responseCode;
-	private String        debitResponseCode;
-	private String        creditResponseCode;
-	private String        responseDescription;
-	private String        creditResponseDescription;
-	private String        debitResponseDescription;
+	private String               sourceAccountId;
+	private String               beneficiaryAccount;
+	private String               beneficiaryMsisdn;
+	private String               beneficiaryName;
+	private String               beneficiaryBankName;
+	private String               beneficiaryBankId;
+	private String               responseCode;
+	private String               debitResponseCode;
+	private String               creditResponseCode;
+	private boolean              debitReversed;
+	private boolean              creditReversed;
+	private String               responseDescription;
+	private String               creditResponseDescription;
+	private String               debitResponseDescription;
 	@Convert(converter = StringListConverter.class)
-	private List<String>  approvedBy = new ArrayList<>();
+	private List<String>         approvedBy = new ArrayList<>();
 	@Convert(converter = StringListConverter.class)
-	private List<String>  rejectedBy = new ArrayList<>();
-	private String        rejectedReason;
+	private List<String>         rejectedBy = new ArrayList<>();
+	private String               rejectedReason;
 	@Column(nullable = false)
-	private boolean       imttWaived = false;
-	private String        imttWaiverReason;
+	private boolean              imttWaived = false;
+	private String               imttWaiverReason;
+	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.EAGER)
+	private List<SafTransaction> safTransactions;
 }

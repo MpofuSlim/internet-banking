@@ -54,6 +54,7 @@ import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -503,6 +504,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		batch.setStatus(TranStatus.INITIATED);
 		batchService.put(batch);
 
+	}
+
+	@Override
+	public List<Transaction> getFailedTransactions(LocalDateTime createdAfter) {
+
+		DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+		String simpleDate = createdAfter.format(formatter);
+		return repository.getFailedTransactions(simpleDate);
 	}
 
 	@Override

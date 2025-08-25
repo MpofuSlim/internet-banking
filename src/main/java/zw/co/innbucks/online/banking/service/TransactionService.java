@@ -62,4 +62,6 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	@Async
 	void postBatchTransactions(Batch batch, String sourceAccountType, BatchService batchService);
+
+	List<Transaction> getFailedTransactions(LocalDateTime createdAfter);
 }

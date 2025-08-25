@@ -4,34 +4,41 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.List;
+
 @Data
 @Configuration
 @ConfigurationProperties("service-config")
 public class ServiceConfig {
 
-	private String  rememberMeToken;
-	private String  appName                            = "InnBucks Online Banking";
-	private String  appBaseUrl                         = "http://3.214.51.211:7095/";
-	private int     rememberMeTokenValidity;
-	private int     userMaxConcurrentSessions          = 1;
-	private int     maxUserPendingActions              = 5;
-	private int     maxTokenVerificationAttempts       = 5;
-	private int     maxTokenResendAttempts             = 5;
-	private int     maxStatementDays                   = 365;
-	private long    defaultTokenExpiry                 = 10;
-	private long    authTokenExpiry                    = 15;
-	private long    passwordResetTokenExpiry           = 60;
-	private int     tranPollerLimit                    = 100;
-	private int     partitionSize                      = 50;
-	private boolean logClearToken                      = true;
-	private boolean twoFactorAuthEnabled               = true;
-	private String  notificationSenderEmail            = "banking@innbucks.co.zw";
-	private String  notificationSenderName             = "Online Banking";
-	private String  ipInfoToken                        = "6175a4681ff06a";
-	private String  tokenCleanerCronSchedule           = "0 0/20 * * * ?";
-	private String  batchAccountValidationCronSchedule = "0 0/2 * * * ?";
-	private String  walletToRtgsSuspense               = "2002256793030";
-	private String  walletToBankSuspense               = "2003726356628";
-	private String  bankToWalletSuspense               = "2005888155805";
-	private String  bankToWalletParticipantId          = "910730e8-8126-4f55-a6f4-1e3ba84faa8a";
+	private String       rememberMeToken;
+	private String       appName                            = "InnBucks Online Banking";
+	private String       appBaseUrl                         = "http://3.214.51.211:7095/";
+	private int          rememberMeTokenValidity;
+	private int          userMaxConcurrentSessions          = 1;
+	private int          maxUserPendingActions              = 5;
+	private int          maxTokenVerificationAttempts       = 5;
+	private int          maxTokenResendAttempts             = 5;
+	private int          maxStatementDays                   = 365;
+	private long         defaultTokenExpiry                 = 10;
+	private long         authTokenExpiry                    = 15;
+	private long         passwordResetTokenExpiry           = 60;
+	private int          tranPollerLimit                    = 100;
+	private int          partitionSize                      = 50;
+	private boolean      logClearToken                      = true;
+	private boolean      twoFactorAuthEnabled               = true;
+	private String       notificationSenderEmail            = "banking@innbucks.co.zw";
+	private String       notificationSenderName             = "Online Banking";
+	private String       ipInfoToken                        = "6175a4681ff06a";
+	private String       tokenCleanerCronSchedule           = "0 0/20 * * * ?";
+	private String       batchAccountValidationCronSchedule = "0 0/2 * * * ?";
+	private String       walletToRtgsSuspense               = "2002256793030";
+	private String       walletToBankSuspense               = "2003726356628";
+	private String       bankToWalletSuspense               = "2005888155805";
+	private String       bankToWalletParticipantId          = "910730e8-8126-4f55-a6f4-1e3ba84faa8a";
+	private List<String> reverseCreditResponseCodes;
+	private List<String> reverseDebitOnlyResponseCodes;
+	private List<String> reversalFinalResponseCodes;
+	private int          maxReversalAttempts                = 25;
+	private int          reversalWindowHours                = 1;
 }
