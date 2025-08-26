@@ -194,6 +194,7 @@ public class TransactionProcessor {
 								if (TransactionUtil.isSuccessful(reversalResponse)) {
 									safTransaction.setStatus(TranStatus.COMPLETED);
 									safTransaction.getTransaction().setDebitReversed(true);
+									safTransaction.setUpstreamReference(reversalResponse.getUpstreamReference());
 								} else if (serviceConfig.getReversalFinalResponseCodes().contains(reversalResponse.getResponseCode())) {
 									safTransaction.setStatus(TranStatus.COMPLETED);
 								}
