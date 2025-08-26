@@ -1,4 +1,4 @@
-package zw.co.innbucks.online.banking.service;
+package zw.co.innbucks.online.banking.service.impl;
 
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -8,6 +8,7 @@ import zw.co.innbucks.core.dto.profile.BankDto;
 import zw.co.innbucks.core.dto.profile.ExchangeRateDto;
 import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.core.rest.client.AuthProfileInterfaceClient;
+import zw.co.innbucks.online.banking.service.AuthProfileService;
 
 import java.util.Comparator;
 import java.util.List;

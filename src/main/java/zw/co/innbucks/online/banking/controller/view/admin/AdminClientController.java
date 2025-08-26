@@ -15,7 +15,7 @@ import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
-import zw.co.innbucks.online.banking.service.UserService;
+import zw.co.innbucks.online.banking.service.impl.UserService;
 
 @Slf4j
 @Controller

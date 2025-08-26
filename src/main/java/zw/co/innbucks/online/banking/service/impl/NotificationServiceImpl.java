@@ -1,4 +1,4 @@
-package zw.co.innbucks.online.banking.service;
+package zw.co.innbucks.online.banking.service.impl;
 
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
@@ -11,6 +11,7 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.rest.client.MessengerClient;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.service.NotificationService;
 
 import java.io.ByteArrayInputStream;
 

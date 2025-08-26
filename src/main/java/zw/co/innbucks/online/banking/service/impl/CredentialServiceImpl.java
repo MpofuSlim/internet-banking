@@ -1,4 +1,4 @@
-package zw.co.innbucks.online.banking.service;
+package zw.co.innbucks.online.banking.service.impl;
 
 import jakarta.transaction.Transactional;
 import lombok.SneakyThrows;
@@ -14,6 +14,7 @@ import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.model.Credential;
 import zw.co.innbucks.online.banking.repository.CredentialRepository;
+import zw.co.innbucks.online.banking.service.CredentialService;
 
 import java.time.LocalDateTime;
 import java.util.Objects;

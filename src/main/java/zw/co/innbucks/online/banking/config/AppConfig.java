@@ -21,7 +21,7 @@ import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
-import zw.co.innbucks.online.banking.service.UserService;
+import zw.co.innbucks.online.banking.service.impl.UserService;
 
 import java.util.HashSet;
 import java.util.Optional;

@@ -1,4 +1,4 @@
-package zw.co.innbucks.online.banking.service;
+package zw.co.innbucks.online.banking.service.impl;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +19,10 @@ import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
+import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.TokenService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.List;
@@ -32,15 +36,15 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.validateResendAtte
 @RequiredArgsConstructor
 public class AuthorizationServiceImpl implements AuthorizationService {
 
-	public static final String SAME_INITIATOR_AND_APPROVER_ERROR =
+	public static final String             SAME_INITIATOR_AND_APPROVER_ERROR =
 			"User unauthorized to initiate and authorize the same request";
-	public static final String              REQUEST_APPROVED_MESSAGE           = "Request was approved";
-	public static final String              REQUEST_PARTIALLY_APPROVED_MESSAGE = "Request is partially approved";
-	public static final String              REQUEST_REJECTED_MESSAGE           = "Request was rejected";
-	final               TokenService        tokenService;
-	final               ActionService       actionService;
-	final               ServiceConfig       serviceConfig;
-	final               ParticipantService  participantService;
+	public static final String             REQUEST_APPROVED_MESSAGE           = "Request was approved";
+	public static final String             REQUEST_PARTIALLY_APPROVED_MESSAGE = "Request is partially approved";
+	public static final String             REQUEST_REJECTED_MESSAGE           = "Request was rejected";
+	final               TokenService       tokenService;
+	final               ActionService      actionService;
+	final               ServiceConfig      serviceConfig;
+	final               ParticipantService participantService;
 
 	@Override
 	public ActionResponseDto initiateAction(QueuedAction actionRequest) {

@@ -1,10 +1,9 @@
-package zw.co.innbucks.online.banking.service;
+package zw.co.innbucks.online.banking.service.impl;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -14,6 +13,7 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.service.ParticipantService;
 
 import java.util.List;
 import java.util.Optional;

@@ -6,7 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import zw.co.innbucks.online.banking.service.UserService;
+import zw.co.innbucks.online.banking.service.impl.UserService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;

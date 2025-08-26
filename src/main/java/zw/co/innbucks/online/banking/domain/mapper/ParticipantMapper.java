@@ -10,7 +10,7 @@ import zw.co.innbucks.core.mapper.BaseMapper;
 import zw.co.innbucks.online.banking.domain.dto.ParticipantDto;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
-import zw.co.innbucks.online.banking.service.UserService;
+import zw.co.innbucks.online.banking.service.impl.UserService;
 
 @Mapper(componentModel = "spring", builder = @Builder(disableBuilder = true))
 public abstract class ParticipantMapper extends BaseMapper<ParticipantDto, Participant> {

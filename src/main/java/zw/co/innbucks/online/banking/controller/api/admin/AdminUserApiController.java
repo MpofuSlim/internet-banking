@@ -17,7 +17,7 @@ import zw.co.innbucks.core.mapper.BaseMapper;
 import zw.co.innbucks.online.banking.domain.dto.UserStatusUpdateRequestDto;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.domain.model.User;
-import zw.co.innbucks.online.banking.service.UserService;
+import zw.co.innbucks.online.banking.service.impl.UserService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.List;

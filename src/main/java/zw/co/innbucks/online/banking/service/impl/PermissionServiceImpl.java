@@ -1,4 +1,4 @@
-package zw.co.innbucks.online.banking.service;
+package zw.co.innbucks.online.banking.service.impl;
 
 import jakarta.transaction.Transactional;
 import lombok.extern.slf4j.Slf4j;
@@ -10,6 +10,7 @@ import zw.co.innbucks.online.banking.domain.dto.UserRoleMatrix;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.repository.PermissionsRepository;
+import zw.co.innbucks.online.banking.service.PermissionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.ArrayList;
