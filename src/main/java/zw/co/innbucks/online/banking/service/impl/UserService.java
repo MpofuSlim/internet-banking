@@ -157,7 +157,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findFirstByParticipantIdAndId(clientId, userId);
 	}
 
-	public User changeUserPassword(String userId, String password) throws ValidationException {
+	public void changeUserPassword(String userId, String password) throws ValidationException {
 
 		var optionalUser = get(userId);
 
@@ -176,8 +176,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		credential.setLocked(false);
 		credential.setActive(true);
 		credential.setPassword(password);
-
-		return userRepository.saveAndFlush(user);
+		userRepository.saveAndFlush(user);
 
 	}
 
