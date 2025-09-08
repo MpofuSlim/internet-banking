@@ -53,6 +53,7 @@ public class TransactionDto extends BaseDto {
 	private String        beneficiaryMsisdn;
 	private String        beneficiaryBankName;
 	private String        beneficiaryBankId;
+	private String        beneficiaryBankSwiftCode;
 	private String        responseCode;
 	private String        responseDescription;
 	private String        rejectedReason;

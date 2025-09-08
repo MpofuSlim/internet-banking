@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
@@ -34,6 +35,13 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
 	List<Transaction> findAllByClientIdAndBatchIdAndResponseCodeNotOrderByCreatedDesc(String clientId, String batchId,
 	                                                                            String responseCodeNot);
+
+	List<Transaction> findAllByTypeAndExtendedTypeAndStatusAndResponseCodeAndNotificationStatus(TranType type,
+	                                                                                            ExtendedType extendedType,
+	                                                                                            TranStatus status,
+	                                                                                            String responseCode,
+	                                                                                            NotificationStatus notificationStatus,
+	                                                                                            Pageable pageable);
 
 	List<Transaction> findAllByBatchIdNotNullAndStatusAndExtendedTypeInOrderByCreatedAsc(TranStatus status,
 	                                                                                     List<ExtendedType> types, Pageable pageable);

@@ -58,6 +58,8 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	List<Transaction> getPendingBatchTransactions(int limit);
 
+	List<Transaction> getPendingSwiftTransactions(int limit);
+
 	BatchTransactionSummary getBatchTransactionSummary(String clientId, String batchId);
 
 	@Async

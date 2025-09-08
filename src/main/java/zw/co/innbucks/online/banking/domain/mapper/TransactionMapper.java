@@ -7,11 +7,15 @@ import org.mapstruct.MappingTarget;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.mapper.BaseMapper;
+import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
-import zw.co.innbucks.online.banking.service.impl.UserService;
+import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.util.WebUtil;
+
+import java.util.Optional;
 
 import static zw.co.innbucks.core.util.Util.maskAccountNumber;
 
@@ -19,7 +23,7 @@ import static zw.co.innbucks.core.util.Util.maskAccountNumber;
 public abstract class TransactionMapper extends BaseMapper<TransactionDto, Transaction> {
 
 	@Autowired
-	UserService userService;
+	AuthProfileService authProfileService;
 
 	@AfterMapping
 	public void afterMap(@MappingTarget Transaction transaction) {
@@ -32,6 +36,14 @@ public abstract class TransactionMapper extends BaseMapper<TransactionDto, Trans
 
 			if (StringUtils.hasText(transaction.getNarration())) {
 				transaction.setNarration(transaction.getNarration().trim());
+			}
+
+			if (ExtendedType.RTGS == transaction.getExtendedType()) {
+				var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
+				var mappedBankOptional = rtgsBanks.stream()
+						.filter(bankDto -> bankDto.getBin().equalsIgnoreCase(transaction.getBeneficiaryBankId()))
+						.findFirst();
+				mappedBankOptional.ifPresent(bankDto -> transaction.setBeneficiaryBankSwiftCode(bankDto.getSwiftCode()));
 			}
 		}
 	}

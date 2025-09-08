@@ -19,6 +19,7 @@ import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.util.StringListConverter;
@@ -80,6 +81,7 @@ public class Transaction extends AbstractEntity {
 	private String               beneficiaryName;
 	private String               beneficiaryBankName;
 	private String               beneficiaryBankId;
+	private String               beneficiaryBankSwiftCode;
 	private String               responseCode;
 	private String               debitResponseCode;
 	private String               creditResponseCode;
@@ -88,6 +90,9 @@ public class Transaction extends AbstractEntity {
 	private String               responseDescription;
 	private String               creditResponseDescription;
 	private String               debitResponseDescription;
+	@Enumerated(EnumType.STRING)
+	private NotificationStatus   notificationStatus;
+	private String               notificationReference;
 	@Convert(converter = StringListConverter.class)
 	private List<String>         approvedBy = new ArrayList<>();
 	@Convert(converter = StringListConverter.class)

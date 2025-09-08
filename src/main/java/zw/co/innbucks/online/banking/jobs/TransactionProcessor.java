@@ -13,11 +13,12 @@ import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
 import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
 import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
-import zw.co.innbucks.core.rest.client.VeenguClient;
+import zw.co.innbucks.core.rest.client.TrustlinkClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.SafType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
@@ -25,6 +26,7 @@ import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.BatchService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SafTransactionService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
@@ -34,6 +36,10 @@ import java.util.HashMap;
 import java.util.Objects;
 import java.util.Optional;
 
+import static zw.co.innbucks.core.util.AdditionalDataTags.RECEIVER_BANK_NAME;
+import static zw.co.innbucks.core.util.AdditionalDataTags.RECEIVER_BANK_SWIFT_CODE;
+import static zw.co.innbucks.core.util.AdditionalDataTags.RECEIVER_FULL_NAME;
+import static zw.co.innbucks.core.util.AdditionalDataTags.SENDER_FULL_NAME;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
 
 @Slf4j
@@ -43,11 +49,12 @@ public class TransactionProcessor {
 
 	protected final BatchService          batchService;
 	protected final ServiceConfig         serviceConfig;
-	protected final VeenguClient          veenguClient;
+	protected final TrustlinkClient       trustlinkClient;
 	protected final TransactionService    transactionService;
 	protected final AuthProfileService    authProfileService;
 	protected final BankersRealmClient    bankersRealmClient;
 	protected final SafTransactionService safTransactionService;
+	protected final ParticipantService    participantService;
 
 	@Scheduled(fixedDelayString = "${app.job.schedule.pending-batch-transactions:3000}",
 			initialDelayString = "4500")
@@ -122,7 +129,7 @@ public class TransactionProcessor {
 		});
 	}
 
-	@Scheduled(fixedDelayString = "${app.jobschedule..saf-transactions:30000}", initialDelayString = "30000")
+	@Scheduled(fixedDelayString = "${app.jobschedule.saf-transactions:30000}", initialDelayString = "30000")
 	public void processFailedTransactions() {
 
 		log.debug("Failed transactions poller has started");
@@ -217,6 +224,66 @@ public class TransactionProcessor {
 			}
 		});
 
+	}
+
+	@Scheduled(fixedDelayString = "${app.job.schedule.swift-message:4500}", initialDelayString = "6000")
+	public void processPendingSwiftMessages() {
+
+		//get swift message still pending processing
+		var transactions = transactionService.getPendingSwiftTransactions(serviceConfig.getTranPollerLimit());
+
+		if (!CollectionUtils.isEmpty(transactions)) {
+			log.info("Processing {} pending swift transaction(s)", transactions.size());
+		} else {
+			log.debug("No pending swift transactions found for processing");
+		}
+
+		transactions.parallelStream().forEach(transaction -> {
+			try {
+
+				var tranRequest = TransactionDto.builder()
+						.currency(transaction.getCurrency())
+						.amount(TransactionUtil.getAmountInMinorCurrency(transaction.getAmount()))
+						.sourceAccount(transaction.getSourceAccount())
+						.destinationAccount(transaction.getBeneficiaryAccount())
+						.destinationInstitution(transaction.getBeneficiaryBankId())
+						.messageType(MessageType.NOTIFICATION)
+						.paymentType(PaymentTypeDto.NONE)
+						.reference(transaction.getReference())
+						.narration(transaction.getNarration())
+						.transactionType(TransactionTypeDto.valueOf(transaction.getType().name()))
+						.extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType().name()))
+						.additionalData(new HashMap<>())
+						.build();
+
+				var participantOptional = participantService.get(transaction.getClientId());
+
+				if (participantOptional.isPresent()) {
+					tranRequest.getAdditionalData().put(SENDER_FULL_NAME, participantOptional.get().getName());
+				} else {
+					tranRequest.getAdditionalData().put(SENDER_FULL_NAME, transaction.getSourceAccountName());
+				}
+
+				tranRequest.getAdditionalData().put(RECEIVER_FULL_NAME, transaction.getBeneficiaryName());
+				tranRequest.getAdditionalData().put(RECEIVER_BANK_NAME, transaction.getBeneficiaryBankName());
+				tranRequest.getAdditionalData().put(RECEIVER_BANK_SWIFT_CODE,
+						transaction.getBeneficiaryBankSwiftCode());
+
+				var tranResponse = trustlinkClient.postTransaction(tranRequest);
+
+				if (TransactionUtil.isSuccessful(tranResponse) || "094".equalsIgnoreCase(tranResponse.getResponseCode())) {
+					transaction.setNotificationReference(tranResponse.getUpstreamReference());
+					transaction.setNotificationStatus(NotificationStatus.SUBMITTED);
+				}
+
+			} catch (Exception e) {
+				transaction.setResponseCode("96");
+				transaction.setResponseDescription("Unexpected error occurred processing request");
+				log.error("Error processing swift transaction {}", transaction.getReference(), e);
+			} finally {
+				transactionService.updateTransactionAsync(transaction);
+			}
+		});
 	}
 
 	private boolean isBeneficiaryBankValid(Transaction transaction) {

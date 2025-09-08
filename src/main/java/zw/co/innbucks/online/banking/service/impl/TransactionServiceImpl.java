@@ -42,6 +42,7 @@ import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
@@ -449,6 +450,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	public List<Transaction> getPendingSwiftTransactions(int limit) {
+
+		return repository.findAllByTypeAndExtendedTypeAndStatusAndResponseCodeAndNotificationStatus(
+				TranType.TRANSFER, RTGS, TranStatus.COMPLETED, "000", NotificationStatus.PENDING,
+				PageRequest.of(0, limit));
+	}
+
+	@Override
 	public BatchTransactionSummary getBatchTransactionSummary(String clientId, String batchId) {
 
 		return repository.getBatchTransactionSummary(clientId, batchId);
@@ -791,16 +800,26 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setProcessed(LocalDateTime.now());
 			put(transaction);
 
-			//only notify non batch transactions
-			if (isSuccessful(tranResponse) && !StringUtils.hasText(transaction.getBatchId())) {
-				var notificationContent = getTranEmailNotification();
-				var subject = String.format(
-						"Online Banking Payment Confirmation - Reference: %s | %s",
-						tranResponse.getReference(), WebUtil.getParticipantName());
-				String attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
-				var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
-				notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()},
-						new String[]{}, subject, notificationContent, attachmentData, attachmentName);
+
+			if (isSuccessful(tranResponse)) {
+
+				if (RTGS == transaction.getExtendedType()){
+					transaction.setNotificationStatus(NotificationStatus.PENDING);
+				} else {
+					transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
+				}
+
+				//only notify non batch transactions
+				if (!StringUtils.hasText(transaction.getBatchId())) {
+					var notificationContent = getTranEmailNotification();
+					var subject = String.format(
+							"Online Banking Payment Confirmation - Reference: %s | %s",
+							tranResponse.getReference(), WebUtil.getParticipantName());
+					String attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
+					var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
+					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()},
+							new String[]{}, subject, notificationContent, attachmentData, attachmentName);
+				}
 			}
 
 		} catch (Exception e) {
