@@ -299,6 +299,7 @@ public class TransactionProcessor {
 		if (mappedBank.isPresent()) {
 			transaction.setBeneficiaryBankId(mappedBank.get().getId());
 			transaction.setBeneficiaryBankName(mappedBank.get().getName());
+			transaction.setBeneficiaryBankSwiftCode(mappedBank.get().getSwiftCode());
 			return true;
 		} else {
 			transaction.setResponseCode("004");
