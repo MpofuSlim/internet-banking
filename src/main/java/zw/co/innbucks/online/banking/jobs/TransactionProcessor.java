@@ -297,7 +297,7 @@ public class TransactionProcessor {
 				.findFirst();
 
 		if (mappedBank.isPresent()) {
-			transaction.setBeneficiaryBankId(mappedBank.get().getId());
+			transaction.setBeneficiaryBankId(mappedBank.get().getBin());
 			transaction.setBeneficiaryBankName(mappedBank.get().getName());
 			transaction.setBeneficiaryBankSwiftCode(mappedBank.get().getSwiftCode());
 			return true;
