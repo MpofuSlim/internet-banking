@@ -277,8 +277,7 @@ public class TransactionProcessor {
 				}
 
 			} catch (Exception e) {
-				transaction.setResponseCode("96");
-				transaction.setResponseDescription("Unexpected error occurred processing request");
+				transaction.setNotificationResponseDescription("Unexpected error occurred processing notification");
 				log.error("Error processing swift transaction {}", transaction.getReference(), e);
 			} finally {
 				transactionService.updateTransactionAsync(transaction);
@@ -303,10 +302,11 @@ public class TransactionProcessor {
 			return true;
 		} else {
 			transaction.setResponseCode("004");
-			transaction.setResponseDescription("Beneficiary bank not valid");
 			transaction.setStatus(TranStatus.COMPLETED);
 			transaction.setProcessed(LocalDateTime.now());
 			transaction.setReference(getReference(transaction));
+			transaction.setResponseDescription("Beneficiary bank not valid");
+			transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 			return false;
 		}
 
@@ -351,6 +351,7 @@ public class TransactionProcessor {
 		transaction.setStatus(TranStatus.COMPLETED);
 		transaction.setProcessed(LocalDateTime.now());
 		transaction.setReference(getReference(transaction));
+		transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 
 		return false;
 	}

@@ -93,6 +93,7 @@ public class Transaction extends AbstractEntity {
 	@Enumerated(EnumType.STRING)
 	private NotificationStatus   notificationStatus;
 	private String               notificationReference;
+	private String               notificationResponseDescription;
 	@Convert(converter = StringListConverter.class)
 	private List<String>         approvedBy = new ArrayList<>();
 	@Convert(converter = StringListConverter.class)
