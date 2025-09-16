@@ -66,4 +66,5 @@ public class Batch extends AbstractEntity {
 	private String                rejectedReason;
 	private String                responseCode;
 	private String                responseDescription;
+	private String                fileName;
 }
