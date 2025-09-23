@@ -9,7 +9,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.enums.Currency;
-import zw.co.innbucks.online.banking.domain.enums.CsvHeader;
+import zw.co.innbucks.online.banking.domain.enums.PayrollReportCsvHeader;
+import zw.co.innbucks.online.banking.domain.enums.RtgsReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
@@ -29,7 +30,6 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -78,11 +78,70 @@ public class ReportsProcessor {
 		processReportExtract(startDateTime, endDateTime);
 	}
 
+	@Scheduled(cron = "0 0 6 * * *")
+	public void dailyPayrollReportExtract() {
+
+		var yesterdayDate = LocalDate.now().minusDays(1);
+		var startDateTime = yesterdayDate.atStartOfDay();
+		var endDateTime = yesterdayDate.atTime(LocalTime.MAX);
+
+		log.info("Daily Payroll report extract generation has started");
+
+		try {
+			var transactions = transactionService.getPayrollTransactions(startDateTime, endDateTime);
+			try (var out = new ByteArrayOutputStream();
+			     var csvPrinter = new CSVPrinter(new PrintWriter(out),
+					     CSVFormat.DEFAULT.builder().setHeader(PayrollReportCsvHeader.class).build())) {
+
+				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
+				transactions.stream()
+						.sorted(Comparator.comparing(Transaction::getProcessed))
+						.forEach(tran -> {
+
+							var participantName = participantService.get(tran.getClientId())
+									.map(Participant::getName)
+									.orElse("");
+
+							try {
+								csvPrinter.printRecord(
+										tran.getProcessed().format(formatter),
+										participantName,
+										tran.getCurrency(),
+										tran.getAmount(),
+										tran.getBeneficiaryBankName(),
+										tran.getBeneficiaryAccount(),
+										tran.getNarration(),
+										tran.getReference()
+								);
+							} catch (IOException e) {
+								log.error("Error generating payroll report ", e);
+							}
+						});
+
+				csvPrinter.flush();
+				var exportData = new ByteArrayInputStream(out.toByteArray());
+				var subject = String.format("Online Banking Payroll Transactions - %s", yesterdayDate);
+				var attachmentName = String.format("Payroll-%s-Transactions-Extract.csv", yesterdayDate);
+				var emailText = "Please find the attached report";
+				notificationService.sendEmail(new String[]{"bjerahuni@innbucks.co.zw"}, new String[]{"perrence@innbucks.co.zw"},
+						subject, emailText, exportData, attachmentName);
+
+			} catch (Exception e) {
+				log.error("Error generating report ", e);
+			}
+
+		} catch (Exception e) {
+			log.error("Error processing daily payroll report ", e);
+		}
+
+		log.info("Daily Payroll report extract generation has completed");
+	}
+
 	private void generateAndSendReport(Currency currency, List<Transaction> transactions) {
 
 		try (var out = new ByteArrayOutputStream();
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out),
-				     CSVFormat.DEFAULT.builder().setHeader(CsvHeader.class).build())) {
+				     CSVFormat.DEFAULT.builder().setHeader(RtgsReportCsvHeader.class).build())) {
 
 			var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
 			transactions.stream()
@@ -127,13 +186,6 @@ public class ReportsProcessor {
 	}
 
 	private void processReportExtract(LocalDateTime startDateTime, LocalDateTime endDateTime) {
-
-		boolean isProduction = Arrays.stream(environment.getActiveProfiles())
-				.anyMatch(e -> e.equalsIgnoreCase("prod"));
-
-		if (!isProduction){
-			return;
-		}
 
 		log.info("Daily RTGS report extract generation has started");
 

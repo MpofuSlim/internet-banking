@@ -430,6 +430,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	public List<Transaction> getPayrollTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
+
+		return repository.findAllByTypeAndResponseCodeAndProcessedBetweenAndImttWaiverReason(TranType.TRANSFER, "000"
+				, startDateTime, endDateTime, "Salaries");
+	}
+
+	@Override
 	public List<Transaction> getClientBatchTransactions(String clientId, String batchId) {
 
 		return repository.findAllByClientIdAndBatchIdOrderByCreatedDesc(clientId, batchId);

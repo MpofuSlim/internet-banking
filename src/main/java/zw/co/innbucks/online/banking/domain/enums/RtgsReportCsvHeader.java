@@ -1,6 +1,6 @@
 package zw.co.innbucks.online.banking.domain.enums;
 
-public enum CsvHeader {
+public enum RtgsReportCsvHeader {
 	date_time,
 	client_name,
 	source_account,

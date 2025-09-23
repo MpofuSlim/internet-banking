@@ -47,7 +47,8 @@ import java.util.List;
 				@Index(name = "transaction_created_index", columnList = "created"),
 				@Index(name = "transaction_processed_index", columnList = "processed"),
 				@Index(name = "transaction_beneficiary_account_index", columnList = "beneficiaryAccount"),
-				@Index(name = "transaction_source_account_index", columnList = "sourceAccount")
+				@Index(name = "transaction_source_account_index", columnList = "sourceAccount"),
+				@Index(name = "transaction_imtt_waiver_reason_index", columnList = "imttWaiverReason")
 		})
 @Where(clause = "deleted is null")
 public class Transaction extends AbstractEntity {
