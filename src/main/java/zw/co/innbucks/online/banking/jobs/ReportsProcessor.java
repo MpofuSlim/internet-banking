@@ -9,9 +9,9 @@ import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.PayrollReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.RtgsReportCsvHeader;
-import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
@@ -102,15 +102,17 @@ public class ReportsProcessor {
 									.map(Participant::getName)
 									.orElse("");
 
+							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ?tran.getBeneficiaryBankName() : "InnBucks";
+
 							try {
 								csvPrinter.printRecord(
 										tran.getProcessed().format(formatter),
 										participantName,
+										tran.getExtendedType(),
 										tran.getCurrency(),
 										tran.getAmount(),
-										tran.getBeneficiaryBankName(),
+										beneficiaryBank,
 										tran.getBeneficiaryAccount(),
-										tran.getNarration(),
 										tran.getReference()
 								);
 							} catch (IOException e) {

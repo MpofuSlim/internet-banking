@@ -433,7 +433,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	public List<Transaction> getPayrollTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
 
 		return repository.findAllByTypeAndResponseCodeAndProcessedBetweenAndImttWaiverReason(TranType.TRANSFER, "000"
-				, startDateTime, endDateTime, "Salaries");
+				, startDateTime, endDateTime, "Salaries Payment");
 	}
 
 	@Override
@@ -810,8 +810,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			if (isSuccessful(tranResponse)) {
 
-				if (RTGS == transaction.getExtendedType()){
-					transaction.setNotificationStatus(NotificationStatus.PENDING);
+				if (RTGS == transaction.getExtendedType() && serviceConfig.isRtgsNotificationsEnabled()) {
+					transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 				} else {
 					transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 				}

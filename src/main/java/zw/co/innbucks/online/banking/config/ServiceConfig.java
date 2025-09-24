@@ -41,4 +41,5 @@ public class ServiceConfig {
 	private List<String> reversalFinalResponseCodes;
 	private int          maxReversalAttempts                = 25;
 	private int          reversalWindowHours                = 1;
+	private boolean      rtgsNotificationsEnabled           = false;
 }
