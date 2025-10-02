@@ -2,6 +2,7 @@ let multiFactorAuthForm;
 let authSpinnerText, authInputTextDiv, authInputText;
 let actionIdHiddenInput, tokenReferenceHiddenInput;
 let twoStepCodeInput1, authCodeInput, rejectionMessageInput;
+let verificationCodeSpan, deliveryChannelSpan;
 
 const setup = {
     bindUI: () => {
@@ -14,6 +15,8 @@ const setup = {
         twoStepCodeInput1 = $('#twoStepCodeInput1');
         authCodeInput = $('#authCodeInput');
         rejectionMessageInput = $('#rejectionMessageInput');
+        verificationCodeSpan = $('#verificationCodeSpan');
+        deliveryChannelSpan = $('#deliveryChannelSpan');
     },
     initializeUtils: () => {
         HSBsValidation.init('.js-validate', {
@@ -36,6 +39,14 @@ const setup = {
     onClickEvents: () => {
         $(document).on('click', '#logoutBtn', function () {
             logout();
+        });
+
+        $(document).on('click', '.resentTokenBtn', function () {
+            events.resendAuthToken(false);
+        });
+
+        $(document).on('click', '.resentTokenAlternateChannelBtn', function () {
+            events.resendAuthToken(true);
         });
     }
 }
@@ -74,6 +85,59 @@ const events = {
             });
         }
     },
+    resendAuthToken: (useAlternateChannel) => {
+        let URL = '/api/multi-factor-auth/resendToken';
+
+        if (useAlternateChannel) {
+            URL = '/api/multi-factor-auth/resendToken/alternateChannel';
+        }
+
+        let httpMethod = 'POST';
+        const resendAuthTokenRequest = helper.getResendAuthTokenRequest();
+
+        if (!isNullOrUndefined(resendAuthTokenRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(resendAuthTokenRequest),
+                beforeSend: function (msg) {
+                    toggleElementVisibility('authProcessingDisplayDiv', true);
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+                },
+                success: function (response) {
+                    if (isSuccessfulResponse(response)) {
+                        verificationCodeSpan.text(response.reference);
+                        deliveryChannelSpan.text(response.deliveryChannel);
+                        actionIdHiddenInput.val(response.actionId);
+                        tokenReferenceHiddenInput.val(response.reference);
+
+                        if (useAlternateChannel) {
+                            $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                            $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
+                        }
+
+                    } else {
+                        authInputText.text(response.responseDescription);
+                        toggleProperty('multiFactorVerifyBtn', 'disabled');
+                        toggleElementVisibility('authInputTextDiv', true);
+                    }
+
+                    toggleElementsVisibility(['authReferenceDisplayDiv'], true);
+                },
+                error: function (response) {
+                    authInputText.text(response.responseText)
+                    toggleProperty('multiFactorVerifyBtn', 'disabled');
+                    toggleElementVisibility('authInputTextDiv', true);
+                },
+                complete: function (response) {
+                    toggleElementVisibility('authProcessingDisplayDiv');
+                    toggleElementsVisibility(['authInputDisplayDiv'], true);
+                    twoStepCodeInput1.focus();
+                }
+            });
+        }
+    }
 }
 
 const helper = {
@@ -82,6 +146,12 @@ const helper = {
             reference: tokenReferenceHiddenInput.val(),
             actionId: actionIdHiddenInput.val(),
             token: authCodeInput.val()
+        }
+    },
+    getResendAuthTokenRequest: () => {
+        return {
+            actionId: actionIdHiddenInput.val(),
+            reference: tokenReferenceHiddenInput.val()
         }
     }
 }

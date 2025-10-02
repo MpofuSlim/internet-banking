@@ -177,12 +177,12 @@
               <h1 class="display-5 text-white" id="authHeader">Multi Factor Authentication</h1>
               <div id="authProcessingDisplayDiv" class="d-none">
                 <div id="authSpinnerDiv" class="d-flex justify-content-center">
-                  <div class="spinner-border text-primary" role="status"
-                       style="width: 3rem; height: 3rem;">
+                  <div class="spinner-border text-white" role="status"
+                       style="width: 4rem; height: 4rem;">
                     <span class="visually-hidden">Loading...</span>
                   </div>
                 </div>
-                <h3 id="authSpinnerText" class="mt-2 text-primary"></h3>
+                <h3 id="authSpinnerText" class="mt-2 text-white"></h3>
               </div>
 
               <div id="authReferenceDisplayDiv" class="text-white">
@@ -294,11 +294,21 @@
                   <div class="col-sm mb-2 mb-sm-0">
                     <div class="d-grid">
                       <button type="button"
-                              class="btn btn-sm btn-ghost-light rounded-3 resentTokenBtn">
+                              class="btn btn-sm btn-ghost-light rounded-3 resentTokenBtn"
+                              th:text="${'Resend a new code on ' + (deliveryChannel == 'email' ? 'email' : 'sms')}">
                         Resend a new code
                       </button>
                     </div>
                   </div>
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-grid">
+                            <button type="button"
+                                    class="btn btn-sm btn-ghost-light rounded-3 resentTokenAlternateChannelBtn"
+                                    th:text="${'Resend a new code on ' + (deliveryChannel == 'email' ? 'sms' : 'email')}">
+                                Resend a new code
+                            </button>
+                        </div>
+                    </div>
                   <div class="col-sm">
                     <div class="d-grid">
                       <a class="btn btn-sm btn-ghost-light rounded-3" href="/auth/logout" id="logoutBtn">

@@ -6,6 +6,7 @@ import org.apache.commons.lang.WordUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.util.CollectionUtils;
+import zw.co.innbucks.core.dto.messenger.NotificationDto;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.online.banking.domain.enums.Action;
@@ -71,6 +72,24 @@ public class ServiceUtils {
 		return messageBuilder.toString();
 	}
 
+	public static NotificationDto getOtpSmsNotification(Action action, String token, String tokenReference,
+	                                                    String destination) {
+
+		var messageBuilder = new StringBuilder();
+		messageBuilder.append(String.format("Hello %s, \n>", WebUtil.getUserFullName()));
+		messageBuilder.append(String.format("To authorize your %s, please use the following code:",
+				getDisplayText(String.valueOf(action)).toLowerCase()));
+		messageBuilder.append(String.format("Passcode: %s\n", token));
+		messageBuilder.append(String.format("Reference: %s\n", tokenReference));
+		messageBuilder.append("This code will expire in 10 minutes<");
+
+		return NotificationDto.builder()
+				.message(messageBuilder.toString())
+				.destination(destination)
+				.build();
+
+	}
+
 	public static String getAuthEmailNotification(String token, String tokenReference) {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
@@ -86,6 +105,23 @@ public class ServiceUtils {
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>";
+	}
+
+	public static NotificationDto getAuthSmsNotification(String token, String tokenReference,
+	                                                     String destination) {
+
+		var messageBuilder = new StringBuilder();
+		messageBuilder.append(String.format("Hello %s, \n>", WebUtil.getUserFullName()));
+		messageBuilder.append("To verify your identity, please use the following code:");
+		messageBuilder.append(String.format("Passcode: %s\n", token));
+		messageBuilder.append(String.format("Reference: %s\n", tokenReference));
+		messageBuilder.append("This code will expire in 10 minutes<");
+
+		return NotificationDto.builder()
+				.message(messageBuilder.toString())
+				.destination(destination)
+				.build();
+
 	}
 
 	public static String getTranApprovalRequiredEmailNotification(Transaction transaction, String clientName) {
@@ -145,13 +181,12 @@ public class ServiceUtils {
 	}
 
 	@SneakyThrows
-	public static void validateResendAttempts(int currentAttempts, int maxAttempts, String userId) {
+	public static void validateResendAttempts(int currentAttempts, int maxAttempts) {
 
 		if (currentAttempts >= maxAttempts) {
-			//todo change this message
-			String errorMessage = String.format("Too many token resend attempts for userId %s", userId);
-			log.warn(errorMessage);
-			throw new ValidationException(String.format("%s, please contact support", errorMessage));
+			log.warn("Too many token resend attempts for {}",
+					Objects.requireNonNull(WebUtil.getCurrentUser()).getFullName());
+			throw new ValidationException("Too many token resend attempts, please contact support");
 		}
 	}
 

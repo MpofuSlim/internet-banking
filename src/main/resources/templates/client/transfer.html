@@ -262,11 +262,11 @@
                                                 </div>
 
                                                 <div class="d-none" id="authReferenceDisplayDiv">
-                                                    <p class="mb-0">We sent a verification code to your email
-                                                        with reference
-                                                        <span class="h4" id="verificationCodeSpan"></span>
+                                                    <p class="mb-0">We sent a verification code to your
+                                                        <span id="deliveryChannelSpan" th:text="${tokenDeliveryChannel == 'email' ? 'email' : 'phone via SMS'}">email</span>
+                                                        with reference <span class="h4" id="verificationCodeSpan"></span>
                                                     </p>
-                                                    <p>Enter the code from the email below</p>
+                                                    <p>Enter the code below</p>
                                                 </div>
                                             </div>
                                             <div class="d-none" id="authInputDisplayDiv">
@@ -362,15 +362,17 @@
                                                         <div class="col-sm mb-2 mb-sm-0">
                                                             <div class="d-grid">
                                                                 <button class="btn btn-sm btn-ghost-primary resentTokenBtn"
-                                                                        type="button">
+                                                                        type="button"
+                                                                        th:text="${'Resend a new code on ' + (tokenDeliveryChannel == 'email' ? 'email' : 'sms')}">>
                                                                     Resend a new code
                                                                 </button>
                                                             </div>
                                                         </div>
                                                         <div class="col-sm">
                                                             <div class="d-grid">
-                                                                <button class="btn btn-sm btn-ghost-primary alternativeTokenChannelBtn"
-                                                                        type="button">
+                                                                <button class="btn btn-sm btn-ghost-primary resentTokenAlternateChannelBtn"
+                                                                        type="button"
+                                                                        th:text="${'Resend a new code on ' + (tokenDeliveryChannel == 'email' ? 'sms' : 'email')}">
                                                                     Receive the code another way
                                                                 </button>
                                                             </div>

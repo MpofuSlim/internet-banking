@@ -9,6 +9,7 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.rest.client.MessengerClient;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
@@ -25,7 +26,9 @@ import java.util.Objects;
 import static zw.co.innbucks.core.util.Util.getRandomNumber;
 import static zw.co.innbucks.core.util.Util.getRandomText;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getAuthEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getAuthSmsNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getOtpEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getOtpSmsNotification;
 import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 
 @Slf4j
@@ -34,12 +37,12 @@ import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 @RequiredArgsConstructor
 public class TokenServiceImpl implements TokenService {
 
-	final               ServiceConfig         serviceConfig;
-	final               TokenRepository       tokenRepository;
-	final               NotificationService   notificationService;
-	final               BCryptPasswordEncoder bCryptPasswordEncoder;
-	public static final String                INVALID_TOKEN_ERROR = "The token is invalid or expired, please try " +
-			"again.";
+	final ServiceConfig         serviceConfig;
+	final TokenRepository       tokenRepository;
+	final NotificationService   notificationService;
+	final MessengerClient       messengerClient;
+	final BCryptPasswordEncoder bCryptPasswordEncoder;
+	public static final String                INVALID_TOKEN_ERROR = "The token is invalid or expired, please try again.";
 
 	@Override
 	public void deleteExpiredToken(LocalDateTime asAtDateTime) {
@@ -70,32 +73,44 @@ public class TokenServiceImpl implements TokenService {
 				.build();
 
 		if (serviceConfig.isLogClearToken()) {
-			log.info("Queued Action Token details: actionId [{}], action [{}], token [{}], reference [{}]",
-					queuedAction.getId(), queuedAction.getAction().toString(), clearToken, authToken.getReference());
+			log.info("Queued Action Token details: actionId [{}], action [{}], token [{}], reference [{}], " +
+							"deliveryChannel [{}]",
+					queuedAction.getId(), queuedAction.getAction().toString(), clearToken, authToken.getReference(),
+					deliveryChannel);
 			authToken.setClearToken(clearToken);
 		}
 
 		switch (queuedAction.getAction()) {
 			case TRANSACTION, BATCH_PAYMENT -> {
-				if (TokenDeliveryChannel.EMAIL == deliveryChannel) {
-					//send token to logged in user
-					var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,
-							authToken.getReference());
-					var subject = String.format("%s Authorization for Your Online Banking | %s [%s]",
-							getDisplayText(String.valueOf(queuedAction.getAction())),
-							WebUtil.getParticipantName(), StringUtils.substring(queuedAction.getId(), 0, 4));
-					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
-							notificationContent, true);
+				switch (deliveryChannel) {
+					case EMAIL -> {
+						var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,authToken.getReference());
+						var subject = String.format("%s Authorization for Your Online Banking | %s [%s]",
+								getDisplayText(String.valueOf(queuedAction.getAction())),
+								WebUtil.getParticipantName(), StringUtils.substring(queuedAction.getId(), 0, 4));
+						notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
+								notificationContent, true);
+					}
+					case SMS -> {
+						var notification = getOtpSmsNotification(queuedAction.getAction(), clearToken,authToken.getReference(), WebUtil.getCurrentUser().getMsisdn());
+						messengerClient.sendNotification(notification);
+
+					}
 				}
 			}
 			case AUTH -> {
-				if (TokenDeliveryChannel.EMAIL == deliveryChannel) {
-					//send token to logged in user
-					var notificationContent = getAuthEmailNotification(clearToken, authToken.getReference());
-					var subject = String.format("Secure Check-In to Online Banking | %s [%s]",
-							WebUtil.getParticipantName(), StringUtils.substring(queuedAction.getId(), 0, 4));
-					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
-							notificationContent, true);
+				switch (deliveryChannel){
+					case EMAIL -> {
+						var notificationContent = getAuthEmailNotification(clearToken, authToken.getReference());
+						var subject = String.format("Secure Check-In to Online Banking | %s [%s]",
+								WebUtil.getParticipantName(), StringUtils.substring(queuedAction.getId(), 0, 4));
+						notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
+								notificationContent, true);
+					}
+					case SMS -> {
+						var notification = getAuthSmsNotification(clearToken,authToken.getReference(), WebUtil.getCurrentUser().getMsisdn());
+						messengerClient.sendNotification(notification);
+					}
 				}
 			}
 		}

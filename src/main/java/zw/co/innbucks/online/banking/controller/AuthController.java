@@ -126,7 +126,8 @@ public class AuthController {
 
 				modelAndView.addObject("actionId", multiFactorActionId);
 				modelAndView.addObject("reference", multiFactorTokenReference);
-				modelAndView.addObject("deliveryChannel", tokenDeliveryChannel);
+				var deliveryChannelDisplay = "sms".equalsIgnoreCase(tokenDeliveryChannel) ? "phone via SMS" : "email";
+				modelAndView.addObject("deliveryChannel", deliveryChannelDisplay);
 
 				return modelAndView;
 			}

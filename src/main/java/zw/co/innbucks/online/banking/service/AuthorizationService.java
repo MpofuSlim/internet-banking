@@ -14,7 +14,7 @@ public interface AuthorizationService {
 
 	ActionResponseDto authorizeAction(ActionApprovalRequest request, QueuedAction queuedAction);
 
-	ActionResponseDto resendActionToken(ActionTokenRequestDto request);
+	ActionResponseDto resendActionToken(ActionTokenRequestDto request, boolean userAlternativeDeliveryChannel);
 
 	@Async
 	void clearPendingAuthActions(String userId);

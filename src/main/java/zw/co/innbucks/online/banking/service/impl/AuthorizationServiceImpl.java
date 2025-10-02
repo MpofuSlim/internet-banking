@@ -16,7 +16,6 @@ import zw.co.innbucks.online.banking.domain.enums.ApprovalState;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
-import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.online.banking.service.ActionService;
@@ -28,6 +27,8 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.util.List;
 import java.util.Objects;
 
+import static zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel.EMAIL;
+import static zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel.SMS;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.validateResendAttempts;
 
 @Slf4j
@@ -122,7 +123,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		}
 
 		// generate token
-		var actionAuthToken = tokenService.generateAndSaveToken(queuedAction, TokenDeliveryChannel.EMAIL, 0);
+		var deliveryChannel = Objects.requireNonNull(WebUtil.getCurrentUser()).getPreferedTokenDeliveryChannel();
+		var actionAuthToken = tokenService.generateAndSaveToken(queuedAction, deliveryChannel, 0);
 
 		//returned queued action response
 		return ActionResponseDto.builder()
@@ -248,27 +250,34 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	}
 
 	@Override
-	public ActionResponseDto resendActionToken(ActionTokenRequestDto request) {
+	public ActionResponseDto resendActionToken(ActionTokenRequestDto request, boolean userAlternativeDeliveryChannel) {
 
 		//get action and current token
 		var queuedAction = actionService.getAndValidateAction(request.getActionId(), WebUtil.getParticipantId());
 		var currentAuthToken = tokenService.getAndValidateToken(queuedAction.getId(), request.getReference());
-		validateResendAttempts(currentAuthToken.getResendAttempts(), serviceConfig.getMaxTokenResendAttempts(),
-				currentAuthToken.getUserId());
+		validateResendAttempts(currentAuthToken.getResendAttempts(), serviceConfig.getMaxTokenResendAttempts());
+
+		var deliveryChannel = currentAuthToken.getDeliveryChannel();
+
+		if (userAlternativeDeliveryChannel) {
+			deliveryChannel = deliveryChannel == EMAIL ? SMS : EMAIL;
+		}
 
 		// generate new token
-		var newAuthToken = tokenService.generateAndSaveToken(queuedAction, TokenDeliveryChannel.EMAIL,
+		var newAuthToken = tokenService.generateAndSaveToken(queuedAction, deliveryChannel,
 				currentAuthToken.getResendAttempts() + 1);
 
 		// invalidate previous token
 		tokenService.invalidateToken(currentAuthToken);
+		var deliveryChannelDisplay = deliveryChannel == EMAIL ? "email" : "phone via SMS";
 
 		//respond
 		return ActionResponseDto.builder()
-				.action(queuedAction.getAction())
-				.actionId(queuedAction.getId())
-				.reference(newAuthToken.getReference())
 				.responseCode("000")
+				.actionId(queuedAction.getId())
+				.action(queuedAction.getAction())
+				.reference(newAuthToken.getReference())
+				.deliveryChannel(deliveryChannelDisplay)
 				.responseDescription("Request authorization token regenerated")
 				.build();
 	}

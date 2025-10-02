@@ -14,6 +14,7 @@ import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import java.util.Objects;
 import java.util.Optional;
 
 @Slf4j
@@ -65,6 +66,7 @@ public class ClientTransferController {
 
 		var modelView = new ModelAndView("client/transfer");
 		modelView.addObject("transferType", transferType);
+		modelView.addObject("tokenDeliveryChannel", Objects.requireNonNull(WebUtil.getCurrentUser()).getPreferedTokenDeliveryChannel());
 		var participantOptional = participantService.get(WebUtil.getParticipantId());
 
 		if (participantOptional.isEmpty()) {

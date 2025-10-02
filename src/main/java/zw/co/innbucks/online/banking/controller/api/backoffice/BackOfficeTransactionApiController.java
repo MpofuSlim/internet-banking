@@ -104,7 +104,14 @@ public class BackOfficeTransactionApiController {
 	@PostMapping("resend-token")
 	public ResponseEntity<ActionResponseDto> resendToken(@RequestBody @Valid ActionTokenRequestDto request) {
 
-		var response = authorizationService.resendActionToken(request);
+		var response = authorizationService.resendActionToken(request, false);
+		return ResponseEntity.ok(response);
+	}
+
+	@PostMapping("resendToken/alternateChannel")
+	public ResponseEntity<ActionResponseDto> resendTokenToAlternateChannel(@RequestBody @Valid ActionTokenRequestDto request) {
+
+		var response = authorizationService.resendActionToken(request, true);
 		return ResponseEntity.ok(response);
 	}
 

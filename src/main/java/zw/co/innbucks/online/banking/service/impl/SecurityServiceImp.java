@@ -118,7 +118,8 @@ public class SecurityServiceImp implements SecurityService {
 			//todo failed to initiate action, do something
 		}
 
-		return tokenService.generateAndSaveToken(queuedAction, TokenDeliveryChannel.EMAIL, 0);
+		var deliveryChannel = Objects.requireNonNull(WebUtil.getCurrentUser()).getPreferedTokenDeliveryChannel();
+		return tokenService.generateAndSaveToken(queuedAction, deliveryChannel, 0);
 	}
 
 	@Override

@@ -20,6 +20,7 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.UserStatusUpdateRequestDto;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.online.banking.domain.enums.UserStatus;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.online.banking.domain.model.PasswordResetToken;
@@ -276,6 +277,15 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		}
 
 		var credential = user.getCredential();
+		var preferredTokenDeliveryChannel = TokenDeliveryChannel.EMAIL;
+
+		if (Objects.nonNull(user.getPreferedTokenDeliveryChannel())) {
+			preferredTokenDeliveryChannel = user.getPreferedTokenDeliveryChannel();
+		} else {
+			log.warn("Preferred Token Delivery Channel not configured for user {} {}, defaulting to {}",
+					user.getFirstName(), user.getLastName(), preferredTokenDeliveryChannel);
+		}
+
 		return AuthenticatedUser.builder()
 				.id(user.getId())
 				.created(user.getCreated())
@@ -295,6 +305,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.isTwoFactorAuthEnabled(user.isTwoFactorAuthEnabled())
 				.isAccountNonExpired(user.isActive())
 				.authorities(getAuthorities(user.getPermissions()))
+				.preferedTokenDeliveryChannel(preferredTokenDeliveryChannel)
 				.build();
 	}
 

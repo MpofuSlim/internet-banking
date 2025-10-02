@@ -7,7 +7,7 @@ let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput;
 let beneficiaryNameHiddenInput, beneficiaryAccountHiddenInput;
 let twoStepCodeInput1, authCodeInput;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
-let authHeader;
+let authHeader, deliveryChannelSpan;
 
 const setup = {
     bindUI: () => {
@@ -46,6 +46,7 @@ const setup = {
         tranReferenceHeader = $('#tranReferenceHeader');
         tranAlertText = $('#tranAlertText');
         tranAlertHeader = $('#tranAlertHeader');
+        deliveryChannelSpan = $('#deliveryChannelSpan');
     },
     initializeComponents: () => {
         HSBsDropdown.init();
@@ -104,7 +105,11 @@ const setup = {
     },
     onClickEvents: () => {
         $(document).on('click', '.resentTokenBtn', function () {
-            events.resendAuthToken();
+            events.resendAuthToken(false);
+        });
+
+        $(document).on('click', '.resentTokenAlternateChannelBtn', function () {
+            events.resendAuthToken(true);
         });
 
         $(document).on('click', '.tranDeferAuthBtn', function () {
@@ -235,8 +240,13 @@ const events = {
 
         return accountName;
     },
-    resendAuthToken: () => {
+    resendAuthToken: (useAlternateChannel) => {
         let URL = '/api/client/transaction/resendToken';
+
+        if (useAlternateChannel) {
+            URL = '/api/client/transaction/resendToken/alternateChannel';
+        }
+
         let httpMethod = 'POST';
         const resendAuthTokenRequest = helper.getResendAuthTokenRequest();
 
@@ -253,9 +263,16 @@ const events = {
                 success: function (response) {
                     if (isSuccessfulResponse(response)) {
                         verificationCodeSpan.text(response.reference);
+                        deliveryChannelSpan.text(response.deliveryChannel);
                         actionIdHiddenInput.val(response.actionId);
                         tokenReferenceHiddenInput.val(response.reference);
                         displayToaster('Request processed', response.responseDescription, 'success');
+
+                        if (useAlternateChannel) {
+                            $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                            $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
+                        }
+
                     } else {
                         displayToaster('Request failed', response.responseDescription, 'error');
                     }

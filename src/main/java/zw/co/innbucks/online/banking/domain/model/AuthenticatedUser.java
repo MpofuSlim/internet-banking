@@ -8,6 +8,7 @@ import org.apache.commons.lang.WordUtils;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.util.StringUtils;
+import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -38,6 +39,7 @@ public class AuthenticatedUser implements UserDetails {
 	private LocalDateTime                termsAcceptedDate;
 	private boolean                      isCredentialsNonExpired;
 	private List<SimpleGrantedAuthority> authorities;
+	private TokenDeliveryChannel         preferedTokenDeliveryChannel;
 
 	public String getFullName() {
 
