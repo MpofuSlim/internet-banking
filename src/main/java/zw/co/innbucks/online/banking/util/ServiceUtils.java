@@ -8,7 +8,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.util.CollectionUtils;
 import zw.co.innbucks.core.dto.messenger.NotificationDto;
 import zw.co.innbucks.core.exception.ValidationException;
-import zw.co.innbucks.core.util.TransactionUtil;
+import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static zw.co.innbucks.core.util.TransactionUtil.isWalletAccount;
+import static zw.co.innbucks.core.util.Util.generateShortReference;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 
@@ -235,7 +236,10 @@ public class ServiceUtils {
 
 	public static String getReference(Transaction transaction) {
 
-		var tranRefPrefix = StringUtils.isNotBlank(transaction.getBatchId()) ? "OBBP" : "OB";
-		return TransactionUtil.getStan(tranRefPrefix);
+		if (StringUtils.isNotBlank(transaction.getBatchId())) {
+			return String.format("%s%s", "OBBP", generateShortReference(Util.getUUId(), 12));
+		}
+
+		return String.format("%s%s", "OB", generateShortReference(Util.getUUId(), 14));
 	}
 }
