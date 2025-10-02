@@ -811,7 +811,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			if (isSuccessful(tranResponse)) {
 
 				if (RTGS == transaction.getExtendedType() && serviceConfig.isRtgsNotificationsEnabled()) {
-					transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
+					transaction.setNotificationStatus(NotificationStatus.PENDING);
 				} else {
 					transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 				}
