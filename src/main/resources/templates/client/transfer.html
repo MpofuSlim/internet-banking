@@ -263,7 +263,7 @@
 
                                                 <div class="d-none" id="authReferenceDisplayDiv">
                                                     <p class="mb-0">We sent a verification code to your
-                                                        <span id="deliveryChannelSpan" th:text="${tokenDeliveryChannel == 'email' ? 'email' : 'phone via SMS'}">email</span>
+                                                        <span id="deliveryChannelSpan">email</span>
                                                         with reference <span class="h4" id="verificationCodeSpan"></span>
                                                     </p>
                                                     <p>Enter the code below</p>
@@ -362,8 +362,7 @@
                                                         <div class="col-sm mb-2 mb-sm-0">
                                                             <div class="d-grid">
                                                                 <button class="btn btn-sm btn-ghost-primary resentTokenBtn"
-                                                                        type="button"
-                                                                        th:text="${'Resend a new code on ' + (tokenDeliveryChannel == 'email' ? 'email' : 'sms')}">>
+                                                                        type="button">
                                                                     Resend a new code
                                                                 </button>
                                                             </div>
@@ -371,8 +370,7 @@
                                                         <div class="col-sm">
                                                             <div class="d-grid">
                                                                 <button class="btn btn-sm btn-ghost-primary resentTokenAlternateChannelBtn"
-                                                                        type="button"
-                                                                        th:text="${'Resend a new code on ' + (tokenDeliveryChannel == 'email' ? 'sms' : 'email')}">
+                                                                        type="button">
                                                                     Receive the code another way
                                                                 </button>
                                                             </div>

@@ -137,6 +137,9 @@ const events = {
                         actionIdHiddenInput.val(response.actionId);
                         tranIdHiddenInput.val(response.resourceId);
                         tokenReferenceHiddenInput.val(response.reference);
+                        deliveryChannelSpan.text(response.deliveryChannel);
+                        $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                        $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
                         viewTransactionBtn.attr('href', `/transactions/${response.resourceId}`);
                         toggleElementsVisibility(['tranDeferAuthBtn', 'transferAuthorizeBtn', 'transferAuthorizeDiv'], true)
                         toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter'], true);
