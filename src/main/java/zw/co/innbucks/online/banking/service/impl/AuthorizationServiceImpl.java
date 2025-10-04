@@ -127,9 +127,11 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		var actionAuthToken = tokenService.generateAndSaveToken(queuedAction, deliveryChannel, 0);
 
 		//returned queued action response
+		var deliveryChannelDisplay = deliveryChannel == EMAIL ? "email" : "phone via SMS";
 		return ActionResponseDto.builder()
 				.action(queuedAction.getAction())
 				.actionId(queuedAction.getId())
+				.deliveryChannel(deliveryChannelDisplay)
 				.resourceId(queuedAction.getResourceId())
 				.reference(actionAuthToken.getReference())
 				.responseCode("00")

@@ -1,6 +1,7 @@
 let tranAuthorizationModal, verificationCodeSpan, approveTranForm, rejectTranForm, authSpinnerText;
 let authInputText, actionIdHiddenInput, tokenReferenceHiddenInput, tranResponseMessageHeader, tranReferenceHeader;
 let twoStepCodeInput1, authCodeInput, rejectionMessageInput;
+let deliveryChannelSpan;
 
 const setup = {
     bindUI: () => {
@@ -17,6 +18,7 @@ const setup = {
         twoStepCodeInput1 = $('#twoStepCodeInput1');
         authCodeInput = $('#authCodeInput');
         rejectionMessageInput = $('#rejectionMessageInput');
+        deliveryChannelSpan = $('#deliveryChannelSpan');
     },
     initializeStickyBlock: () => {
         new HSStickyBlock('.js-sticky-block', {
@@ -35,7 +37,17 @@ const setup = {
             manageElementClass(authSpinnerText, 'text-danger');
             manageElementClass(authSpinnerText, 'text-primary', true);
             toggleElementsVisibility(['authProcessingDisplayDiv', 'authSpinnerDiv'], true);
-            events.resendAuthToken();
+            events.resendAuthToken(false);
+        });
+
+        $(document).on('click', '.resentTokenAlternateChannelBtn', function () {
+            authSpinnerText.text("Processing...");
+            $('.code-input').val('');
+            helper.resetAuthInputHelperText();
+            manageElementClass(authSpinnerText, 'text-danger');
+            manageElementClass(authSpinnerText, 'text-primary', true);
+            toggleElementsVisibility(['authProcessingDisplayDiv', 'authSpinnerDiv'], true);
+            events.resendAuthToken(true);
         });
 
         $(document).on('click', '.downloadTranConfirmationBtn', function () {
@@ -148,6 +160,9 @@ const events = {
                         verificationCodeSpan.text(response.reference);
                         actionIdHiddenInput.val(response.actionId);
                         tokenReferenceHiddenInput.val(response.reference);
+                        deliveryChannelSpan.text(response.deliveryChannel);
+                        $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                        $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
                         toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
                         toggleElementVisibility('authProcessingDisplayDiv');
                         toggleProperty('authorizeTranBtn', 'disabled');
@@ -168,8 +183,13 @@ const events = {
             });
         }
     },
-    resendAuthToken: () => {
+    resendAuthToken: (useAlternateChannel) => {
         let URL = '/api/client/transaction/resendToken';
+
+        if (useAlternateChannel) {
+            URL = '/api/client/transaction/resendToken/alternateChannel';
+        }
+
         let httpMethod = 'POST';
         const resendAuthTokenRequest = helper.getResendAuthTokenRequest();
 
@@ -189,7 +209,14 @@ const events = {
                         verificationCodeSpan.text(response.reference);
                         actionIdHiddenInput.val(response.actionId);
                         tokenReferenceHiddenInput.val(response.reference);
+                        deliveryChannelSpan.text(response.deliveryChannel);
                         displayToaster('Request processed', response.responseDescription, 'success');
+
+                        if (useAlternateChannel) {
+                            $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                            $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
+                        }
+
                     } else {
                         displayToaster('Request failed', response.responseDescription, 'error');
                     }
@@ -249,6 +276,7 @@ const events = {
                     toggleProperty('authorizeTranBtn', 'disabled');
                     toggleElementVisibility('authProcessingDisplayDiv');
                     toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
+                    reloadPage();
                 }
             });
         }

@@ -499,6 +499,7 @@
     </div>
     <!-- End Payment Confirmation Modal -->
 
+    <!-- Approve Transaction Modal -->
     <div class="modal fade" data-bs-backdrop="static" id="tranAuthorizationModal" tabindex="-1" role="dialog"
          aria-hidden="true">
         <div class="modal-dialog" role="document">
@@ -532,10 +533,11 @@
                                     </h3>
                                 </div>
                                 <div id="authReferenceDisplayDiv" class="d-none">
-                                    <p class="mb-0">We sent a verification code to your email with reference
-                                        <span class="h4" id="verificationCodeSpan"></span>
+                                    <p class="mb-0">We sent a verification code to your
+                                        <span id="deliveryChannelSpan">email</span>
+                                        with reference <span class="h4" id="verificationCodeSpan"></span>
                                     </p>
-                                    <p>Enter the code from the email below</p>
+                                    <p>Enter the code below</p>
                                 </div>
                             </div>
                             <div id="authInputDisplayDiv" class="d-none">
@@ -636,7 +638,7 @@
                                         <div class="col-sm">
                                             <div class="d-grid">
                                                 <button type="button"
-                                                        class="btn btn-sm btn-ghost-primary alternativeTokenChannelBtn">
+                                                        class="btn btn-sm btn-ghost-primary resentTokenAlternateChannelBtn">
                                                     Receive the code another way
                                                 </button>
                                             </div>
@@ -684,6 +686,7 @@
             </div>
         </div>
     </div>
+    <!-- Approve Transaction Modal -->
 </div>
 
 <section layout:fragment="optional">
