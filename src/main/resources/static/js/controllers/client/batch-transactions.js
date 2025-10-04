@@ -1,6 +1,7 @@
 let approveBatchForm, rejectBatchForm, batchAuthorizationModal
 let twoStepCodeInput1, authCodeInput, actionIdHiddenInput, tokenReferenceHiddenInput, rejectionMessageInput;
 let authSpinnerText, verificationCodeSpan, authInputText, tranResponseMessageHeader;
+let deliveryChannelSpan;
 const setup = {
     bindUI: () => {
         rejectBatchForm = $('#rejectBatchForm');
@@ -15,6 +16,7 @@ const setup = {
         actionIdHiddenInput = $('#actionIdHiddenInput');
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
         tranResponseMessageHeader = $('#tranResponseMessageHeader');
+        deliveryChannelSpan = $('#deliveryChannelSpan');
     },
     loadData: () => {
         events.loadTableData();
@@ -31,7 +33,17 @@ const setup = {
             manageElementClass(authSpinnerText, 'text-danger');
             manageElementClass(authSpinnerText, 'text-primary', true);
             toggleElementsVisibility(['authProcessingDisplayDiv', 'authSpinnerDiv'], true);
-            events.resendAuthToken();
+            events.resendAuthToken(false);
+        });
+
+        $(document).on('click', '.resentTokenAlternateChannelBtn', function () {
+            authSpinnerText.text("Processing...");
+            $('.code-input').val('');
+            helper.resetAuthInputHelperText();
+            manageElementClass(authSpinnerText, 'text-danger');
+            manageElementClass(authSpinnerText, 'text-primary', true);
+            toggleElementsVisibility(['authProcessingDisplayDiv', 'authSpinnerDiv'], true);
+            events.resendAuthToken(true);
         });
 
         $(document).on('click', '.initiateBatchAuthorizationBtn', function () {
@@ -189,6 +201,9 @@ const events = {
                         verificationCodeSpan.text(response.reference);
                         actionIdHiddenInput.val(response.actionId);
                         tokenReferenceHiddenInput.val(response.reference);
+                        deliveryChannelSpan.text(response.deliveryChannel);
+                        $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                        $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
                         toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
                         toggleElementVisibility('authProcessingDisplayDiv');
                         toggleProperty('authorizeBatchBtn', 'disabled');
@@ -209,8 +224,13 @@ const events = {
             });
         }
     },
-    resendAuthToken: () => {
+    resendAuthToken: (useAlternateChannel) => {
         let URL = '/api/client/batch/resendToken';
+
+        if (useAlternateChannel) {
+            URL = '/api/client/batch/resendToken/alternateChannel';
+        }
+
         let httpMethod = 'POST';
         const resendAuthTokenRequest = helper.getResendAuthTokenRequest();
 
@@ -230,7 +250,14 @@ const events = {
                         verificationCodeSpan.text(response.reference);
                         actionIdHiddenInput.val(response.actionId);
                         tokenReferenceHiddenInput.val(response.reference);
+                        deliveryChannelSpan.text(response.deliveryChannel);
                         displayToaster('Request processed', response.responseDescription, 'success');
+
+                        if (useAlternateChannel) {
+                            $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                            $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
+                        }
+
                     } else {
                         displayToaster('Request failed', response.responseDescription, 'error');
                     }

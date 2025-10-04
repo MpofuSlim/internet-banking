@@ -44,7 +44,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping(BASE_URI + "/client/batch/")
-public class BatchApiController {
+public class ClientBatchApiController {
 
 	protected final BatchService         service;
 	protected final BatchMapper          batchMapper;
