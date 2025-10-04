@@ -92,8 +92,15 @@ public class TokenServiceImpl implements TokenService {
 								notificationContent, true);
 					}
 					case SMS -> {
-						var notification = getOtpSmsNotification(queuedAction.getAction(), clearToken,authToken.getReference(), WebUtil.getCurrentUser().getMsisdn());
-						messengerClient.sendNotification(notification);
+						if (Objects.nonNull(WebUtil.getCurrentUser()) && Objects.nonNull(WebUtil.getCurrentUser().getMsisdn())) {
+							var notification = getOtpSmsNotification(queuedAction.getAction(), clearToken,
+									authToken.getReference(),
+									Objects.requireNonNull(WebUtil.getCurrentUser()).getMsisdn());
+							messengerClient.sendNotification(notification);
+						} else {
+							log.warn("Msisdn for {} is not configured and token will not be send",
+									WebUtil.getCurrentUser().getFullName());
+						}
 
 					}
 				}
@@ -108,8 +115,15 @@ public class TokenServiceImpl implements TokenService {
 								notificationContent, true);
 					}
 					case SMS -> {
-						var notification = getAuthSmsNotification(clearToken,authToken.getReference(), WebUtil.getCurrentUser().getMsisdn());
-						messengerClient.sendNotification(notification);
+						if (Objects.nonNull(WebUtil.getCurrentUser()) && Objects.nonNull(WebUtil.getCurrentUser().getMsisdn())) {
+							var notification = getAuthSmsNotification(clearToken, authToken.getReference(),
+									WebUtil.getCurrentUser().getMsisdn());
+							messengerClient.sendNotification(notification);
+						} else {
+							log.warn("Msisdn for {} is not configured and token will not be send",
+									WebUtil.getCurrentUser().getFullName());
+						}
+
 					}
 				}
 			}

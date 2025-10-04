@@ -76,16 +76,11 @@ public class ServiceUtils {
 	public static NotificationDto getOtpSmsNotification(Action action, String token, String tokenReference,
 	                                                    String destination) {
 
-		var messageBuilder = new StringBuilder();
-		messageBuilder.append(String.format("Hello %s, \n>", WebUtil.getUserFullName()));
-		messageBuilder.append(String.format("To authorize your %s, please use the following code:",
-				getDisplayText(String.valueOf(action)).toLowerCase()));
-		messageBuilder.append(String.format("Passcode: %s\n", token));
-		messageBuilder.append(String.format("Reference: %s\n", tokenReference));
-		messageBuilder.append("This code will expire in 10 minutes<");
+		String messageBuilder = String.format("Hello %s, to verify your %s, please use the passcode %s (reference %s). This code will expire in 10 minutes",
+				WebUtil.getFirstName(),getDisplayText(String.valueOf(action)).toLowerCase(),token,tokenReference);
 
 		return NotificationDto.builder()
-				.message(messageBuilder.toString())
+				.message(messageBuilder)
 				.destination(destination)
 				.build();
 
@@ -111,18 +106,13 @@ public class ServiceUtils {
 	public static NotificationDto getAuthSmsNotification(String token, String tokenReference,
 	                                                     String destination) {
 
-		var messageBuilder = new StringBuilder();
-		messageBuilder.append(String.format("Hello %s, \n>", WebUtil.getUserFullName()));
-		messageBuilder.append("To verify your identity, please use the following code:");
-		messageBuilder.append(String.format("Passcode: %s\n", token));
-		messageBuilder.append(String.format("Reference: %s\n", tokenReference));
-		messageBuilder.append("This code will expire in 10 minutes<");
+		String message = String.format("Hello %s, to verify your identity, please use the passcode %s (reference %s). This code will expire in 10 minutes",
+				WebUtil.getFirstName(),token,tokenReference);
 
 		return NotificationDto.builder()
-				.message(messageBuilder.toString())
+				.message(message)
 				.destination(destination)
 				.build();
-
 	}
 
 	public static String getTranApprovalRequiredEmailNotification(Transaction transaction, String clientName) {
