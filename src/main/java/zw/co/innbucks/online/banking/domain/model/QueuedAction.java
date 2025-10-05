@@ -1,6 +1,7 @@
 package zw.co.innbucks.online.banking.domain.model;
 
 import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -49,6 +50,8 @@ public class QueuedAction extends AbstractEntity {
 	private boolean                 isResourceEntry;
 	@Enumerated(EnumType.STRING)
 	private AuthType                authType;
+	@Column(nullable = false)
+	private boolean twoFactorAuthEnabled = true;
 	@JoinColumn(name = "actionId")
 	@OneToMany(cascade = CascadeType.ALL, fetch = FetchType.EAGER)
 	private List<QueuedActionEvent> actionEvents = new ArrayList<>();

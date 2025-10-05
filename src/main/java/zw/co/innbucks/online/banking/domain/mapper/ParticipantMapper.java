@@ -26,6 +26,7 @@ public abstract class ParticipantMapper extends BaseMapper<ParticipantDto, Parti
 
 		if (!StringUtils.hasText(participant.getId())) {
 			participant.setActive(true);
+			participant.setTwoFactorAuthEnabled(true);
 		}
 	}
 

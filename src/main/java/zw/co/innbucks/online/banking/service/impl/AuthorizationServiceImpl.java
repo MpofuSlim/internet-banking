@@ -70,10 +70,13 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					.build();
 		}
 
-		/* this is needed in case the client auth type changes,
-		/ the action can still proceed with the auth flow as when it was created or possible cancelled
-		 */
-		actionRequest.setAuthType(participantOptional.get().getAuthType());
+		if (Action.AUTH != actionRequest.getAction()) {
+			/* this is needed in case the client auth type or two-factor auth changes,
+			/ the action can still be proceed with the auth flow that was there when it was created
+			 */
+			actionRequest.setAuthType(participantOptional.get().getAuthType());
+			actionRequest.setTwoFactorAuthEnabled(participantOptional.get().isTwoFactorAuthEnabled());
+		}
 
 		//save action
 		actionRequest = actionService.post(actionRequest);
@@ -134,6 +137,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				.deliveryChannel(deliveryChannelDisplay)
 				.resourceId(queuedAction.getResourceId())
 				.reference(actionAuthToken.getReference())
+				.twoFactorAuthEnabled(queuedAction.isTwoFactorAuthEnabled())
 				.responseCode("00")
 				.responseDescription("Request initiated and now pending authorization")
 				.build();
@@ -297,8 +301,11 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		var response = ActionResponseDto.builder().build();
 
 		if (ApprovalStatus.APPROVED == request.getStatus()) {
-			//validate token only for approval
-			tokenService.verifyAndValidateActionToken(request);
+
+			//validate token only for approval and if queued action has two-factor auth enabled
+			if (queuedAction.isTwoFactorAuthEnabled()){
+				tokenService.verifyAndValidateActionToken(request);
+			}
 
 			queuedAction.setStatus(ActionStatus.APPROVED);
 			queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
@@ -352,8 +359,10 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		} else {
 
 			if (ApprovalStatus.APPROVED == request.getStatus()) {
-				//validate token only for approval
-				tokenService.verifyAndValidateActionToken(request);
+				//validate token only for approval and if queued action has two-factor auth enabled
+				if (queuedAction.isTwoFactorAuthEnabled()){
+					tokenService.verifyAndValidateActionToken(request);
+				}
 
 				// get partially approval status
 				var isPartiallyApproved = queuedAction.getActionEvents()

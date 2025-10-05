@@ -1,7 +1,7 @@
 let approveBatchForm, rejectBatchForm, batchAuthorizationModal
 let twoStepCodeInput1, authCodeInput, actionIdHiddenInput, tokenReferenceHiddenInput, rejectionMessageInput;
 let authSpinnerText, verificationCodeSpan, authInputText, tranResponseMessageHeader;
-let deliveryChannelSpan;
+let authHeader, deliveryChannelSpan;
 const setup = {
     bindUI: () => {
         rejectBatchForm = $('#rejectBatchForm');
@@ -17,6 +17,7 @@ const setup = {
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
         tranResponseMessageHeader = $('#tranResponseMessageHeader');
         deliveryChannelSpan = $('#deliveryChannelSpan');
+        authHeader = $('#authHeader');
     },
     loadData: () => {
         events.loadTableData();
@@ -65,15 +66,22 @@ const setup = {
     },
     onFormSubmit: () => {
         approveBatchForm.submit(function (ev) {
-                if (ev.target.checkValidity()) {
-                    ev.preventDefault();
-                    helper.resetAuthInputHelperText();
-                    toggleElementVisibility('authProcessingDisplayDiv', true);
-                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
-                    events.approveBatch();
+                if (isElementVisible('authReferenceDisplayDiv') && isElementVisible('authInputDisplayDiv')) {
+                    if (ev.target.checkValidity()) {
+                        ev.preventDefault();
+                        helper.resetAuthInputHelperText();
+                        toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+                        toggleElementVisibility('authProcessingDisplayDiv', true);
+                        events.approveBatch();
+
+                    } else {
+                        authInputText.text("Enter complete verification code");
+                        toggleElementVisibility('authInputTextDiv', true);
+                    }
                 } else {
-                    authInputText.text("Enter complete verification code");
-                    toggleElementVisibility('authInputTextDiv', true);
+                    toggleElementsVisibility(['noAuthDisplayDiv']);
+                    toggleElementVisibility('authProcessingDisplayDiv', true);
+                    events.approveBatch();
                 }
             }
         );
@@ -202,12 +210,22 @@ const events = {
                         actionIdHiddenInput.val(response.actionId);
                         tokenReferenceHiddenInput.val(response.reference);
                         deliveryChannelSpan.text(response.deliveryChannel);
-                        $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
-                        $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
-                        toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+
                         toggleElementVisibility('authProcessingDisplayDiv');
                         toggleProperty('authorizeBatchBtn', 'disabled');
-                        twoStepCodeInput1.focus();
+
+                        if (response.twoFactorAuthEnabled) {
+                            authHeader.text("2-Step Batch Authorization");
+                            verificationCodeSpan.text(response.reference);
+                            deliveryChannelSpan.text(response.deliveryChannel);
+                            $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                            $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
+                            toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                            twoStepCodeInput1.focus();
+                        } else {
+                            authHeader.text("Batch Authorization");
+                            toggleElementsVisibility(['noAuthDisplayDiv'], true);
+                        }
                     } else {
                         toggleElementVisibility('authSpinnerDiv');
                         manageElementClass(authSpinnerText, 'text-primary');

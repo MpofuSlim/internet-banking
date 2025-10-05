@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.domain.model;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -12,8 +13,8 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
-import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 
 @Getter
 @Setter
@@ -38,5 +39,7 @@ public class Participant extends AbstractEntity {
 	private boolean         active;
 	@Enumerated(EnumType.STRING)
 	private AuthType        authType;
+	@Column(nullable = false)
+	private boolean twoFactorAuthEnabled = true;
 
 }

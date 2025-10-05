@@ -22,4 +22,5 @@ public class ActionResponseDto extends AuthInterfaceResponseDto {
 	private String reference;
 	private String resourceId;
 	private String deliveryChannel;
+	private boolean twoFactorAuthEnabled;
 }

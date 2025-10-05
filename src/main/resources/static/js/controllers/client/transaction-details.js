@@ -1,7 +1,7 @@
 let tranAuthorizationModal, verificationCodeSpan, approveTranForm, rejectTranForm, authSpinnerText;
 let authInputText, actionIdHiddenInput, tokenReferenceHiddenInput, tranResponseMessageHeader, tranReferenceHeader;
 let twoStepCodeInput1, authCodeInput, rejectionMessageInput;
-let deliveryChannelSpan;
+let authHeader, deliveryChannelSpan;
 
 const setup = {
     bindUI: () => {
@@ -19,6 +19,7 @@ const setup = {
         authCodeInput = $('#authCodeInput');
         rejectionMessageInput = $('#rejectionMessageInput');
         deliveryChannelSpan = $('#deliveryChannelSpan');
+        authHeader = $('#authHeader');
     },
     initializeStickyBlock: () => {
         new HSStickyBlock('.js-sticky-block', {
@@ -61,15 +62,22 @@ const setup = {
     },
     onFormSubmit: () => {
         approveTranForm.submit(function (ev) {
+            if (isElementVisible('authReferenceDisplayDiv') && isElementVisible('authInputDisplayDiv')) {
                 if (ev.target.checkValidity()) {
                     ev.preventDefault();
                     helper.resetAuthInputHelperText();
-                    toggleElementVisibility('authProcessingDisplayDiv', true);
                     toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+                    toggleElementVisibility('authProcessingDisplayDiv', true);
                     events.approveTransaction();
+
                 } else {
                     authInputText.text("Enter complete verification code");
                     toggleElementVisibility('authInputTextDiv', true);
+                }
+            } else {
+                toggleElementsVisibility(['noAuthDisplayDiv']);
+                toggleElementVisibility('authProcessingDisplayDiv', true);
+                events.approveTransaction();
                 }
             }
         );
@@ -161,12 +169,22 @@ const events = {
                         actionIdHiddenInput.val(response.actionId);
                         tokenReferenceHiddenInput.val(response.reference);
                         deliveryChannelSpan.text(response.deliveryChannel);
-                        $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
-                        $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
-                        toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+
                         toggleElementVisibility('authProcessingDisplayDiv');
                         toggleProperty('authorizeTranBtn', 'disabled');
-                        twoStepCodeInput1.focus();
+
+                        if (response.twoFactorAuthEnabled) {
+                            authHeader.text("2-Step Transaction Authorization");
+                            verificationCodeSpan.text(response.reference);
+                            deliveryChannelSpan.text(response.deliveryChannel);
+                            $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                            $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
+                            toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                            twoStepCodeInput1.focus();
+                        } else {
+                            authHeader.text("Transaction Authorization");
+                            toggleElementsVisibility(['noAuthDisplayDiv'], true);
+                        }
                     } else {
                         toggleElementVisibility('authSpinnerDiv');
                         manageElementClass(authSpinnerText, 'text-primary');
@@ -255,28 +273,27 @@ const events = {
                         tranResponseMessageHeader.text("Your transfer was successful!")
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
-                        reloadPage();
                     } else if (isResponseCode(response, '01')) {
                         tranReferenceHeader.text(response.responseDescription);
                         tranResponseMessageHeader.text("Your transfer is partially approved")
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv', 'tranReferenceHeader'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
-                        reloadPage();
                     } else {
-                        //if invalid token, stay on page and update error message
                         tranResponseMessageHeader.text(`Request failed: ${response.responseDescription}`)
                         toggleElementVisibility('tranResponseDisplayDiv', true);
                         toggleElementVisibility('tranProcessingDisplayDiv');
                     }
+
+                    reloadPage();
                 },
                 error: function (response) {
+                    //if invalid token, stay on page and update error message
                     helper.resetAuthInputTextBox();
                     authInputText.text(response.responseText);
                     manageElementClass(authInputText, 'text-danger', true);
                     toggleProperty('authorizeTranBtn', 'disabled');
                     toggleElementVisibility('authProcessingDisplayDiv');
                     toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
-                    reloadPage();
                 }
             });
         }

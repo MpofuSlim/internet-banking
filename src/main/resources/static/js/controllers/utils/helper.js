@@ -395,6 +395,10 @@ function manageElementClass(element, className, addClass = false) {
     }
 }
 
+function isElementVisible(id) {
+    return !$('#' + id).hasClass('d-none');
+}
+
 function toggleProperty(elementId, propertyName, propertyValue = '', addProperty = false) {
     const element = document.getElementById(elementId);
 

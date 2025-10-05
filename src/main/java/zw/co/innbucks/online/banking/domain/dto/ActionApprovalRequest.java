@@ -3,6 +3,7 @@ package zw.co.innbucks.online.banking.domain.dto;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.Builder;
 import lombok.Data;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
@@ -20,8 +21,8 @@ public class ActionApprovalRequest {
 	@Pattern(regexp = "^[a-zA-Z0-9]{4,8}$", message = "Invalid reference")
 	private String reference;
 
-	@NotBlank(message = "Token is required")
-	@Pattern(regexp = "^\\d{2,8}$", message = "Invalid token")
+	@Size(max = 8)
+	@Pattern(regexp = "^\\d*$", message = "Invalid token")
 	private String token;
 
 	private ApprovalStatus status;

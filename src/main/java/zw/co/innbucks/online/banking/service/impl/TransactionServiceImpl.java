@@ -272,6 +272,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				return ActionResponseDto.builder()
 						.resourceId(transaction.getId())
 						.responseCode(transaction.getResponseCode())
+						.twoFactorAuthEnabled(actionResponse.isTwoFactorAuthEnabled())
 						.responseDescription("Your transaction has been successfully initiated and is now pending " +
 								"authorization from another user.")
 						.build();

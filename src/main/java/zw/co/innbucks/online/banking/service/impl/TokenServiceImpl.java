@@ -61,69 +61,74 @@ public class TokenServiceImpl implements TokenService {
 	public AuthToken generateAndSaveToken(QueuedAction queuedAction, TokenDeliveryChannel deliveryChannel,
 	                                      int resendAttempts) {
 
-		String clearToken = getRandomNumber(6);
-		AuthToken authToken = AuthToken.builder()
+		var authToken = AuthToken.builder()
 				.actionId(queuedAction.getId())
 				.userId(WebUtil.getUserId())
-				.token(bCryptPasswordEncoder.encode(clearToken))
 				.reference(getRandomText(6))
 				.expiryDate(LocalDateTime.now().plusMinutes(serviceConfig.getDefaultTokenExpiry()))
 				.resendAttempts(resendAttempts)
 				.deliveryChannel(deliveryChannel)
 				.build();
 
-		if (serviceConfig.isLogClearToken()) {
-			log.info("Queued Action Token details: actionId [{}], action [{}], token [{}], reference [{}], " +
-							"deliveryChannel [{}]",
-					queuedAction.getId(), queuedAction.getAction().toString(), clearToken, authToken.getReference(),
-					deliveryChannel);
-			authToken.setClearToken(clearToken);
-		}
+		if (queuedAction.isTwoFactorAuthEnabled()) {
+			String clearToken = getRandomNumber(6);
+			authToken.setToken(bCryptPasswordEncoder.encode(clearToken));
 
-		switch (queuedAction.getAction()) {
-			case TRANSACTION, BATCH_PAYMENT -> {
-				switch (deliveryChannel) {
-					case EMAIL -> {
-						var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,authToken.getReference());
-						var subject = String.format("%s Authorization for Your Online Banking | %s [%s]",
-								getDisplayText(String.valueOf(queuedAction.getAction())),
-								WebUtil.getParticipantName(), StringUtils.substring(queuedAction.getId(), 0, 4));
-						notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
-								notificationContent, true);
-					}
-					case SMS -> {
-						if (Objects.nonNull(WebUtil.getCurrentUser()) && Objects.nonNull(WebUtil.getCurrentUser().getMsisdn())) {
-							var notification = getOtpSmsNotification(queuedAction.getAction(), clearToken,
-									authToken.getReference(),
-									Objects.requireNonNull(WebUtil.getCurrentUser()).getMsisdn());
-							messengerClient.sendNotification(notification);
-						} else {
-							log.warn("Msisdn for {} is not configured and token will not be send",
-									WebUtil.getCurrentUser().getFullName());
+			if (serviceConfig.isLogClearToken()) {
+				log.info("Queued Action Token details: actionId [{}], action [{}], token [{}], reference [{}], " +
+								"deliveryChannel [{}]",
+						queuedAction.getId(), queuedAction.getAction().toString(), clearToken,
+						authToken.getReference(),
+						deliveryChannel);
+				authToken.setClearToken(clearToken);
+			}
+
+			switch (queuedAction.getAction()) {
+				case TRANSACTION, BATCH_PAYMENT -> {
+					switch (deliveryChannel) {
+						case EMAIL -> {
+							var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,
+									authToken.getReference());
+							var subject = String.format("%s Authorization for Your Online Banking | %s [%s]",
+									getDisplayText(String.valueOf(queuedAction.getAction())),
+									WebUtil.getParticipantName(), StringUtils.substring(queuedAction.getId(), 0, 4));
+							notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
+									notificationContent, true);
 						}
+						case SMS -> {
+							if (Objects.nonNull(WebUtil.getCurrentUser()) && Objects.nonNull(WebUtil.getCurrentUser().getMsisdn())) {
+								var notification = getOtpSmsNotification(queuedAction.getAction(), clearToken,
+										authToken.getReference(),
+										Objects.requireNonNull(WebUtil.getCurrentUser()).getMsisdn());
+								messengerClient.sendNotification(notification);
+							} else {
+								log.warn("Msisdn for {} is not configured and token will not be send",
+										WebUtil.getCurrentUser().getFullName());
+							}
 
+						}
 					}
 				}
-			}
-			case AUTH -> {
-				switch (deliveryChannel){
-					case EMAIL -> {
-						var notificationContent = getAuthEmailNotification(clearToken, authToken.getReference());
-						var subject = String.format("Secure Check-In to Online Banking | %s [%s]",
-								WebUtil.getParticipantName(), StringUtils.substring(queuedAction.getId(), 0, 4));
-						notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
-								notificationContent, true);
-					}
-					case SMS -> {
-						if (Objects.nonNull(WebUtil.getCurrentUser()) && Objects.nonNull(WebUtil.getCurrentUser().getMsisdn())) {
-							var notification = getAuthSmsNotification(clearToken, authToken.getReference(),
-									WebUtil.getCurrentUser().getMsisdn());
-							messengerClient.sendNotification(notification);
-						} else {
-							log.warn("Msisdn for {} is not configured and token will not be send",
-									WebUtil.getCurrentUser().getFullName());
+				case AUTH -> {
+					switch (deliveryChannel) {
+						case EMAIL -> {
+							var notificationContent = getAuthEmailNotification(clearToken, authToken.getReference());
+							var subject = String.format("Secure Check-In to Online Banking | %s [%s]",
+									WebUtil.getParticipantName(), StringUtils.substring(queuedAction.getId(), 0, 4));
+							notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()}, subject,
+									notificationContent, true);
 						}
+						case SMS -> {
+							if (Objects.nonNull(WebUtil.getCurrentUser()) && Objects.nonNull(WebUtil.getCurrentUser().getMsisdn())) {
+								var notification = getAuthSmsNotification(clearToken, authToken.getReference(),
+										WebUtil.getCurrentUser().getMsisdn());
+								messengerClient.sendNotification(notification);
+							} else {
+								log.warn("Msisdn for {} is not configured and token will not be send",
+										WebUtil.getCurrentUser().getFullName());
+							}
 
+						}
 					}
 				}
 			}

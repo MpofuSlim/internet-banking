@@ -520,7 +520,7 @@
                                      alt="Image Description" data-hs-theme-appearance="dark">
                             </div>
                             <div class="mb-2">
-                                <h3 class="display-5">2-Step Transaction Authorization</h3>
+                                <h3 class="display-5" id="authHeader">Processing Request</h3>
                                 <div id="authProcessingDisplayDiv">
                                     <div id="authSpinnerDiv" class="d-flex justify-content-center">
                                         <div class="spinner-border text-primary" role="status"
@@ -538,6 +538,11 @@
                                         with reference <span class="h4" id="verificationCodeSpan"></span>
                                     </p>
                                     <p>Enter the code below</p>
+                                </div>
+                                <div class="d-none" id="noAuthDisplayDiv">
+                                    <p class="mb-0">
+                                        Almost there! Tap Authorize to process your transaction
+                                    </p>
                                 </div>
                             </div>
                             <div id="authInputDisplayDiv" class="d-none">

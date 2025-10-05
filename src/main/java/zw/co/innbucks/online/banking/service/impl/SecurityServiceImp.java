@@ -13,7 +13,7 @@ import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
-import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.exception.InvalidPasswordResetTokenException;
 import zw.co.innbucks.online.banking.domain.model.AuthToken;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
@@ -109,6 +109,9 @@ public class SecurityServiceImp implements SecurityService {
 				.status(ActionStatus.PENDING)
 				.createdBy(WebUtil.getUserId())
 				.clientId(WebUtil.getParticipantId())
+				//if we are here, 2fa is enabled for user
+				.twoFactorAuthEnabled(true)
+				.authType(AuthType.SIMPLE)
 				.build();
 		var responseDto = authorizationService.initiateAction(queuedAction);
 

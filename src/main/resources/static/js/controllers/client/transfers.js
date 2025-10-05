@@ -132,19 +132,27 @@ const events = {
                 data: JSON.stringify(tranRequest),
                 success: function (response) {
                     if (isSuccessfulResponse(response)) {
-                        authHeader.text("2-Step Transaction Authorization");
-                        verificationCodeSpan.text(response.reference);
                         actionIdHiddenInput.val(response.actionId);
                         tranIdHiddenInput.val(response.resourceId);
                         tokenReferenceHiddenInput.val(response.reference);
-                        deliveryChannelSpan.text(response.deliveryChannel);
-                        $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
-                        $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
                         viewTransactionBtn.attr('href', `/transactions/${response.resourceId}`);
+
                         toggleElementsVisibility(['tranDeferAuthBtn', 'transferAuthorizeBtn', 'transferAuthorizeDiv'], true)
-                        toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter'], true);
+                        toggleElementsVisibility(['tranFinishFooter'], true);
                         toggleElementVisibility('authProcessingDisplayDiv');
-                        twoStepCodeInput1.focus();
+
+                        if (response.twoFactorAuthEnabled) {
+                            authHeader.text("2-Step Transaction Authorization");
+                            verificationCodeSpan.text(response.reference);
+                            deliveryChannelSpan.text(response.deliveryChannel);
+                            $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                            $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
+                            toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                            twoStepCodeInput1.focus();
+                        } else {
+                            authHeader.text("Transaction Authorization");
+                            toggleElementsVisibility(['noAuthDisplayDiv'], true);
+                        }
                     } else {
                         authHeader.text("Transaction Initiated");
                         transferFinishBtn.attr('href', `/transactions/${response.resourceId}`);
