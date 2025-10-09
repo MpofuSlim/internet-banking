@@ -28,6 +28,7 @@ import java.io.PrintWriter;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import static zw.co.innbucks.core.util.Util.isMsisdn;
@@ -186,17 +187,16 @@ public class FileExportServiceImpl implements FileExportService {
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out), csvFormat)) {
 
 			for (var transaction : failedTransactions) {
+				var processedDate = Objects.nonNull(transaction.getProcessed()) ?transaction.getProcessed().format(formatter) :transaction.getUpdated().format(formatter);
 				if (BatchType.RTGS_TRANSFER == batch.getType()) {
 					csvPrinter.printRecord(transaction.getBeneficiaryBankName(), transaction.getBeneficiaryAccount(),
 							transaction.getBeneficiaryName(), transaction.getNarration(), transaction.getAmount(),
-							transaction.getReference(), transaction.getResponseDescription(),
-							transaction.getProcessed().format(formatter));
+							transaction.getReference(), transaction.getResponseDescription(), processedDate);
 				} else {
 					csvPrinter.printRecord(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn()) ?
 									transaction.getBeneficiaryMsisdn() : transaction.getBeneficiaryAccount(),
 							transaction.getNarration(), transaction.getAmount(),
-							transaction.getReference(), transaction.getResponseDescription(),
-							transaction.getProcessed().format(formatter));
+							transaction.getReference(), transaction.getResponseDescription(), processedDate);
 				}
 			}
 
