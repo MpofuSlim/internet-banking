@@ -32,6 +32,7 @@ import zw.co.innbucks.online.banking.service.TransactionService;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Objects;
 import java.util.Optional;
@@ -40,6 +41,10 @@ import static zw.co.innbucks.core.util.AdditionalDataTags.RECEIVER_BANK_NAME;
 import static zw.co.innbucks.core.util.AdditionalDataTags.RECEIVER_BANK_SWIFT_CODE;
 import static zw.co.innbucks.core.util.AdditionalDataTags.RECEIVER_FULL_NAME;
 import static zw.co.innbucks.core.util.AdditionalDataTags.SENDER_FULL_NAME;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.BANK_TO_WALLET;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.WALLET_TO_BANK;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
 
 @Slf4j
@@ -58,10 +63,12 @@ public class TransactionProcessor {
 
 	@Scheduled(fixedDelayString = "${app.job.schedule.pending-batch-transactions:3000}",
 			initialDelayString = "4500")
-	public void processBatchTransactions() {
+	public void processPendingBatchTransactions() {
 
 		//get batch transactions still pending processing
-		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit());
+		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit(),
+				Arrays.asList(TranStatus.AUTH_APPROVED),
+				Arrays.asList(INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK, RTGS));
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Processing {} pending batch transaction(s)", transactions.size());
@@ -95,6 +102,47 @@ public class TransactionProcessor {
 				transactionService.updateTransactionAsync(transaction);
 			}
 		});
+
+		if (!CollectionUtils.isEmpty(transactions)) {
+			log.info("Pending batch transactions poller has completed");
+		}
+	}
+
+	@Scheduled(fixedDelayString = "${app.job.schedule.pending-beneficicary-verification:2000}",
+			initialDelayString = "2000")
+	public void processPendingVerificationBatchTransactions() {
+
+		//get batch transactions still pending processing
+		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit(),
+				Arrays.asList(TranStatus.PENDING_VERIFICATION), Arrays.asList(INTERNAL, BANK_TO_WALLET,
+						WALLET_TO_BANK));
+
+		if (!CollectionUtils.isEmpty(transactions)) {
+			log.info("Processing account verification of {} pending batch transaction(s)", transactions.size());
+		} else {
+			log.debug("No pending batch transactions found for account verification");
+		}
+
+		transactions.parallelStream().forEach(transaction -> {
+			try {
+				if (isBeneficiaryAccountValid(transaction)) {
+					transaction.setStatus(TranStatus.INITIATED);
+				}
+			} catch (Exception e) {
+				transaction.setStatus(TranStatus.ERROR);
+				transaction.setResponseCode("96");
+				transaction.setResponseDescription("An error occurred while verifying beneficiary details");
+				log.error("Error processing account verification for batch transaction {}", transaction.getBatchId(),
+						e);
+			} finally {
+				transactionService.updateTransactionAsync(transaction);
+			}
+		});
+
+		if (!CollectionUtils.isEmpty(transactions)) {
+			log.info("Batch transactions account verification poller has completed");
+		}
+
 	}
 
 	@Scheduled(fixedDelayString = "${app.job.schedule.batch-reporter:3000}", initialDelayString = "4500")
@@ -114,11 +162,21 @@ public class TransactionProcessor {
 				var batchTranSummary = transactionService.getBatchTransactionSummary(batch.getClientId(),
 						batch.getId());
 
-				if (batchTranSummary.getFailedEntries() + batchTranSummary.getSuccessfulEntries() == batchTranSummary.getTotalEntries()) {
+				if (batchTranSummary.getSuccessfulEntries() + batchTranSummary.getFailedEntries() == batchTranSummary.getTotalEntries()) {
 					batch.setStatus(TranStatus.COMPLETED);
 					batch.setResponseCode("000");
 					batch.setResponseDescription("Batch processing has completed");
 					//todo generate report and send to initiator
+				} else if (TranStatus.PENDING_VERIFICATION == batch.getStatus() &&
+						(batchTranSummary.getVerifiedEntries() + batchTranSummary.getFailedEntries() == batchTranSummary.getTotalEntries())) {
+
+					if (batchTranSummary.getVerifiedEntries() > 0) {
+						batch.setStatus(TranStatus.INITIATED);
+					} else {
+						batch.setStatus(TranStatus.COMPLETED);
+						batch.setResponseCode("000");
+						batch.setResponseDescription("Batch processing has completed");
+					}
 				}
 
 			} catch (Exception e) {
@@ -127,7 +185,19 @@ public class TransactionProcessor {
 				batchService.put(batch);
 			}
 		});
+
+		if (!CollectionUtils.isEmpty(pendingBatches)) {
+			log.info("Batch reporter poller has completed");
+		}
 	}
+
+	//todo add job for stale batches
+	//batches without transactions - mark as invalid
+	//batch with all transactions cancelled or rejected - mark as completed
+	//batches not actioned in 2 weeks will be expired
+
+	//todo add job for stale transactions
+	//transactions not actioned in 2 weeks will be expired
 
 	@Scheduled(fixedDelayString = "${app.jobschedule.saf-transactions:30000}", initialDelayString = "30000")
 	public void processFailedTransactions() {

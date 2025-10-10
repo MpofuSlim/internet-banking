@@ -49,7 +49,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	                                                                                            NotificationStatus notificationStatus,
 	                                                                                            Pageable pageable);
 
-	List<Transaction> findAllByBatchIdNotNullAndStatusAndExtendedTypeInOrderByCreatedAsc(TranStatus status,
+	List<Transaction> findAllByBatchIdNotNullAndStatusInAndExtendedTypeInOrderByCreatedAsc(List<TranStatus> statuses,
 	                                                                                     List<ExtendedType> types, Pageable pageable);
 
 	@Query(" SELECT new zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary(" +
@@ -68,7 +68,8 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' or t.status = 'INITIATED' " +
 			"   THEN 1 ELSE 0 END), 0), " +
 			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' or t.status = 'INITIATED' " +
-			"   THEN t.amount ELSE 0 END), 0)) " +
+			"   THEN t.amount ELSE 0 END), 0), " +
+			"COALESCE(SUM(CASE WHEN t.status = 'INITIATED' THEN 1 ELSE 0 END), 0)) " +
 			"FROM Transaction t WHERE t.batchId = :batchId and t.clientId = :clientId")
 	BatchTransactionSummary getBatchTransactionSummary(@Param("clientId") String clientId,
 	                                                   @Param("batchId") String batchId);

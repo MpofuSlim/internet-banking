@@ -1,4 +1,4 @@
-let batchUploadModal, batchUploadForm;
+let batchUploadModal, batchUploadForm, accountVerificationSwitch, bulkDebitSwitch, includeBeneficiaryDetailsSwitch;
 let csvFileInput, sourceAccountInput, batchReferenceInput, batchTypeInput, batchImttWaiverReasonInput;
 let formResetBtn, formSubmitBtn;
 
@@ -13,6 +13,9 @@ const setup = {
         formResetBtn = $('#formResetBtn');
         formSubmitBtn = $('#formSubmitBtn');
         csvFileInput = $('#batchCsvFile');
+        accountVerificationSwitch = $('#accountVerificationSwitch');
+        bulkDebitSwitch = $('#bulkDebitSwitch');
+        includeBeneficiaryDetailsSwitch = $('#includeBeneficiaryDetailsSwitch');
     },
     loadData: () => {
         events.loadTableData();
@@ -20,23 +23,48 @@ const setup = {
     initializeComponents: () => {
         HSCore.components.HSTomSelect.init('.js-select');
         HSBsValidation.init('.js-validate');
+
+        batchTypeInput.on('change', function () {
+            if (batchTypeInput.val() === 'INTERNAL_TRANSFER') {
+                toggleElementVisibility('accountVerificationSwitchDiv', true);
+            } else {
+                accountVerificationSwitch.prop('checked', false);
+                toggleElementVisibility('accountVerificationSwitchDiv', false);
+            }
+        });
+
+        bulkDebitSwitch.on('change', function () {
+            if (this.checked) {
+                includeBeneficiaryDetailsSwitch.prop('checked', false);
+                toggleElementVisibility('includeBeneficiaryDetailsSwitchDiv', false);
+            } else {
+                toggleElementVisibility('includeBeneficiaryDetailsSwitchDiv', true);
+            }
+        });
     },
     onFormSubmit: () => {
         batchUploadForm.submit(function (event) {
-                event.preventDefault();
-                event.stopPropagation();
+            event.preventDefault();
+            event.stopPropagation();
 
-                if (event.target.checkValidity()) {
-                        const formData = new FormData(this);
-                        formData.append("batchFile", csvFileInput.prop('files')[0]);
-                        formData.append("batchReference", batchReferenceInput.val());
-                        formData.append("batchSourceAccountId", sourceAccountInput.val());
-                        formData.append("batchType", batchTypeInput.val());
-                        formData.append("batchImttWaiverReason", batchImttWaiverReasonInput.val());
-                        events.uploadNewBatch(formData);
-                }
+            let batchEntryValidationMode = 'NO_VALIDATION';
+            if (batchTypeInput.val() === 'INTERNAL_TRANSFER') {
+                batchEntryValidationMode = accountVerificationSwitch.is(':checked') ? 'PRE_APPROVAL' : 'POST_APPROVAL';
             }
-        );
+
+            if (event.target.checkValidity()) {
+                const formData = new FormData(this);
+                formData.append("batchFile", csvFileInput.prop('files')[0]);
+                formData.append("batchReference", batchReferenceInput.val());
+                formData.append("batchSourceAccountId", sourceAccountInput.val());
+                formData.append("batchType", batchTypeInput.val());
+                formData.append("batchImttWaiverReason", batchImttWaiverReasonInput.val());
+                formData.append("batchDebitMode", bulkDebitSwitch.is(':checked') ? 'BULK' : 'INDIVIDUAL');
+                formData.append("batchEntryValidationMode", batchEntryValidationMode);
+                formData.append("addBeneficiaryDetailsOnStatement", includeBeneficiaryDetailsSwitch.is(':checked') ? 'true' : 'false');
+                events.uploadNewBatch(formData);
+            }
+        });
     },
     modalEvents: () => {
         batchUploadModal.on('hidden.bs.modal', function (e) {

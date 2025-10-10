@@ -25,6 +25,8 @@ import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.BatchDto;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.BatchDebitMode;
+import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.mapper.BatchMapper;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
@@ -119,12 +121,15 @@ public class ClientBatchApiController {
 	@PostMapping()
 	ResponseEntity<ActionResponseDto> uploadBatch(@RequestParam("batchFile") MultipartFile batchFile,
 	                                              @RequestParam("batchReference") String batchReference,
+	                                              @RequestParam(value = "batchType") BatchType batchType,
 	                                              @RequestParam("batchImttWaiverReason") String batchImttWaiverReason,
+	                                              @RequestParam(value = "batchDebitMode") BatchDebitMode batchDebitMode,
 	                                              @RequestParam(value = "batchSourceAccountId") String batchSourceAccountId,
-	                                              @RequestParam(value = "batchType") BatchType batchType) {
+	                                              @RequestParam(value = "addBeneficiaryDetailsOnStatement") String addBeneficiaryDetailsOnStatement,
+	                                              @RequestParam(value = "batchEntryValidationMode") BatchEntryValidationMode batchEntryValidationMode) {
 
 		var response = service.processBatchUpload(batchFile, batchReference, batchSourceAccountId, batchType,
-				batchImttWaiverReason);
+				batchImttWaiverReason, batchDebitMode, batchEntryValidationMode, addBeneficiaryDetailsOnStatement);
 		return ResponseEntity.ok(response);
 	}
 

@@ -131,7 +131,7 @@
                     </div>
                     <!-- Body -->
                     <div class="modal-body">
-                        <div class="mb-4">
+                        <div class="mb-3">
                             <label class="form-label" for="batchType">Batch Type</label>
                             <div class="tom-select-custom tom-select-custom-with-tags">
                                 <select class="js-select form-select" autocomplete="off" required id="batchType"
@@ -149,7 +149,7 @@
                                 <span class="invalid-feedback">Please select batch type</span>
                             </div>
                         </div>
-                        <div class="mb-4">
+                        <div class="mb-3">
                             <label class="form-label" for="batchSourceAccount">Source Account</label>
                             <div class="tom-select-custom">
                                 <div class="js-form-message">
@@ -165,14 +165,14 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="mb-4">
+                        <div class="mb-3">
                             <label class="form-label" for="batchReference">Reference</label>
                             <input type="text" class="form-control form-control-light" name="reference"
                                    id="batchReference" placeholder="Batch reference" aria-label="Batch reference"
                                    required>
                             <span class="invalid-feedback">Please enter a valid batch reference.</span>
                         </div>
-                        <div class="mb-4">
+                        <div class="mb-3">
                             <label class="form-label" for="batchImttWaiverReason">IMT Tax Waiver Reason</label>
                             <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
                                title="If you provide false or inaccurate information regarding the IMT Tax waiver,
@@ -199,7 +199,34 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="mb-4">
+                        <div class="js-form-message form-check form-switch mb-3"
+                             id="bulkDebitSwitchDiv">
+                            <label class="form-check-valid" for="bulkDebitSwitch">
+                                Debit source account once for total batch amount
+                            </label>
+                            <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                               title="If selected, one debit will be made for the total batch before crediting individual beneficiaries"></i>
+                            <input class="form-check-input is-valid" id="bulkDebitSwitch" type="checkbox">
+                        </div>
+                        <div class="js-form-message form-check form-switch mb-3"
+                             id="includeBeneficiaryDetailsSwitchDiv">
+                            <label class="form-check-valid" for="includeBeneficiaryDetailsSwitch">
+                                Include beneficiary details on statement
+                            </label>
+                            <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                               title="If selected, beneficiary details will appear on your account statement for this batch"></i>
+                            <input class="form-check-input is-valid" id="includeBeneficiaryDetailsSwitch" type="checkbox">
+                        </div>
+                        <div class="js-form-message form-check form-switch mb-3 d-none"
+                             id="accountVerificationSwitchDiv">
+                            <label class="form-check-valid" for="accountVerificationSwitch">
+                                Verify beneficiary accounts before batch approval
+                            </label>
+                            <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                               title="If selected, the system will verify and retrieve beneficiary account details before the batch can be approved."></i>
+                            <input class="form-check-input is-valid" id="accountVerificationSwitch" type="checkbox">
+                        </div>
+                        <div class="mb-3">
                             <label class="form-label" for="batchCsvFile">Batch file</label>
                             <input type="file" class="form-control form-control-light" name="batchCsvFile"
                                    id="batchCsvFile" required

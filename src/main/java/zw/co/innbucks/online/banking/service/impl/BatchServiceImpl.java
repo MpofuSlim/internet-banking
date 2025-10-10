@@ -18,6 +18,8 @@ import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.BatchDebitMode;
+import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Batch;
@@ -33,6 +35,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -185,7 +188,9 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	@Override
 	public ActionResponseDto processBatchUpload(MultipartFile batchFile, String batchReference,
 	                                            String batchSourceAccountId, BatchType batchType,
-	                                            String batchImttWaiverReason) {
+	                                            String batchImttWaiverReason, BatchDebitMode batchDebitMode,
+	                                            BatchEntryValidationMode batchEntryValidationMode,
+	                                            String addBeneficiaryDetailsOnStatement) {
 
 		if (batchFile.isEmpty()) {
 			return ActionResponseDto.builder()
@@ -226,6 +231,9 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		var account = accountOptional.get();
 		var batch = Batch.builder()
 				.type(batchType)
+				.debitMode(batchDebitMode)
+				.fileName(batchFile.getOriginalFilename())
+				.entryValidationMode(batchEntryValidationMode)
 				.reference(batchReference)
 				.status(TranStatus.SUBMITTED)
 				.initiatedBy(WebUtil.getUserId())
@@ -233,6 +241,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 				.clientId(WebUtil.getParticipantId())
 				.currency(account.getCurrency())
 				.sourceAccount(account.getAccountNumber())
+				.beneficiaryDetailsOnStatement("true".equalsIgnoreCase(addBeneficiaryDetailsOnStatement))
 				.build();
 
 		if (!"None".equalsIgnoreCase(batchImttWaiverReason)) {
@@ -304,7 +313,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	@Override
 	public List<Batch> getPendingBatches() {
 
-		return repository.findAllByStatus(TranStatus.AUTH_APPROVED);
+		return repository.findAllByStatusIn(Arrays.asList(TranStatus.AUTH_APPROVED, TranStatus.PENDING_VERIFICATION));
 	}
 
 	@Override

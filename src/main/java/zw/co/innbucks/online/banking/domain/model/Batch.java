@@ -18,6 +18,8 @@ import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLine;
 import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
+import zw.co.innbucks.online.banking.domain.enums.BatchDebitMode;
+import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.util.StringListConverter;
@@ -42,29 +44,35 @@ import java.util.List;
 public class Batch extends AbstractEntity {
 
 	@Enumerated(EnumType.STRING)
-	private Currency              currency;
-	private String                clientId;
-	private String                initiatedBy;
-	private String                initiatorName;
-	private String                reference;
+	private Currency                 currency;
+	private String                   clientId;
+	private String                   initiatedBy;
+	private String                   initiatorName;
+	private String                   reference;
 	@Enumerated(EnumType.STRING)
-	private TranStatus            status;
+	private TranStatus               status;
 	@Enumerated(EnumType.STRING)
-	private BatchType             type;
+	private BatchType                type;
+	@Enumerated(EnumType.STRING)
+	private BatchDebitMode           debitMode;
+	@Enumerated(EnumType.STRING)
+	private BatchEntryValidationMode entryValidationMode;
 	@Transient
-	private List<TransferCsvLive> internalTransferEntries;
+	private List<TransferCsvLive>    internalTransferEntries;
 	@Transient
-	private List<RtgsCsvLine>     rtgsTransferEntries;
-	private String                sourceAccount;
+	private List<RtgsCsvLine>        rtgsTransferEntries;
+	private String                   sourceAccount;
 	@Column(nullable = false)
-	private boolean               imttWaived = false;
-	private String                imttWaiverReason;
+	private boolean                  imttWaived                    = false;
+	@Column(nullable = false)
+	private boolean                  beneficiaryDetailsOnStatement = false;
+	private String                   imttWaiverReason;
 	@Convert(converter = StringListConverter.class)
-	private List<String>          approvedBy = new ArrayList<>();
+	private List<String>             approvedBy                    = new ArrayList<>();
 	@Convert(converter = StringListConverter.class)
-	private List<String>          rejectedBy = new ArrayList<>();
-	private String                rejectedReason;
-	private String                responseCode;
-	private String                responseDescription;
-	private String                fileName;
+	private List<String>             rejectedBy                    = new ArrayList<>();
+	private String                   rejectedReason;
+	private String                   responseCode;
+	private String                   responseDescription;
+	private String                   fileName;
 }

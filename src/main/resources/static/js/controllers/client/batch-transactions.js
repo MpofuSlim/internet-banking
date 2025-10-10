@@ -151,7 +151,12 @@ const events = {
                             {
                                 "data": "beneficiaryAccount",
                                 fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(!isNullOrUndefined(oData.beneficiaryMsisdn) ? oData.beneficiaryMsisdn : oData.beneficiaryAccount);
+                                    let displayAccount = !isNullOrUndefined(oData.beneficiaryMsisdn) ? oData.beneficiaryMsisdn : oData.beneficiaryAccount
+                                    if (!isNullOrUndefined(oData.beneficiaryName)) {
+                                        $(nTd).html(`${displayAccount} - ${truncateString(oData.beneficiaryName, 10)}`);
+                                    } else {
+                                        $(nTd).html(displayAccount);
+                                    }
                                 }
                             },
                             {
@@ -161,9 +166,11 @@ const events = {
                                 }
                             },
                             {
-                                "data": "narration"
+                                "data": "narration",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    $(nTd).html(truncateString(oData.narration, 8));
+                                }
                             },
-
                             {
                                 "data": "status",
                                 fnCreatedCell: function (nTd, sData, oData) {

@@ -40,6 +40,7 @@ import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
@@ -79,10 +80,8 @@ import static zw.co.innbucks.core.util.TransactionUtil.isWalletAccount;
 import static zw.co.innbucks.core.util.TransactionUtil.isWalletTransaction;
 import static zw.co.innbucks.core.util.Util.getFormattedMsisdn;
 import static zw.co.innbucks.core.util.Util.isMsisdn;
-import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.BANK_TO_WALLET;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
-import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.WALLET_TO_BANK;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
@@ -451,10 +450,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
-	public List<Transaction> getPendingBatchTransactions(int limit) {
+	public List<Transaction> getPendingBatchTransactions(int limit, List<TranStatus> statuses,
+	                                                     List<ExtendedType> types) {
 
-		return repository.findAllByBatchIdNotNullAndStatusAndExtendedTypeInOrderByCreatedAsc(TranStatus.AUTH_APPROVED,
-				Arrays.asList(INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK, RTGS), PageRequest.of(0, limit));
+		return repository.findAllByBatchIdNotNullAndStatusInAndExtendedTypeInOrderByCreatedAsc(statuses,
+				types, PageRequest.of(0, limit));
 	}
 
 	@Override
@@ -478,6 +478,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			var batchEntries = batch.getInternalTransferEntries();
 			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
 
+			var tranStatus = BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode() ?
+					TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
+
 			partitionList.parallelStream().forEach(partition -> partition.parallelStream()
 					.filter(TransferCsvLive::isValidRequest)
 					.forEach(batchEntry -> {
@@ -487,7 +490,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.initiatorName(batch.getInitiatorName())
 						.clientId(batch.getClientId())
 						.currency(batch.getCurrency())
-						.status(TranStatus.INITIATED)
+						.status(tranStatus)
 						.sourceAccount(batch.getSourceAccount())
 						.imttWaived(batch.isImttWaived())
 						.imttWaiverReason(batch.getImttWaiverReason())
@@ -526,7 +529,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			}));
 		}
 
-		batch.setStatus(TranStatus.INITIATED);
+		var batchStatus = BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode() ?
+				TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
+		batch.setStatus(batchStatus);
 		batchService.put(batch);
 
 	}

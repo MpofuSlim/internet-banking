@@ -11,7 +11,7 @@ public interface BatchRepository extends JpaCrudRepository<Batch> {
 
 	List<Batch> findAllByClientIdOrderByCreatedDesc(String clientId);
 
-	List<Batch> findAllByStatus(TranStatus status);
+	List<Batch> findAllByStatusIn(List<TranStatus> status);
 
 	Optional<Batch> findFirstByIdAndClientId(String batchId, String clientId);
 

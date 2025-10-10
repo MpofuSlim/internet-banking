@@ -497,6 +497,13 @@ function getDefaultDatatableOptions() {
     };
 }
 
+function truncateString(text, maxLength) {
+    if (typeof text !== 'string' || (typeof maxLength !== 'number' || maxLength < 0)) {
+        return "";
+    }
+    return text.length > maxLength ? text.substring(0, maxLength) + '..' : text;
+}
+
 function dateFilterDisplayCallBack(
     start, end) {
     $(`#js-daterangepicker-predefined .js-daterangepicker-predefined-preview`).html(start.format('MMM D') + ' - ' + end.format('MMM D, YYYY'));

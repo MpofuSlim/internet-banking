@@ -17,6 +17,7 @@ public class BatchTransactionSummary {
 	private BigDecimal successfulAmount;
 	private long       pendingEntries;
 	private BigDecimal pendingAmount;
+	private long       verifiedEntries;
 
 
 }

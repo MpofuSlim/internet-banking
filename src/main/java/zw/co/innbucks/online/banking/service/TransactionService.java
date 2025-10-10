@@ -9,6 +9,7 @@ import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
@@ -58,7 +59,7 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	List<Transaction> getClientFailedBatchTransactions(String clientId, String batchId);
 
-	List<Transaction> getPendingBatchTransactions(int limit);
+	List<Transaction> getPendingBatchTransactions(int limit, List<TranStatus> statuses, List<ExtendedType> types);
 
 	List<Transaction> getPendingSwiftTransactions(int limit);
 
