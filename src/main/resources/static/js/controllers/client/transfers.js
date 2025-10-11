@@ -1,6 +1,6 @@
 let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput, viewTransactionBtn,
     transferFinishBtn, tranConfirmationSwitch, destinationBankInput, beneficiaryNameInput;
-let imttWaiverSwitch, imttWaiverReasonInput, imttWaiverReasonDiv;
+let imttWaiverSwitch, imttWaiverReasonInput, imttWaiverReasonDiv, includeBeneficiaryDetailsSwitch;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
 let destinationBankSpan, destinationBranchSpan, beneficiaryNameSpan, imttWaiverReasonSpan, imttWaiverReasonSpanDiv;
 let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput;
@@ -20,6 +20,7 @@ const setup = {
         tranNarrationInput = $('#tranNarration');
         imttWaiverSwitch = $('#transferImttWaiverSwitch');
         tranConfirmationSwitch = $('#tranConfirmationSwitch');
+        includeBeneficiaryDetailsSwitch = $('#includeBeneficiaryDetailsSwitch');
         imttWaiverReasonInput = $('#transferImttWaiverReason');
         imttWaiverReasonSpan = $('#imttWaiverReasonSpan');
         viewTransactionBtn = $('#viewTransactionBtn');
@@ -350,6 +351,7 @@ const helper = {
             narration: tranNarrationInput.val(),
             sourceAccountId: selectedAccount.id,
             beneficiaryAccount: destinationAccountInput.val(),
+            beneficiaryDetailsOnStatement: includeBeneficiaryDetailsSwitch.is(':checked')
         };
 
         if (imttWaiverSwitch.is(':checked')) {

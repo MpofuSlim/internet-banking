@@ -59,5 +59,6 @@ public class TransactionDto extends BaseDto {
 	private String        rejectedReason;
 	private boolean       imttWaived;
 	private String        imttWaiverReason;
+	private boolean       beneficiaryDetailsOnStatement;
 
 }

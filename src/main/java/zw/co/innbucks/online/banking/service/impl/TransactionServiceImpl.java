@@ -65,7 +65,6 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -494,6 +493,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.sourceAccount(batch.getSourceAccount())
 						.imttWaived(batch.isImttWaived())
 						.imttWaiverReason(batch.getImttWaiverReason())
+						.beneficiaryDetailsOnStatement(batch.isBeneficiaryDetailsOnStatement())
 						.type(TranType.TRANSFER)
 						.extendedType(INTERNAL)
 						.build();
@@ -520,6 +520,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.sourceAccount(batch.getSourceAccount())
 						.imttWaived(batch.isImttWaived())
 						.imttWaiverReason(batch.getImttWaiverReason())
+						.beneficiaryDetailsOnStatement(batch.isBeneficiaryDetailsOnStatement())
 						.type(TranType.TRANSFER)
 						.extendedType(RTGS)
 						.build();
@@ -801,6 +802,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			if (transaction.isImttWaived()) {
 				tranRequest.getAdditionalData().put(IMTT_WAIVED, "TRUE");
 				tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, transaction.getImttWaiverReason());
+			}
+
+			if (transaction.isBeneficiaryDetailsOnStatement()) {
+				tranRequest.setNarration(String.format("%s - %s", transaction.getNarration(), transaction.getBeneficiaryName()));
 			}
 
 			var tranResponse = processRequest(tranRequest, Optional.of(transaction));

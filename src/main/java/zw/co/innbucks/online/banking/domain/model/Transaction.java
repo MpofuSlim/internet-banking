@@ -103,6 +103,8 @@ public class Transaction extends AbstractEntity {
 	@Column(nullable = false)
 	private boolean              imttWaived = false;
 	private String               imttWaiverReason;
+	@Column(nullable = false)
+	private boolean                  beneficiaryDetailsOnStatement = false;
 	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.EAGER)
 	private List<SafTransaction> safTransactions;
 }
