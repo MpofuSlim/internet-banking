@@ -385,7 +385,7 @@ public class TransactionProcessor {
 	private boolean isBeneficiaryAccountValid(Transaction transaction) {
 
 		//1. process linked account lookup
-		var accountResponse = transactionService.getAccountDetails(transaction.getBeneficiaryAccount());
+		var accountResponse = transactionService.getAccountDetails(transaction.getBeneficiaryAccount(), Optional.ofNullable(transaction.getCurrency()));
 
 		//2. validate response
 		if (!Objects.isNull(accountResponse)

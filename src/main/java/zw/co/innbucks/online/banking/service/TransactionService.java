@@ -2,6 +2,7 @@ package zw.co.innbucks.online.banking.service;
 
 import org.springframework.scheduling.annotation.Async;
 import zw.co.innbucks.core.dto.TransactionDto;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
@@ -25,7 +26,7 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	ActionResponseDto initiateApproval(String transactionId);
 
-	AccountInquiryResponseDto getAccountDetails(String accountNumber);
+	AccountInquiryResponseDto getAccountDetails(String accountNumber, Optional<Currency> currencyOptional);
 
 	Transaction processApproval(ActionApprovalRequest approvalRequest);
 

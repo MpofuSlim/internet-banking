@@ -16,6 +16,7 @@ import zw.co.innbucks.core.dto.BalanceDto;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.enums.AdditionalDataTag;
 import zw.co.innbucks.core.dto.enums.Channel;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
@@ -546,7 +547,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
-	public AccountInquiryResponseDto getAccountDetails(String accountNumber) {
+	public AccountInquiryResponseDto getAccountDetails(String accountNumber, Optional<Currency> currencyOptional) {
 
 		var tranRequest = TransactionDto.builder()
 				.sourceAccount(accountNumber)
@@ -557,6 +558,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.transactionType(TransactionTypeDto.ACCOUNT_ENQUIRY)
 				.additionalData(new HashMap<>())
 				.build();
+
+		currencyOptional.ifPresent(tranRequest::setCurrency);
 
 		if (isMsisdn(accountNumber)) {
 			tranRequest.setSourceAccount(null);

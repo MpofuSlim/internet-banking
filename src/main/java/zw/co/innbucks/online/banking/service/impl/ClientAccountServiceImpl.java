@@ -191,7 +191,7 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 			throw new ValidationException("Failed to locate requested account");
 		}
 
-		return transactionService.getAccountDetails(accountOptional.get().getAccountNumber());
+		return transactionService.getAccountDetails(accountOptional.get().getAccountNumber(), Optional.ofNullable(accountOptional.get().getCurrency()));
 	}
 
 	@Override

@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
 import java.util.List;
+import java.util.Optional;
 
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 
@@ -41,7 +42,7 @@ public class BackOfficeAccountApiController extends AbstractApi<ClientAccountDto
 	@GetMapping(value = "/{accountNumber}/details")
 	ResponseEntity<AccountInquiryResponseDto> getAccountDetails(@PathVariable String accountNumber) {
 
-		var responseDto = transactionService.getAccountDetails(accountNumber);
+		var responseDto = transactionService.getAccountDetails(accountNumber, Optional.empty());
 		return ResponseEntity.ok(responseDto);
 	}
 
