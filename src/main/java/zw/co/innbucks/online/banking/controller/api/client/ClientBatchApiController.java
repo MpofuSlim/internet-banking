@@ -25,7 +25,7 @@ import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.BatchDto;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
-import zw.co.innbucks.online.banking.domain.enums.BatchDebitMode;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.mapper.BatchMapper;
@@ -123,13 +123,13 @@ public class ClientBatchApiController {
 	                                              @RequestParam("batchReference") String batchReference,
 	                                              @RequestParam(value = "batchType") BatchType batchType,
 	                                              @RequestParam("batchImttWaiverReason") String batchImttWaiverReason,
-	                                              @RequestParam(value = "batchDebitMode") BatchDebitMode batchDebitMode,
+	                                              @RequestParam(value = "debitMode") DebitMode debitMode,
 	                                              @RequestParam(value = "batchSourceAccountId") String batchSourceAccountId,
 	                                              @RequestParam(value = "addBeneficiaryDetailsOnStatement") String addBeneficiaryDetailsOnStatement,
 	                                              @RequestParam(value = "batchEntryValidationMode") BatchEntryValidationMode batchEntryValidationMode) {
 
 		var response = service.processBatchUpload(batchFile, batchReference, batchSourceAccountId, batchType,
-				batchImttWaiverReason, batchDebitMode, batchEntryValidationMode, addBeneficiaryDetailsOnStatement);
+				batchImttWaiverReason, debitMode, batchEntryValidationMode, addBeneficiaryDetailsOnStatement);
 		return ResponseEntity.ok(response);
 	}
 

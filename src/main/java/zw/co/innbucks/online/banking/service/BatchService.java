@@ -4,9 +4,10 @@ import org.springframework.web.multipart.MultipartFile;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
-import zw.co.innbucks.online.banking.domain.enums.BatchDebitMode;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
@@ -25,13 +26,13 @@ public interface BatchService extends JpaCrudService<Batch> {
 
 	ActionResponseDto processBatchUpload(MultipartFile batchFile, String batchReference,
 	                                     String batchSourceAccountId, BatchType batchType,
-	                                     String batchImttWaiverReason, BatchDebitMode batchDebitMode,
+	                                     String batchImttWaiverReason, DebitMode debitMode,
 	                                     BatchEntryValidationMode batchEntryValidationMode,
 	                                     String addBeneficiaryDetailsOnStatement);
 
 	List<Batch> getClientBatches(String clientId);
 
-	List<Batch> getPendingBatches();
+	List<Batch> geBatchesByStatuses(List<TranStatus> statuses);
 
 	Optional<Batch> getClientBatch(String clientId, String batchId);
 

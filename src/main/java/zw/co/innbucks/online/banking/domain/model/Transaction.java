@@ -18,6 +18,7 @@ import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -46,6 +47,7 @@ import java.util.List;
 				@Index(name = "transaction_deleted_index", columnList = "deleted"),
 				@Index(name = "transaction_created_index", columnList = "created"),
 				@Index(name = "transaction_processed_index", columnList = "processed"),
+				@Index(name = "transaction_debit_mode_index", columnList = "debitMode"),
 				@Index(name = "transaction_beneficiary_account_index", columnList = "beneficiaryAccount"),
 				@Index(name = "transaction_source_account_index", columnList = "sourceAccount"),
 				@Index(name = "transaction_imtt_waiver_reason_index", columnList = "imttWaiverReason")
@@ -72,6 +74,8 @@ public class Transaction extends AbstractEntity {
 	private LocalDateTime        processed;
 	@Enumerated(EnumType.STRING)
 	private ExtendedType         extendedType;
+	@Enumerated(EnumType.STRING)
+	private DebitMode            debitMode;
 	private String               sourceMsisdn;
 	private String               sourceAccount;
 	private String               sourceAccountName;
@@ -96,15 +100,15 @@ public class Transaction extends AbstractEntity {
 	private String               notificationReference;
 	private String               notificationResponseDescription;
 	@Convert(converter = StringListConverter.class)
-	private List<String>         approvedBy = new ArrayList<>();
+	private List<String>         approvedBy                    = new ArrayList<>();
 	@Convert(converter = StringListConverter.class)
-	private List<String>         rejectedBy = new ArrayList<>();
+	private List<String>         rejectedBy                    = new ArrayList<>();
 	private String               rejectedReason;
 	@Column(nullable = false)
-	private boolean              imttWaived = false;
+	private boolean              imttWaived                    = false;
 	private String               imttWaiverReason;
 	@Column(nullable = false)
-	private boolean                  beneficiaryDetailsOnStatement = false;
+	private boolean              beneficiaryDetailsOnStatement = false;
 	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.EAGER)
 	private List<SafTransaction> safTransactions;
 }
