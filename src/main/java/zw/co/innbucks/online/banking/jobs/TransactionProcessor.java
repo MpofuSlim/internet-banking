@@ -17,6 +17,7 @@ import zw.co.innbucks.core.rest.client.TrustlinkClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.SafType;
@@ -263,6 +264,9 @@ public class TransactionProcessor {
 	//todo add job for stale transactions
 	//transactions not actioned in 2 weeks will be expired
 
+	//todo add job for bulk debit reversals
+	//group failed transactions for a batch and post one entry
+
 	@Scheduled(fixedDelayString = "${app.jobschedule.saf-transactions:30000}", initialDelayString = "30000")
 	public void processFailedTransactions() {
 
@@ -286,7 +290,13 @@ public class TransactionProcessor {
 				//filter responses that need only credit reversal
 				if (serviceConfig.getReverseDebitOnlyResponseCodes().contains(transaction.getCreditResponseCode())) {
 					var debitSaf = getSafTransaction(transaction);
-					debitSaf.setType(SafType.DEBIT_REVERSAL);
+
+					if (DebitMode.BULK == transaction.getDebitMode()) {
+						debitSaf.setType(SafType.BULK_DEBIT_REVERSAL);
+					} else {
+						debitSaf.setType(SafType.DEBIT_REVERSAL);
+					}
+
 					transaction.getSafTransactions().add(debitSaf);
 				} else if (serviceConfig.getReverseCreditResponseCodes().contains(transaction.getCreditResponseCode())) {
 					//todo impl debit and credit reversal
@@ -340,6 +350,11 @@ public class TransactionProcessor {
 									safTransaction.setStatus(TranStatus.COMPLETED);
 								}
 							}
+						}
+						case BULK_DEBIT_REVERSAL -> {
+							safTransaction.setResponseCode("002");
+							safTransaction.setResponseDescription("Bulk debit reversal will be processed");
+							safTransaction.setStatus(TranStatus.INITIATED);
 						}
 						default -> safTransaction.setResponseDescription("Invalid saf type: " + safTransaction.getType());
 					}
