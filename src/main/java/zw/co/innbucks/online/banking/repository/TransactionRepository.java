@@ -65,9 +65,9 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			"   THEN 1 ELSE 0 END), 0), " +
 			"COALESCE(SUM(CASE WHEN t.status = 'COMPLETED' AND t.responseCode = '000' " +
 			"   THEN t.amount ELSE 0 END), 0), " +
-			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' or t.status = 'INITIATED' " +
+			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' or t.status = 'BULK_DEBIT_APPROVED' or t.status = 'PENDING_BULK_DEBIT' or t.status = 'INITIATED' " +
 			"   THEN 1 ELSE 0 END), 0), " +
-			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' or t.status = 'INITIATED' " +
+			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' or t.status = 'BULK_DEBIT_APPROVED' or t.status = 'PENDING_BULK_DEBIT' or t.status = 'INITIATED' " +
 			"   THEN t.amount ELSE 0 END), 0), " +
 			"COALESCE(SUM(CASE WHEN t.status = 'INITIATED' THEN 1 ELSE 0 END), 0)) " +
 			"FROM Transaction t WHERE t.batchId = :batchId and t.clientId = :clientId")
@@ -77,25 +77,43 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Modifying
 	@Transactional
 	@Query("UPDATE Transaction t " +
-			"SET t.status = 'CANCELLED', t.responseDescription = 'Request cancelled by initiator'" +
+			"SET t.status = 'CANCELLED', t.responseCode = '001', t.responseDescription = 'Request cancelled by initiator'" +
 			" WHERE t.batchId = :batchId AND t.status = 'INITIATED'")
 	int cancelBatchTransactions(@Param("batchId") String batchId);
 
 	@Modifying
 	@Transactional
 	@Query("UPDATE Transaction t " +
-			"SET t.status = 'AUTH_APPROVED', t.approvedBy = :approvedBy " +
-			"WHERE t.batchId = :batchId AND t.status = 'INITIATED'")
-	int approveBatchTransactions(@Param("batchId") String batchId, @Param("approvedBy") List<String>  approvedBy);
+			"SET t.status = :latestStatus, t.approvedBy = :approvedBy " +
+			"WHERE t.batchId = :batchId")
+	int approveBatchTransactions(@Param("batchId") String batchId, @Param("approvedBy") List<String> approvedBy,
+	                             @Param("latestStatus") TranStatus latestStatus);
 
 	@Modifying
 	@Transactional
 	@Query("UPDATE Transaction t " +
-			"SET t.status = 'REJECTED', t.rejectedReason = :rejectedReason, t.rejectedBy = :rejectedBy," +
-			"t.responseDescription = 'Request was rejected' " +
+			"SET t.status = :latestStatus, t.debitReference = :debitReference " +
+			"WHERE t.batchId = :batchId")
+	int approveBatchTransactions(@Param("batchId") String batchId, @Param("latestStatus") TranStatus latestStatus,
+	                             @Param("debitReference") String debitReference);
+
+	@Modifying
+	@Transactional
+	@Query("UPDATE Transaction t " +
+			"SET t.status = 'REJECTED', t.rejectedReason = :rejectedReason, t.rejectedBy = :rejectedBy, " +
+			"t.responseDescription = 'Request was rejected', t.responseCode = '001' " +
 			"WHERE t.batchId = :batchId AND t.status = 'INITIATED'")
 	int rejectBatchTransactions(@Param("batchId") String batchId, @Param("rejectedBy") List<String>  rejectedBy
 			, @Param("rejectedReason") String rejectedReason);
+
+	@Modifying
+	@Transactional
+	@Query("UPDATE Transaction t " +
+			"SET t.status = 'COMPLETED', t.responseCode = :responseCode,  t.responseDescription = :responseDescription " +
+			"WHERE t.batchId = :batchId")
+	int completeBatchTransactions(@Param("batchId") String batchId,
+	                              @Param("responseCode") String responseCode,
+	                              @Param("responseDescription") String responseDescription);
 
 
 	@Query(value = "select t.* from transactions as t" +

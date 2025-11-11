@@ -18,7 +18,7 @@ import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
-import zw.co.innbucks.online.banking.domain.enums.BatchDebitMode;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -35,7 +35,6 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -156,7 +155,14 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
 			approvedBy.addAll(batch.getApprovedBy());
 			batch.setApprovedBy(approvedBy);
-			batch.setStatus(TranStatus.AUTH_APPROVED);
+
+			//set appropriate status based on debit mode selected
+			if (DebitMode.BULK == batch.getDebitMode()) {
+				batch.setStatus(TranStatus.PENDING_BULK_DEBIT);
+			} else if (DebitMode.INDIVIDUAL == batch.getDebitMode()) {
+				batch.setStatus(TranStatus.AUTH_APPROVED);
+			}
+
 			put(batch);
 			transactionService.syncBatchApproval(batch);
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
@@ -188,7 +194,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	@Override
 	public ActionResponseDto processBatchUpload(MultipartFile batchFile, String batchReference,
 	                                            String batchSourceAccountId, BatchType batchType,
-	                                            String batchImttWaiverReason, BatchDebitMode batchDebitMode,
+	                                            String batchImttWaiverReason, DebitMode debitMode,
 	                                            BatchEntryValidationMode batchEntryValidationMode,
 	                                            String addBeneficiaryDetailsOnStatement) {
 
@@ -231,7 +237,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		var account = accountOptional.get();
 		var batch = Batch.builder()
 				.type(batchType)
-				.debitMode(batchDebitMode)
+				.debitMode(debitMode)
 				.fileName(batchFile.getOriginalFilename())
 				.entryValidationMode(batchEntryValidationMode)
 				.reference(batchReference)
@@ -311,9 +317,9 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	}
 
 	@Override
-	public List<Batch> getPendingBatches() {
+	public List<Batch> geBatchesByStatuses(List<TranStatus> statuses) {
 
-		return repository.findAllByStatusIn(Arrays.asList(TranStatus.AUTH_APPROVED, TranStatus.PENDING_VERIFICATION));
+		return repository.findAllByStatusIn(statuses);
 	}
 
 	@Override

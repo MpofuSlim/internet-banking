@@ -18,7 +18,7 @@ import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLine;
 import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
-import zw.co.innbucks.online.banking.domain.enums.BatchDebitMode;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -49,12 +49,14 @@ public class Batch extends AbstractEntity {
 	private String                   initiatedBy;
 	private String                   initiatorName;
 	private String                   reference;
+	private String                   debitReference;
+	private String                   upstreamReference;
 	@Enumerated(EnumType.STRING)
 	private TranStatus               status;
 	@Enumerated(EnumType.STRING)
 	private BatchType                type;
 	@Enumerated(EnumType.STRING)
-	private BatchDebitMode           debitMode;
+	private DebitMode                debitMode;
 	@Enumerated(EnumType.STRING)
 	private BatchEntryValidationMode entryValidationMode;
 	@Transient

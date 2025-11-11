@@ -34,9 +34,12 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVED;
+import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVER_REASON;
 import static zw.co.innbucks.core.util.AdditionalDataTags.RECEIVER_BANK_NAME;
 import static zw.co.innbucks.core.util.AdditionalDataTags.RECEIVER_BANK_SWIFT_CODE;
 import static zw.co.innbucks.core.util.AdditionalDataTags.RECEIVER_FULL_NAME;
@@ -45,6 +48,9 @@ import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.BANK_TO_WA
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.WALLET_TO_BANK;
+import static zw.co.innbucks.online.banking.domain.enums.TranStatus.AUTH_APPROVED;
+import static zw.co.innbucks.online.banking.domain.enums.TranStatus.BULK_DEBIT_APPROVED;
+import static zw.co.innbucks.online.banking.domain.enums.TranStatus.PENDING_VERIFICATION;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
 
 @Slf4j
@@ -67,7 +73,7 @@ public class TransactionProcessor {
 
 		//get batch transactions still pending processing
 		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit(),
-				Arrays.asList(TranStatus.AUTH_APPROVED),
+				Arrays.asList(AUTH_APPROVED, BULK_DEBIT_APPROVED),
 				Arrays.asList(INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK, RTGS));
 
 		if (!CollectionUtils.isEmpty(transactions)) {
@@ -114,7 +120,7 @@ public class TransactionProcessor {
 
 		//get batch transactions still pending processing
 		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit(),
-				Arrays.asList(TranStatus.PENDING_VERIFICATION), Arrays.asList(INTERNAL, BANK_TO_WALLET,
+				Arrays.asList(PENDING_VERIFICATION), Arrays.asList(INTERNAL, BANK_TO_WALLET,
 						WALLET_TO_BANK));
 
 		if (!CollectionUtils.isEmpty(transactions)) {
@@ -148,7 +154,7 @@ public class TransactionProcessor {
 	@Scheduled(fixedDelayString = "${app.job.schedule.batch-reporter:3000}", initialDelayString = "4500")
 	public void processBatchReporter() {
 		//get batches still processing
-		var pendingBatches = batchService.getPendingBatches();
+		var pendingBatches = batchService.geBatchesByStatuses(Arrays.asList(AUTH_APPROVED, PENDING_VERIFICATION,BULK_DEBIT_APPROVED));
 
 		if (!CollectionUtils.isEmpty(pendingBatches)) {
 			log.info("Processing reporting for {} batch(es)", pendingBatches.size());
@@ -167,7 +173,7 @@ public class TransactionProcessor {
 					batch.setResponseCode("000");
 					batch.setResponseDescription("Batch processing has completed");
 					//todo generate report and send to initiator
-				} else if (TranStatus.PENDING_VERIFICATION == batch.getStatus() &&
+				} else if (PENDING_VERIFICATION == batch.getStatus() &&
 						(batchTranSummary.getVerifiedEntries() + batchTranSummary.getFailedEntries() == batchTranSummary.getTotalEntries())) {
 
 					if (batchTranSummary.getVerifiedEntries() > 0) {
@@ -189,6 +195,64 @@ public class TransactionProcessor {
 		if (!CollectionUtils.isEmpty(pendingBatches)) {
 			log.info("Batch reporter poller has completed");
 		}
+	}
+
+	@Scheduled(fixedDelayString = "${app.job.schedule.pending-bulk-debit-batches:4500}",
+			initialDelayString = "6000")
+	public void processPendingBulkDebitBatches() {
+		//get batches still pending bulk debit
+		var pendingBatches = batchService.geBatchesByStatuses(List.of(TranStatus.PENDING_BULK_DEBIT));
+
+		if (!CollectionUtils.isEmpty(pendingBatches)) {
+			log.info("Processing {} pending bulk debit batch(es)", pendingBatches.size());
+		} else {
+			log.debug("No pending bulk debit batches found for processing");
+		}
+
+		//process bulk debit
+		pendingBatches.parallelStream().forEach(batch -> {
+			try {
+				var batchSummary = transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId());
+				var tranRequest = TransactionDto.builder()
+						.currency(batch.getCurrency())
+						.amount(TransactionUtil.getAmountInMinorCurrency(batchSummary.getTotalAmount()))
+						.sourceAccount(batch.getSourceAccount())
+						.messageType(MessageType.REQUEST)
+						.paymentType(PaymentTypeDto.ACCOUNT)
+						.reference(TransactionUtil.getStan())
+						.narration(String.format("Bulk Debit - %s", batch.getReference()))
+						.transactionType(TransactionTypeDto.TRANSFER)
+						.extendedType(ExtendedTypeDto.INTERNAL_BULK_DEBIT)
+						.additionalData(new HashMap<>())
+						.build();
+
+				if (batch.isImttWaived()) {
+					tranRequest.getAdditionalData().put(IMTT_WAIVED, "TRUE");
+					tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, batch.getImttWaiverReason());
+				}
+
+				batch.setDebitReference(tranRequest.getReference());
+
+				var tranResponse = transactionService.processRequest(tranRequest, Optional.empty());
+				batch.setUpstreamReference(tranResponse.getUpstreamReference());
+
+				if (TransactionUtil.isSuccessful(tranResponse)) {
+					batch.setStatus(BULK_DEBIT_APPROVED);
+				} else {
+					batch.setStatus(TranStatus.BULK_DEBIT_FAILED);
+					batch.setResponseCode(tranResponse.getResponseCode());
+					batch.setResponseDescription(tranResponse.getResponseDescription());
+				}
+
+			} catch (Exception e) {
+				batch.setStatus(TranStatus.ERROR);
+				batch.setResponseDescription("Unexpected error occurred processing bulk payment");
+				log.error("Error processing bulk debit transaction for: {}", batch.getReference(), e);
+			} finally {
+				batchService.put(batch);
+				transactionService.syncBatchApproval(batch);
+			}
+		});
 	}
 
 	//todo add job for stale batches
@@ -385,7 +449,7 @@ public class TransactionProcessor {
 	private boolean isBeneficiaryAccountValid(Transaction transaction) {
 
 		//1. process linked account lookup
-		var accountResponse = transactionService.getAccountDetails(transaction.getBeneficiaryAccount());
+		var accountResponse = transactionService.getAccountDetails(transaction.getBeneficiaryAccount(), Optional.ofNullable(transaction.getCurrency()));
 
 		//2. validate response
 		if (!Objects.isNull(accountResponse)

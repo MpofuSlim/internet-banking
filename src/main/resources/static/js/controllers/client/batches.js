@@ -26,10 +26,11 @@ const setup = {
 
         batchTypeInput.on('change', function () {
             if (batchTypeInput.val() === 'INTERNAL_TRANSFER') {
-                toggleElementVisibility('accountVerificationSwitchDiv', true);
+                toggleElementsVisibility(['accountVerificationSwitchDiv', 'bulkDebitSwitchDiv'], true);
             } else {
                 accountVerificationSwitch.prop('checked', false);
-                toggleElementVisibility('accountVerificationSwitchDiv', false);
+                bulkDebitSwitch.prop('checked', false);
+                toggleElementsVisibility(['accountVerificationSwitchDiv', 'bulkDebitSwitchDiv'], false);
             }
         });
 
@@ -59,7 +60,7 @@ const setup = {
                 formData.append("batchSourceAccountId", sourceAccountInput.val());
                 formData.append("batchType", batchTypeInput.val());
                 formData.append("batchImttWaiverReason", batchImttWaiverReasonInput.val());
-                formData.append("batchDebitMode", bulkDebitSwitch.is(':checked') ? 'BULK' : 'INDIVIDUAL');
+                formData.append("debitMode", bulkDebitSwitch.is(':checked') ? 'BULK' : 'INDIVIDUAL');
                 formData.append("batchEntryValidationMode", batchEntryValidationMode);
                 formData.append("addBeneficiaryDetailsOnStatement", includeBeneficiaryDetailsSwitch.is(':checked') ? 'true' : 'false');
                 events.uploadNewBatch(formData);

@@ -121,6 +121,10 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
         displayText = "BATCH COMPLETED";
         legendColor = 'bg-success';
         badgeColor = 'bg-soft-success text-success';
+    } else if (state === 'BULK_DEBIT_FAILED' && isBatch) {
+        displayText = "BATCH DEBIT FAILED";
+        legendColor = 'bg-danger';
+        badgeColor = 'bg-soft-danger text-danger';
     } else if (state === 'COMPLETED' && responseCode === "000") {
         displayText = "TRAN SUCCESSFUL";
         legendColor = 'bg-success';
@@ -130,7 +134,11 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
         legendColor = 'bg-danger';
         badgeColor = 'bg-soft-danger text-danger';
     } else if (state === 'INITIATED') {
-        displayText = 'PENDING APPROVAL';
+        displayText = 'APPROVAL PENDING';
+        legendColor = 'bg-primary';
+        badgeColor = 'bg-soft-primary text-primary';
+    } else if (state === 'PENDING_BULK_DEBIT') {
+        displayText = 'BULK DEBIT PENDING';
         legendColor = 'bg-primary';
         badgeColor = 'bg-soft-primary text-primary';
     } else if (state === 'AUTH_APPROVED') {

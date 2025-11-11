@@ -9,6 +9,7 @@ import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.mapper.BaseMapper;
 import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
@@ -30,6 +31,7 @@ public abstract class TransactionMapper extends BaseMapper<TransactionDto, Trans
 
 		if (!StringUtils.hasText(transaction.getId())) {
 			transaction.setStatus(TranStatus.PENDING);
+			transaction.setDebitMode(DebitMode.INDIVIDUAL);
 			transaction.setInitiatedBy(WebUtil.getUserId());
 			transaction.setInitiatorName(WebUtil.getUserFullName());
 			transaction.setClientId(WebUtil.getParticipantId());

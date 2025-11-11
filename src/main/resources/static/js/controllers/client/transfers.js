@@ -208,14 +208,14 @@ const events = {
     },
     getAccountDetails: (accountNumber) => {
         let accountName = "";
+        const selectedAccount = helper.getSelectedAccount(sourceAccountInput.val());
+
         if (!isNullOrUndefined(accountNumber)) {
             $.ajax({
                 type: "GET",
-                url: `/api/client/${clientId}/account/${accountNumber}/inquiry`,
+                url: `/api/client/${clientId}/account/${accountNumber}/inquiry?currency=${selectedAccount.currency}`,
                 success: function (response) {
-                    if (!isNullOrUndefined(response)) {
-                        const selectedAccount = helper.getSelectedAccount(sourceAccountInput.val());
-
+                    if (!isNullOrUndefined(response) && !isNullOrUndefined(response.currency) && !isNullOrUndefined(response.accountNumber)) {
                         //validate selected account currency and destination account currency
                         if (selectedAccount.currency === response.currency) {
                             beneficiaryNameHiddenInput.val(response.name);

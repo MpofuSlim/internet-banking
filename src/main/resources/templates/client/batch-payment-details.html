@@ -42,15 +42,24 @@
                     </span>
                     <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
                           th:if="${batch.status.name() eq 'INITIATED'}">
-                            <span class="legend-indicator bg-primary"></span>PENDING APPROVAL
+                            <span class="legend-indicator bg-primary"></span>APPROVAL PENDING
+                    </span>
+                    <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                          th:if="${batch.status.name() eq 'PENDING_BULK_DEBIT'}">
+                            <span class="legend-indicator bg-primary"></span>BULK DEBIT PENDING
                     </span>
                     <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
-                          th:if="${batch.status.name() eq 'COMPLETED' or batch.status.name() eq 'AUTH_APPROVED'}">
+                          th:if="${batch.status.name() eq 'COMPLETED' or batch.status.name() eq 'AUTH_APPROVED'
+                          or batch.status.name() eq 'BULK_DEBIT_FAILED' or batch.status.name() eq 'BULK_DEBIT_APPROVED'}">
                             <span class="legend-indicator bg-info"></span>AUTH APPROVED
                     </span>
                     <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
                           th:if="${batch.status.name() eq 'REJECTED'}">
                             <span class="legend-indicator bg-danger"></span>AUTH REJECTED
+                    </span>
+                    <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                          th:if="${batch.status.name() eq 'BULK_DEBIT_FAILED'}">
+                            <span class="legend-indicator bg-danger"></span>BULK DEBIT FAILED
                     </span>
                     <span class="badge bg-soft-success text-success ms-sm-3"
                           th:if="${batch.status.name() eq 'COMPLETED'}">
@@ -104,6 +113,14 @@
                 <span class="text-cap mb-2 text-body"
                       th:if="${batch.rejectedBy != null and !batch.rejectedBy.isEmpty()}"
                       th:text="${'Rejected Reason: ' + batch.rejectedReason}">Reason
+                </span>
+                <span class="text-cap mb-2 text-body"
+                      th:if="${batch.debitReference != null}"
+                      th:text="${'Reference: ' + batch.debitReference}">debitReference
+                </span>
+                <span class="text-cap mb-2 text-body"
+                      th:if="${(batch.status.name() eq 'BULK_DEBIT_FAILED' or batch.status.name() eq 'ERROR') and batch.responseDescription != null }"
+                      th:text="${'Response: ' + batch.responseDescription}">responseDescription
                 </span>
             </div>
             <!-- End Card -->
@@ -164,7 +181,7 @@
                      alt="Image Description" data-hs-theme-appearance="dark" style="min-height: 6rem;">
                 <span class="text-cap text-body">Batch Options</span>
                 <div class="btn-group" role="group"
-                     th:if="${batch.status.name() eq 'COMPLETED'}">
+                     th:if="${batch.status.name() eq 'COMPLETED' or batch.status.name() eq 'BULK_DEBIT_FAILED' or batch.status.name() eq 'ERROR'}">
                     <button type="button" class="btn btn-sm btn-soft-primary">
                         <i class="bi-file-earmark-arrow-down-fill me-1"></i> Download Reports
                     </button>
@@ -180,7 +197,7 @@
                                 <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Detailed Report (CSV)
                             </a>
                             <a class="dropdown-item downloadFailedReportBtn" href="#"
-                               th:if="${batch.status.name() eq 'COMPLETED' and batch.failedEntries > 0}">
+                               th:if="${batch.failedEntries > 0}">
                                 <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Failed Payments (CSV)
                             </a>
                         </div>

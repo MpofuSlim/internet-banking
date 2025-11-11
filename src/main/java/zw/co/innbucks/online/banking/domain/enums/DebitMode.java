@@ -1,6 +1,6 @@
 package zw.co.innbucks.online.banking.domain.enums;
 
-public enum BatchDebitMode {
+public enum DebitMode {
 	BULK,
 	INDIVIDUAL
 }

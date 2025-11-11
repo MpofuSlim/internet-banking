@@ -16,6 +16,7 @@ import zw.co.innbucks.core.dto.BalanceDto;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.enums.AdditionalDataTag;
 import zw.co.innbucks.core.dto.enums.Channel;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
@@ -42,6 +43,7 @@ import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
@@ -82,6 +84,12 @@ import static zw.co.innbucks.core.util.Util.isMsisdn;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT;
+import static zw.co.innbucks.online.banking.domain.enums.TranStatus.AUTH_APPROVED;
+import static zw.co.innbucks.online.banking.domain.enums.TranStatus.BULK_DEBIT_APPROVED;
+import static zw.co.innbucks.online.banking.domain.enums.TranStatus.BULK_DEBIT_FAILED;
+import static zw.co.innbucks.online.banking.domain.enums.TranStatus.ERROR;
+import static zw.co.innbucks.online.banking.domain.enums.TranStatus.PENDING_BULK_DEBIT;
+import static zw.co.innbucks.online.banking.domain.enums.TranStatus.REJECTED;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
@@ -145,10 +153,16 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	public void syncBatchApproval(Batch batch) {
 
-		if (TranStatus.AUTH_APPROVED == batch.getStatus()) {
-			repository.approveBatchTransactions(batch.getId(), batch.getApprovedBy());
-		} else if (TranStatus.REJECTED == batch.getStatus()) {
-
+		if (AUTH_APPROVED == batch.getStatus() || PENDING_BULK_DEBIT == batch.getStatus()) {
+			repository.approveBatchTransactions(batch.getId(), batch.getApprovedBy(), batch.getStatus());
+		} else if (BULK_DEBIT_APPROVED == batch.getStatus()) {
+			repository.approveBatchTransactions(batch.getId(), batch.getStatus(), batch.getDebitReference());
+		} else if (BULK_DEBIT_FAILED == batch.getStatus()) {
+			repository.completeBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
+		} else if (ERROR == batch.getStatus()) {
+			repository.completeBatchTransactions(batch.getId(), "096",
+					"Unexpected error occurred processing bulk debit");
+		} else if (REJECTED == batch.getStatus()) {
 			repository.rejectBatchTransactions(batch.getId(), batch.getRejectedBy(), batch.getRejectedReason());
 		}
 	}
@@ -391,7 +405,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			List<String> rejectedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
 			rejectedBy.addAll(transaction.getApprovedBy());
 			transaction.setRejectedBy(rejectedBy);
-			transaction.setStatus(TranStatus.REJECTED);
+			transaction.setStatus(REJECTED);
 			transaction.setRejectedReason(request.getMessage());
 			transaction.setProcessed(LocalDateTime.now());
 			transaction.setReference(getReference(transaction));
@@ -485,6 +499,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					.forEach(batchEntry -> {
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
+						.debitMode(batch.getDebitMode())
 						.initiatedBy(batch.getInitiatedBy())
 						.initiatorName(batch.getInitiatorName())
 						.clientId(batch.getClientId())
@@ -511,6 +526,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					.forEach(batchEntry -> {
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
+						.debitMode(batch.getDebitMode())
 						.clientId(batch.getClientId())
 						.initiatedBy(batch.getInitiatedBy())
 						.initiatorName(batch.getInitiatorName())
@@ -546,7 +562,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
-	public AccountInquiryResponseDto getAccountDetails(String accountNumber) {
+	public AccountInquiryResponseDto getAccountDetails(String accountNumber, Optional<Currency> currencyOptional) {
 
 		var tranRequest = TransactionDto.builder()
 				.sourceAccount(accountNumber)
@@ -557,6 +573,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.transactionType(TransactionTypeDto.ACCOUNT_ENQUIRY)
 				.additionalData(new HashMap<>())
 				.build();
+
+		currencyOptional.ifPresent(tranRequest::setCurrency);
 
 		if (isMsisdn(accountNumber)) {
 			tranRequest.setSourceAccount(null);
@@ -637,6 +655,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						request.setDestinationAccount(serviceConfig.getWalletToRtgsSuspense());
 						return walletClient.postTransaction(request);
 					}
+
+
 				} else if (ExtendedTypeDto.INTERNAL == tranRequest.getExtendedType()) {
 					if (isWalletTransaction(tranRequest.getSourceAccount(), tranRequest.getCurrency())) {
 						var request = SerializationUtils.clone(tranRequest);
@@ -644,6 +664,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						request.setExtendedType(ExtendedTypeDto.NONE);
 						return walletClient.postTransaction(request);
 					}
+
+					if (persistedTransOptional.isPresent()) {
+						var persistedTransaction = persistedTransOptional.get();
+						if (DebitMode.BULK == persistedTransaction.getDebitMode() && Objects.nonNull(persistedTransaction.getBatchId())) {
+							var request = SerializationUtils.clone(tranRequest);
+							request.setReference(persistedTransaction.getDebitReference());
+							request.setExtendedType(ExtendedTypeDto.BATCH_DISBURSEMENT);
+							return bankClient.postTransaction(request);
+						}
+					}
+
 				} else if (ExtendedTypeDto.BANK_TO_WALLET == tranRequest.getExtendedType()) {
 					return processBankToWallet(tranRequest, persistedTransOptional);
 				} else if (ExtendedTypeDto.WALLET_TO_BANK == tranRequest.getExtendedType()) {
@@ -664,33 +695,39 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		var persistedTransaction = persistedTranOptional.get();
-
+		var creditRequest = SerializationUtils.clone(transactionDto);
 		try {
 
-			TransactionDto debitResponse;
+			if (DebitMode.BULK == persistedTransaction.getDebitMode() && Objects.nonNull(persistedTransaction.getBatchId())) {
+				//this only applies to bulk payments for now
+				creditRequest.setReference(persistedTransaction.getDebitReference());
+				persistedTransaction.setDebitResponseCode("000");
+				persistedTransaction.setDebitResponseDescription("Bulk debit approved or completed successfully");
+			} else {
+				//process 1st leg as individual payment - bank debit
+				TransactionDto debitResponse;
 
-			//process bank debit - 1st leg
-			try {
-				var debitRequest = SerializationUtils.clone(transactionDto);
-				debitRequest.setDestinationAccount(null);
-				debitResponse = bankClient.postTransaction(debitRequest);
-			} catch (Exception e) {
-				log.error("Error processing Bank To Wallet", e);
-				transactionDto.setResponseCode("006");
-				transactionDto.setResponseDescription("Error processing request");
-				return transactionDto;
-			}
+				try {
+					var debitRequest = SerializationUtils.clone(transactionDto);
+					debitRequest.setDestinationAccount(null);
+					debitResponse = bankClient.postTransaction(debitRequest);
+				} catch (Exception e) {
+					log.error("Error processing Bank To Wallet", e);
+					transactionDto.setResponseCode("006");
+					transactionDto.setResponseDescription("Error processing request");
+					return transactionDto;
+				}
 
-			persistedTransaction.setDebitResponseCode(debitResponse.getResponseCode());
-			persistedTransaction.setDebitResponseDescription(debitResponse.getResponseDescription());
-			persistedTransaction.setDebitReference(debitResponse.getUpstreamReference());
+				persistedTransaction.setDebitResponseCode(debitResponse.getResponseCode());
+				persistedTransaction.setDebitResponseDescription(debitResponse.getResponseDescription());
+				persistedTransaction.setDebitReference(debitResponse.getUpstreamReference());
 
-			if (!isSuccessful(debitResponse)) {
-				return debitResponse;
+				if (!isSuccessful(debitResponse)) {
+					return debitResponse;
+				}
 			}
 
 			//process wallet credit - 2nd leg
-			var creditRequest = SerializationUtils.clone(transactionDto);
 			creditRequest.getAdditionalData().clear();
 			creditRequest.setTransactionType(TransactionTypeDto.DEPOSIT);
 			creditRequest.setSourceAccount(serviceConfig.getBankToWalletSuspense());
@@ -699,7 +736,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			persistedTransaction.setCreditResponseCode(creditResponse.getResponseCode());
 			persistedTransaction.setCreditResponseDescription(creditResponse.getResponseDescription());
 			persistedTransaction.setCreditReference(creditResponse.getUpstreamReference());
-			return creditResponse; //todo maybe credit failure should trigger a reversal
+			return creditResponse;
 
 		} catch (Exception e) {
 			log.error("Error processing Bank To Wallet", e);

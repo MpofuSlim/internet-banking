@@ -11,7 +11,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
 import zw.co.innbucks.core.dto.profile.StatementDto;
 import zw.co.innbucks.online.banking.domain.dto.ClientAccountDto;
@@ -22,7 +24,6 @@ import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
-import java.io.ByteArrayInputStream;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -71,9 +72,10 @@ public class ClientAccountApiController {
 
 	@GetMapping(value = "{accountNumber}/inquiry")
 	ResponseEntity<ClientAccountDto> processAccountInquiry(@PathVariable String clientId,
-	                                                       @PathVariable String accountNumber) {
+	                                                       @PathVariable String accountNumber,
+	                                                       @RequestParam(name = "currency") Currency currency) {
 
-		var accountDetail = transactionService.getAccountDetails(accountNumber);
+		var accountDetail = transactionService.getAccountDetails(accountNumber, Optional.ofNullable(currency));
 		return ResponseEntity.ok(mapper.mapFromDomain(accountDetail));
 	}
 
