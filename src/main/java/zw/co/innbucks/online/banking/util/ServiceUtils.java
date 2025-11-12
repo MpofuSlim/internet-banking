@@ -6,14 +6,19 @@ import org.apache.commons.lang.WordUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.util.CollectionUtils;
+import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.messenger.NotificationDto;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Permission;
+import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.security.SecureRandom;
@@ -231,5 +236,20 @@ public class ServiceUtils {
 		}
 
 		return String.format("%s%s", "OB", generateShortReference(Util.getUUId(), 14));
+	}
+
+	public static void mapSafResponse(TransactionDto reversalResponse, SafTransaction safTransaction,
+	                                  ServiceConfig serviceConfig) {
+
+		safTransaction.setResponseCode(reversalResponse.getResponseCode());
+		safTransaction.setResponseDescription(reversalResponse.getResponseDescription());
+
+		if (TransactionUtil.isSuccessful(reversalResponse)) {
+			safTransaction.setStatus(TranStatus.COMPLETED);
+			safTransaction.getTransaction().setDebitReversed(true);
+			safTransaction.setUpstreamReference(reversalResponse.getUpstreamReference());
+		} else if (serviceConfig.getReversalFinalResponseCodes().contains(reversalResponse.getResponseCode())) {
+			safTransaction.setStatus(TranStatus.COMPLETED);
+		}
 	}
 }

@@ -670,7 +670,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						if (DebitMode.BULK == persistedTransaction.getDebitMode() && Objects.nonNull(persistedTransaction.getBatchId())) {
 							var request = SerializationUtils.clone(tranRequest);
 							request.setReference(persistedTransaction.getDebitReference());
-							request.setExtendedType(ExtendedTypeDto.BATCH_DISBURSEMENT);
+							request.setExtendedType(ExtendedTypeDto.BULK_DISBURSEMENT);
 							return bankClient.postTransaction(request);
 						}
 					}

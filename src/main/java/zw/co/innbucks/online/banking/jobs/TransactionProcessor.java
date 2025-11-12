@@ -31,13 +31,16 @@ import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SafTransactionService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVED;
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVER_REASON;
@@ -53,6 +56,7 @@ import static zw.co.innbucks.online.banking.domain.enums.TranStatus.AUTH_APPROVE
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.BULK_DEBIT_APPROVED;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.PENDING_VERIFICATION;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.mapSafResponse;
 
 @Slf4j
 @Service
@@ -264,9 +268,6 @@ public class TransactionProcessor {
 	//todo add job for stale transactions
 	//transactions not actioned in 2 weeks will be expired
 
-	//todo add job for bulk debit reversals
-	//group failed transactions for a batch and post one entry
-
 	@Scheduled(fixedDelayString = "${app.jobschedule.saf-transactions:30000}", initialDelayString = "30000")
 	public void processFailedTransactions() {
 
@@ -338,17 +339,7 @@ public class TransactionProcessor {
 							var reversal = getReversalReversal(originalTran);
 							if (ExtendedType.BANK_TO_WALLET == originalTran.getExtendedType()) {
 								var reversalResponse = bankersRealmClient.postTransaction(reversal);
-
-								safTransaction.setResponseCode(reversalResponse.getResponseCode());
-								safTransaction.setResponseDescription(reversalResponse.getResponseDescription());
-
-								if (TransactionUtil.isSuccessful(reversalResponse)) {
-									safTransaction.setStatus(TranStatus.COMPLETED);
-									safTransaction.getTransaction().setDebitReversed(true);
-									safTransaction.setUpstreamReference(reversalResponse.getUpstreamReference());
-								} else if (serviceConfig.getReversalFinalResponseCodes().contains(reversalResponse.getResponseCode())) {
-									safTransaction.setStatus(TranStatus.COMPLETED);
-								}
+								mapSafResponse(reversalResponse, safTransaction, serviceConfig);
 							}
 						}
 						case BULK_DEBIT_REVERSAL -> {
@@ -373,6 +364,55 @@ public class TransactionProcessor {
 			}
 		});
 
+	}
+
+	@Scheduled(fixedDelayString = "${app.job.schedule.bulk-debit-reversals:900000}", initialDelayString = "600000")
+	public void processPendingBulkDebitReversals() {
+
+		//todo add limit on transaction polled
+		var safTransactions = safTransactionService.getTransactions(TranStatus.INITIATED);
+
+		if (!CollectionUtils.isEmpty(safTransactions)) {
+			log.info("Processing {} pending bulk debit saf transaction(s)", safTransactions.size());
+		} else {
+			log.debug("No bulk debit saf transactions found for processing");
+		}
+
+		Map<String, BigDecimal> totalAmountByBatch = safTransactions.stream()
+				.map(SafTransaction::getTransaction)
+				.filter(tran -> tran.getBatchId() != null)
+				.collect(Collectors.groupingBy(
+						Transaction::getBatchId,
+						Collectors.reducing(BigDecimal.ZERO, Transaction::getAmount, BigDecimal::add)
+				));
+
+		totalAmountByBatch.forEach((batchId, totalAmount) -> {
+			try {
+				var batch = batchService.get(batchId).orElseThrow(() -> new IllegalArgumentException("Batch not found for ID: " + batchId));
+				var tranRequest = TransactionDto.builder()
+						.currency(batch.getCurrency())
+						.amount(TransactionUtil.getAmountInMinorCurrency(totalAmount))
+						.destinationAccount(batch.getSourceAccount())
+						.messageType(MessageType.REQUEST)
+						.paymentType(PaymentTypeDto.ACCOUNT)
+						.reference(batch.getDebitReference())
+						.narration(String.format("Bulk Debit Reversal - %s", batch.getReference()))
+						.transactionType(TransactionTypeDto.TRANSFER)
+						.extendedType(ExtendedTypeDto.INTERNAL_BULK_CREDIT)
+						.additionalData(new HashMap<>())
+						.build();
+
+				var reversalResponse = transactionService.processRequest(tranRequest, Optional.empty());
+				safTransactions.stream()
+						.filter(safTran -> batchId.equals(safTran.getTransaction().getBatchId()))
+						.forEach(safTransaction -> {
+							mapSafResponse(reversalResponse, safTransaction, serviceConfig);
+							safTransactionService.updateAsync(safTransaction);
+						});
+			} catch (Exception e) {
+				log.error("Failed to process batch reversal for {}: {}", batchId, e.getMessage(), e);
+			}
+		});
 	}
 
 	@Scheduled(fixedDelayString = "${app.job.schedule.swift-message:4500}", initialDelayString = "6000")
