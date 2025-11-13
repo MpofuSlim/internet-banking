@@ -5,12 +5,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
 import org.springframework.context.annotation.Profile;
-import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.PayrollReportCsvHeader;
+import zw.co.innbucks.online.banking.domain.enums.ReconReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.RtgsReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
@@ -42,8 +43,8 @@ public class ReportsProcessor {
 
 	private final NotificationService notificationService;
 	private final ParticipantService  participantService;
-	private final TransactionService  transactionService;
-	private final Environment         environment;
+	private final TransactionService transactionService;
+	private final ServiceConfig      serviceConfig;
 
 	@Scheduled(cron = "0 5 8 * * MON-FRI")
 	public void dailyReportExtractOne() {
@@ -137,6 +138,68 @@ public class ReportsProcessor {
 		}
 
 		log.info("Daily Payroll report extract generation has completed");
+	}
+
+	@Scheduled(cron = "0 30 6 * * *")
+	public void dailyTransactionsExtract() {
+
+		var yesterdayDate = LocalDate.now().minusDays(1);
+		var startDateTime = yesterdayDate.atStartOfDay();
+		var endDateTime = yesterdayDate.atTime(LocalTime.MAX);
+
+		log.info("Daily transaction report extract generation has started");
+
+		try {
+			var transactions = transactionService.getProcessedTransactions(startDateTime, endDateTime);
+
+			try (var out = new ByteArrayOutputStream();
+			     var csvPrinter = new CSVPrinter(new PrintWriter(out),
+					     CSVFormat.DEFAULT.builder().setHeader(ReconReportCsvHeader.class).build())) {
+
+				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
+				transactions.stream()
+						.sorted(Comparator.comparing(Transaction::getProcessed))
+						.forEach(tran -> {
+
+							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ?
+									tran.getBeneficiaryBankName() : "InnBucks";
+
+							try {
+								csvPrinter.printRecord(
+										tran.getProcessed().format(formatter),
+										tran.getExtendedType(),
+										tran.getSourceAccount(),
+										tran.getCurrency(),
+										tran.getAmount(),
+										beneficiaryBank,
+										tran.getBeneficiaryAccount(),
+										tran.getNarration(),
+										tran.getReference(),
+										tran.getResponseCode(),
+										tran.getResponseDescription()
+								);
+							} catch (IOException e) {
+								log.error("Error generating transaction report ", e);
+							}
+						});
+
+				csvPrinter.flush();
+				var exportData = new ByteArrayInputStream(out.toByteArray());
+				var subject = String.format("Online Banking Transactions - %s", yesterdayDate);
+				var attachmentName = String.format("%s-Transactions-Extract.csv", yesterdayDate);
+				var emailText = "Please find the attached report";
+				notificationService.sendEmail(new String[]{"reconciliations@innbucks.co.zw"}, new String[]{"perrence@innbucks.co.zw"},
+						subject, emailText, exportData, attachmentName);
+
+			} catch (Exception e) {
+				log.error("Error generating report ", e);
+			}
+
+		} catch (Exception e) {
+			log.error("Error processing daily payroll report ", e);
+		}
+
+		log.info("Daily transaction report extract generation has completed");
 	}
 
 	private void generateAndSendReport(Currency currency, List<Transaction> transactions) {

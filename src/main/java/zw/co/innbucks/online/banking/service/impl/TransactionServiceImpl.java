@@ -450,6 +450,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	public List<Transaction> getProcessedTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
+
+		return repository.findAllByStatusAndProcessedBetween(TranStatus.COMPLETED, startDateTime, endDateTime);
+	}
+
+	@Override
 	public List<Transaction> getClientBatchTransactions(String clientId, String batchId) {
 
 		return repository.findAllByClientIdAndBatchIdOrderByCreatedDesc(clientId, batchId);
@@ -669,7 +675,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						var persistedTransaction = persistedTransOptional.get();
 						if (DebitMode.BULK == persistedTransaction.getDebitMode() && Objects.nonNull(persistedTransaction.getBatchId())) {
 							var request = SerializationUtils.clone(tranRequest);
-							request.setReference(persistedTransaction.getDebitReference());
 							request.setExtendedType(ExtendedTypeDto.BULK_DISBURSEMENT);
 							return bankClient.postTransaction(request);
 						}
@@ -695,12 +700,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		var persistedTransaction = persistedTranOptional.get();
-		var creditRequest = SerializationUtils.clone(transactionDto);
 		try {
 
 			if (DebitMode.BULK == persistedTransaction.getDebitMode() && Objects.nonNull(persistedTransaction.getBatchId())) {
 				//this only applies to bulk payments for now
-				creditRequest.setReference(persistedTransaction.getDebitReference());
 				persistedTransaction.setDebitResponseCode("000");
 				persistedTransaction.setDebitResponseDescription("Bulk debit approved or completed successfully");
 			} else {
@@ -728,6 +731,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			}
 
 			//process wallet credit - 2nd leg
+			var creditRequest = SerializationUtils.clone(transactionDto);
 			creditRequest.getAdditionalData().clear();
 			creditRequest.setTransactionType(TransactionTypeDto.DEPOSIT);
 			creditRequest.setSourceAccount(serviceConfig.getBankToWalletSuspense());
@@ -835,6 +839,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					.extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType().name()))
 					.additionalData(new HashMap<>())
 					.build();
+
+			if (DebitMode.BULK == transaction.getDebitMode() && Objects.nonNull(transaction.getBatchId())) {
+				tranRequest.setReference(transaction.getDebitReference());
+			}
 
 			if (transaction.isImttWaived()) {
 				tranRequest.getAdditionalData().put(IMTT_WAIVED, "TRUE");

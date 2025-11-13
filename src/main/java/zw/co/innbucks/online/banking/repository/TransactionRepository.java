@@ -37,6 +37,9 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	                                                                                     LocalDateTime endDateTime,
 	                                                                                     String imttWaiverReason);
 
+	List<Transaction> findAllByStatusAndProcessedBetween(TranStatus status, LocalDateTime startDateTime,
+	                                                           LocalDateTime endDateTime);
+
 	List<Transaction> findAllByClientIdAndBatchIdOrderByCreatedDesc(String clientId, String batchId);
 
 	List<Transaction> findAllByClientIdAndBatchIdAndResponseCodeNotOrderByCreatedDesc(String clientId, String batchId,

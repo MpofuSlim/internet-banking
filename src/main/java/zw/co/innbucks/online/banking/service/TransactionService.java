@@ -56,6 +56,8 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	List<Transaction> getPayrollTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime);
 
+	List<Transaction> getProcessedTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime);
+
 	List<Transaction> getClientBatchTransactions(String clientId, String batchId);
 
 	List<Transaction> getClientFailedBatchTransactions(String clientId, String batchId);
