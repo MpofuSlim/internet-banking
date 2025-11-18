@@ -46,11 +46,11 @@ public class ReportsProcessor {
 	private final TransactionService transactionService;
 	private final ServiceConfig      serviceConfig;
 
-	@Scheduled(cron = "0 5 8 * * MON-FRI")
-	public void dailyReportExtractOne() {
+	@Scheduled(cron = "0 5 12 * * MON-FRI")
+	public void weekDayRtgsReport() {
 
 		LocalDateTime startDateTime;
-		var endDateTime = LocalDateTime.now().with(LocalTime.of(8, 0));
+		var endDateTime = LocalDateTime.now().with(LocalTime.of(12, 0));
 
 		if (endDateTime.getDayOfWeek() == DayOfWeek.MONDAY) {
 			// Set the start time to Friday at 12 PM
@@ -60,22 +60,6 @@ public class ReportsProcessor {
 			startDateTime = endDateTime.minus(1, ChronoUnit.DAYS).with(LocalTime.of(12, 0));
 		}
 
-		processReportExtract(startDateTime, endDateTime);
-	}
-
-	@Scheduled(cron = "0 5 10 * * MON-FRI")
-	public void dailyReportExtractTwo() {
-
-		var startDateTime = LocalDateTime.now().with(LocalTime.of(8, 0));
-		var endDateTime = LocalDateTime.now().with(LocalTime.of(10, 0));
-		processReportExtract(startDateTime, endDateTime);
-	}
-
-	@Scheduled(cron = "0 5 12 * * MON-FRI")
-	public void dailyReportExtractThree() {
-
-		var startDateTime = LocalDateTime.now().with(LocalTime.of(10, 0));
-		var endDateTime = LocalDateTime.now().with(LocalTime.of(12, 0));
 		processReportExtract(startDateTime, endDateTime);
 	}
 
