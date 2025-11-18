@@ -22,6 +22,7 @@ import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.security.SecureRandom;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -32,6 +33,7 @@ import java.util.stream.Collectors;
 import static zw.co.innbucks.core.util.TransactionUtil.isWalletAccount;
 import static zw.co.innbucks.core.util.Util.generateShortReference;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
 import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 
 @Slf4j
@@ -231,11 +233,18 @@ public class ServiceUtils {
 
 	public static String getReference(Transaction transaction) {
 
-		if (StringUtils.isNotBlank(transaction.getBatchId())) {
-			return String.format("%s%s", "OBBP", generateShortReference(Util.getUUId(), 12));
-		}
+		if (TranType.TRANSFER == transaction.getType() && RTGS == transaction.getExtendedType()) {
+			int dayOfYear = LocalDate.now().getDayOfYear();
+			int year = LocalDate.now().getYear();
 
-		return String.format("%s%s", "OB", generateShortReference(Util.getUUId(), 14));
+			String referencePrefix = String.format("%s%02d%s", "INB", year % 100, dayOfYear);
+			return String.format("%s%s", referencePrefix, generateShortReference(Util.getUUId(),
+					16 - referencePrefix.length()));
+
+		} else {
+			var tranRefPrefix = StringUtils.isNotBlank(transaction.getBatchId()) ? "OBBP" : "OB";
+			return TransactionUtil.getStan(tranRefPrefix);
+		}
 	}
 
 	public static void mapSafResponse(TransactionDto reversalResponse, SafTransaction safTransaction,
