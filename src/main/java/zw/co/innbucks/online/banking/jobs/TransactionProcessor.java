@@ -415,7 +415,7 @@ public class TransactionProcessor {
 		});
 	}
 
-	@Scheduled(fixedDelayString = "${app.job.schedule.swift-message:4500}", initialDelayString = "6000")
+	@Scheduled(cron = "0 */5 7-12 ? * MON-FRI")
 	public void processPendingSwiftMessages() {
 
 		//get swift message still pending processing
