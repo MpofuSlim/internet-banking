@@ -3,6 +3,7 @@ package zw.co.innbucks.online.banking.jobs;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.annotation.Schedules;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
@@ -415,7 +416,10 @@ public class TransactionProcessor {
 		});
 	}
 
-	@Scheduled(cron = "0 */5 7-12 ? * MON-FRI")
+	@Schedules({
+			@Scheduled(cron = "0 */5 7-11 ? * MON-FRI"),  // Every 5 min 7-11 AM
+			@Scheduled(cron = "0 0 12 ? * MON-FRI")       // Exactly at 12:00 PM
+	})
 	public void processPendingSwiftMessages() {
 
 		//get swift message still pending processing
