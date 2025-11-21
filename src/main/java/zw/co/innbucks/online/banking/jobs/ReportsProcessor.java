@@ -8,8 +8,8 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.enums.Currency;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.ActivityReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.PayrollReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.ReconReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.RtgsReportCsvHeader;
@@ -44,7 +44,6 @@ public class ReportsProcessor {
 	private final NotificationService notificationService;
 	private final ParticipantService  participantService;
 	private final TransactionService transactionService;
-	private final ServiceConfig      serviceConfig;
 
 	@Scheduled(cron = "0 5 12 * * MON-FRI")
 	public void weekDayRtgsReport() {
@@ -259,5 +258,56 @@ public class ReportsProcessor {
 		}
 
 		log.info("Daily RTGS report extract generation has completed");
+	}
+
+	@Scheduled(cron = "0 45 6 * * MON")
+	public void weeklyPrivateBankingUsageReport() {
+
+		log.info("Weekly online banking activity report generation has started");
+
+		try {
+			var accountType = "MPA";
+			var transactions = transactionService.getOnlineBankingActivity(accountType);
+
+			try (var out = new ByteArrayOutputStream();
+			     var csvPrinter = new CSVPrinter(new PrintWriter(out),
+					     CSVFormat.DEFAULT.builder().setHeader(ActivityReportCsvHeader.class).build())) {
+
+				transactions
+						.forEach(tran -> {
+							try {
+								csvPrinter.printRecord(
+										tran.getAccountNumber(),
+										tran.getName(),
+										tran.getEmail(),
+										tran.getMobileNumber(),
+										tran.getRegisteredOn(),
+										tran.getLastLoginOn(),
+										tran.getLastTransactionOn()
+								);
+							} catch (IOException e) {
+								log.error("Error generating online banking activity report ", e);
+							}
+						});
+
+				csvPrinter.flush();
+				var exportData = new ByteArrayInputStream(out.toByteArray());
+				var subject = String.format("Online Banking %s Activity - %s", accountType, LocalDate.now());
+				var attachmentName = String.format("Online-Banking-%s-Activity-%s.csv", accountType, LocalDate.now());
+				var emailText = "Please find the attached report";
+				notificationService.sendEmail(new String[]{"nmandingaisa@innbucks.co.zw", "tchikutirwe@innbucks.co" +
+								".zw"},
+						new String[]{"perrence@innbucks.co.zw"},
+						subject, emailText, exportData, attachmentName);
+
+			} catch (Exception e) {
+				log.error("Error generating report ", e);
+			}
+
+		} catch (Exception e) {
+			log.error("Error processing weekly online banking activity report ", e);
+		}
+
+		log.info("Weekly online banking activity report generation has completed");
 	}
 }

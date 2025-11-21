@@ -35,6 +35,7 @@ import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
+import zw.co.innbucks.online.banking.domain.dto.OnlineBankingActivity;
 import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLine;
 import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
 import zw.co.innbucks.online.banking.domain.enums.Action;
@@ -453,6 +454,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	public List<Transaction> getProcessedTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
 
 		return repository.findAllByStatusAndProcessedBetween(TranStatus.COMPLETED, startDateTime, endDateTime);
+	}
+
+	@Override
+	public List<OnlineBankingActivity> getOnlineBankingActivity(String accountType) {
+
+		return repository.getOnlineBankingActivity(accountType);
 	}
 
 	@Override

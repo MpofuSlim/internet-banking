@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
+import zw.co.innbucks.online.banking.domain.dto.OnlineBankingActivity;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -76,6 +77,31 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			"FROM Transaction t WHERE t.batchId = :batchId and t.clientId = :clientId")
 	BatchTransactionSummary getBatchTransactionSummary(@Param("clientId") String clientId,
 	                                                   @Param("batchId") String batchId);
+
+	@Query(value = """
+        SELECT
+             a.account_number AS accountNumber,
+            a.name AS name,
+            u.email AS email,
+            u.msisdn AS mobileNumber,
+            p.created AS registeredOn,
+            COALESCE(CAST(c.last_login AS VARCHAR), 'Has not logged in') AS lastLoginOn,
+            COALESCE(
+                (SELECT CAST(t.processed AS VARCHAR)
+                 FROM transactions t
+                 WHERE t.client_id = a.participant_id
+                   AND t.status = 'COMPLETED'
+                 ORDER BY t.processed DESC
+                 LIMIT 1),
+                'Has not transacted'
+            ) AS lastTransactionOn
+        FROM client_accounts a
+            JOIN users u ON a.participant_id = u.participant_id
+            JOIN credentials c ON u.credential_id = c.id
+            JOIN participants p ON a.participant_id = p.id
+        WHERE a.account_type = :accountType
+       """, nativeQuery = true)
+	List<OnlineBankingActivity> getOnlineBankingActivity(@Param("accountType") String accountType);
 
 	@Modifying
 	@Transactional
