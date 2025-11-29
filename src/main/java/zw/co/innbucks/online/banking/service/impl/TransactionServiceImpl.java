@@ -159,8 +159,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		} else if (BULK_DEBIT_APPROVED == batch.getStatus()) {
 			repository.approveBatchTransactions(batch.getId(), batch.getStatus(), batch.getDebitReference());
 		} else if (BULK_DEBIT_FAILED == batch.getStatus()) {
+			//todo set processed date and time here
 			repository.completeBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
 		} else if (ERROR == batch.getStatus()) {
+			//todo set processed date and time here
 			repository.completeBatchTransactions(batch.getId(), "096",
 					"Unexpected error occurred processing bulk debit");
 		} else if (REJECTED == batch.getStatus()) {
