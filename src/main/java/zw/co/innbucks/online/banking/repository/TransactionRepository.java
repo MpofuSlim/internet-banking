@@ -114,7 +114,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Transactional
 	@Query("UPDATE Transaction t " +
 			"SET t.status = :latestStatus, t.approvedBy = :approvedBy " +
-			"WHERE t.batchId = :batchId")
+			"WHERE t.batchId = :batchId AND t.status = 'INITIATED'")
 	int approveBatchTransactions(@Param("batchId") String batchId, @Param("approvedBy") List<String> approvedBy,
 	                             @Param("latestStatus") TranStatus latestStatus);
 
@@ -122,7 +122,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Transactional
 	@Query("UPDATE Transaction t " +
 			"SET t.status = :latestStatus, t.debitReference = :debitReference " +
-			"WHERE t.batchId = :batchId")
+			"WHERE t.batchId = :batchId AND t.status = 'INITIATED'")
 	int approveBatchTransactions(@Param("batchId") String batchId, @Param("latestStatus") TranStatus latestStatus,
 	                             @Param("debitReference") String debitReference);
 
