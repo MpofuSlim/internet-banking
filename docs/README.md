@@ -43,6 +43,7 @@ Process flow documentation showing how different features work end-to-end:
 - **[Authentication Flow](flows/authentication-flow.md)** - Login, 2FA, session management, password reset, and RBAC
 - **[Transaction Flow](flows/transaction-flow.md)** - Individual transaction processing from initiation to completion
 - **[Batch Payment Flow](flows/batch-payment-flow.md)** - CSV upload, bulk debit, and batch transaction processing
+- **[Service Request Flow](flows/service-request-flow.md)** - Service requests for custodial accounts (e.g., cash instructions)
 - **[Approval Workflow](flows/approval-workflow.md)** - Multi-level approval system with SIMPLE, BASIC, and EXTENDED authorization
 
 ## Quick Links
@@ -115,6 +116,7 @@ docs/
 │   ├── authentication-flow.md         # Auth and 2FA
 │   ├── transaction-flow.md            # Transaction processing
 │   ├── batch-payment-flow.md          # Batch payments
+│   ├── service-request-flow.md        # Service requests (cash instructions)
 │   └── approval-workflow.md           # Multi-level approvals
 └── guides/
     ├── architecture.md                # System architecture and design patterns

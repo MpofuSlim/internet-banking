@@ -82,8 +82,14 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 	@Override
 	public List<ClientAccount> getClientAccounts(String clientId, boolean excludeReadOnlyAccounts) {
 
-		return excludeReadOnlyAccounts ? repository.findAllByParticipantIdAndReadOnlyAccountIsFalse(clientId)
+		return excludeReadOnlyAccounts ? repository.findAllByParticipantIdAndReadOnlyAccountIs(clientId, false)
 				: repository.findAllByParticipantId(clientId);
+	}
+
+	@Override
+	public List<ClientAccount> getClientReadOnlyAccounts(String clientId) {
+
+		return repository.findAllByParticipantIdAndReadOnlyAccountIs(clientId, true);
 	}
 
 	@Override

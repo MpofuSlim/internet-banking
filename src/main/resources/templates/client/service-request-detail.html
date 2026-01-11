@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}" xmlns:sec="http://www.w3.org/1999/xhtml">
+<head>
+    <title th:text="${#authentication?.principal?.participantName + ' - Service Request'}">
+        Service Request
+    </title>
+</head>
+<body>
+<div layout:fragment="content">
+    <!-- Page Header -->
+    <div class="page-header transactions-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8">Service Request Details</h1>
+            </div>
+        </div>
+    </div>
+    <!-- End Page Header -->
+
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-10">
+            <div class="row">
+                <div class="col-md-8 mb-3 mb-lg-0">
+                    <div class="card mb-lg-5">
+                        <div class="card-header card-header-content-between">
+                            <div class="d-sm-flex align-items-sm-center">
+                                <span class="badge bg-secondary ms-2 ms-sm-3"
+                                      th:if="${request.status.name() eq 'CANCELLED'}">
+                                    <span class="legend-indicator bg-white"></span>CANCELLED
+                                </span>
+                                <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                                      th:if="${request.status.name() eq 'PENDING'}">
+                                    <span class="legend-indicator bg-primary"></span>PENDING APPROVAL
+                                </span>
+                                <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                                      th:if="${request.status.name() eq 'PARTIALLY_APPROVED'}">
+                                    <span class="legend-indicator bg-primary"></span>PARTIALLY APPROVED
+                                </span>
+                                <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
+                                      th:if="${request.status.name() eq 'COMPLETED'}">
+                                    <span class="legend-indicator bg-success"></span>APPROVED
+                                </span>
+                                <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                                      th:if="${request.status.name() eq 'REJECTED'}">
+                                    <span class="legend-indicator bg-danger"></span>REJECTED
+                                </span>
+                                <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                                      th:if="${request.status.name() eq 'ERROR'}">
+                                    <span class="legend-indicator bg-danger"></span>ERROR
+                                </span>
+                                <span class="ms-2 ms-sm-3">
+                                    <i class="bi-calendar-week"></i>
+                                    <span th:text="${#temporals.format(request.created, 'MMM dd, yyyy, HH:mm')}">
+                                        May 03, 2024, 5:48
+                                    </span>
+                                </span>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div class="row">
+                                <div class="col mx-auto">
+                                    <ul class="list-group mb-4">
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Reference</span>
+                                                <span th:text="${request.reference}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Request Type</span>
+                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(request.type.name())}">
+                                                </span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Source Account</span>
+                                                <span th:text="${request.sourceAccount}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${request.feeAccount != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Fee Account</span>
+                                                <span th:text="${request.feeAccount}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${request.details != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Instructions</span>
+                                                <span th:text="${request.details}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Initiated On</span>
+                                                <span th:text="${#temporals.format(request.created,'dd MMM yyyy HH:mm')}">
+                                                </span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Initiated By</span>
+                                                <span th:text="${request.initiatorName}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${request.approvedBy != null and !request.approvedBy.isEmpty()}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Approved By</span>
+                                                <span>
+                                                    <div class="flex-grow-1 ms-3"
+                                                         th:each="user : ${request.approvedBy}">
+                                                        <span class="card-title text-inherit">
+                                                            <span th:text="${user}"></span>
+                                                            <i class="bi-patch-check-fill text-success"
+                                                               data-bs-toggle="tooltip"
+                                                               data-bs-placement="top"
+                                                               aria-label="Approved"
+                                                               data-bs-original-title="Approved">
+                                                            </i>
+                                                        </span>
+                                                    </div>
+                                                </span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${request.rejectedBy != null and !request.rejectedBy.isEmpty()}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Rejected By</span>
+                                                <span>
+                                                    <div class="flex-grow-1 ms-3"
+                                                         th:each="user : ${request.rejectedBy}">
+                                                        <span class="card-title text-inherit">
+                                                            <span th:text="${user}"></span>
+                                                            <i class="bi-patch-check-fill text-danger"
+                                                               data-bs-toggle="tooltip"
+                                                               data-bs-placement="top"
+                                                               aria-label="Rejected"
+                                                               data-bs-original-title="Rejected">
+                                                            </i>
+                                                        </span>
+                                                    </div>
+                                                </span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${request.rejectedBy != null and !request.rejectedBy.isEmpty() and request.rejectedReason != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Rejection Reason</span>
+                                                <span th:text="${request.rejectedReason}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${request.notificationEmails != null and !request.notificationEmails.isEmpty()}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Notification Recipients</span>
+                                                <span>
+                                                    <span class="badge bg-soft-info text-info me-1"
+                                                          th:each="email : ${request.notificationEmails}"
+                                                          th:text="${email}">
+                                                    </span>
+                                                </span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${request.responseDescription != null and request.status.name() eq 'ERROR'}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Response</span>
+                                                <span th:text="${request.responseDescription}"></span>
+                                            </div>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <div id="stickyBlockStartPoint">
+                        <div class="js-sticky-block" data-hs-sticky-block-options='{
+                               "parentSelector": "#stickyBlockStartPoint",
+                               "breakpoint": "lg",
+                               "startPoint": "#stickyBlockStartPoint",
+                               "endPoint": "#stickyBlockEndPoint",
+                               "stickyOffsetTop": 20
+                             }'>
+                            <div id="requestOptionsDiv">
+                                <div id="approvalDiv"
+                                     th:if="${request.status.name() eq 'PENDING' or request.status.name() eq 'PARTIALLY_APPROVED'}">
+                                    <hr class="my-4">
+                                    <div class="row gx-3">
+                                        <div class="col-sm mb-2 mb-sm-0"
+                                             sec:authorize="hasRole('ROLE_CLIENT_APPROVE_TRANSACTION')">
+                                            <div class="d-grid">
+                                                <button class="btn btn-soft-success initiateAuthorizationBtn"
+                                                        type="button" id="initiateAuthorizationBtn">
+                                                    <i class="bi-check2-circle"></i> Approve
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm"
+                                             th:if="${request.initiatedBy ne #authentication.getPrincipal().getId()}"
+                                             sec:authorize="hasRole('ROLE_CLIENT_APPROVE_TRANSACTION')">
+                                            <div class="d-grid">
+                                                <button class="btn btn-soft-danger" type="button" id="rejectBtn"
+                                                        data-bs-toggle="modal" data-bs-target="#rejectRequestModal">
+                                                    <i class="bi-x-octagon"></i> Reject
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm"
+                                             th:if="${request.initiatedBy eq #authentication.getPrincipal().getId()}">
+                                            <div class="d-grid">
+                                                <button class="btn btn-soft-danger cancelBtn" type="button"
+                                                        id="cancelBtn">
+                                                    <i class="bi-x-octagon"></i> Cancel
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <hr class="my-4">
+                                </div>
+                            </div>
+                            <div id="requestProcessingDiv" class="text-center d-none">
+                                <div class="spinner-border text-primary" role="status"
+                                     style="width: 5rem; height: 5rem;">
+                                    <span class="visually-hidden">Loading...</span>
+                                </div>
+                                <h3 class="mt-2 text-primary">
+                                    Processing request . . .
+                                </h3>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Confirmation Modal -->
+    <div class="modal fade" id="confirmationDialog" tabindex="-1" role="dialog"
+         aria-labelledby="confirmationDialogLabel" aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center">
+                    <img class="img-fluid mb-3" src="/svg/illustrations/oc-looking-for-answers.svg"
+                         alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
+                    <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-looking-for-answers.svg"
+                         alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+                    <div class="mb-4">
+                        <h2 id="confirmationTitle">Cancel Request</h2>
+                        <p id="confirmMessage">Are you sure you want to cancel this service request?</p>
+                    </div>
+                    <div class="d-flex justify-content-center gap-3">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">
+                            <i class="bi-chevron-left"></i> No
+                        </button>
+                        <button type="submit" class="btn btn-primary" id="confirmBtn">
+                            <i class="bi-check2-square"></i> Yes
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- End Confirmation Modal -->
+
+    <!-- Reject Request Modal -->
+    <div class="modal fade" id="rejectRequestModal" tabindex="-1" role="dialog"
+         aria-labelledby="rejectRequestModalLabel" aria-hidden="true"
+         th:if="${(request.status.name() eq 'PENDING' or request.status.name() eq 'PARTIALLY_APPROVED') and
+         request.initiatedBy ne #authentication.getPrincipal().getId()}">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="rejectRequestForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body text-center pt-0">
+                        <img class="img-fluid mb-3" src="/svg/illustrations/oc-thinking.svg"
+                             alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
+                        <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-thinking.svg"
+                             alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+                        <div class="mb-4">
+                            <h2>Reject Service Request</h2>
+                            <div class="mb-3 js-form-message">
+                                <textarea id="rejectionMessageInput" class="form-control" required
+                                          placeholder="Enter a reason why you are rejecting this request" rows="3"
+                                          maxlength="200"></textarea>
+                                <span class="invalid-feedback">Please enter a rejection reason</span>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-center gap-3">
+                            <button type="button" class="btn btn-white" data-bs-dismiss="modal">
+                                <i class="bi-chevron-left"></i> Close
+                            </button>
+                            <button type="submit" class="btn btn-soft-danger" id="rejectSubmitBtn">
+                                <i class="bi-x-octagon"></i> Reject
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- End Reject Request Modal -->
+
+    <!-- Authorization Modal -->
+    <div class="modal fade" data-bs-backdrop="static" id="authorizationModal" tabindex="-1" role="dialog"
+         aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="approveRequestForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body text-center">
+                        <div id="processingDisplayDiv">
+                            <div class="mb-2">
+                                <img class="avatar avatar-xxl avatar-4x3"
+                                     src="/svg/illustrations/oc-unlock.svg"
+                                     alt="Image Description"
+                                     data-hs-theme-appearance="default">
+                                <img class="avatar avatar-xxl avatar-4x3"
+                                     src="/svg/illustrations-light/oc-unlock.svg"
+                                     alt="Image Description" data-hs-theme-appearance="dark">
+                            </div>
+                            <div class="mb-2">
+                                <h3 class="display-5" id="authHeader">Processing Request</h3>
+                                <div id="authProcessingDisplayDiv">
+                                    <div id="authSpinnerDiv" class="d-flex justify-content-center">
+                                        <div class="spinner-border text-primary" role="status"
+                                             style="width: 3rem; height: 3rem;">
+                                            <span class="visually-hidden">Loading...</span>
+                                        </div>
+                                    </div>
+                                    <h3 id="authSpinnerText" class="mt-2 text-primary"></h3>
+                                </div>
+                                <div id="authReferenceDisplayDiv" class="d-none">
+                                    <p class="mb-0">We sent a verification code to your
+                                        <span id="deliveryChannelSpan">email</span>
+                                        with reference <span class="h4" id="verificationCodeSpan"></span>
+                                    </p>
+                                    <p>Enter the code below</p>
+                                </div>
+                                <div class="d-none" id="noAuthDisplayDiv">
+                                    <p class="mb-0">
+                                        Almost there! Tap Authorize to approve this request
+                                    </p>
+                                </div>
+                            </div>
+                            <div id="authInputDisplayDiv" class="d-none">
+                                <div class="row col text-center d-none" id="authInputTextDiv">
+                                    <h4 id="authInputText" class="text-danger"></h4>
+                                </div>
+                                <div class="row gx-2 gx-sm-3" id="otp-input">
+                                    <div class="col">
+                                        <div class="mb-4">
+                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
+                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                   name="code1" id="twoStepCodeInput1" required
+                                                   autocomplete="off" autocapitalize="off"
+                                                   spellcheck="false" autofocus>
+                                        </div>
+                                    </div>
+                                    <div class="col">
+                                        <div class="mb-4">
+                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
+                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                   name="code2" id="twoStepCodeInput2" required
+                                                   autocomplete="off" autocapitalize="off" spellcheck="false">
+                                        </div>
+                                    </div>
+                                    <div class="col">
+                                        <div class="mb-4">
+                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
+                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                   name="code3" id="twoStepCodeInput3" required
+                                                   autocomplete="off" autocapitalize="off" spellcheck="false">
+                                        </div>
+                                    </div>
+                                    <div class="col">
+                                        <div class="mb-4">
+                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
+                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                   name="code4" id="twoStepCodeInput4" required
+                                                   autocomplete="off" autocapitalize="off" spellcheck="false">
+                                        </div>
+                                    </div>
+                                    <div class="col">
+                                        <div class="mb-4">
+                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
+                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                   name="code5" id="twoStepCodeInput5" required
+                                                   autocomplete="off" autocapitalize="off" spellcheck="false">
+                                        </div>
+                                    </div>
+                                    <div class="col">
+                                        <div class="mb-4">
+                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
+                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                   name="code6" id="twoStepCodeInput6" required
+                                                   autocomplete="off" autocapitalize="off" spellcheck="false">
+                                        </div>
+                                    </div>
+                                </div>
+                                <input type="hidden" name="authCodeInput" id="authCodeInput">
+                                <div class="text-center">
+                                    <h5>Haven't received it?</h5>
+                                    <div class="row gx-3">
+                                        <div class="col-sm mb-2 mb-sm-0">
+                                            <div class="d-grid">
+                                                <button type="button"
+                                                        class="btn btn-sm btn-ghost-primary resendTokenBtn">
+                                                    Resend a new code
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm">
+                                            <div class="d-grid">
+                                                <button type="button"
+                                                        class="btn btn-sm btn-ghost-primary resendTokenAlternateChannelBtn">
+                                                    Receive the code another way
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <input type="hidden" id="actionIdHiddenInput">
+                            <input type="hidden" id="tokenReferenceHiddenInput">
+                        </div>
+                        <div id="responseDisplayDiv" class="mb-4 d-none">
+                            <div id="successImageDiv" class="d-none">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     src="/svg/illustrations/oc-hi-five.svg"
+                                     alt="Image Description"
+                                     data-hs-theme-appearance="default">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     src="/svg/illustrations-light/oc-hi-five.svg"
+                                     alt="Image Description" data-hs-theme-appearance="dark">
+                            </div>
+                            <div id="errorImageDiv">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     src="/svg/illustrations/oc-error.svg"
+                                     alt="Image Description"
+                                     data-hs-theme-appearance="default">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     src="/svg/illustrations-light/oc-error.svg"
+                                     alt="Image Description" data-hs-theme-appearance="dark">
+                            </div>
+                            <h4 id="responseMessageHeader"></h4>
+                        </div>
+                    </div>
+                    <div class="modal-footer" id="authFooter">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">Close</button>
+                        <button id="authorizeBtn" type="submit" class="btn btn-primary" disabled>
+                            <i class="bi-cursor-fill me-1"></i>Authorize
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- End Authorization Modal -->
+</div>
+
+<section layout:fragment="optional">
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        requestId = /*[[${request.id}]]*/ 'default';
+        /*]]>*/
+    </script>
+    <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
+    <script th:src="@{/js/controllers/client/service-request-detail.js}"></script>
+</section>
+</body>
+</html>

@@ -286,6 +286,14 @@ if (transaction == null) {
 3. Create API controller in `controller/api/{role}/`
 4. Add security configuration in `SecurityConfig.java` if needed
 5. Document in `docs/guides/api-endpoints.md`
+
+### Adding a New Service Request Type
+1. Add enum value to `RequestType` in `domain/enums/RequestType.java`
+2. Add type-specific validation in `ServiceRequestServiceImpl.initiate()` if needed
+3. Update email templates in `ServiceUtils.java` if type-specific content required
+4. Update UI form in `templates/client/service-requests.html` if additional fields needed
+5. Configure notification recipients in config server
+6. Document in `docs/flows/service-request-flow.md`
 </workflow>
 
 ## DOCUMENTATION

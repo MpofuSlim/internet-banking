@@ -1,0 +1,105 @@
+package zw.co.innbucks.online.banking.controller.api.client;
+
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.ServiceRequestDto;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.mapper.ServiceRequestMapper;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.ServiceRequestService;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import java.util.List;
+
+import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
+
+@Slf4j
+@Validated
+@RestController
+@RequiredArgsConstructor
+@RequestMapping(BASE_URI + "/client/service-request/")
+public class ClientServiceRequestApiController {
+
+	protected final ServiceRequestMapper  mapper;
+	protected final ServiceRequestService service;
+	protected final AuthorizationService  authorizationService;
+
+	@PostMapping(value = "initiate")
+	ResponseEntity<ActionResponseDto> initiateRequest(@RequestBody @Valid ServiceRequestDto request) {
+
+		var response = service.initiate(mapper.mapToDomain(request));
+		return ResponseEntity.ok(response);
+
+	}
+
+	@PostMapping(value = "initiate/approval")
+	ResponseEntity<ActionResponseDto> initiateRequestApproval(@RequestBody @Valid ActionRequestDto request) {
+
+		var response = service.initiateApproval(request.getRequestId());
+		return ResponseEntity.ok(response);
+
+	}
+
+	@PostMapping(value = "approve")
+	ResponseEntity<ServiceRequestDto> approveRequest(@RequestBody @Valid ActionApprovalRequest request) {
+
+		request.setStatus(ApprovalStatus.APPROVED);
+		var response = service.processApproval(request);
+		return ResponseEntity.ok(mapper.mapFromDomain(response));
+	}
+
+	@PostMapping(value = "cancel")
+	ResponseEntity<ServiceRequestDto> cancelRequest(@RequestBody @Valid ActionRequestDto request) {
+
+		var response = service.cancelRequest(request.getRequestId());
+		return ResponseEntity.ok(mapper.mapFromDomain(response));
+	}
+
+	@PostMapping(value = "reject")
+	ResponseEntity<ServiceRequestDto> rejectRequest(@RequestBody @Valid ActionRejectionRequest request) {
+
+		var approvalRequest = ActionApprovalRequest.builder()
+				.resourceId(request.getRequestId())
+				.message(request.getMessage())
+				.status(ApprovalStatus.REJECTED)
+				.build();
+
+		var response = service.processApproval(approvalRequest);
+		return ResponseEntity.ok(mapper.mapFromDomain(response));
+	}
+
+	@PostMapping("resendToken")
+	public ResponseEntity<ActionResponseDto> resendToken(@RequestBody @Valid ActionTokenRequestDto request) {
+
+		var response = authorizationService.resendActionToken(request, false);
+		return ResponseEntity.ok(response);
+	}
+
+	@PostMapping("resendToken/alternateChannel")
+	public ResponseEntity<ActionResponseDto> resendTokenToAlternateChannel(@RequestBody @Valid ActionTokenRequestDto request) {
+
+		var response = authorizationService.resendActionToken(request, true);
+		return ResponseEntity.ok(response);
+	}
+
+	@GetMapping("all")
+	ResponseEntity<List<ServiceRequestDto>> getServiceRequests() {
+
+		var serviceRequests = service.getClientServiceRequests(WebUtil.getParticipantId());
+		return ResponseEntity.ok(mapper.mapFromDomainList(serviceRequests));
+	}
+
+}

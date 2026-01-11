@@ -700,6 +700,187 @@ POST /api/v1/client/batch/resendToken/alternateChannel
 
 
 
+### Service Requests
+
+All service request endpoints are under `/api/v1/client/service-request/`
+
+**Required Permission:** `ROLE_CLIENT_INITIATE_TRANSACTION` (initiate)
+**Required Permission:** `ROLE_CLIENT_APPROVE_TRANSACTION` (approve)
+
+#### Initiate Service Request
+
+```
+POST /api/v1/client/service-request/initiate
+```
+
+**Purpose:** Creates a new service request and enters approval workflow
+
+**Request Body:**
+```json
+{
+  "type": "CASH_INSTRUCTION",
+  "sourceAccount": "account-id",
+  "feeAccount": "fee-account-id",
+  "details": "Delivery instructions",
+  "notificationEmails": ["manager@company.com"]
+}
+```
+
+**Response:**
+```json
+{
+  "responseCode": "00",
+  "resourceId": "request-id",
+  "responseDescription": "Service request has been submitted and is pending approval"
+}
+```
+
+**Validation:**
+- For CASH_INSTRUCTION: Source account must be read-only
+
+**Location:** `ClientServiceRequestApiController.java:40-46`
+
+
+
+#### Initiate Service Request Approval
+
+```
+POST /api/v1/client/service-request/initiate/approval
+```
+
+**Purpose:** Starts approval process (generates 2FA token)
+
+**Request Body:**
+```json
+{
+  "requestId": "request-id"
+}
+```
+
+**Response:**
+```json
+{
+  "responseCode": "00",
+  "resourceId": "action-id",
+  "tokenReference": "ref-abc-123",
+  "deliveryChannel": "email"
+}
+```
+
+**Location:** `ClientServiceRequestApiController.java:48-54`
+
+
+
+#### Approve Service Request
+
+```
+POST /api/v1/client/service-request/approve
+```
+
+**Purpose:** Approves request with 2FA token
+
+**Request Body:**
+```json
+{
+  "resourceId": "request-id",
+  "actionId": "action-id",
+  "token": "123456"
+}
+```
+
+**Response:**
+```json
+{
+  "id": "request-id",
+  "status": "COMPLETED",
+  "responseCode": "00",
+  "responseDescription": "Service request has been approved and processed successfully"
+}
+```
+
+**Response Codes:**
+- `"00"` - Fully approved
+- `"01"` - Partially approved (EXTENDED auth, need one more approver)
+- `"02"` - Rejected
+
+**Location:** `ClientServiceRequestApiController.java:56-62`
+
+
+
+#### Reject Service Request
+
+```
+POST /api/v1/client/service-request/reject
+```
+
+**Purpose:** Rejects a pending service request
+
+**Request Body:**
+```json
+{
+  "requestId": "request-id",
+  "message": "Insufficient documentation"
+}
+```
+
+**Response:** ServiceRequestDto with status REJECTED
+
+**Location:** `ClientServiceRequestApiController.java:71-82`
+
+
+
+#### Cancel Service Request
+
+```
+POST /api/v1/client/service-request/cancel
+```
+
+**Purpose:** Cancels a pending service request (initiator only)
+
+**Request Body:**
+```json
+{
+  "requestId": "request-id"
+}
+```
+
+**Response:** ServiceRequestDto with status CANCELLED
+
+**Eligible Statuses:** INITIATED, PENDING, PARTIALLY_APPROVED
+
+**Location:** `ClientServiceRequestApiController.java:64-69`
+
+
+
+#### Get All Service Requests
+
+```
+GET /api/v1/client/service-request/all
+```
+
+**Purpose:** Retrieves all service requests for the current client
+
+**Response:** Array of ServiceRequestDto
+
+**Location:** `ClientServiceRequestApiController.java:98-103`
+
+
+
+#### Resend Service Request Approval Token
+
+```
+POST /api/v1/client/service-request/resendToken
+POST /api/v1/client/service-request/resendToken/alternateChannel
+```
+
+**Purpose:** Resends approval token (same or alternate channel)
+
+**Request/Response:** Same as transaction resend endpoints
+
+**Location:** `ClientServiceRequestApiController.java:84-96`
+
+
+
 
 ## Web UI Routes
 
@@ -849,6 +1030,37 @@ GET /batches/{batchId}
 **Shows:** Batch summary, transaction summary, links to reports
 
 **Location:** `ClientBatchPaymentController.java:44-63`
+
+### Service Requests
+
+#### Service Requests List
+```
+GET /service-requests
+```
+
+**Template:** `client/service-requests.html`
+
+**Shows:** List of all service requests with initiation form
+
+**Permission:** `ROLE_CLIENT_INITIATE_TRANSACTION`
+
+**Location:** `ClientServiceRequestController.java:27-37`
+
+#### Service Request Details
+```
+GET /service-requests/{requestId}
+```
+
+**Template:** `client/service-request-detail.html`
+
+**Path Parameters:**
+- `requestId` - Service Request ID
+
+**Shows:** Request details, approval status, approve/reject/cancel actions
+
+**Permission:** `ROLE_CLIENT_APPROVE_TRANSACTION` (for approval actions)
+
+**Location:** `ClientServiceRequestController.java:39-60`
 
 ### Accounts
 
@@ -1181,6 +1393,7 @@ Response:
 
 - **[Transaction Flow](../flows/transaction-flow.md)** - Transaction processing logic
 - **[Batch Payment Flow](../flows/batch-payment-flow.md)** - Batch payment processing
+- **[Service Request Flow](../flows/service-request-flow.md)** - Service request processing
 - **[Approval Workflow](../flows/approval-workflow.md)** - Approval mechanism details
 - **[Authentication Flow](../flows/authentication-flow.md)** - Login and 2FA details
 - **[Potential Issues](potential-issues.md)** - Known technical issues

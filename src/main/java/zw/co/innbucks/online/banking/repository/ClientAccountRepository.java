@@ -12,7 +12,7 @@ public interface ClientAccountRepository extends JpaCrudRepository<ClientAccount
 
 	List<ClientAccount> findAllByParticipantId(String participantId);
 
-	List<ClientAccount> findAllByParticipantIdAndReadOnlyAccountIsFalse(String participantId);
+	List<ClientAccount> findAllByParticipantIdAndReadOnlyAccountIs(String participantId, boolean readOnly);
 
 	Optional<ClientAccount> findFirstByParticipantIdAndId(String participantId, String accountId);
 

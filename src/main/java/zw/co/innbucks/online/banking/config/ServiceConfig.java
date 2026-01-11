@@ -43,6 +43,10 @@ public class ServiceConfig {
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = false;
 
+	// Service request notification recipients
+	private List<String> serviceRequestNotificationRecipients   = List.of();
+	private List<String> serviceRequestNotificationCcRecipients = List.of();
+
 	// Report email subscriptions
 	private List<String> payrollReportRecipients                  = List.of("bjerahuni@innbucks.co.zw");
 	private List<String> payrollReportCcRecipients                = List.of();

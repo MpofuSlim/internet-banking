@@ -183,7 +183,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		if (participantOptional.isEmpty()) {
 			log.warn("Failed to locate linked client with clientId: {}, requestedBy: {}",
-					WebUtil.getParticipantId(), WebUtil.getUserFullName());
+					transaction.getClientId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("Failed to locate linked client")

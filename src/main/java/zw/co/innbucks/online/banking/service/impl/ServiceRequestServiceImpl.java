@@ -1,0 +1,367 @@
+package zw.co.innbucks.online.banking.service.impl;
+
+import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import zw.co.innbucks.core.exception.ResourceNotFoundException;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.RequestType;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
+import zw.co.innbucks.online.banking.domain.model.User;
+import zw.co.innbucks.online.banking.repository.ServiceRequestRepository;
+import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ServiceRequestService;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getServiceRequestApprovedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getServiceRequestApprovalRequiredEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getServiceRequestRejectedEmailNotification;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceRequest> implements ServiceRequestService {
+
+	protected final ServiceRequestRepository repository;
+	protected final ServiceConfig            serviceConfig;
+	protected final UserService              userService;
+	protected final ActionService            actionService;
+	protected final ClientAccountService     accountService;
+	protected final ParticipantService       participantService;
+	protected final NotificationService      notificationService;
+	protected final AuthorizationService     authorizationService;
+
+	@Override
+	public JpaCrudRepository<ServiceRequest> getRepository() {
+
+		return repository;
+	}
+
+	@Override
+	public ActionResponseDto initiate(ServiceRequest serviceRequest) {
+
+		//validate client
+		var participantOptional = participantService.get(serviceRequest.getClientId());
+
+		if (participantOptional.isEmpty()) {
+			log.warn("Failed to locate linked client with clientId: {}, requestedBy: {}",
+					serviceRequest.getClientId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked client")
+					.build();
+		}
+
+		var participant = participantOptional.get();
+
+		//validate client accounts for clients
+		var accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(),
+				serviceRequest.getSourceAccount());
+
+		if (accountOptional.isEmpty()) {
+			log.warn("Failed to locate linked account with clientId: {} accountId: {}, requestedBy: {}",
+					WebUtil.getParticipantId(), serviceRequest.getSourceAccount(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked account")
+					.build();
+		}
+
+		var sourceAccount = accountOptional.get();
+
+		if (RequestType.CASH_INSTRUCTION == serviceRequest.getType() && !sourceAccount.isReadOnlyAccount()) {
+			log.warn("Attempt to initiate service request with full access account blocked for clientId: {} " +
+							"accountNumber: {}, requestedBy: {}"
+					, WebUtil.getParticipantId(), sourceAccount.getAccountNumber(), WebUtil.getUserFullName());
+
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Cash instructions can only be initiated for read-only custodial accounts")
+					.build();
+		}
+
+		//set request details
+		serviceRequest.setReference(Util.getRandomText(8).toUpperCase());
+		serviceRequest.setSourceAccount(sourceAccount.getAccountNumber());
+		serviceRequest.setStatus(TranStatus.PENDING);
+		serviceRequest.setInitiatedBy(WebUtil.getUserId());
+		serviceRequest.setInitiatorName(WebUtil.getUserFullName());
+		serviceRequest.setClientId(participant.getId());
+
+		//save the request
+		serviceRequest = this.post(serviceRequest);
+
+		//create queued action for approval workflow
+		var queuedAction = QueuedAction.builder()
+				.resourceId(serviceRequest.getId())
+				.status(ActionStatus.PENDING)
+				.createdBy(WebUtil.getUserId())
+				.action(Action.SERVICE_REQUEST)
+				.clientId(serviceRequest.getClientId())
+				.build();
+
+		var actionResponse = authorizationService.initiateAction(queuedAction);
+
+		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+			serviceRequest.setStatus(TranStatus.ERROR);
+			serviceRequest.setResponseCode(actionResponse.getResponseCode());
+			serviceRequest.setResponseDescription(actionResponse.getResponseDescription());
+			put(serviceRequest);
+			return actionResponse;
+		}
+
+		//notify approvers
+		var approvers = userService.getClientUsersByPermission(participant.getId(),
+				SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+		if (!approvers.isEmpty()) {
+			var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
+			var notificationContent = getServiceRequestApprovalRequiredEmailNotification(serviceRequest,
+					participant.getName());
+			var subject = String.format("Service Request Approval Needed | %s [%s]",
+					WebUtil.getParticipantName(), serviceRequest.getReference());
+			notificationService.sendEmail(approverEmails, subject, notificationContent, true);
+		}
+
+		return ActionResponseDto.builder()
+				.responseCode("00")
+				.responseDescription("Service request has been submitted and is pending approval")
+				.resourceId(serviceRequest.getId())
+				.build();
+	}
+
+	@Override
+	@SneakyThrows
+	public ActionResponseDto initiateApproval(String requestId) {
+
+		var requestOptional = repository.findFirstByIdAndClientId(requestId, WebUtil.getParticipantId());
+
+		if (requestOptional.isEmpty()) {
+			log.warn("Failed to locate service request with id: {} for clientId: {}, requestedBy: {}",
+					requestId, WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked service request")
+					.build();
+		}
+
+		var serviceRequest = requestOptional.get();
+
+		//validate request status
+		if (TranStatus.PENDING != serviceRequest.getStatus()
+				&& TranStatus.PARTIALLY_APPROVED != serviceRequest.getStatus()) {
+			throw new ValidationException("The service request is no longer eligible for approval");
+		}
+
+		var queuedActionOptional = actionService.getActionByResource(serviceRequest.getId(),
+				WebUtil.getParticipantId());
+
+		if (queuedActionOptional.isEmpty()) {
+			log.warn("Failed to locate linked action for requestId: {} linked to clientId: {}, requestedBy: {}",
+					serviceRequest.getId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked approval action")
+					.build();
+		}
+
+		return authorizationService.initiateActionApproval(queuedActionOptional.get());
+	}
+
+	@Override
+	@SneakyThrows
+	public ServiceRequest cancelRequest(String requestId) {
+
+		var serviceRequest = getAndValidateServiceRequest(WebUtil.getParticipantId(), requestId);
+
+		//check if status is valid to be canceled
+		if (TranStatus.INITIATED != serviceRequest.getStatus() && TranStatus.PENDING != serviceRequest.getStatus()
+				&& TranStatus.PARTIALLY_APPROVED != serviceRequest.getStatus()) {
+			throw new ValidationException("The service request is no longer eligible for cancellation");
+		}
+
+		serviceRequest.setStatus(TranStatus.CANCELLED);
+		return put(serviceRequest);
+	}
+
+	@Override
+	public ServiceRequest processApproval(ActionApprovalRequest request) {
+
+		//verify queued action exist
+		Optional<QueuedAction> queuedActionOptional;
+
+		if (ApprovalStatus.APPROVED == request.getStatus()) {
+			queuedActionOptional = actionService.get(request.getActionId());
+		} else {
+			queuedActionOptional = actionService.getActionByResource(request.getResourceId(),
+					WebUtil.getParticipantId());
+		}
+
+		if (queuedActionOptional.isEmpty()) {
+			log.warn("Failed to locate linked action for resourceId: {} linked to clientId: {}, requestedBy: {}",
+					request.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ServiceRequest.builder()
+					.responseCode("04")
+					.responseDescription("Failed to locate linked request")
+					.build();
+		}
+
+		var queuedAction = queuedActionOptional.get();
+		var requestOptional = get(queuedAction.getResourceId());
+
+		if (requestOptional.isEmpty()) {
+			log.warn("Failed to locate service request with id: {} for clientId: {}, requestedBy: {}",
+					queuedAction.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ServiceRequest.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked service request")
+					.build();
+		}
+
+		var serviceRequest = requestOptional.get();
+
+		//authorize request
+		var authResponse = authorizationService.authorizeAction(request, queuedAction);
+
+		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
+			//request approved
+			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			approvedBy.addAll(serviceRequest.getApprovedBy());
+			serviceRequest.setApprovedBy(approvedBy);
+			put(serviceRequest);
+			return processApprovedRequest(serviceRequest);
+		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
+			//request partially approved
+			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			approvedBy.addAll(serviceRequest.getApprovedBy());
+			serviceRequest.setApprovedBy(approvedBy);
+			serviceRequest.setStatus(TranStatus.PARTIALLY_APPROVED);
+			serviceRequest.setResponseCode(authResponse.getResponseCode());
+			serviceRequest.setResponseDescription(authResponse.getResponseDescription());
+			this.put(serviceRequest);
+			serviceRequest.setResponseDescription("Your service request has been partially approved and is now " +
+					"pending final authorization from another user.");
+			return serviceRequest;
+		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
+			//request rejected
+			var rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			rejectedBy.addAll(serviceRequest.getRejectedBy());
+			serviceRequest.setRejectedBy(rejectedBy);
+			serviceRequest.setStatus(TranStatus.REJECTED);
+			serviceRequest.setRejectedReason(request.getMessage());
+			serviceRequest.setResponseCode(authResponse.getResponseCode());
+			serviceRequest.setResponseDescription(authResponse.getResponseDescription());
+			this.put(serviceRequest);
+
+			var initiatorOptional = userService.get(serviceRequest.getInitiatedBy());
+
+			if (initiatorOptional.isPresent()) {
+				var notificationContent = getServiceRequestRejectedEmailNotification(serviceRequest);
+				var subject = String.format("Your Service Request Has Been Rejected on Online Banking | %s [%s]",
+						WebUtil.getParticipantName(), Util.getRandomText(5));
+				notificationService.sendEmail(new String[]{initiatorOptional.get().getEmail()}, subject,
+						notificationContent, true);
+			}
+
+		}
+
+		return serviceRequest;
+	}
+
+	@Override
+	public List<ServiceRequest> getClientServiceRequests(String clientId) {
+
+		return repository.findAllByClientIdOrderByUpdatedDesc(clientId);
+	}
+
+	@SneakyThrows
+	private ServiceRequest getAndValidateServiceRequest(String clientId, String requestId) {
+
+		var requestOptional = repository.findFirstByIdAndClientId(requestId, clientId);
+
+		if (requestOptional.isEmpty()) {
+			log.warn("Failed to locate service request with id: {} for clientId: {}, requestedBy: {}",
+					requestId, clientId, WebUtil.getUserFullName());
+			throw new ResourceNotFoundException("Failed to locate linked service request");
+		}
+
+		return requestOptional.get();
+	}
+
+	private ServiceRequest processApprovedRequest(ServiceRequest serviceRequest) {
+
+		serviceRequest.setStatus(TranStatus.COMPLETED);
+		serviceRequest.setResponseCode("00");
+		serviceRequest.setResponseDescription("Service request has been approved and processed successfully");
+		put(serviceRequest);
+
+		//send email notifications
+		sendApprovalNotifications(serviceRequest);
+
+		return serviceRequest;
+	}
+
+	private void sendApprovalNotifications(ServiceRequest serviceRequest) {
+
+		var notificationContent = getServiceRequestApprovedEmailNotification(serviceRequest);
+		var subject = String.format("Service Request Approved | %s [%s]",
+				WebUtil.getParticipantName(), serviceRequest.getReference());
+
+		//collect all recipients
+		List<String> recipients = new ArrayList<>(serviceConfig.getServiceRequestNotificationRecipients());
+		List<String> ccRecipients = new ArrayList<>(serviceConfig.getServiceRequestNotificationCcRecipients());
+
+		//add custom notification emails from request
+		if (serviceRequest.getNotificationEmails() != null) {
+			ccRecipients.addAll(serviceRequest.getNotificationEmails());
+		}
+
+		//notify initiator
+		var initiatorOptional = userService.get(serviceRequest.getInitiatedBy());
+		initiatorOptional.ifPresent(user -> ccRecipients.add(user.getEmail()));
+
+		if (!recipients.isEmpty()) {
+			notificationService.sendEmail(
+					recipients.toArray(String[]::new),
+					ccRecipients.toArray(String[]::new),
+					subject,
+					notificationContent,
+					null,
+					null
+			);
+		} else if (!ccRecipients.isEmpty()) {
+			//if no primary recipients configured, send to cc recipients as primary
+			notificationService.sendEmail(
+					ccRecipients.toArray(String[]::new),
+					subject,
+					notificationContent,
+					true
+			);
+		}
+
+		log.info("Sent approval notification for service request: {} to {} recipients",
+				serviceRequest.getReference(), recipients.size() + ccRecipients.size());
+	}
+}

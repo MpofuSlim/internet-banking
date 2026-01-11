@@ -14,6 +14,8 @@ public interface ClientAccountService extends JpaCrudService<ClientAccount> {
 
 	List<ClientAccount> getClientAccounts(String clientId, boolean excludeReadOnlyAccounts);
 
+	List<ClientAccount> getClientReadOnlyAccounts(String clientId);
+
 	BalanceInquiryResponse getAccountBalance(String clientId, String accountId);
 
 	StatementDto getAccountStatement(String clientId, String accountId, Optional<LocalDate> startDateOptional,

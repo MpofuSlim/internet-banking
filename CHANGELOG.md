@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Service requests for read-only custodial accounts
+  - Submit cash instructions with delivery details and fee account selection
+  - Leverages existing maker-checker approval workflow (SIMPLE, BASIC, EXTENDED)
+  - Email notifications to cash management team and business bank on approval
+  - Optional CC recipients per request
+  - Extensible design for future service request types
 - Monthly transaction summary report delivered on the 1st of each month
 - Comprehensive documentation for developers and AI assistants
 
