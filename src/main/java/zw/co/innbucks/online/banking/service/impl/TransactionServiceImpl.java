@@ -37,6 +37,7 @@ import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.dto.OnlineBankingActivity;
 import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLine;
+import zw.co.innbucks.online.banking.domain.dto.TransactionSummary;
 import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
@@ -574,6 +575,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 		String simpleDate = createdAfter.format(formatter);
 		return repository.getFailedTransactions(simpleDate);
+	}
+
+	@Override
+	public List<TransactionSummary> getTransactionSummary(LocalDateTime startDate, LocalDateTime endDate) {
+		return repository.getTransactionSummary(startDate, endDate);
 	}
 
 	@Override

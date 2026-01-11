@@ -14,8 +14,10 @@ import zw.co.innbucks.online.banking.domain.enums.PayrollReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.ReconReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.RtgsReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.enums.TransactionSummaryReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TransactionService;
@@ -28,6 +30,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -44,6 +47,7 @@ public class ReportsProcessor {
 	private final NotificationService notificationService;
 	private final ParticipantService  participantService;
 	private final TransactionService transactionService;
+	private final ServiceConfig       serviceConfig;
 
 	@Scheduled(cron = "0 5 12 * * MON-FRI")
 	public void weekDayRtgsReport() {
@@ -109,7 +113,8 @@ public class ReportsProcessor {
 				var subject = String.format("Online Banking Payroll Transactions - %s", yesterdayDate);
 				var attachmentName = String.format("Payroll-%s-Transactions-Extract.csv", yesterdayDate);
 				var emailText = "Please find the attached report";
-				notificationService.sendEmail(new String[]{"bjerahuni@innbucks.co.zw"}, new String[]{"perrence@innbucks.co.zw"},
+				notificationService.sendEmail(serviceConfig.getPayrollReportRecipients().toArray(new String[0]),
+						serviceConfig.getPayrollReportCcRecipients().toArray(new String[0]),
 						subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
@@ -171,7 +176,8 @@ public class ReportsProcessor {
 				var subject = String.format("Online Banking Transactions - %s", yesterdayDate);
 				var attachmentName = String.format("%s-Transactions-Extract.csv", yesterdayDate);
 				var emailText = "Please find the attached report";
-				notificationService.sendEmail(new String[]{"reconciliations@innbucks.co.zw"}, new String[]{"perrence@innbucks.co.zw"},
+				notificationService.sendEmail(serviceConfig.getTransactionsReportRecipients().toArray(new String[0]),
+						serviceConfig.getTransactionsReportCcRecipients().toArray(new String[0]),
 						subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
@@ -224,7 +230,8 @@ public class ReportsProcessor {
 			var attachmentName = String.format("RTGS-%s-Transactions-Extract-%s.csv", currency.name(),
 					LocalDate.now());
 			var emailText = "Please find the attached report";
-			notificationService.sendEmail(new String[]{"rtgs@innbucks.co.zw"}, new String[]{"perrence@innbucks.co.zw"},
+			notificationService.sendEmail(serviceConfig.getRtgsReportRecipients().toArray(new String[0]),
+					serviceConfig.getRtgsReportCcRecipients().toArray(new String[0]),
 					subject, emailText, exportData, attachmentName);
 
 		} catch (Exception e) {
@@ -295,9 +302,8 @@ public class ReportsProcessor {
 				var subject = String.format("Online Banking %s Activity - %s", accountType, LocalDate.now());
 				var attachmentName = String.format("Online-Banking-%s-Activity-%s.csv", accountType, LocalDate.now());
 				var emailText = "Please find the attached report";
-				notificationService.sendEmail(new String[]{"nmandingaisa@innbucks.co.zw", "tchikutirwe@innbucks.co" +
-								".zw"},
-						new String[]{"perrence@innbucks.co.zw"},
+				notificationService.sendEmail(serviceConfig.getPrivateBankingActivityReportRecipients().toArray(new String[0]),
+						serviceConfig.getPrivateBankingActivityReportCcRecipients().toArray(new String[0]),
 						subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
@@ -309,5 +315,56 @@ public class ReportsProcessor {
 		}
 
 		log.info("Weekly online banking activity report generation has completed");
+	}
+
+	@Scheduled(cron = "0 0 5 1 * *")
+	public void monthlyTransactionSummaryReport() {
+
+		log.info("Monthly transaction summary report generation has started");
+
+		try {
+			var previousMonth = YearMonth.now().minusMonths(1);
+			var startDate = previousMonth.atDay(1).atStartOfDay();
+			var endDate = previousMonth.atEndOfMonth().plusDays(1).atStartOfDay();
+			var monthYear = previousMonth.format(DateTimeFormatter.ofPattern("MMMM-yyyy"));
+
+			var summaries = transactionService.getTransactionSummary(startDate, endDate);
+
+			try (var out = new ByteArrayOutputStream();
+			     var csvPrinter = new CSVPrinter(new PrintWriter(out),
+					     CSVFormat.DEFAULT.builder().setHeader(TransactionSummaryReportCsvHeader.class).build())) {
+
+				summaries.forEach(summary -> {
+					try {
+						csvPrinter.printRecord(
+								summary.getType(),
+								summary.getCurrency(),
+								summary.getTotalAmount(),
+								summary.getCount(),
+								summary.getImttWaiverReason()
+						);
+					} catch (IOException e) {
+						log.error("Error generating transaction summary report ", e);
+					}
+				});
+
+				csvPrinter.flush();
+				var exportData = new ByteArrayInputStream(out.toByteArray());
+				var subject = String.format("Online Banking Transaction Summary - %s", monthYear);
+				var attachmentName = String.format("Transaction-Summary-%s.csv", monthYear);
+				var emailText = "Please find the attached monthly transaction summary report";
+				notificationService.sendEmail(serviceConfig.getTransactionSummaryReportRecipients().toArray(new String[0]),
+						serviceConfig.getTransactionSummaryReportCcRecipients().toArray(new String[0]),
+						subject, emailText, exportData, attachmentName);
+
+			} catch (Exception e) {
+				log.error("Error generating transaction summary report ", e);
+			}
+
+		} catch (Exception e) {
+			log.error("Error processing monthly transaction summary report ", e);
+		}
+
+		log.info("Monthly transaction summary report generation has completed");
 	}
 }

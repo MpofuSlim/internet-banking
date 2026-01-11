@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.dto.OnlineBankingActivity;
+import zw.co.innbucks.online.banking.domain.dto.TransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -155,5 +156,21 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			" and t.created >= to_timestamp(:createdAfter, 'YYYY-MM-DD HH24:MI') and st.id is null",
 			nativeQuery = true)
 	List<Transaction> getFailedTransactions(@Param("createdAfter") String createdAfter);
+
+	@Query(value = """
+			SELECT extended_type AS type,
+			       currency,
+			       SUM(amount) AS totalAmount,
+			       COUNT(t.id) AS count,
+			       COALESCE(imtt_waiver_reason, 'n/a') AS imttWaiverReason
+			FROM transactions AS t
+			JOIN participants AS p ON t.client_id = p.id
+			WHERE processed >= :startDate
+			  AND processed < :endDate
+			  AND response_code = '000'
+			GROUP BY extended_type, currency, imtt_waiver_reason
+			""", nativeQuery = true)
+	List<TransactionSummary> getTransactionSummary(@Param("startDate") LocalDateTime startDate,
+	                                               @Param("endDate") LocalDateTime endDate);
 
 }

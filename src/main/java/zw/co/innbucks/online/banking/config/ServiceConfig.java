@@ -42,4 +42,16 @@ public class ServiceConfig {
 	private int          maxReversalAttempts                = 25;
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = false;
+
+	// Report email subscriptions
+	private List<String> payrollReportRecipients                  = List.of("bjerahuni@innbucks.co.zw");
+	private List<String> payrollReportCcRecipients                = List.of();
+	private List<String> transactionsReportRecipients             = List.of("reconciliations@innbucks.co.zw");
+	private List<String> transactionsReportCcRecipients           = List.of();
+	private List<String> rtgsReportRecipients                     = List.of("rtgs@innbucks.co.zw");
+	private List<String> rtgsReportCcRecipients                   = List.of();
+	private List<String> privateBankingActivityReportRecipients   = List.of("nmandingaisa@innbucks.co.zw", "tchikutirwe@innbucks.co.zw");
+	private List<String> privateBankingActivityReportCcRecipients = List.of();
+	private List<String> transactionSummaryReportRecipients       = List.of("operations@innbucks.co.zw");
+	private List<String> transactionSummaryReportCcRecipients     = List.of();
 }
