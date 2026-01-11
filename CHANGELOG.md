@@ -1,0 +1,141 @@
+# Changelog
+
+All notable changes to the Online Banking project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+
+
+
+## [Unreleased]
+
+### Added
+- Monthly transaction summary report delivered on the 1st of each month
+- Comprehensive documentation for developers and AI assistants
+
+### Changed
+- Report email recipients can now be configured per environment without code changes
+
+### Fixed
+- Individual entries rejected within a batch now stay rejected when the batch is approved
+- Resolve approval flow issues for back office transactions
+
+
+
+
+## [1.0.5] - 2026-01-XX
+
+### Added
+- Weekly usage report showing private banking customer activity
+  - Track registration dates, last logins, and recent transactions
+  - Automatic email delivery every Monday morning
+
+### Changed
+- Improve SWIFT message delivery reliability
+- Adjust SWIFT notification scheduling
+
+### Fixed
+- Resolve SWIFT message timing issues
+
+
+
+
+## [1.0.4] - 2025-XX-XX
+
+### Added
+- Automatic reversal of failed transactions
+  - Detect failed payments and reverse the original debit
+  - Group multiple reversals for efficient processing
+  - Retry up to 25 times before stopping
+- Tax waiver option for payroll batches
+- Success and failure counts for batch payments
+
+### Changed
+- Improve transaction processing speed
+- Improve error handling in background jobs
+
+
+
+
+## [1.0.3] - 2025-XX-XX
+
+### Added
+- Daily RTGS report with separate USD and ZWG summaries
+  - Automatic email delivery at 12:05 PM on weekdays
+- Daily reconciliation report with all processed transactions
+- Daily payroll transaction summary sent at 6:05 AM
+
+### Changed
+- Reports only generate in production environment
+
+
+
+
+## [1.0.2] - 2025-XX-XX
+
+### Added
+- Multi-level approval system based on company settings
+  - Simple: Transactions process immediately
+  - Basic: One approver required
+  - Extended: Two approvers required
+  - One-time code required for each approval step
+  - Full audit trail of all approvals
+- Batch payments via CSV upload
+  - Upload up to 1000 transactions at once
+  - Support for internal transfers and RTGS payments
+  - Choose single debit for all payments or separate debits
+  - Preview and validate before processing
+
+### Changed
+- More detailed transaction status updates
+- Improve email notifications for pending approvals
+
+
+
+
+## [1.0.1] - 2025-XX-XX
+
+### Added
+- Two-factor authentication for sensitive actions
+  - Receive 6-digit code via email or SMS
+  - Codes expire automatically for security
+  - Request new code if needed
+  - Account locks after too many wrong attempts
+- Multiple transfer options
+  - RTGS: Send to other banks in real-time
+  - Internal: Move money between InnBucks wallets
+  - Own Account: Transfer between your accounts
+  - Wallet to Bank: Send from wallet to bank account
+  - Bank to Wallet: Send from bank to wallet
+- Faster page loads through data caching
+  - Exchange rates refresh every 32 minutes
+  - Bank list refreshes every 12 hours
+
+### Fixed
+- Improve session security
+- Better handling of multiple login sessions
+
+
+
+
+## [1.0.0] - 2025-XX-XX
+
+### Added
+- Initial release of online banking platform
+- Secure login with account lockout after 3 failed attempts
+- User roles: Client, Admin, and Back Office
+- Single transaction creation with recipient validation
+- Dashboard with account balances and transaction history
+- Statement downloads
+
+
+
+
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.0.5...HEAD
+[1.0.5]: https://github.com/innbucks/online-banking/compare/v1.0.4...v1.0.5
+[1.0.4]: https://github.com/innbucks/online-banking/compare/v1.0.3...v1.0.4
+[1.0.3]: https://github.com/innbucks/online-banking/compare/v1.0.2...v1.0.3
+[1.0.2]: https://github.com/innbucks/online-banking/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/innbucks/online-banking/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/innbucks/online-banking/releases/tag/v1.0.0

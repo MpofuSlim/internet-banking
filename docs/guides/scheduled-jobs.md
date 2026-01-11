@@ -1,0 +1,963 @@
+# Scheduled Jobs
+
+**Last Updated:** January 2026
+
+This document describes all background jobs that run automatically in the InnBucks Online Banking application. These jobs handle asynchronous transaction processing, maintenance tasks, and automated reporting.
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Transaction Processing Jobs](#transaction-processing-jobs)
+- [Maintenance Jobs](#maintenance-jobs)
+- [Reporting Jobs](#reporting-jobs)
+- [Job Configuration Summary](#job-configuration-summary)
+- [Performance Considerations](#performance-considerations)
+- [Known Issues & TODOs](#known-issues--todos)
+- [Monitoring & Debugging](#monitoring--debugging)
+- [Testing Jobs Locally](#testing-jobs-locally)
+
+
+
+
+
+
+## Overview
+
+The application uses **Spring Scheduler** (`@Scheduled` annotation) to run background jobs at fixed intervals or on cron schedules. Jobs are defined in the `jobs/` package and run independently of user requests.
+
+**Job Classes:**
+- `TransactionProcessor.java` - Transaction and batch processing
+- `TokenProcessor.java` - Token cleanup
+- `ReportsProcessor.java` - Automated report generation
+
+
+
+
+
+
+## Transaction Processing Jobs
+
+**Class:** `TransactionProcessor.java`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/jobs/`
+
+### 1. Pending Batch Transactions Processor
+
+**Method:** `processPendingBatchTransactions()`
+**Schedule:** Fixed delay of 3000ms (3 seconds)
+**Initial Delay:** 4500ms
+
+**Purpose:**
+Processes approved batch transactions that are ready for execution.
+
+**Process:**
+1. Query database for transactions with status `AUTH_APPROVED` or `BULK_DEBIT_APPROVED`
+2. Filter for transfer types: `INTERNAL`, `BANK_TO_WALLET`, `WALLET_TO_BANK`, `RTGS`
+3. Limit results to `tranPollerLimit` (default: 100)
+4. For each transaction:
+   - If INTERNAL/BANK_TO_WALLET/WALLET_TO_BANK: Validate beneficiary account
+   - If RTGS: Validate beneficiary bank
+   - If valid: Process transaction via `processApprovedTransaction()`
+   - If invalid: Mark as COMPLETED with error
+5. Update transaction status in database
+
+**Parallel Processing:**
+- Uses `parallelStream()` for concurrent processing
+- Each transaction processed independently
+
+**Error Handling:**
+- Exceptions caught per transaction
+- Failed transactions marked with status `ERROR`
+- Error logged but doesn't stop processing of other transactions
+
+**Configuration:**
+```yaml
+app:
+  job:
+    schedule:
+      pending-batch-transactions: 3000
+```
+
+
+
+
+
+
+### 2. Pending Beneficiary Verification Processor
+
+**Method:** `processPendingVerificationBatchTransactions()`
+**Schedule:** Fixed delay of 2000ms (2 seconds)
+**Initial Delay:** 2000ms
+
+**Purpose:**
+Verifies beneficiary account details for transactions in `PENDING_VERIFICATION` status.
+
+**Process:**
+1. Query transactions with status `PENDING_VERIFICATION`
+2. For INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK transactions only
+3. Call `isBeneficiaryAccountValid()` for each transaction
+4. If valid: Update status to `INITIATED`
+5. If invalid: Update status to `ERROR`
+
+**Use Case:**
+When batch entries are uploaded with entry-level validation mode, accounts need to be verified asynchronously before processing.
+
+**Validation:**
+- Calls core banking service for account lookup
+- Checks if account exists and currency matches
+- Stores beneficiary name from response
+
+**Configuration:**
+```yaml
+app:
+  job:
+    schedule:
+      pending-beneficiary-verification: 2000
+```
+
+
+
+
+
+
+### 3. Batch Reporter
+
+**Method:** `processBatchReporter()`
+**Schedule:** Fixed delay of 3000ms (3 seconds)
+**Initial Delay:** 4500ms
+
+**Purpose:**
+Monitors batch processing progress and updates batch status when all transactions complete.
+
+**Process:**
+1. Query batches with status `AUTH_APPROVED`, `PENDING_VERIFICATION`, or `BULK_DEBIT_APPROVED`
+2. For each batch:
+   - Get transaction summary (total, successful, failed, verified counts)
+   - If all transactions processed: Mark batch as `COMPLETED`
+   - If all verification complete: Move batch to `INITIATED`
+   - Generate report (TODO - not yet implemented)
+
+**Batch Completion Logic:**
+```
+IF (successful + failed == total) THEN
+    batch.status = COMPLETED
+ELSE IF (verified + failed == total) AND status == PENDING_VERIFICATION THEN
+    IF (verified > 0) THEN
+        batch.status = INITIATED
+    ELSE
+        batch.status = COMPLETED
+```
+
+**TODO Comment:**
+```java
+// Line 181: //todo generate report and send to initiator
+```
+
+**Configuration:**
+```yaml
+app:
+  job:
+    schedule:
+      batch-reporter: 3000
+```
+
+
+
+
+
+
+### 4. Pending Bulk Debit Batches Processor
+
+**Method:** `processPendingBulkDebitBatches()`
+**Schedule:** Fixed delay of 4500ms (4.5 seconds)
+**Initial Delay:** 6000ms
+
+**Purpose:**
+Processes bulk debit for batch payments (single debit for all batch entries).
+
+**Process:**
+1. Query batches with status `PENDING_BULK_DEBIT`
+2. For each batch:
+   - Get total amount from batch summary
+   - Create bulk debit transaction
+   - Process via core banking service
+   - If successful: Update status to `BULK_DEBIT_APPROVED`
+   - If failed: Update status to `BULK_DEBIT_FAILED`
+3. Sync individual transaction statuses
+
+**Bulk Debit Transaction:**
+```java
+TransactionDto.builder()
+    .amount(batchSummary.getTotalAmount())
+    .sourceAccount(batch.getSourceAccount())
+    .narration("Bulk Debit - " + batch.getReference())
+    .transactionType(TransactionTypeDto.TRANSFER)
+    .extendedType(ExtendedTypeDto.INTERNAL_BULK_DEBIT)
+    .build()
+```
+
+**IMTT Waiver:**
+If batch has IMTT (tax) waived, adds to additional data:
+```java
+if (batch.isImttWaived()) {
+    tranRequest.getAdditionalData().put(IMTT_WAIVED, "TRUE");
+    tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, batch.getImttWaiverReason());
+}
+```
+
+**Configuration:**
+```yaml
+app:
+  job:
+    schedule:
+      pending-bulk-debit-batches: 4500
+```
+
+
+
+
+
+
+### 5. Failed Transactions Processor (SAF)
+
+**Method:** `processFailedTransactions()`
+**Schedule:** Fixed delay of 30000ms (30 seconds)
+**Initial Delay:** 30000ms
+
+**Purpose:**
+Creates Store-and-Forward (SAF) reversal entries for failed transactions.
+
+**Process:**
+1. Query failed transactions from last 2 hours with no SAF entries
+2. Based on response code, create reversal entry:
+   - If in `reverseDebitOnlyResponseCodes`: Create debit reversal
+   - If in `reverseCreditResponseCodes`: Create debit and credit reversal (TODO)
+3. Add SAF transaction to transaction entity
+
+**SAF Types:**
+- `DEBIT_REVERSAL` - For regular debits
+- `BULK_DEBIT_REVERSAL` - For bulk debits
+- (Credit reversal not yet implemented)
+
+**Response Code Logic:**
+```java
+if (reverseDebitOnlyResponseCodes.contains(transaction.getCreditResponseCode())) {
+    // Create debit reversal
+} else if (reverseCreditResponseCodes.contains(transaction.getCreditResponseCode())) {
+    // TODO: implement debit and credit reversal
+}
+```
+
+**TODO Comment:**
+```java
+// Line 304: //todo impl debit and credit reversal
+```
+
+**Configuration:**
+```yaml
+app:
+  job:
+    schedule:
+      saf-transactions: 30000
+```
+
+
+
+
+
+
+### 6. Pending Reversals Processor
+
+**Method:** `processPendingReversals()`
+**Schedule:** Fixed delay of 70000ms (70 seconds)
+**Initial Delay:** 45000ms
+
+**Purpose:**
+Processes pending SAF (Store-and-Forward) reversal transactions.
+
+**Process:**
+1. Query SAF transactions with status `PENDING`
+2. For each SAF transaction:
+   - Check if max reversal attempts not exceeded
+   - Increment attempt counter
+   - Based on SAF type:
+     - `DEBIT_REVERSAL`: Send reversal to BankersRealm
+     - `BULK_DEBIT_REVERSAL`: Mark as `INITIATED` for batch processing
+   - Update status based on response
+3. If max attempts exceeded: Mark as `ABORTED`
+
+**Reversal Logic:**
+```java
+if (attempts < maxReversalAttempts) {
+    switch (safTransaction.getType()) {
+        case DEBIT_REVERSAL:
+            // Send reversal request
+            var reversalResponse = bankersRealmClient.postTransaction(reversal);
+            mapSafResponse(reversalResponse, safTransaction, serviceConfig);
+        case BULK_DEBIT_REVERSAL:
+            // Mark for bulk processing
+            safTransaction.setStatus(TranStatus.INITIATED);
+    }
+} else {
+    safTransaction.setStatus(TranStatus.ABORTED);
+}
+```
+
+**Configuration:**
+```yaml
+app:
+  job:
+    schedule:
+      reversals: 70000
+
+service-config:
+  max-reversal-attempts: 25
+  reversal-window-hours: 1
+```
+
+
+
+
+
+
+### 7. Bulk Debit Reversals Processor
+
+**Method:** `processPendingBulkDebitReversals()`
+**Schedule:** Fixed delay of 900000ms (15 minutes)
+**Initial Delay:** 600000ms (10 minutes)
+
+**Purpose:**
+Groups and processes bulk debit reversals by batch.
+
+**Process:**
+1. Query SAF transactions with status `INITIATED`
+2. Group transactions by `batchId`
+3. Calculate total reversal amount per batch
+4. For each batch:
+   - Create bulk credit transaction (reversal of bulk debit)
+   - Process via core banking service
+   - Update all SAF transactions for that batch
+
+**Grouping Logic:**
+```java
+Map<String, BigDecimal> totalAmountByBatch = safTransactions.stream()
+    .map(SafTransaction::getTransaction)
+    .filter(tran -> tran.getBatchId() != null)
+    .collect(Collectors.groupingBy(
+        Transaction::getBatchId,
+        Collectors.reducing(BigDecimal.ZERO, Transaction::getAmount, BigDecimal::add)
+    ));
+```
+
+**Bulk Reversal Transaction:**
+```java
+TransactionDto.builder()
+    .amount(totalAmount)
+    .destinationAccount(batch.getSourceAccount())  // Credit back to source
+    .reference(batch.getDebitReference())
+    .narration("Bulk Debit Reversal - " + batch.getReference())
+    .transactionType(TransactionTypeDto.TRANSFER)
+    .extendedType(ExtendedTypeDto.INTERNAL_BULK_CREDIT)
+    .build()
+```
+
+**Configuration:**
+```yaml
+app:
+  job:
+    schedule:
+      bulk-debit-reversals: 900000
+```
+
+
+
+
+
+
+### 8. SWIFT Messages Processor
+
+**Method:** `processPendingSwiftMessages()`
+**Schedule:** Multiple cron schedules
+- Every 5 minutes between 7-11 AM, Monday to Friday
+- Exactly at 12:00 PM, Monday to Friday
+
+**Cron Expression:**
+```java
+@Schedules({
+    @Scheduled(cron = "0 */5 7-11 ? * MON-FRI"),  // Every 5 min 7-11 AM
+    @Scheduled(cron = "0 0 12 ? * MON-FRI")       // Exactly at 12:00 PM
+})
+```
+
+**Purpose:**
+Sends SWIFT notification messages for RTGS transactions.
+
+**Process:**
+1. Query RTGS transactions pending SWIFT notification
+2. For each transaction:
+   - Build SWIFT message with transaction details
+   - Add sender and receiver information
+   - Send via TrustlinkClient
+   - Update notification status
+
+**Message Details:**
+```java
+TransactionDto.builder()
+    .messageType(MessageType.NOTIFICATION)
+    .paymentType(PaymentTypeDto.NONE)
+    .transactionType(TransactionTypeDto.TRANSFER)
+    .extendedType(ExtendedTypeDto.RTGS)
+    .additionalData(Map.of(
+        SENDER_FULL_NAME, participantName,
+        RECEIVER_FULL_NAME, beneficiaryName,
+        RECEIVER_BANK_NAME, beneficiaryBankName,
+        RECEIVER_BANK_SWIFT_CODE, swiftCode
+    ))
+    .build()
+```
+
+**Status Updates:**
+- Success or "094" response: Mark as `SUBMITTED`
+- Failure: Log error, keep in pending for retry
+
+
+
+
+
+
+## Maintenance Jobs
+
+**Class:** `TokenProcessor.java`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/jobs/`
+
+### Token Cleanup Job
+
+**Method:** `deleteDeviceTokens()`
+**Schedule:** Cron expression from configuration
+**Default:** `0 0/20 * * * ?` (Every 20 minutes)
+
+**Purpose:**
+Deletes expired authentication tokens to keep database clean.
+
+**Process:**
+1. Calculate cutoff time: `now - defaultTokenExpiry` (typically 10 minutes ago)
+2. Delete all tokens with `expiryDate` before cutoff
+3. Applies to `AuthToken` entities used for 2FA
+
+**SQL Logic:**
+```sql
+DELETE FROM auth_tokens
+WHERE expiry_date < (NOW() - INTERVAL '10 minutes')
+  AND deleted IS NULL;
+```
+
+**Configuration:**
+```yaml
+service-config:
+  token-cleaner-cron-schedule: "0 0/20 * * * ?"  # Every 20 minutes
+  default-token-expiry: 10  # minutes
+```
+
+
+
+
+
+
+## Reporting Jobs
+
+**Class:** `ReportsProcessor.java`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/jobs/`
+**Profile:** Only runs in `prod` profile
+
+```java
+@Profile({"prod"})
+public class ReportsProcessor {
+    // Jobs only run in production
+}
+```
+
+
+
+
+
+
+### 1. Weekday RTGS Report
+
+**Method:** `weekDayRtgsReport()`
+**Schedule:** Cron `0 5 12 * * MON-FRI` (12:05 PM, Monday to Friday)
+
+**Purpose:**
+Generates daily RTGS transaction report and emails to RTGS team.
+
+**Process:**
+1. Calculate time range:
+   - Monday: Friday 12 PM to Monday 12 PM
+   - Other days: Yesterday 12 PM to Today 12 PM
+2. Query RTGS transactions in time range
+3. Group by currency (USD, ZWG)
+4. Generate CSV report for each currency
+5. Email reports to rtgs@innbucks.co.zw
+
+**CSV Headers:**
+- Processed Date/Time
+- Participant Name
+- Source Account
+- Currency
+- Amount
+- Beneficiary Bank
+- Beneficiary Account
+- Beneficiary Name
+- Narration
+- Reference
+
+**Recipients (Configurable via ServiceConfig):**
+- To: `service-config.rtgs-report-recipients`
+- CC: `service-config.rtgs-report-cc-recipients`
+
+**Note:** Sends empty reports if no transactions for a currency.
+
+
+
+
+
+
+### 2. Daily Payroll Report
+
+**Method:** `dailyPayrollReportExtract()`
+**Schedule:** Cron `0 0 6 * * *` (6:00 AM daily)
+
+**Purpose:**
+Generates daily report of payroll transactions.
+
+**Process:**
+1. Get all payroll transactions from previous day (midnight to midnight)
+2. Generate CSV with transaction details
+3. Email to payroll team
+
+**CSV Headers:**
+- Processed Date/Time
+- Participant Name
+- Extended Type
+- Currency
+- Amount
+- Beneficiary Bank (InnBucks for internal, bank name for RTGS)
+- Beneficiary Account
+- Reference
+
+**Recipients (Configurable via ServiceConfig):**
+- To: `service-config.payroll-report-recipients`
+- CC: `service-config.payroll-report-cc-recipients`
+
+
+
+
+
+
+### 3. Daily Transactions Extract
+
+**Method:** `dailyTransactionsExtract()`
+**Schedule:** Cron `0 30 6 * * *` (6:30 AM daily)
+
+**Purpose:**
+Generates daily reconciliation report of all processed transactions.
+
+**Process:**
+1. Get all processed transactions from previous day
+2. Generate CSV with full transaction details
+3. Email to reconciliations team
+
+**CSV Headers:**
+- Processed Date/Time
+- Extended Type
+- Source Account
+- Currency
+- Amount
+- Beneficiary Bank
+- Beneficiary Account
+- Narration
+- Reference
+- Response Code
+- Response Description
+
+**Recipients (Configurable via ServiceConfig):**
+- To: `service-config.transactions-report-recipients`
+- CC: `service-config.transactions-report-cc-recipients`
+
+
+
+
+
+
+### 4. Weekly Online Banking Usage Report
+
+**Method:** `weeklyPrivateBankingUsageReport()`
+**Schedule:** Cron `0 45 6 * * MON` (6:45 AM every Monday)
+
+**Purpose:**
+Generates weekly usage report for private banking (MPA) accounts.
+
+**Process:**
+1. Query online banking activity for "MPA" account type
+2. Generate CSV with user activity details
+3. Email to business team
+
+**CSV Headers:**
+- Account Number
+- Name
+- Email
+- Mobile Number
+- Registered On
+- Last Login On
+- Last Transaction On
+
+**Recipients (Configurable via ServiceConfig):**
+- To: `service-config.private-banking-activity-report-recipients`
+- CC: `service-config.private-banking-activity-report-cc-recipients`
+
+
+
+
+### 5. Monthly Transaction Summary Report
+
+**Method:** `monthlyTransactionSummaryReport()`
+**Schedule:** Cron `0 0 5 1 * *` (5:00 AM on the 1st of each month)
+
+**Purpose:**
+Generates a monthly summary report of all successful transactions grouped by type, currency, and IMTT waiver reason.
+
+**Process:**
+1. Calculate date range for the previous month
+2. Query aggregated transaction data:
+   - Group by extended_type, currency, and imtt_waiver_reason
+   - Sum amounts and count transactions
+   - Only include successful transactions (response_code = '000')
+3. Generate CSV report with summary data
+4. Email to operations team
+
+**CSV Headers:**
+- Type (ExtendedType)
+- Currency
+- Total Amount
+- Count
+- IMTT Waiver Reason
+
+**SQL Query:**
+```sql
+SELECT extended_type AS type,
+       currency,
+       SUM(amount) AS totalAmount,
+       COUNT(t.id) AS count,
+       COALESCE(imtt_waiver_reason, 'n/a') AS imttWaiverReason
+FROM transactions AS t
+JOIN participants AS p ON t.client_id = p.id
+WHERE processed >= :startDate
+  AND processed < :endDate
+  AND response_code = '000'
+GROUP BY extended_type, currency, imtt_waiver_reason
+```
+
+**Recipients (Configurable via ServiceConfig):**
+- To: `service-config.transaction-summary-report-recipients`
+- CC: `service-config.transaction-summary-report-cc-recipients`
+
+**Use Case:**
+Provides management with a high-level view of transaction volumes and values across different transaction types and currencies for the previous month, useful for business analysis and regulatory reporting.
+
+
+
+
+
+
+## Job Configuration Summary
+
+| Job | Interval/Cron | Initial Delay | Purpose |
+|-----|---------------|---------------|---------|
+| **Pending Batch Transactions** | 3s | 4.5s | Process approved batches |
+| **Beneficiary Verification** | 2s | 2s | Verify account details |
+| **Batch Reporter** | 3s | 4.5s | Update batch status |
+| **Pending Bulk Debit** | 4.5s | 6s | Process bulk debits |
+| **Failed Transactions (SAF)** | 30s | 30s | Create reversals |
+| **Pending Reversals** | 70s | 45s | Process reversals |
+| **Bulk Debit Reversals** | 15min | 10min | Process bulk reversals |
+| **SWIFT Messages** | 5min (7-11 AM) + 12 PM | N/A | Send SWIFT notifications |
+| **Token Cleanup** | Every 20min | N/A | Delete expired tokens |
+| **RTGS Report** | 12:05 PM weekdays | N/A | Daily RTGS report |
+| **Payroll Report** | 6:05 AM daily | N/A | Daily payroll report |
+| **Transactions Extract** | 6:30 AM daily | N/A | Daily reconciliation |
+| **Usage Report** | 6:45 AM Monday | N/A | Weekly usage report |
+| **Transaction Summary** | 5:00 AM 1st of month | N/A | Monthly transaction summary |
+
+
+
+
+
+
+## Performance Considerations
+
+### Parallel Processing
+
+**Parallel Streams Used:**
+```java
+transactions.parallelStream().forEach(transaction -> {
+    // Process each transaction concurrently
+});
+```
+
+**Pros:**
+- Faster processing for large batches
+- Better CPU utilization
+
+**Cons:**
+- Potential thread contention
+- Database connection pool usage
+- Harder to debug
+
+**Recommendation:**
+- Monitor thread pool size
+- Watch database connection pool
+- Consider sequential processing for high-traffic periods
+
+
+
+
+
+
+### Database Impact
+
+**High-Frequency Jobs:**
+- Pending batch transactions (every 3s)
+- Beneficiary verification (every 2s)
+- Batch reporter (every 3s)
+
+**Mitigation:**
+- Limit query results (`tranPollerLimit = 100`)
+- Use indexed queries
+- Proper connection pooling
+
+
+
+
+
+
+### Error Isolation
+
+**Per-Transaction Error Handling:**
+```java
+transactions.parallelStream().forEach(transaction -> {
+    try {
+        processTransaction(transaction);
+    } catch (Exception e) {
+        transaction.setStatus(ERROR);
+        log.error("Error processing transaction", e);
+    } finally {
+        updateTransactionAsync(transaction);
+    }
+});
+```
+
+**Benefit:**
+- One failed transaction doesn't stop others
+- All transactions get updated even on error
+
+
+
+
+
+
+## Known Issues & TODOs
+
+### Pending TODOs
+
+**1. Stale Batches Cleanup (Lines 264-270)**
+```java
+//todo add job for stale batches
+//batches without transactions - mark as invalid
+//batch with all transactions cancelled or rejected - mark as completed
+//batches not actioned in 2 weeks will be expired
+```
+
+**2. Stale Transactions Cleanup (Lines 269-270)**
+```java
+//todo add job for stale transactions
+//transactions not actioned in 2 weeks will be expired
+```
+
+**3. Batch Report Generation (Line 181)**
+```java
+//todo generate report and send to initiator
+```
+
+**4. Debit and Credit Reversal (Line 304)**
+```java
+//todo impl debit and credit reversal
+```
+
+**5. Transaction Processed Date (Lines 162, 166)**
+```java
+//todo set processed date and time here
+```
+
+
+
+
+
+
+### ~~Issue: Hardcoded Email Addresses~~ (RESOLVED)
+
+**Location:** `ReportsProcessor.java`
+
+**Status:** ✅ **FIXED** - Email recipients are now configurable via `ServiceConfig.java`
+
+**Solution:**
+All report email recipients have been moved to configuration properties:
+```yaml
+service-config:
+  payroll-report-recipients: ["bjerahuni@innbucks.co.zw"]
+  payroll-report-cc-recipients: []
+  transactions-report-recipients: ["reconciliations@innbucks.co.zw"]
+  transactions-report-cc-recipients: []
+  rtgs-report-recipients: ["rtgs@innbucks.co.zw"]
+  rtgs-report-cc-recipients: []
+  private-banking-activity-report-recipients: ["nmandingaisa@innbucks.co.zw", "tchikutirwe@innbucks.co.zw"]
+  private-banking-activity-report-cc-recipients: []
+  transaction-summary-report-recipients: ["operations@innbucks.co.zw"]
+  transaction-summary-report-cc-recipients: []
+```
+
+**Benefits:**
+- Email recipients configurable per environment
+- No code changes required to update recipients
+- Supports separate To and CC lists for each report type
+
+
+
+
+
+
+### Issue: Job Overlap Risk
+
+**Problem:**
+Jobs with 2-3 second intervals can overlap if processing takes longer.
+
+**Example:**
+```java
+@Scheduled(fixedDelayString = "${app.job.schedule.pending-batch-transactions:3000}")
+```
+
+**Mitigation:**
+- `fixedDelay` waits for previous execution to complete
+- Not an issue unless processing time > interval
+
+**Monitor:**
+- Job execution duration
+- Database query performance
+- Thread pool utilization
+
+
+
+
+
+
+## Monitoring & Debugging
+
+### Logging
+
+**Job Start/End Logs:**
+```java
+log.info("Processing {} pending batch transaction(s)", transactions.size());
+// ... processing ...
+log.info("Pending batch transactions poller has completed");
+```
+
+**Error Logs:**
+```java
+log.error("Error processing batch transaction {}", transaction.getBatchId(), e);
+```
+
+**Debug Logs:**
+```java
+log.debug("No pending batch transactions found for processing");
+```
+
+**Log Levels:**
+- **INFO:** Job start/end, counts
+- **WARN:** Business logic warnings
+- **ERROR:** Exceptions and failures
+- **DEBUG:** No work to do
+
+
+
+
+
+
+### Metrics to Track
+
+**Transaction Processing:**
+- Transactions processed per minute
+- Average processing time
+- Success vs failure rate
+- SAF reversal success rate
+
+**Batch Processing:**
+- Batches completed per hour
+- Average batch size
+- Bulk debit success rate
+
+**Job Performance:**
+- Job execution duration
+- Jobs running concurrently
+- Database query time
+- Thread pool usage
+
+
+
+
+
+
+## Testing Jobs Locally
+
+### Adjust Intervals for Testing
+
+**application-dev.yaml:**
+```yaml
+app:
+  job:
+    schedule:
+      pending-batch-transactions: 10000  # 10 seconds instead of 3
+      pending-beneficiary-verification: 10000
+      batch-reporter: 15000
+```
+
+### Disable Jobs in Tests
+
+**application-test.yaml:**
+```yaml
+spring:
+  task:
+    scheduling:
+      enabled: false  # Disable all scheduled jobs in tests
+```
+
+### Manual Job Execution
+
+```java
+@Autowired
+private TransactionProcessor transactionProcessor;
+
+@Test
+public void testBatchProcessing() {
+    // Manually trigger job
+    transactionProcessor.processPendingBatchTransactions();
+
+    // Assert results
+    verify(transactionService).processApprovedTransaction(any());
+}
+```
+
+---
+
+**Document Version:** 1.0
+**Last Updated:** January 2026
+**Related Documents:**
+- [Transaction Flow](../flows/transaction-flow.md)
+- [Batch Payment Flow](../flows/batch-payment-flow.md)
+- [Integrations](integrations.md)

@@ -1,0 +1,319 @@
+# CLAUDE.md - InnBucks Online Banking
+
+<system_context>
+Enterprise Spring Boot 3.2.4 banking application providing online banking services for InnBucks corporate and individual clients. Features multi-factor authentication, multi-level approval workflows, batch payments, and integration with core banking systems.
+
+**Java 17 | Spring Boot 3.2.4 | PostgreSQL | Hazelcast | Thymeleaf**
+</system_context>
+
+<file_map>
+## FILE MAP
+
+### Source Code Structure
+```
+src/main/java/zw/co/innbucks/online/banking/
+├── config/                    # Spring configuration classes
+│   ├── SecurityConfig.java    # Spring Security 6, session management, RBAC
+│   ├── AppConfig.java         # Component scanning, Feign clients, async
+│   ├── CacheConfig.java       # Hazelcast distributed caching
+│   └── WebConfig.java         # MVC config, interceptors
+├── controller/
+│   ├── api/                   # REST API controllers
+│   │   ├── admin/             # Admin user/role management APIs
+│   │   ├── backoffice/        # Back office operations APIs
+│   │   └── client/            # Client transaction/batch APIs
+│   └── view/                  # Thymeleaf MVC controllers
+│       ├── admin/             # Admin views (users, roles, audit)
+│       ├── backoffice/        # Back office views
+│       └── client/            # Client views (transactions, batches)
+├── domain/
+│   ├── model/                 # JPA entities (User, Transaction, Batch, etc.)
+│   ├── dto/                   # Data transfer objects
+│   ├── enums/                 # Status enums (TranStatus, AuthType, etc.)
+│   ├── mapper/                # Entity-DTO mappers
+│   └── exception/             # Custom exceptions
+├── repository/                # Spring Data JPA repositories
+├── service/                   # Business logic interfaces
+│   └── impl/                  # Service implementations
+├── security/
+│   ├── handlers/              # Auth success/failure handlers
+│   ├── interceptor/           # 2FA, terms acceptance interceptors
+│   └── listener/              # Authentication event listener
+├── jobs/                      # Scheduled job processors
+└── util/                      # Utility classes (FileUtils, WebUtil)
+```
+
+### Configuration Files
+- `src/main/resources/application.yaml` - Spring Cloud Config client setup
+- `pom.xml` - Maven dependencies and build configuration
+
+### Templates
+- `src/main/resources/templates/` - Thymeleaf templates by role (client/, admin/, backoffice/)
+
+### Documentation
+- `docs/guides/` - Architecture, security, integrations, configuration
+- `docs/flows/` - Authentication, transaction, batch, approval workflows
+</file_map>
+
+<paved_path>
+## ARCHITECTURE (PAVED PATH)
+
+### Layer Structure
+1. **Controller** - Thin, routing only. Delegate all logic to services.
+2. **Service** - Business logic. Transaction management here.
+3. **Repository** - Data access via Spring Data JPA.
+4. **Domain** - JPA entities with soft delete (`@Where(clause = "deleted is null")`).
+
+### Controller Pattern
+```java
+// View controllers return Thymeleaf template names
+@Controller
+@RequestMapping("/client/transactions")
+public class ClientTransactionController {
+    @Autowired private TransactionService transactionService;
+
+    @GetMapping
+    public String list(Model model) {
+        model.addAttribute("transactions", transactionService.getAll());
+        return "client/transactions/list";  // templates/client/transactions/list.html
+    }
+}
+
+// API controllers return ResponseEntity
+@RestController
+@RequestMapping("/api/client/transactions")
+public class ClientTransactionApiController {
+    @PostMapping
+    public ResponseEntity<?> create(@Valid @RequestBody TransactionDto dto) {
+        return ResponseEntity.ok(transactionService.create(dto));
+    }
+}
+```
+
+### Service Pattern
+```java
+@Service
+@Transactional
+public class TransactionServiceImpl implements TransactionService {
+    // Always use interface injection
+    @Autowired private TransactionRepository transactionRepository;
+
+    // Transactional by default, readOnly for queries
+    @Transactional(readOnly = true)
+    public List<Transaction> findByStatus(TranStatus status) {
+        return transactionRepository.findByStatus(status);
+    }
+}
+```
+
+### Entity Pattern
+```java
+@Entity
+@Table(name = "transactions")
+@Where(clause = "deleted is null")  // Soft delete filter
+public class Transaction extends BaseEntity {  // Extends for id, created, modified, deleted
+    @Enumerated(EnumType.STRING)
+    private TranStatus status;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "participant_id")
+    private Participant participant;
+}
+```
+
+### Approval Workflow Integration
+When creating features requiring approval:
+1. Create the entity with `INITIATED` status
+2. Call `AuthorizationService.createQueuedAction()` with action type
+3. QueuedAction handles notification to approvers
+4. On approval, service processes the action via callback
+
+```java
+// In service method after creating entity
+if (participant.getAuthType() != AuthType.SIMPLE) {
+    authorizationService.createQueuedAction(
+        transaction.getId(),
+        Action.TRANSFER,
+        participant.getAuthType()
+    );
+} else {
+    processTransaction(transaction);  // Direct processing for SIMPLE auth
+}
+```
+</paved_path>
+
+<patterns>
+## PATTERNS
+
+### Authentication & 2FA
+```java
+// Get current authenticated user from security context
+AuthenticatedUser user = (AuthenticatedUser) SecurityContextHolder
+    .getContext().getAuthentication().getPrincipal();
+String participantId = user.getParticipantId();
+
+// Request 2FA token for sensitive operations
+tokenService.generateAndSendToken(user.getId(), TokenDeliveryChannel.EMAIL);
+
+// Validate 2FA token
+boolean valid = tokenService.validateToken(user.getId(), tokenValue);
+```
+
+### Transaction Status Flow
+```
+INITIATED → PENDING → PENDING_VERIFICATION → AUTH_APPROVED →
+BULK_DEBIT_APPROVED → COMPLETED
+
+Rejection: Any state → REJECTED
+Error: Any state → ERROR
+```
+
+### Batch Processing
+```java
+// CSV upload handling
+@PostMapping("/upload")
+public String uploadBatch(@RequestParam("file") MultipartFile file) {
+    List<TransferCsvLine> lines = FileUtils.parseCsv(file, TransferCsvLine.class);
+    Batch batch = batchService.createBatch(lines);
+    return "redirect:/client/batches/" + batch.getId();
+}
+```
+
+### Caching Pattern
+```java
+@Cacheable(value = "exchange-rates", key = "#currency")
+public ExchangeRate getRate(String currency) {
+    return authProfileService.getExchangeRate(currency);
+}
+
+// Cache TTLs (CacheConfig.java):
+// - exchange-rates: 32 minutes
+// - available-banks: 12 hours
+// - statement-data: 12 hours
+```
+
+### Scheduled Jobs
+```java
+@Scheduled(cron = "0 */5 8-17 ? * MON-FRI")  // Every 5 min, Mon-Fri 8am-5pm
+public void processPendingTransactions() {
+    transactionService.processPending(TranType.TRANSFER);
+}
+```
+
+### Error Handling
+```java
+// Global exception handling in GlobalControllerAdvice
+@ControllerAdvice
+public class GlobalControllerAdvice {
+    @ExceptionHandler(EntityNotFoundException.class)
+    public String handleNotFound(Model model) {
+        return "error/404";
+    }
+}
+
+// Service-level validation
+if (transaction == null) {
+    throw new EntityNotFoundException("Transaction not found");
+}
+```
+</patterns>
+
+<critical_notes>
+## CRITICAL NOTES
+
+### Security
+- **2FA Required** - All sensitive operations require 2FA token validation
+- **Session Limits** - Max 1 concurrent session per user (configurable via `serviceConfig.userMaxConcurrentSessions`)
+- **Account Lockout** - 3 failed attempts = account locked (configurable via `maxLoginAttempts`)
+- **BCrypt** - Password hashing with 10 rounds
+
+### Transaction Rules
+- **SIMPLE** auth = direct processing, no approval
+- **BASIC** auth = single approver (Maker-Checker)
+- **EXTENDED** auth = dual approvers (Maker-Verifier-Approver)
+- **Bulk Debit** - Batch transactions debit from single source account
+
+### Known Issues (see docs/guides/potential-issues.md)
+- **Clear text token logging** - 2FA tokens logged if `serviceConfig.logClearToken = true`
+- **Username enumeration** - Login error reveals if username exists
+- **No rate limiting** - Endpoints lack request throttling
+
+### External Service Dependencies
+- **BankersRealm** - Core banking, RTGS transactions
+- **Veengu** - Wallet-to-bank, bank-to-wallet operations
+- **AuthProfileInterface** - Banks list, exchange rates
+- **Config Server** - Centralized configuration
+
+### Database Conventions
+- All entities use **UUID** primary keys
+- **Soft delete** via `deleted` timestamp column
+- **Audit columns** - `created`, `modified` on all entities
+- **Indexes** required on: `participant_id`, `status`, `created`
+
+### Template Conventions
+- Layouts in `templates/layouts/`
+- Fragments in `templates/fragments/`
+- Role-specific views: `templates/{client|admin|backoffice}/`
+</critical_notes>
+
+<workflow>
+## COMMON WORKFLOWS
+
+### Adding a New Transaction Type
+1. Add enum value to `ExtendedType` in `domain/enums/ExtendedType.java`
+2. Add processing logic in `TransactionServiceImpl.processTransaction()`
+3. Add Feign client method if new external service needed
+4. Add scheduled job if batch processing required
+5. Create view templates in `templates/client/transactions/`
+6. Add controller endpoints (view + API)
+
+### Adding a New Approval Action
+1. Add enum value to `Action` in `domain/enums/Action.java`
+2. Create entity class with approval-required fields
+3. Implement service with `AuthorizationService.createQueuedAction()` call
+4. Add callback method for approval completion
+5. Create approval view in appropriate role folder
+
+### Adding a New Scheduled Job
+1. Create method in `jobs/TransactionProcessor.java` or new job class
+2. Add `@Scheduled` annotation with cron expression
+3. Job runs Mon-Fri 8am-5pm: `cron = "0 */5 8-17 ? * MON-FRI"`
+4. Document in `docs/guides/scheduled-jobs.md`
+
+### Adding a New API Endpoint
+1. Create DTO in `domain/dto/` for request/response
+2. Add service method with business logic
+3. Create API controller in `controller/api/{role}/`
+4. Add security configuration in `SecurityConfig.java` if needed
+5. Document in `docs/guides/api-endpoints.md`
+</workflow>
+
+## DOCUMENTATION
+
+- **[CHANGELOG.md](CHANGELOG.md)** - Version history and release notes
+
+Comprehensive documentation available in `docs/`:
+
+- **[Architecture](docs/guides/architecture.md)** - System design, patterns, deployment
+- **[Security](docs/guides/security.md)** - Auth, RBAC, 2FA implementation
+- **[Data Model](docs/guides/data-model.md)** - Database schema and entities
+- **[Integrations](docs/guides/integrations.md)** - External services (BankersRealm, Veengu)
+- **[Transaction Flow](docs/flows/transaction-flow.md)** - Transaction lifecycle
+- **[Approval Workflow](docs/flows/approval-workflow.md)** - Multi-level approvals
+- **[Batch Payment Flow](docs/flows/batch-payment-flow.md)** - CSV upload processing
+
+## QA COMMANDS
+
+```bash
+# Build without tests
+mvn clean package -DskipTests
+
+# Run tests
+mvn test
+
+# Run specific test class
+mvn test -Dtest=TransactionServiceTest
+
+# Start application (requires config-server)
+mvn spring-boot:run -Dspring-boot.run.profiles=dev
+```
