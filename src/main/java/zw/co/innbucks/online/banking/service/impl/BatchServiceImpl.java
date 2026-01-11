@@ -129,7 +129,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 					request.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
 					.responseCode("04")
-					.responseCode("Failed to locate linked request")
+					.responseDescription("Failed to locate linked request")
 					.build();
 		}
 

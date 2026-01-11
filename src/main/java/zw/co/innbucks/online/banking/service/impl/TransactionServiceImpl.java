@@ -244,7 +244,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			if (tranOptional.isEmpty()) {
 				return ActionResponseDto.builder()
 						.responseCode("06")
-						.responseCode("Failed to locate linked transaction")
+						.responseDescription("Failed to locate linked transaction")
 						.build();
 			} else {
 				transaction = tranOptional.get();
@@ -359,7 +359,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					request.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return Transaction.builder()
 					.responseCode("04")
-					.responseCode("Failed to locate linked request")
+					.responseDescription("Failed to locate linked request")
 					.build();
 		}
 

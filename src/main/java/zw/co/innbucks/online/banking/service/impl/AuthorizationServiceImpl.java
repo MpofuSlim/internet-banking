@@ -54,7 +54,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 						&& !WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
 			return ActionResponseDto.builder()
 					.responseCode("03")
-					.responseCode("User unauthorized for requested action")
+					.responseDescription("User unauthorized for requested action")
 					.build();
 		}
 
@@ -66,7 +66,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		if (participantOptional.isEmpty()) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseCode("Invalid client id provided")
+					.responseDescription("Invalid client id provided")
 					.build();
 		}
 
@@ -95,10 +95,16 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	public ActionResponseDto initiateActionApproval(QueuedAction queuedAction) {
 
 		//validate user permission
-		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION))) {
+		boolean isClientApprover = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT)) &&
+				WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION));
+		boolean isBackOfficeSupervisor = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE)) &&
+				(WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR)) ||
+						WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR)));
+
+		if (!isClientApprover && !isBackOfficeSupervisor) {
 			return ActionResponseDto.builder()
 					.responseCode("03")
-					.responseCode("User unauthorized for requested action")
+					.responseDescription("User unauthorized for requested action")
 					.build();
 		}
 
@@ -158,15 +164,18 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		}
 
 		//check whether user has permissions to action
+		boolean isClientApprover = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT)) &&
+				WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION));
+		boolean isBackOfficeSupervisor = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE)) &&
+				(WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR)) ||
+						WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR)));
+
 		switch (queuedAction.getAction()) {
 			case AUTH -> {
 				// all users should be able to process auth action
 			}
 			case TRANSACTION, BATCH_PAYMENT -> {
-				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION)) &&
-						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR)) &&
-						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR))
-				) {
+				if (!isClientApprover && !isBackOfficeSupervisor) {
 					return ActionResponseDto.builder()
 							.responseCode("03")
 							.responseDescription("User unauthorized for requested action")
