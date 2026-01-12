@@ -183,16 +183,24 @@ public class ServiceUtils {
 
 		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +
-				String.format("Hi %s ,<br/><br/>", request.getInitiatorName()) +
-				"We regret to inform you that the following service request you initiated has been rejected:" +
-				String.format("<h4>Reference: %s</h4>", request.getReference()) );
+				String.format("Hi %s,<br/><br/>", request.getInitiatorName()) +
+				"We regret to inform you that the following service request you initiated has been rejected:");
+
+		emailBuilder.append(String.format("<h4>Type: %s</h4>", getDisplayText(String.valueOf(request.getType()))));
+
+		if (StringUtils.isNotBlank(request.getNarration())) {
+			emailBuilder.append(String.format("<h4>Summary: %s</h4>", request.getNarration()));
+		}
 
 		if (!CollectionUtils.isEmpty(request.getRejectedBy())) {
 			emailBuilder.append(String.format("<h4>Rejected By: %s</h4>", request.getRejectedBy().get(0)));
 		}
 
-		emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>", request.getRejectedReason()));
-		emailBuilder.append("For your security, do not share your login credentials or any verification codes with " +
+		if (StringUtils.isNotBlank(request.getRejectedReason())) {
+			emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>", request.getRejectedReason()));
+		}
+
+		emailBuilder.append("<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
@@ -208,12 +216,10 @@ public class ServiceUtils {
 				"width:75%;padding-top:20px;font-family:Verdana'>Good day,<br/><br/>" +
 				"A service request has been initiated and requires your approval. Please review the details below:");
 
-		emailBuilder.append(String.format("<h4>Reference: %s</h4>", request.getReference()));
 		emailBuilder.append(String.format("<h4>Type: %s</h4>", getDisplayText(String.valueOf(request.getType()))));
-		emailBuilder.append(String.format("<h4>Account: %s</h4>", request.getSourceAccount()));
 
-		if (StringUtils.isNotBlank(request.getDetails())) {
-			emailBuilder.append(String.format("<h4>Instructions: %s</h4>", request.getDetails()));
+		if (StringUtils.isNotBlank(request.getNarration())) {
+			emailBuilder.append(String.format("<h4>Summary: %s</h4>", request.getNarration()));
 		}
 
 		emailBuilder.append(String.format("<h4>Initiated By: %s</h4>", request.getInitiatorName()));
@@ -231,35 +237,14 @@ public class ServiceUtils {
 
 	public static String getServiceRequestApprovedEmailNotification(ServiceRequest request) {
 
-		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>Good day,<br/><br/>" +
-				"A service request has been approved and is ready for processing. Please review the details below:");
-
-		emailBuilder.append(String.format("<h4>Reference: %s</h4>", request.getReference()));
-		emailBuilder.append(String.format("<h4>Type: %s</h4>", getDisplayText(String.valueOf(request.getType()))));
-		emailBuilder.append(String.format("<h4>Account: %s</h4>", request.getSourceAccount()));
-
-		if (StringUtils.isNotBlank(request.getFeeAccount())) {
-			emailBuilder.append(String.format("<h4>Fee Account: %s</h4>", request.getFeeAccount()));
-		}
-
-		if (StringUtils.isNotBlank(request.getDetails())) {
-			emailBuilder.append(String.format("<h4>Instructions: %s</h4>", request.getDetails()));
-		}
-
-		emailBuilder.append(String.format("<h4>Initiated By: %s</h4>", request.getInitiatorName()));
-
-		if (!CollectionUtils.isEmpty(request.getApprovedBy())) {
-			emailBuilder.append(String.format("<h4>Approved By: %s</h4>",
-					String.join(", ", request.getApprovedBy())));
-		}
-
-		emailBuilder.append("<br/><p>https://banking.innbucks.co.zw</p>" +
+				"<p>A service request has been approved and is now being submitted for processing.</p>" +
+				"<p>Please find the service request confirmation details attached.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
-				"</div>");
-
-		return emailBuilder.toString();
+				"</div>";
 	}
 
 	@SneakyThrows

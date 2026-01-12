@@ -19,6 +19,8 @@ import zw.co.innbucks.online.banking.domain.enums.ReportType;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.CacheService;
 import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ServiceRequestService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -36,6 +38,8 @@ import static zw.co.innbucks.online.banking.util.FileUtils.addBatchDetails;
 import static zw.co.innbucks.online.banking.util.FileUtils.addBatchReportFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addDocTitle;
 import static zw.co.innbucks.online.banking.util.FileUtils.addLogo;
+import static zw.co.innbucks.online.banking.util.FileUtils.addServiceRequestDetails;
+import static zw.co.innbucks.online.banking.util.FileUtils.addServiceRequestFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addStatementFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionDetails;
 import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionFooter;
@@ -48,16 +52,22 @@ import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 @Service
 public class FileExportServiceImpl implements FileExportService {
 
-	final CacheService       cacheService;
-	final BatchService       batchService;
-	final TransactionService transactionService;
+	final CacheService          cacheService;
+	final BatchService          batchService;
+	final TransactionService    transactionService;
+	final ParticipantService    participantService;
+	final ServiceRequestService serviceRequestService;
 
 	public FileExportServiceImpl(CacheService cacheService, @Lazy BatchService batchService,
-	                             @Lazy TransactionService transactionService) {
+	                             @Lazy TransactionService transactionService,
+	                             ParticipantService participantService,
+	                             @Lazy ServiceRequestService serviceRequestService) {
 
 		this.cacheService = cacheService;
 		this.batchService = batchService;
 		this.transactionService = transactionService;
+		this.participantService = participantService;
+		this.serviceRequestService = serviceRequestService;
 	}
 
 	@Override
@@ -250,6 +260,49 @@ public class FileExportServiceImpl implements FileExportService {
 
 			csvPrinter.flush();
 			return new ByteArrayInputStream(out.toByteArray());
+		}
+	}
+
+	@Override
+	@SneakyThrows
+	public ByteArrayInputStream generateServiceRequestConfirmation(String clientId, String requestId) {
+
+		var requestOptional = serviceRequestService.get(requestId);
+
+		if (requestOptional.isEmpty()) {
+			log.warn("Failed to locate service request with id: {} for client: {}", requestId, clientId);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested service request");
+		}
+
+		var serviceRequest = requestOptional.get();
+
+		//verify client ownership
+		if (!serviceRequest.getClientId().equals(clientId)) {
+			log.warn("Service request {} does not belong to client {}", requestId, clientId);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested service request");
+		}
+
+		var participantOptional = participantService.get(clientId);
+		var clientName = participantOptional.map(p -> p.getName()).orElse("Unknown Client");
+
+		ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+		Document document = new Document();
+		Float[] logoImageScale = new Float[]{22.5F, 22.5F};
+
+		try {
+			PdfWriter.getInstance(document, outputStream);
+			document.open();
+			addLogo(document, getFile("static/img/bank-logo.jpeg"), logoImageScale);
+			addServiceRequestDetails(document, serviceRequest, clientName);
+			addServiceRequestFooter(document);
+			document.close();
+
+			return new ByteArrayInputStream(outputStream.toByteArray());
+
+		} catch (DocumentException e) {
+			log.error("Error generating service request confirmation pdf", e);
+			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Service currently not available, " +
+					"please try again later");
 		}
 	}
 

@@ -26,25 +26,25 @@
                     <div class="card mb-lg-5">
                         <div class="card-header card-header-content-between">
                             <div class="d-sm-flex align-items-sm-center">
-                                <span class="badge bg-secondary ms-2 ms-sm-3"
+                                <span class="badge bg-soft-secondary text-secondary ms-2 ms-sm-3"
                                       th:if="${request.status.name() eq 'CANCELLED'}">
-                                    <span class="legend-indicator bg-white"></span>CANCELLED
+                                    <span class="legend-indicator bg-secondary"></span>REQUEST CANCELLED
                                 </span>
                                 <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
-                                      th:if="${request.status.name() eq 'PENDING'}">
-                                    <span class="legend-indicator bg-primary"></span>PENDING APPROVAL
+                                      th:if="${request.status.name() eq 'INITIATED'}">
+                                    <span class="legend-indicator bg-primary"></span>AUTH APPROVAL PENDING
                                 </span>
                                 <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
                                       th:if="${request.status.name() eq 'PARTIALLY_APPROVED'}">
                                     <span class="legend-indicator bg-primary"></span>PARTIALLY APPROVED
                                 </span>
-                                <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
+                                <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
                                       th:if="${request.status.name() eq 'COMPLETED'}">
-                                    <span class="legend-indicator bg-success"></span>APPROVED
+                                    <span class="legend-indicator bg-info"></span>AUTH APPROVED
                                 </span>
                                 <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
                                       th:if="${request.status.name() eq 'REJECTED'}">
-                                    <span class="legend-indicator bg-danger"></span>REJECTED
+                                    <span class="legend-indicator bg-danger"></span>AUTH REJECTED
                                 </span>
                                 <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
                                       th:if="${request.status.name() eq 'ERROR'}">
@@ -52,7 +52,7 @@
                                 </span>
                                 <span class="ms-2 ms-sm-3">
                                     <i class="bi-calendar-week"></i>
-                                    <span th:text="${#temporals.format(request.created, 'MMM dd, yyyy, HH:mm')}">
+                                    <span th:text="${#temporals.format(request.updated, 'MMM dd, yyyy, HH:mm')}">
                                         May 03, 2024, 5:48
                                     </span>
                                 </span>
@@ -62,17 +62,19 @@
                             <div class="row">
                                 <div class="col mx-auto">
                                     <ul class="list-group mb-4">
-                                        <li class="list-group-item text-dark">
-                                            <div class="d-flex justify-content-between align-items-center">
-                                                <span>Reference</span>
-                                                <span th:text="${request.reference}"></span>
-                                            </div>
-                                        </li>
+                                        <!-- Request Details -->
                                         <li class="list-group-item text-dark">
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <span>Request Type</span>
                                                 <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(request.type.name())}">
                                                 </span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${request.narration != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Narration</span>
+                                                <span th:text="${request.narration}"></span>
                                             </div>
                                         </li>
                                         <li class="list-group-item text-dark">
@@ -89,12 +91,25 @@
                                             </div>
                                         </li>
                                         <li class="list-group-item text-dark"
+                                            th:if="${request.notificationEmails != null and !request.notificationEmails.isEmpty()}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Notification Recipients</span>
+                                                <span>
+                                                    <span class="badge bg-soft-info text-info me-1"
+                                                          th:each="email : ${request.notificationEmails}"
+                                                          th:text="${email}">
+                                                    </span>
+                                                </span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
                                             th:if="${request.details != null}">
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <span>Instructions</span>
                                                 <span th:text="${request.details}"></span>
                                             </div>
                                         </li>
+                                        <!-- Workflow Tracking -->
                                         <li class="list-group-item text-dark">
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <span>Initiated On</span>
@@ -155,26 +170,31 @@
                                                 <span th:text="${request.rejectedReason}"></span>
                                             </div>
                                         </li>
+                                        <!-- Reference & Response -->
                                         <li class="list-group-item text-dark"
-                                            th:if="${request.notificationEmails != null and !request.notificationEmails.isEmpty()}">
+                                            th:if="${request.reference != null}">
                                             <div class="d-flex justify-content-between align-items-center">
-                                                <span>Notification Recipients</span>
-                                                <span>
-                                                    <span class="badge bg-soft-info text-info me-1"
-                                                          th:each="email : ${request.notificationEmails}"
-                                                          th:text="${email}">
-                                                    </span>
-                                                </span>
+                                                <span>Reference</span>
+                                                <span th:text="${request.reference}"></span>
                                             </div>
                                         </li>
                                         <li class="list-group-item text-dark"
-                                            th:if="${request.responseDescription != null and request.status.name() eq 'ERROR'}">
+                                            th:if="${request.responseDescription != null}">
                                             <div class="d-flex justify-content-between align-items-center">
-                                                <span>Response</span>
+                                                <span>Response Description</span>
                                                 <span th:text="${request.responseDescription}"></span>
                                             </div>
                                         </li>
                                     </ul>
+
+                                    <div class="d-flex justify-content-end"
+                                         th:if="${request.status.name() eq 'COMPLETED'}">
+                                        <button type="button" class="btn btn-white btn-sm downloadConfirmationBtn"
+                                                id="downloadConfirmationBtn">
+                                            <i class="bi-file-earmark-arrow-down-fill me-1"></i>
+                                            Download PDF
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -192,7 +212,7 @@
                              }'>
                             <div id="requestOptionsDiv">
                                 <div id="approvalDiv"
-                                     th:if="${request.status.name() eq 'PENDING' or request.status.name() eq 'PARTIALLY_APPROVED'}">
+                                     th:if="${request.status.name() eq 'INITIATED' or request.status.name() eq 'PARTIALLY_APPROVED'}">
                                     <hr class="my-4">
                                     <div class="row gx-3">
                                         <div class="col-sm mb-2 mb-sm-0"
@@ -277,7 +297,7 @@
     <!-- Reject Request Modal -->
     <div class="modal fade" id="rejectRequestModal" tabindex="-1" role="dialog"
          aria-labelledby="rejectRequestModalLabel" aria-hidden="true"
-         th:if="${(request.status.name() eq 'PENDING' or request.status.name() eq 'PARTIALLY_APPROVED') and
+         th:if="${(request.status.name() eq 'INITIATED' or request.status.name() eq 'PARTIALLY_APPROVED') and
          request.initiatedBy ne #authentication.getPrincipal().getId()}">
         <div class="modal-dialog" role="document">
             <div class="modal-content">

@@ -17,4 +17,6 @@ public interface FileExportService {
 
 	ByteArrayInputStream generateFailedPaymentsExtract(String clientId, String batchId);
 
+	ByteArrayInputStream generateServiceRequestConfirmation(String clientId, String requestId);
+
 }

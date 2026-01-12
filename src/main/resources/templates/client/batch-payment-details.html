@@ -32,9 +32,9 @@
                 <img class="avatar avatar-xl avatar-4x3 mb-2" src="/svg/illustrations-light/oc-project-development.svg"
                      alt="Image Description" data-hs-theme-appearance="dark" style="min-height: 6rem;">
                 <div class="align-items-center mb-1">
-                <span class="badge bg-secondary ms-2 ms-sm-3"
+                <span class="badge bg-soft-secondary text-secondary ms-2 ms-sm-3"
                       th:if="${batch.status.name() eq 'CANCELLED'}">
-                            <span class="legend-indicator bg-white"></span>BATCH CANCELLED
+                            <span class="legend-indicator bg-secondary"></span>BATCH CANCELLED
                         </span>
                     <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
                           th:if="${batch.status.name() eq 'SUBMITTED'}">

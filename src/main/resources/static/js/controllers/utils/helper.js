@@ -151,6 +151,13 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
     } else if (state === 'ERROR' || state === 'FAILED') {
         legendColor = 'bg-danger';
         badgeColor = 'bg-soft-danger text-danger';
+    } else if (state === 'PARTIALLY_APPROVED') {
+        displayText = 'PARTIALLY APPROVED';
+        legendColor = 'bg-primary';
+        badgeColor = 'bg-soft-primary text-primary';
+    } else if (state === 'CANCELLED') {
+        legendColor = 'bg-secondary';
+        badgeColor = 'bg-soft-secondary text-secondary';
     } else {
         legendColor = 'bg-dark';
         badgeColor = 'bg-soft-primary text-dark';

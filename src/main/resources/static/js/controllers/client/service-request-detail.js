@@ -73,6 +73,10 @@ const setup = {
             events.resendToken(true);
         });
 
+        $('.downloadConfirmationBtn').click(function () {
+            events.downloadConfirmation();
+        });
+
         // OTP input handling
         $('.code-input').on('input', function () {
             if (this.value.length >= 1) {
@@ -93,6 +97,16 @@ const setup = {
 };
 
 const events = {
+    downloadConfirmation: () => {
+        const url = `/api/client/service-request/${requestId}/report`;
+        const win = window.open(url, '_blank');
+        if (win) {
+            win.focus();
+        } else {
+            displayToaster('Error', 'Please allow popups for this website', 'error');
+        }
+    },
+
     initiateApproval: () => {
         authorizationModal.modal('show');
         helper.resetAuthModal();
@@ -105,20 +119,19 @@ const events = {
             data: JSON.stringify({requestId: requestId}),
             success: function (response) {
                 if (isSuccessfulResponse(response)) {
-                    actionIdHiddenInput.val(response.resourceId);
-                    tokenReferenceHiddenInput.val(response.tokenReference);
+                    actionIdHiddenInput.val(response.actionId);
+                    tokenReferenceHiddenInput.val(response.reference);
 
-                    if (response.tokenReference) {
-                        verificationCodeSpan.text(response.tokenReference);
+                    authProcessingDisplayDiv.addClass('d-none');
+                    authorizeBtn.prop('disabled', false);
+
+                    if (response.twoFactorAuthEnabled) {
+                        verificationCodeSpan.text(response.reference);
                         deliveryChannelSpan.text(response.deliveryChannel || 'email');
-                        authSpinnerDiv.addClass('d-none');
                         authReferenceDisplayDiv.removeClass('d-none');
                         authInputDisplayDiv.removeClass('d-none');
-                        authorizeBtn.prop('disabled', false);
                     } else {
-                        authSpinnerDiv.addClass('d-none');
                         noAuthDisplayDiv.removeClass('d-none');
-                        authorizeBtn.prop('disabled', false);
                     }
                 } else {
                     helper.showError(response.responseDescription || 'Failed to initiate approval');
@@ -146,7 +159,8 @@ const events = {
             data: JSON.stringify({
                 resourceId: requestId,
                 actionId: actionIdHiddenInput.val(),
-                token: authCode
+                token: authCode,
+                reference: tokenReferenceHiddenInput.val()
             }),
             success: function (response) {
                 if (response.responseCode === '00') {
@@ -301,8 +315,9 @@ const helper = {
 
     showError: (message) => {
         authSpinnerDiv.addClass('d-none');
-        authInputTextDiv.removeClass('d-none');
-        authInputText.text(message);
+        authSpinnerText.removeClass('text-primary').addClass('text-danger');
+        authSpinnerText.text(message);
+        authSpinnerText.removeClass('d-none');
     }
 };
 

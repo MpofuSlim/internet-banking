@@ -23,6 +23,7 @@ import zw.co.innbucks.core.dto.profile.FullStatementDatumDto;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.model.Batch;
+import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.io.IOException;
@@ -432,6 +433,151 @@ public class FileUtils {
 		paragraph.add(Chunk.TABBING);
 
 		paragraph.add(new Phrase("End of Payment Confirmation", SMALL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Chunk(new DottedLineSeparator()));
+		paragraph.setAlignment(Element.ALIGN_JUSTIFIED);
+		document.add(paragraph);
+	}
+
+	public static void addServiceRequestDetails(Document document, ServiceRequest request,
+	                                             String clientName) throws DocumentException {
+
+		var paragraph = new Paragraph();
+		paragraph.add(new Phrase("Service Request Confirmation", SMALL_HEADER_BOLD_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase("Date", NORMAL_BOLD_TEXT));
+		var formatter = DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm:ss");
+		paragraph.add(new Phrase(String.format(": %s", LocalDateTime.now().format(formatter)), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("This is a notification from InnBucks MicroBank Limited confirming that the " +
+				"following service request has been approved and submitted for processing", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Client Details", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Client Name", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", clientName), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Request Details", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Request Type", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", getDisplayText(request.getType().name())), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Reference", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", request.getReference()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		if (StringUtils.hasText(request.getNarration())) {
+			paragraph.add(new Phrase("Summary", NORMAL_TEXT));
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(new Phrase(String.format(":%s", request.getNarration()), NORMAL_TEXT));
+			paragraph.add(Chunk.NEWLINE);
+		}
+
+		paragraph.add(new Phrase("Source Account", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", request.getSourceAccount()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		if (StringUtils.hasText(request.getFeeAccount())) {
+			paragraph.add(new Phrase("Fee Account", NORMAL_TEXT));
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(new Phrase(String.format(":%s", request.getFeeAccount()), NORMAL_TEXT));
+			paragraph.add(Chunk.NEWLINE);
+		}
+
+		var dateFormatter = DateTimeFormatter.ofPattern("dd MMMM yyyy HH:mm");
+		paragraph.add(new Phrase("Initiated On", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", request.getCreated().format(dateFormatter)), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		if (StringUtils.hasText(request.getDetails())) {
+			paragraph.add(new Phrase("Instructions", NORMAL_BOLD_TEXT));
+			paragraph.add(Chunk.NEWLINE);
+			paragraph.add(new Phrase(request.getDetails(), NORMAL_TEXT));
+			paragraph.add(Chunk.NEWLINE);
+			paragraph.add(Chunk.NEWLINE);
+		}
+
+		paragraph.add(new Phrase("Authorizations", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Initiated By", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", request.getInitiatorName()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Approved By", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		String approvalsDisplayList = request.getApprovedBy().stream()
+				.collect(Collectors.collectingAndThen(
+						Collectors.joining(", "),
+						s -> s.isEmpty() ? "None" :
+								s.replaceFirst(", ([^,]+)$", " and $1")));
+		paragraph.add(new Phrase(String.format(":%s", approvalsDisplayList), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.setAlignment(Element.ALIGN_LEFT);
+		document.add(paragraph);
+	}
+
+	public static void addServiceRequestFooter(Document document) throws DocumentException {
+
+		Paragraph paragraph = new Paragraph();
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Chunk(new DottedLineSeparator()));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Phrase("This service request confirmation is being sent to you by InnBucks MicroBank. " +
+				"Please reach out to our team for any inquiries regarding this request. For all other inquiries, " +
+				"please contact the InnBucks MicroBank team on +263569 or retail@innbucks.co.zw", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Service requests are processed within standard business hours and may take up to " +
+				"three business days to complete.", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("InnBucks MicroBank will never send you an email asking for your personal " +
+				"information or private identification and/or authentication details.", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+
+		paragraph.add(new Phrase("End of Service Request Confirmation", SMALL_BOLD_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
 		paragraph.add(new Chunk(new DottedLineSeparator()));

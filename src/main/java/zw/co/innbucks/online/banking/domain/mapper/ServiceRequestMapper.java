@@ -26,6 +26,10 @@ public abstract class ServiceRequestMapper extends BaseMapper<ServiceRequestDto,
 			request.setInitiatorName(WebUtil.getUserFullName());
 			request.setClientId(WebUtil.getParticipantId());
 
+			if (StringUtils.hasText(request.getNarration())) {
+				request.setNarration(request.getNarration().trim());
+			}
+
 			if (StringUtils.hasText(request.getDetails())) {
 				request.setDetails(request.getDetails().trim());
 			}

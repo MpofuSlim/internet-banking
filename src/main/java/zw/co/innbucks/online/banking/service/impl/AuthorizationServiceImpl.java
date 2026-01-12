@@ -174,7 +174,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case AUTH -> {
 				// all users should be able to process auth action
 			}
-			case TRANSACTION, BATCH_PAYMENT -> {
+			case TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST -> {
 				if (!isClientApprover && !isBackOfficeSupervisor) {
 					return ActionResponseDto.builder()
 							.responseCode("03")

@@ -23,9 +23,9 @@
                     <div class="card mb-lg-5">
                         <div class="card-header card-header-content-between">
                             <div class="d-sm-flex align-items-sm-center">
-                        <span class="badge bg-secondary ms-2 ms-sm-3"
+                        <span class="badge bg-soft-secondary text-secondary ms-2 ms-sm-3"
                               th:if="${transaction.status.name() eq 'CANCELLED'}">
-                            <span class="legend-indicator bg-white"></span>TRAN CANCELLED
+                            <span class="legend-indicator bg-secondary"></span>TRAN CANCELLED
                         </span>
                         <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
                                       th:if="${transaction.status.name() eq 'INITIATED'}">

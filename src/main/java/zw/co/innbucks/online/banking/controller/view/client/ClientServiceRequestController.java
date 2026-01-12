@@ -29,7 +29,7 @@ public class ClientServiceRequestController {
 
 		var modelView = new ModelAndView("client/service-requests");
 		modelView.addObject("clientId", WebUtil.getParticipantId());
-		var requestAccounts = accountService.getClientAccounts(WebUtil.getParticipantId(), true);
+		var requestAccounts = accountService.getClientReadOnlyAccounts(WebUtil.getParticipantId());
 		var feeAccounts = accountService.getClientAccounts(WebUtil.getParticipantId(), false);
 		modelView.addObject("requestAccounts", accountMapper.mapFromDomainList(requestAccounts));
 		modelView.addObject("feeAccounts", accountMapper.mapFromDomainList(feeAccounts));

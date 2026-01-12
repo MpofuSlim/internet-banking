@@ -3,9 +3,14 @@ package zw.co.innbucks.online.banking.controller.api.client;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -19,10 +24,15 @@ import zw.co.innbucks.online.banking.domain.dto.ServiceRequestDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.mapper.ServiceRequestMapper;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.ServiceRequestService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import java.io.ByteArrayInputStream;
+import java.time.LocalDateTime;
 import java.util.List;
+
+import static org.springframework.http.ResponseEntity.ok;
 
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 
@@ -36,6 +46,7 @@ public class ClientServiceRequestApiController {
 	protected final ServiceRequestMapper  mapper;
 	protected final ServiceRequestService service;
 	protected final AuthorizationService  authorizationService;
+	protected final FileExportService     fileExportService;
 
 	@PostMapping(value = "initiate")
 	ResponseEntity<ActionResponseDto> initiateRequest(@RequestBody @Valid ServiceRequestDto request) {
@@ -100,6 +111,20 @@ public class ClientServiceRequestApiController {
 
 		var serviceRequests = service.getClientServiceRequests(WebUtil.getParticipantId());
 		return ResponseEntity.ok(mapper.mapFromDomainList(serviceRequests));
+	}
+
+	@GetMapping(value = "{requestId}/report")
+	public ResponseEntity<Resource> downloadConfirmation(@PathVariable String requestId) {
+
+		ByteArrayInputStream stream = fileExportService.generateServiceRequestConfirmation(
+				WebUtil.getParticipantId(), requestId);
+		InputStreamResource file = new InputStreamResource(stream);
+		String filename = String.format("Service-Request-Confirmation-%s.pdf", LocalDateTime.now());
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.parseMediaType("application/pdf"))
+				.body(file);
 	}
 
 }

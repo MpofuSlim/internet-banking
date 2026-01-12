@@ -1,5 +1,5 @@
 let newServiceRequestModal, newServiceRequestForm, sourceAccountInput, feeAccountInput;
-let requestInstructionsInput, requestTypeInput, notificationRecipientsInput;
+let requestInstructionsInput, requestTypeInput, notificationRecipientsInput, narrationInput;
 let formResetBtn, formSubmitBtn;
 
 const setup = {
@@ -11,6 +11,7 @@ const setup = {
         requestInstructionsInput = $('#requestInstructions');
         requestTypeInput = $('#requestType');
         notificationRecipientsInput = $('#notificationRecipients');
+        narrationInput = $('#narration');
         formResetBtn = $('#formResetBtn');
         formSubmitBtn = $('#formSubmitBtn');
     },
@@ -34,6 +35,7 @@ const setup = {
         newServiceRequestModal.on('hidden.bs.modal', function (e) {
             requestInstructionsInput.val("");
             notificationRecipientsInput.val("");
+            narrationInput.val("");
             newServiceRequestForm[0].reset();
         })
     }
@@ -50,7 +52,7 @@ const events = {
                         data: response,
                         pagination: "datatablePagination",
                         "columnDefs": [{
-                            "targets": [5],
+                            "targets": [6],
                             "orderable": false
                         }],
                         "info": {
@@ -70,6 +72,13 @@ const events = {
                                 "data": "type",
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     $(nTd).html(toTitleCase(oData.type));
+                                }
+                            },
+                            {
+                                "data": "narration",
+                                fnCreatedCell: function (nTd, sData, oData) {
+                                    const narration = oData.narration || '-';
+                                    $(nTd).html(narration.length > 30 ? narration.substring(0, 30) + '...' : narration);
                                 }
                             },
                             {
@@ -159,6 +168,7 @@ const helper = {
             type: requestTypeInput.val(),
             sourceAccount: sourceAccountInput.val(),
             feeAccount: feeAccountInput.val(),
+            narration: narrationInput.val(),
             details: requestInstructionsInput.val(),
             notificationEmails: notificationEmails
         }

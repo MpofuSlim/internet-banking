@@ -8,6 +8,7 @@ import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -25,11 +26,13 @@ import zw.co.innbucks.online.banking.repository.ServiceRequestRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ServiceRequestService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -52,6 +55,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 	protected final ParticipantService       participantService;
 	protected final NotificationService      notificationService;
 	protected final AuthorizationService     authorizationService;
+	protected final FileExportService        fileExportService;
 
 	@Override
 	public JpaCrudRepository<ServiceRequest> getRepository() {
@@ -82,7 +86,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 
 		if (accountOptional.isEmpty()) {
 			log.warn("Failed to locate linked account with clientId: {} accountId: {}, requestedBy: {}",
-					WebUtil.getParticipantId(), serviceRequest.getSourceAccount(), WebUtil.getUserFullName());
+					WebUtil.getParticipantName(), serviceRequest.getSourceAccount(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("Failed to locate linked account")
@@ -94,7 +98,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 		if (RequestType.CASH_INSTRUCTION == serviceRequest.getType() && !sourceAccount.isReadOnlyAccount()) {
 			log.warn("Attempt to initiate service request with full access account blocked for clientId: {} " +
 							"accountNumber: {}, requestedBy: {}"
-					, WebUtil.getParticipantId(), sourceAccount.getAccountNumber(), WebUtil.getUserFullName());
+					, WebUtil.getParticipantName(), sourceAccount.getAccountNumber(), WebUtil.getUserFullName());
 
 			return ActionResponseDto.builder()
 					.responseCode("06")
@@ -102,10 +106,26 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 					.build();
 		}
 
+		//validate fee account
+		var feeAccountOptional = accountService.getClientAccount(WebUtil.getParticipantId(),
+				serviceRequest.getFeeAccount());
+
+		if (feeAccountOptional.isEmpty()) {
+			log.warn("Failed to locate linked fee account with clientId: {} accountId: {}, requestedBy: {}",
+					WebUtil.getParticipantName(), serviceRequest.getFeeAccount(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked fee account")
+					.build();
+		}
+
+		var feeAccount = feeAccountOptional.get();
+
 		//set request details
-		serviceRequest.setReference(Util.getRandomText(8).toUpperCase());
+		serviceRequest.setReference(TransactionUtil.getStan());
 		serviceRequest.setSourceAccount(sourceAccount.getAccountNumber());
-		serviceRequest.setStatus(TranStatus.PENDING);
+		serviceRequest.setFeeAccount(feeAccount.getAccountNumber());
+		serviceRequest.setStatus(TranStatus.INITIATED);
 		serviceRequest.setInitiatedBy(WebUtil.getUserId());
 		serviceRequest.setInitiatorName(WebUtil.getUserFullName());
 		serviceRequest.setClientId(participant.getId());
@@ -145,6 +165,11 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 			notificationService.sendEmail(approverEmails, subject, notificationContent, true);
 		}
 
+		//set response details on the request
+		serviceRequest.setResponseCode("003");
+		serviceRequest.setResponseDescription("Request initiated and is now pending authorization");
+		put(serviceRequest);
+
 		return ActionResponseDto.builder()
 				.responseCode("00")
 				.responseDescription("Service request has been submitted and is pending approval")
@@ -170,7 +195,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 		var serviceRequest = requestOptional.get();
 
 		//validate request status
-		if (TranStatus.PENDING != serviceRequest.getStatus()
+		if (TranStatus.INITIATED != serviceRequest.getStatus()
 				&& TranStatus.PARTIALLY_APPROVED != serviceRequest.getStatus()) {
 			throw new ValidationException("The service request is no longer eligible for approval");
 		}
@@ -197,12 +222,14 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 		var serviceRequest = getAndValidateServiceRequest(WebUtil.getParticipantId(), requestId);
 
 		//check if status is valid to be canceled
-		if (TranStatus.INITIATED != serviceRequest.getStatus() && TranStatus.PENDING != serviceRequest.getStatus()
+		if (TranStatus.INITIATED != serviceRequest.getStatus()
 				&& TranStatus.PARTIALLY_APPROVED != serviceRequest.getStatus()) {
 			throw new ValidationException("The service request is no longer eligible for cancellation");
 		}
 
 		serviceRequest.setStatus(TranStatus.CANCELLED);
+		serviceRequest.setResponseCode("02");
+		serviceRequest.setResponseDescription("Request cancelled by initiator");
 		return put(serviceRequest);
 	}
 
@@ -258,11 +285,9 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 			approvedBy.addAll(serviceRequest.getApprovedBy());
 			serviceRequest.setApprovedBy(approvedBy);
 			serviceRequest.setStatus(TranStatus.PARTIALLY_APPROVED);
-			serviceRequest.setResponseCode(authResponse.getResponseCode());
-			serviceRequest.setResponseDescription(authResponse.getResponseDescription());
+			serviceRequest.setResponseCode("01");
+			serviceRequest.setResponseDescription("Request partially approved and pending final authorization");
 			this.put(serviceRequest);
-			serviceRequest.setResponseDescription("Your service request has been partially approved and is now " +
-					"pending final authorization from another user.");
 			return serviceRequest;
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
 			//request rejected
@@ -314,7 +339,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 
 		serviceRequest.setStatus(TranStatus.COMPLETED);
 		serviceRequest.setResponseCode("00");
-		serviceRequest.setResponseDescription("Service request has been approved and processed successfully");
+		serviceRequest.setResponseDescription("Request has been approved and submitted for processing");
 		put(serviceRequest);
 
 		//send email notifications
@@ -328,6 +353,11 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 		var notificationContent = getServiceRequestApprovedEmailNotification(serviceRequest);
 		var subject = String.format("Service Request Approved | %s [%s]",
 				WebUtil.getParticipantName(), serviceRequest.getReference());
+
+		//generate POP attachment
+		var attachmentData = fileExportService.generateServiceRequestConfirmation(
+				serviceRequest.getClientId(), serviceRequest.getId());
+		var attachmentName = String.format("Service-Request-Confirmation-%s.pdf", LocalDateTime.now());
 
 		//collect all recipients
 		List<String> recipients = new ArrayList<>(serviceConfig.getServiceRequestNotificationRecipients());
@@ -348,16 +378,18 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 					ccRecipients.toArray(String[]::new),
 					subject,
 					notificationContent,
-					null,
-					null
+					attachmentData,
+					attachmentName
 			);
 		} else if (!ccRecipients.isEmpty()) {
 			//if no primary recipients configured, send to cc recipients as primary
 			notificationService.sendEmail(
 					ccRecipients.toArray(String[]::new),
+					new String[]{},
 					subject,
 					notificationContent,
-					true
+					attachmentData,
+					attachmentName
 			);
 		}
 

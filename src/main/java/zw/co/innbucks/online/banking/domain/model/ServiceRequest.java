@@ -44,6 +44,7 @@ public class ServiceRequest extends AbstractEntity {
 	private TranStatus   status;
 	private String       sourceAccount;
 	private String       feeAccount;
+	private String       narration;
 	private String       details;
 	private String       reference;
 	private String       initiatedBy;

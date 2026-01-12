@@ -55,6 +55,7 @@
                             <tr>
                                 <th class="table-column-pe-0">Date</th>
                                 <th>Type</th>
+                                <th>Narration</th>
                                 <th>Source Acc</th>
                                 <th>Reference</th>
                                 <th>Status</th>
@@ -173,6 +174,16 @@
                                     <span class="invalid-feedback">Please select an account</span>
                                 </div>
                             </div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label" for="narration">Narration</label>
+                            <input type="text" class="form-control form-control-light" name="narration"
+                                   id="narration" placeholder="Brief summary for reference" required
+                                   maxlength="100" aria-label="Narration"/>
+                            <span class="form-text">
+                                A short summary to easily identify this request
+                            </span>
+                            <span class="invalid-feedback">Please enter a narration</span>
                         </div>
                         <div class="mb-2">
                             <label class="form-label" for="notificationRecipients">Notification Recipients</label>

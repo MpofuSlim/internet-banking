@@ -75,6 +75,7 @@ public class ServiceRequest extends AbstractEntity {
     private TranStatus status;          // PENDING, PARTIALLY_APPROVED, COMPLETED, etc.
     private String sourceAccount;       // Account number
     private String feeAccount;          // Account for fee deductions
+    private String narration;           // Brief summary for easy reference
     private String details;             // Delivery instructions / request details
 
     // Initiator details
@@ -110,6 +111,7 @@ Users navigate to `/service-requests` and submit a request with:
 - **Request Type** - e.g., CASH_INSTRUCTION
 - **Source Account** - Read-only custodial account
 - **Fee Account** - Account for fee deductions
+- **Narration** - Brief summary for easy reference (e.g., "USD 50,000 cash delivery to Branch X")
 - **Instructions** - Delivery/handling instructions (maps to `details` field)
 - **Notification Recipients** - Additional email addresses to CC
 
@@ -375,6 +377,7 @@ Sent to approvers when a request is initiated:
 **Content:**
 - Reference
 - Request Type
+- Narration
 - Account
 - Instructions
 - Initiated By
@@ -398,6 +401,7 @@ Sent when request is fully approved:
 **Content:**
 - Reference
 - Request Type
+- Narration
 - Account
 - Fee Account
 - Instructions
@@ -465,7 +469,8 @@ POST /api/v1/client/service-request/initiate
   "type": "CASH_INSTRUCTION",
   "sourceAccount": "account-id",
   "feeAccount": "fee-account-id",
-  "details": "Deliver cash to Branch X by 2pm",
+  "narration": "USD 50,000 cash delivery to Branch X",
+  "details": "Deliver cash to Branch X by 2pm. Contact John Doe on arrival.",
   "notificationEmails": ["manager@company.com"]
 }
 ```
