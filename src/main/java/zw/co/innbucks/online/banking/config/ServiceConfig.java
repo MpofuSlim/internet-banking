@@ -25,7 +25,7 @@ public class ServiceConfig {
 	private long         passwordResetTokenExpiry           = 60;
 	private int          tranPollerLimit                    = 100;
 	private int          partitionSize                      = 50;
-	private boolean      logClearToken                      = true;
+	private boolean      logClearToken                      = false; // SECURITY: Never enable in production
 	private boolean      twoFactorAuthEnabled               = true;
 	private String       notificationSenderEmail            = "banking@innbucks.co.zw";
 	private String       notificationSenderName             = "Online Banking";
