@@ -16,10 +16,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Report email recipients can now be configured per environment without code changes
+- Increase BCrypt password hashing strength from 10 to 12 rounds for better brute-force resistance
 
 ### Fixed
 - Individual entries rejected within a batch now stay rejected when the batch is approved
 - Resolve approval flow issues for back office transactions
+
+### Security
+- Strengthen password protection with improved hashing algorithm
+- Enhance session security to better protect against session attacks
+- Improve login security to prevent account discovery attempts
+- Fix issue where verification codes could appear in system logs
+- Better protection against cross-site request attacks
+- More accurate client IP detection for security logging
+- Remove unused location tracking code
 
 
 

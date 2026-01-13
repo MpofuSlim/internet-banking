@@ -187,18 +187,19 @@ public AuthenticationProvider daoAuthenticationProvider() {
 
 **Algorithm:** BCrypt
 
-**Configuration:** `SecurityConfig.java:90-92`
+**Configuration:** `SecurityConfig.java:90-94`
 
 ```java
 @Bean
 public BCryptPasswordEncoder bCryptPasswordEncoder() {
-    return new BCryptPasswordEncoder();
+    // SECURITY: Strength 12 provides ~4x more resistance to brute-force than default (10)
+    return new BCryptPasswordEncoder(12);
 }
 ```
 
-**Rounds:** 10 (default)
+**Rounds:** 12 (increased from default 10 in January 2026)
 
-**Strength:** BCrypt is adaptive and computationally expensive, making brute-force attacks impractical
+**Strength:** BCrypt is adaptive and computationally expensive, making brute-force attacks impractical. Strength 12 takes ~400ms per hash, providing excellent protection against offline attacks.
 
 **Password Storage:**
 - Passwords stored as BCrypt hashes in `credential` table
@@ -219,7 +220,7 @@ public BCryptPasswordEncoder bCryptPasswordEncoder() {
 .sessionManagement(config -> config
     .invalidSessionUrl("/auth/login")
     .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
-    .sessionFixation().migrateSession()
+    .sessionFixation().newSession() // SECURITY: Use newSession() to prevent session attribute poisoning
     .maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
     .sessionRegistry(sessionRegistry())
     .expiredUrl("/auth/login?expired=session"))
@@ -230,7 +231,7 @@ public BCryptPasswordEncoder bCryptPasswordEncoder() {
 | Setting | Value | Purpose |
 |---------|-------|---------|
 | `sessionCreationPolicy` | `IF_REQUIRED` | Create session only when needed |
-| `sessionFixation` | `migrateSession` | Prevents session fixation attacks |
+| `sessionFixation` | `newSession` | Maximum session fixation protection (changed from migrateSession in January 2026) |
 | `maximumSessions` | Configurable (default: 1) | Concurrent session limit per user |
 | `invalidSessionUrl` | `/auth/login` | Redirect on invalid session |
 | `expiredUrl` | `/auth/login?expired=session` | Redirect on expired session |
@@ -365,7 +366,7 @@ private boolean twoFactorAuthEnabled = true;
 - Hashed or encrypted (should be validated in code review)
 - Associated with user and action (login, approval, password reset)
 
-**⚠️ Security Warning:** Tokens are logged in clear text if `serviceConfig.logClearToken` is true (see security-analysis.md)
+**✅ Security Note:** Token logging is disabled by default (`logClearToken: false`) and additionally blocked in production profiles. The `clearToken` database field has been removed. (Fixed January 2026)
 
 
 
@@ -589,12 +590,12 @@ public class LoginRequest {
 
 ### CSRF Protection
 
-**Status:** ENABLED (default)
+**Status:** ENABLED for all endpoints (Fixed January 2026)
 
 **Configuration:** `SecurityConfig.java:51`
 
 ```java
-.csrf(csrf -> csrf.ignoringRequestMatchers("/api/session/keep-alive"))
+.csrf(csrf -> {}) // CSRF protection enabled for all endpoints
 ```
 
 **CSRF Token:**
@@ -602,9 +603,9 @@ public class LoginRequest {
 - Included in all forms as hidden field `_csrf`
 - Validated on form submission
 - Protects against Cross-Site Request Forgery attacks
+- AJAX requests automatically include CSRF token via `initializeCsrf()` utility
 
-**Exempted Endpoints:**
-- `/api/session/keep-alive` - AJAX endpoint for session refresh (uses alternative protection)
+**Note:** All endpoints now require CSRF tokens, including `/api/session/keep-alive` which uses the standard `initializeCsrf()` utility from `helper.js`.
 
 **Thymeleaf Integration:**
 ```html
@@ -796,8 +797,8 @@ public interface CredentialRepository extends JpaRepository<Credential, String> 
 - Session encryption keys
 - 2FA token secrets
 
-**⚠️ Known Issues:**
-- Hardcoded API token in `ServiceConfig.java:32` (see security-analysis.md)
+**✅ Resolved Issues (January 2026):**
+- ~~Hardcoded API token in `ServiceConfig.java`~~ - Removed (was dead code)
 - Default admin password in `AppConfig.java:44` (should be changed immediately after deployment)
 
 

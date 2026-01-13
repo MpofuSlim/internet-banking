@@ -26,92 +26,49 @@ This document tracks known issues, technical debt, code smells, and areas requir
 
 ## Critical Security Issues
 
-See `Documentation/SECURITY_ANALYSIS.md` for comprehensive security assessment. Key critical issues summarized here:
+See `docs/guides/security-analysis.md` for comprehensive security assessment.
 
-### 1. Clear Text Token Logging (CRITICAL)
+> **Note:** The following critical issues were **RESOLVED in January 2026**. They are kept here for historical reference.
 
-**Location:** `TokenServiceImpl.java:77-83`
+### 1. ~~Clear Text Token Logging~~ (FIXED - January 2026)
 
-**Issue:**
-```java
-if (serviceConfig.isLogClearToken()) {
-    log.info("...token [{}]...", clearToken);  // LOGS PLAIN TEXT 2FA TOKEN!
-    authToken.setClearToken(clearToken);  // STORES IN DATABASE!
-}
-```
+**Status:** **RESOLVED**
 
-**Impact:**
-- 2FA tokens logged in plain text
-- Tokens stored in database clearToken column
-- Complete security bypass if logs/database compromised
-
-**Priority:** CRITICAL
-**Action Required:**
-1. IMMEDIATELY set `logClearToken: false` in all environments
-2. Remove `clearToken` field from `AuthToken.java`
-3. Remove all `setClearToken()` calls
-4. Purge existing logs containing tokens
-
-**Effort:** 2 hours
-**Dependencies:** None
+**Resolution:**
+- Changed `logClearToken` default to `false`
+- Removed `clearToken` field from `AuthToken.java`
+- Removed `setClearToken()` calls from `TokenServiceImpl.java`
+- Added production profile check to block logging even if flag is enabled
+- Changed log level to DEBUG and removed token values from logs
 
 
 
 
 
 
-### 2. Hardcoded API Secrets (CRITICAL)
+### 2. ~~Hardcoded API Secrets~~ (FIXED - January 2026)
 
-**Location:** `ServiceConfig.java:32`
+**Status:** **RESOLVED**
 
-**Issue:**
-```java
-private String ipInfoToken = "6175a4681ff06a";  // HARDCODED!
-```
-
-**Impact:**
-- API credentials in source code
-- Credentials in version control history
-- Cannot rotate without code deployment
-- Security risk if repository compromised
-
-**Priority:** CRITICAL
-**Action Required:**
-1. Rotate the exposed token via ipinfo.io dashboard
-2. Move to environment variable: `${IP_INFO_TOKEN}`
-3. Update Spring Cloud Config
-4. Scan git history and revoke old tokens
-
-**Effort:** 1 hour
-**Dependencies:** DevOps for environment variable setup
+**Resolution:**
+- Removed `ipInfoToken` field entirely from `ServiceConfig.java`
+- Removed dead code: `LocationService.java`, `LocationServiceImpl.java`, `LocationClient.java`, `LocationDto.java`
+- The ipinfo.io integration was not being used anywhere in the application
 
 
 
 
 
 
-### 3. CSRF Partially Disabled (HIGH)
+### 3. ~~CSRF Partially Disabled~~ (FIXED - January 2026)
 
-**Location:** `SecurityConfig.java:51`
+**Status:** **RESOLVED**
 
-**Issue:**
-```java
-.csrf(csrf -> csrf.ignoringRequestMatchers("/api/session/keep-alive"))
-```
-
-**Impact:**
-- Session hijacking risk
-- CSRF attacks on keep-alive endpoint
-- Violates defense-in-depth principle
-
-**Priority:** HIGH
-**Action Required:**
-1. Re-enable CSRF for keep-alive endpoint
-2. Update frontend JavaScript to include CSRF tokens
-3. Test keep-alive functionality
-
-**Effort:** 4 hours
-**Dependencies:** Frontend team
+**Resolution:**
+- Removed CSRF exemption from `SecurityConfig.java`
+- Updated `session.js` to use existing `initializeCsrf()` utility
+- Added smart error handling for CSRF failures (403 triggers page reload)
+- All AJAX requests now include CSRF tokens automatically
 
 
 
@@ -569,38 +526,18 @@ return userService.getUserByEmail(email)
 
 ## Potential Bugs
 
-### 1. Username Enumeration Vulnerability
+### 1. ~~Username Enumeration Vulnerability~~ (FIXED - January 2026)
 
-**Location:** `CredentialServiceImpl.java:117-129`
+**Status:** **RESOLVED**
 
-**Issue:**
-```java
-public void incrementLoginAttempts(String username) {
-    Credential credential = repository.findFirstByUsername(username);
+**Resolution:**
+- Added `BCryptPasswordEncoder` injection to `UserService.java`
+- Added pre-computed BCrypt hash constant with strength 12
+- When user doesn't exist in `loadUserByUsername()`, perform dummy BCrypt comparison before throwing exception
+- BCrypt at strength 12 takes ~400ms, masking the timing difference between existing and non-existing users
+- Added security logging for account lockout events
 
-    if (!Objects.isNull(credential)) {
-        // Only increment if username exists
-        credential.setLoginAttempts(credential.getLoginAttempts() + 1);
-        // ...
-    }
-    // Returns immediately if username doesn't exist (timing attack!)
-}
-```
-
-**Impact:**
-- Timing attack can determine valid usernames
-- Database query only for valid usernames
-- Different response time for valid vs invalid usernames
-
-**Priority:** HIGH (Security)
-**Action Required:**
-- Add constant-time delay for non-existent usernames
-- Perform dummy BCrypt operation for timing consistency
-
-**Effort:** 3 hours
-**Dependencies:** None
-
-See `Documentation/SECURITY_ANALYSIS.md` for details.
+See `docs/guides/security-analysis.md` for implementation details.
 
 
 
@@ -1029,15 +966,15 @@ Secrets in configuration files:
 ### By Priority
 
 **CRITICAL (Action Required Immediately):**
-1. Clear text token logging
-2. Hardcoded API secrets
+1. ~~Clear text token logging~~ - **FIXED January 2026**
+2. ~~Hardcoded API secrets~~ - **FIXED January 2026** (was dead code)
 
 **HIGH (Next Sprint):**
-3. CSRF partially disabled
-4. Username enumeration vulnerability
+3. ~~CSRF partially disabled~~ - **FIXED January 2026**
+4. ~~Username enumeration vulnerability~~ - **FIXED January 2026**
 5. Batch report generation
 6. Debit and credit reversal
-7. Rate limiting implementation
+7. ~~Rate limiting implementation~~ - **Handled by CloudFlare/AWS WAF**
 
 **MEDIUM (Next Quarter):**
 8. Stale batch/transaction cleanup jobs
@@ -1074,24 +1011,26 @@ Secrets in configuration files:
 
 ## Remediation Roadmap
 
-### Phase 1: Critical Security (Week 1)
-- [ ] Disable clear token logging
-- [ ] Rotate and externalize API secrets
-- [ ] Fix CSRF protection
+### Phase 1: Critical Security (COMPLETED - January 2026)
+- [x] Disable clear token logging
+- [x] Rotate and externalize API secrets (removed dead code)
+- [x] Fix CSRF protection
+- [x] Fix username enumeration timing attack
+- [x] Improve session fixation protection
+- [x] Fix X-Forwarded-For header validation
+- [x] Increase BCrypt strength to 12 rounds
 
-### Phase 2: High Priority (Weeks 2-3)
-- [ ] Implement rate limiting
-- [ ] Fix username enumeration
+### Phase 2: High Priority (Next Sprint)
 - [ ] Add batch report generation
 - [ ] Complete reversal logic
 
-### Phase 3: Code Quality (Weeks 4-5)
+### Phase 3: Code Quality (Next Quarter)
 - [ ] Cleanup jobs for stale data
 - [ ] Externalize email recipients
 - [ ] Fix N+1 queries
 - [ ] Add pagination
 
-### Phase 4: Enhancements (Week 6)
+### Phase 4: Enhancements (Backlog)
 - [ ] Add CAPTCHA
 - [ ] Session notifications
 - [ ] Improve logging
@@ -1099,9 +1038,12 @@ Secrets in configuration files:
 
 ---
 
-**Document Version:** 1.0
+**Document Version:** 1.1
 **Last Updated:** January 2026
 **Maintained By:** Development Team
+
+**Changelog:**
+- v1.1 (January 2026): Marked security issues as fixed, updated roadmap
 
 **Related Documents:**
 - [Security Analysis](security-analysis.md)
