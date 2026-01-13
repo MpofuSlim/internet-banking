@@ -29,7 +29,6 @@ public class ServiceConfig {
 	private boolean      twoFactorAuthEnabled               = true;
 	private String       notificationSenderEmail            = "banking@innbucks.co.zw";
 	private String       notificationSenderName             = "Online Banking";
-	private String       ipInfoToken                        = "6175a4681ff06a";
 	private String       tokenCleanerCronSchedule           = "0 0/20 * * * ?";
 	private String       batchAccountValidationCronSchedule = "0 0/2 * * * ?";
 	private String       walletToRtgsSuspense               = "2002256793030";
