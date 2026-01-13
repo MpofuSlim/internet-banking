@@ -48,7 +48,7 @@ public class SecurityConfig {
 							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())
-				.csrf(csrf -> csrf.ignoringRequestMatchers("/api/session/keep-alive"))
+				.csrf(csrf -> {}) // CSRF protection enabled for all endpoints
 				.formLogin( config -> config
 								.loginPage("/auth/login")
 								.loginProcessingUrl("/auth/login")
