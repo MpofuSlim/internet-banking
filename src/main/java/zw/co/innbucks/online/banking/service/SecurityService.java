@@ -14,8 +14,6 @@ public interface SecurityService {
 
 	PasswordResetToken validatePasswordResetToken(String token) throws InvalidPasswordResetTokenException;
 
-	String initiatePasswordReset(String email);
-
 	AuthToken initiateMultiFactorAuth(AuthenticatedUser user);
 
 	ActionResponseDto processMultiFactorAuth(ActionApprovalRequest request, HttpServletRequest servletRequest);
