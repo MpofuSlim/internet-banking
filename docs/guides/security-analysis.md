@@ -1,6 +1,6 @@
 # Security Analysis
 
-**Last Updated:** January 2026
+**Last Updated:** January 13, 2026 (Deep Security Review)
 
 This document provides a comprehensive security analysis of the InnBucks Online Banking application based on code review and OWASP Top 10 assessment.
 
@@ -9,7 +9,7 @@ This document provides a comprehensive security analysis of the InnBucks Online 
 
 ## Executive Summary
 
-This document provides a comprehensive security analysis of the InnBucks Online Banking application. The application demonstrates **excellent security practices** with proper use of Spring Security, BCrypt password hashing (strength 12), multi-factor authentication, and comprehensive input validation.
+This document provides a comprehensive security analysis of the InnBucks Online Banking application. The application demonstrates **good security practices** with proper use of Spring Security, BCrypt password hashing (strength 12), multi-factor authentication, and comprehensive input validation.
 
 **Recent Security Fixes (January 2026):**
 - Removed hardcoded API credentials and dead code (LocationService)
@@ -20,11 +20,21 @@ This document provides a comprehensive security analysis of the InnBucks Online 
 - Fixed X-Forwarded-For header spoofing vulnerability
 - Increased BCrypt strength to 12 rounds
 
-**Overall Security Rating: A-**
+**New Findings from January 2026 Deep Security Review:**
+- Missing session cookie security attributes (HttpOnly, Secure, SameSite)
+- Password reset tokens stored without hashing
+- No rate limiting on authentication endpoints
+- Missing HTTP security headers (CSP, HSTS)
+- Actuator endpoints exposed without authentication
+- Feign client FULL logging level exposes sensitive data
+- XSS vulnerabilities in JavaScript code patterns
+- Missing input validation on multiple endpoints
 
-**Risk Level: LOW-MEDIUM**
+**Overall Security Rating: B**
 
-> **Note:** Some items marked as "FIXED" below were addressed in January 2026. Infrastructure-level protections (HTTP security headers, rate limiting) are handled by CloudFlare and AWS WAF.
+**Risk Level: MEDIUM**
+
+> **Note:** Items marked as "FIXED" were addressed in early January 2026. New findings from the January 13, 2026 deep security review are marked as "NEW". Infrastructure-level protections (rate limiting) are partially handled by CloudFlare and AWS WAF.
 
 
 
@@ -188,6 +198,201 @@ The public password reset flow (`initiatePasswordReset(String email)`) was ident
 - Removed `password-reset.js` which was not being used
 
 **Note:** The secure password reset flow (admin-initiated via `UserService.initiatePasswordReset(userId, clientId)`) remains in place with proper authentication and authorization controls.
+
+
+
+
+### 5. Missing Session Cookie Security Attributes (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** Application configuration (missing from `application.yaml`)
+
+**Risk Level:** CRITICAL
+
+**Issue:**
+Session cookies lack explicit security attributes:
+- `HttpOnly` flag not explicitly set (prevents XSS token theft)
+- `Secure` flag not explicitly set (ensures HTTPS-only transmission)
+- `SameSite` attribute not configured (prevents CSRF)
+
+**Impact:**
+- Session hijacking via XSS attacks
+- Cookie interception over HTTP
+- Cross-site request forgery attacks
+
+**Remediation:**
+Add to `application.yaml`:
+```yaml
+server:
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        secure: true
+        same-site: strict
+        path: /
+        max-age: 1800
+```
+
+
+
+
+### 6. Password Reset Tokens Stored Without Hashing (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/model/PasswordResetToken.java:29`
+
+**Risk Level:** CRITICAL
+
+**Issue:**
+```java
+private String token;  // Stored as plaintext in database
+```
+
+Unlike 2FA tokens which are BCrypt hashed, password reset tokens are stored in plaintext. If the database is compromised, all active password reset tokens are immediately usable.
+
+**Impact:**
+- Database breach = immediate access to all password reset tokens
+- Complete user account takeover without brute-forcing
+
+**Remediation:**
+1. Hash password reset tokens with BCrypt before storage
+2. Modify `UserService.sendPasswordResetNotification()` to store hashed token
+3. Modify validation to BCrypt-compare submitted token against stored hash
+
+
+
+
+### 7. Spring Boot Actuator Endpoints Exposed (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:40`
+
+**Risk Level:** HIGH
+
+**Issue:**
+```java
+.requestMatchers("/auth/**", "/api/auth/**", "/actuator/**", ...)
+    .permitAll()  // ALL actuator endpoints open without authentication
+```
+
+**Exposed Endpoints Risk:**
+- `/actuator/env` - Properties including database URLs, API keys
+- `/actuator/beans` - Full application structure
+- `/actuator/metrics` - Performance data, user behavior
+- `/actuator/configprops` - Configuration values
+
+**Impact:**
+- Information disclosure of internal system configuration
+- Exposure of database credentials and API keys
+- Enables reconnaissance for further attacks
+
+**Remediation:**
+1. Disable all actuator endpoints in production:
+```yaml
+management:
+  endpoints:
+    web:
+      exposure:
+        exclude: '*'
+```
+2. Or restrict to authenticated admin users:
+```java
+.requestMatchers("/actuator/health").permitAll()
+.requestMatchers("/actuator/**").hasRole("ADMIN")
+```
+
+
+
+
+### 8. Feign Client FULL Logging Exposes Sensitive Data (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/config/FeignClientConfig.java:16-18`
+
+**Risk Level:** CRITICAL
+
+**Issue:**
+```java
+@Bean
+Logger.Level feignLoggerLevel() {
+    return Logger.Level.FULL;  // Logs complete request/response bodies
+}
+```
+
+This logs ALL Feign client communication including:
+- Authentication tokens and API keys
+- Customer PII (names, phone numbers, addresses)
+- Transaction details and account numbers
+- Financial data sent to BankersRealm, Veengu, AuthProfileInterface
+
+**Impact:**
+- Sensitive banking transaction data exposed in logs
+- Compliance violations (PCI-DSS, GDPR)
+- Credential theft if logs are compromised
+
+**Remediation:**
+1. Change to BASIC in production:
+```java
+@Bean
+Logger.Level feignLoggerLevel() {
+    return Logger.Level.BASIC;  // Only logs HTTP method, URL, status
+}
+```
+2. Use profile-based configuration:
+```yaml
+# application-prod.yaml
+feign:
+  client:
+    log-level: BASIC
+```
+
+
+
+
+### 9. No Rate Limiting on Authentication Endpoints (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** Multiple authentication controllers
+
+**Risk Level:** HIGH
+
+**Issue:**
+No HTTP-level rate limiting on:
+- `/auth/login` - Login endpoint
+- `/api/auth/change-password` - Password reset
+- `/api/multi-factor-auth/resendToken` - 2FA token resend
+- `/api/client/batch/resendToken` - Batch approval token resend
+- `/api/client/transaction/resendToken` - Transaction approval token resend
+
+While account lockout exists (3 failed attempts), there's no request throttling.
+
+**Attack Scenario:**
+- Attacker sends 10,000 login requests/second
+- Each gets immediate response without delay
+- After 3 failures per username, attacker moves to next
+- Credential stuffing attack at scale
+
+**Impact:**
+- Brute force attacks at high velocity
+- Credential stuffing attacks
+- 2FA token brute forcing (6-digit = 1M combinations)
+- Resource exhaustion (DoS)
+
+**Remediation:**
+1. Implement rate limiting using Bucket4j or Spring Cloud Gateway:
+```java
+@RateLimiter(name = "loginRateLimiter")
+public ResponseEntity<?> login(@RequestBody LoginRequest request) { ... }
+```
+2. Add exponential backoff for failed attempts
+3. IP-based rate limiting (max 10 attempts/minute per IP)
+4. Consider CAPTCHA after 3 failed attempts
 
 
 
@@ -1211,7 +1416,181 @@ While limiting sessions to 1 is secure, there's no notification mechanism when a
 
 
 
-### 6. Remember-Me Token Security
+### 6. Missing HTTP Security Headers (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:74-76`
+
+**Risk Level:** MEDIUM-HIGH
+
+**Issue:**
+Only `X-Frame-Options` is configured. Critical security headers are missing:
+
+| Header | Status | Risk |
+|--------|--------|------|
+| `X-Frame-Options` | ✅ Configured | SAMEORIGIN |
+| `Content-Security-Policy` | ❌ Missing | **CRITICAL** - No XSS mitigation |
+| `Strict-Transport-Security` | ❌ Missing | **HIGH** - No HTTPS enforcement |
+| `X-Content-Type-Options` | ❌ Missing | MIME sniffing attacks |
+| `Referrer-Policy` | ❌ Missing | Information leakage |
+| `Permissions-Policy` | ❌ Missing | Feature permissions |
+
+**Remediation:**
+```java
+.headers(headers -> headers
+    .frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
+    .httpStrictTransportSecurity(hsts -> hsts
+        .includeSubDomains(true)
+        .maxAgeInSeconds(31536000))
+    .contentSecurityPolicy(csp -> csp
+        .policyDirectives("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';"))
+    .contentTypeOptions()
+    .referrerPolicy(referrer -> referrer
+        .policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+)
+```
+
+
+
+
+### 7. XSS Vulnerabilities in JavaScript Code (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:**
+- `src/main/resources/static/js/controllers/utils/helper.js:328-329`
+- `src/main/resources/static/js/controllers/admin/users.js:108`
+- `src/main/resources/static/js/controllers/exchange-rates.js:26, 40, 46, 52`
+
+**Risk Level:** MEDIUM
+
+**Issue:**
+Direct `innerHTML` assignment and jQuery `.html()` usage with potentially unsafe data:
+
+```javascript
+// helper.js:328-329 - Direct innerHTML assignment
+appToastElement.querySelector('.toast-title').innerHTML = heading;
+appToastElement.querySelector('.toast-body').innerHTML = message;
+
+// users.js:108 - jQuery .html() with user data
+$(nTd).html(`${oData.firstName} ${oData.lastName}`);
+```
+
+**Impact:**
+- If API responses are compromised or database is poisoned, XSS executes
+- Session theft, credential harvesting, phishing attacks
+
+**Remediation:**
+1. Use textContent instead of innerHTML:
+```javascript
+appToastElement.querySelector('.toast-title').textContent = heading;
+```
+2. Use jQuery `.text()` instead of `.html()`:
+```javascript
+$(nTd).text(`${oData.firstName} ${oData.lastName}`);
+```
+3. Add DOMPurify for HTML content that must be rendered
+
+
+
+
+### 8. Unvalidated Request Parameters in Batch Upload (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/controller/api/client/ClientBatchApiController.java:121-134`
+
+**Risk Level:** MEDIUM-HIGH
+
+**Issue:**
+Batch upload endpoint accepts multiple unvalidated parameters:
+```java
+@PostMapping()
+ResponseEntity<ActionResponseDto> uploadBatch(
+    @RequestParam("batchFile") MultipartFile batchFile,
+    @RequestParam("batchReference") String batchReference,        // NO VALIDATION
+    @RequestParam("batchImttWaiverReason") String batchImttWaiverReason,  // NO SIZE LIMIT
+    @RequestParam(value = "batchSourceAccountId") String batchSourceAccountId,  // NO FORMAT CHECK
+    // ... more unvalidated params
+)
+```
+
+**Impact:**
+- Injection attacks through unvalidated parameters
+- Buffer overflow from unbounded string lengths
+- Business logic bypasses
+
+**Remediation:**
+```java
+@PostMapping()
+ResponseEntity<ActionResponseDto> uploadBatch(
+    @RequestParam("batchFile") @NotNull MultipartFile batchFile,
+    @RequestParam("batchReference")
+    @NotBlank @Size(max = 50) @Pattern(regexp = "^[a-zA-Z0-9_-]+$") String batchReference,
+    @RequestParam("batchImttWaiverReason") @Size(max = 255) String batchImttWaiverReason,
+    @RequestParam(value = "batchSourceAccountId")
+    @NotBlank @Pattern(regexp = "^[a-f0-9-]{36}$") String batchSourceAccountId,
+    // ...
+)
+```
+
+
+
+
+### 9. Missing Input Validation on DTOs (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** Multiple DTO classes
+
+**Risk Level:** MEDIUM
+
+**Issue:**
+Several DTOs lack validation annotations:
+- `TransactionDto.java` - No @NotBlank, @Size, @Pattern on fields
+- `BatchDto.java` - No validation on batch fields
+- `RtgsCsvLine.java` - Only basic isBlank check, no format validation
+- `TransferCsvLine.java` - Insufficient validation
+
+Example from `TransactionDto.java`:
+```java
+public class TransactionDto extends BaseDto {
+    private BigDecimal amount;       // NO: @Min, @DecimalMin validation
+    private String reference;        // NO: @NotBlank, @Size, @Pattern
+    private String narration;        // NO: @Size limit
+    private String beneficiaryAccount;  // NO: @Pattern for account format
+    // ... 15+ more unvalidated fields
+}
+```
+
+**Impact:**
+- Malicious data persisted to database
+- Potential injection through unvalidated fields
+- No protection against oversized inputs
+
+**Remediation:**
+Add comprehensive validation to all DTOs:
+```java
+public class TransactionDto extends BaseDto {
+    @NotNull @DecimalMin("0.01") @Digits(integer = 15, fraction = 2)
+    private BigDecimal amount;
+
+    @NotBlank @Size(min = 1, max = 50) @Pattern(regexp = "^[a-zA-Z0-9-]+$")
+    private String reference;
+
+    @NotBlank @Size(min = 1, max = 140)
+    private String narration;
+
+    @NotBlank @Size(max = 50) @Pattern(regexp = "^[a-zA-Z0-9]+$")
+    private String beneficiaryAccount;
+}
+```
+
+
+
+
+### 10. Remember-Me Token Security
 
 **Location:**
 - `src/main/java/zw/co/innbucks/online/banking/config/ServiceConfig.java:14`
@@ -1972,20 +2351,20 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 | # | Risk Category | Status | Score | Notes |
 |---|---------------|--------|-------|-------|
-| **A01** | **Broken Access Control** | ✓ Good | 8/10 | Excellent RBAC implementation. Minor issue: same-user approval in SIMPLE mode |
-| **A02** | **Cryptographic Failures** | ⚠️ Issues | 6/10 | **CRITICAL: Clear token logging**. BCrypt properly used. HTTPS needed. |
-| **A03** | **Injection** | ✓ Secure | 9/10 | Proper JPA usage, parameterized queries. No SQL injection found. |
-| **A04** | **Insecure Design** | ⚠️ Issues | 7/10 | Same-user approval weakness. Generally good design patterns. |
-| **A05** | **Security Misconfiguration** | ⚠️ Issues | 5/10 | **CRITICAL: Hardcoded secrets**. Partial CSRF disable. Missing headers. |
+| **A01** | **Broken Access Control** | ✓ Good | 8/10 | Excellent RBAC. Actuator endpoints exposed (NEW). Same-user approval in SIMPLE mode. |
+| **A02** | **Cryptographic Failures** | ⚠️ Issues | 5/10 | Password reset tokens unhashed (NEW). BCrypt properly used. Session cookie attrs missing. |
+| **A03** | **Injection** | ⚠️ Partial | 7/10 | JPA safe. XSS in JavaScript (NEW). Missing input validation on DTOs (NEW). |
+| **A04** | **Insecure Design** | ⚠️ Issues | 6/10 | No rate limiting (NEW). Same-user approval weakness. Generally good patterns. |
+| **A05** | **Security Misconfiguration** | ⚠️ Issues | 4/10 | Missing HTTP headers (NEW). Actuator exposed (NEW). Feign FULL logging (NEW). |
 | **A06** | **Vulnerable Components** | ❓ Unknown | ?/10 | Dependency audit recommended. Spring Boot 3.2.4 is recent. |
-| **A07** | **Auth/Auth Failures** | ⚠️ Issues | 7/10 | Good 2FA and lockout. Username enumeration possible. Need rate limiting. |
-| **A08** | **Software/Data Integrity** | ✓ Good | 8/10 | Good session management. Proper validation. Needs better CSP. |
-| **A09** | **Logging Failures** | ⚠️ Issues | 6/10 | Excessive logging of sensitive data. Good event tracking otherwise. |
-| **A10** | **Server-Side Request Forgery** | ✓ Secure | 9/10 | No SSRF vulnerabilities identified. Feign clients properly configured. |
+| **A07** | **Auth/Auth Failures** | ⚠️ Issues | 6/10 | Good 2FA/lockout. No rate limiting (NEW). Session cookies not hardened (NEW). |
+| **A08** | **Software/Data Integrity** | ⚠️ Issues | 7/10 | Good session mgmt. Missing CSP (NEW). Needs input validation. |
+| **A09** | **Logging Failures** | ⚠️ Issues | 5/10 | Feign FULL logging (NEW). Excessive sensitive data in logs. |
+| **A10** | **Server-Side Request Forgery** | ✓ Secure | 9/10 | No SSRF vulnerabilities identified. |
 
-### Overall OWASP Score: **7.2/10**
+### Overall OWASP Score: **6.3/10**
 
-**Grade: B-** (would be A- after addressing critical issues)
+**Grade: B** (improved from B- after January fixes, but new issues discovered)
 
 
 
@@ -1999,44 +2378,50 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ## Detailed Findings Summary
 
-### Critical Issues (4)
-1. Clear text token logging in production
-2. Hardcoded API secrets in source code
-3. CSRF protection partially disabled
-4. Weak password reset security
+### Critical Issues (5) - January 2026 Update
+1. ~~Clear text token logging in production~~ - **FIXED**
+2. ~~Hardcoded API secrets in source code~~ - **FIXED (removed dead code)**
+3. ~~CSRF protection partially disabled~~ - **FIXED**
+4. Missing session cookie security attributes (NEW)
+5. Password reset tokens stored unhashed (NEW)
 
-### High Issues (5)
-1. Account lockout bypass / username enumeration
-2. Session fixation risk
-3. Insufficient token verification rate limiting
-4. Same initiator/approver in SIMPLE auth
-5. Information disclosure in password reset
+### High Issues (7) - January 2026 Update
+1. ~~Account lockout bypass / username enumeration~~ - **FIXED**
+2. ~~Session fixation risk~~ - **FIXED**
+3. Actuator endpoints exposed without authentication (NEW)
+4. Feign client FULL logging exposes sensitive data (NEW)
+5. No rate limiting on authentication endpoints (NEW)
+6. Same initiator/approver in SIMPLE auth
+7. Missing HTTP security headers (HSTS, CSP) (NEW)
 
-### Medium Issues (6)
-1. Verbose error logging with sensitive data
-2. X-Forwarded-For header trust without validation
-3. Feign client FULL logging in production
-4. Missing HTTP security headers
-5. No session termination notifications
-6. Remember-me token security concerns
+### Medium Issues (8) - January 2026 Update
+1. ~~Verbose error logging with sensitive data~~ - **IMPROVED**
+2. ~~X-Forwarded-For header trust without validation~~ - **FIXED**
+3. XSS vulnerabilities in JavaScript code (NEW)
+4. Unvalidated request parameters in batch upload (NEW)
+5. Missing input validation on DTOs (NEW)
+6. No session termination notifications
+7. Remember-me token security concerns
+8. Information disclosure in error messages
 
-### Low Issues (4)
-1. BCrypt strength could be higher (currently 10)
+### Low Issues (3) - January 2026 Update
+1. ~~BCrypt strength could be higher~~ - **FIXED (now 12)**
 2. ✓ SQL Injection - SECURE (no issues)
-3. ✓ XSS Protection - MOSTLY SECURE
-4. ✓ Input Validation - SECURE
+3. ✓ Thymeleaf XSS - SECURE (no th:utext usage)
 
-### Positive Implementations (10)
-1. ✓ BCrypt password hashing
+### Positive Implementations (12)
+1. ✓ BCrypt password hashing (strength 12)
 2. ✓ Multi-factor authentication
-3. ✓ Session management
-4. ✓ Account lockout
+3. ✓ Session fixation protection (newSession)
+4. ✓ Account lockout (3 attempts)
 5. ✓ Role-based access control
 6. ✓ Audit trail
-7. ✓ Secure token generation
-8. ✓ HTTPS and cookie security
+7. ✓ Secure token generation (SecureRandom)
+8. ✓ CSRF protection (all endpoints)
 9. ✓ Separation of concerns
-10. ✓ Input validation
+10. ✓ Username enumeration timing mitigation
+11. ✓ Concurrent session limits (max 1)
+12. ✓ X-Forwarded-For header validation
 
 
 
@@ -2182,41 +2567,58 @@ public class SecurityMonitor {
 
 ## Conclusion
 
-The InnBucks Online Banking application demonstrates **solid security fundamentals** with proper implementation of Spring Security, BCrypt password hashing, multi-factor authentication, and role-based access control. The development team has clearly prioritized security in their architecture.
+The InnBucks Online Banking application demonstrates **good security fundamentals** with proper implementation of Spring Security, BCrypt password hashing (strength 12), multi-factor authentication, and role-based access control. Several critical issues from early January 2026 have been resolved.
 
-However, **critical issues exist** that require immediate attention:
+However, the **January 13, 2026 deep security review** identified new issues requiring attention:
 
-### Critical Risks
-- **Clear text 2FA token logging** completely undermines the security of multi-factor authentication
-- **Hardcoded API credentials** expose the system to credential theft and cannot be easily rotated
-- **Partial CSRF protection** creates attack vectors for session manipulation
+### Remaining Critical Risks
+- **Missing session cookie security attributes** - Sessions vulnerable to hijacking
+- **Password reset tokens unhashed** - Database breach exposes all reset tokens
+- **Actuator endpoints exposed** - Internal system configuration accessible
+- **Feign FULL logging** - Sensitive transaction data in logs
 
 ### Security Strengths
-- Excellent use of BCrypt for password hashing
-- Well-implemented 2FA system (aside from logging issue)
+- Excellent BCrypt implementation (strength 12)
+- Well-implemented 2FA system with BCrypt-hashed tokens
 - Proper role-based access control
+- Session fixation protection (newSession)
+- Username enumeration timing mitigation
 - Comprehensive audit trail
-- Input validation throughout
 - No SQL injection vulnerabilities
+- Proper CSRF protection on all endpoints
 
 ### Overall Assessment
 
-**Current Grade: B-**
-**Post-Remediation Grade: A-** (after addressing all critical and high-priority issues)
+**Current Grade: B**
+**Post-Remediation Grade: A** (after addressing all critical and high-priority issues)
 
-The application is **production-ready with immediate fixes** to critical issues. Once the clear token logging is disabled, hardcoded secrets are removed, and high-priority issues are addressed, this system will have excellent security posture suitable for a financial application.
+The application has **solid foundational security** with many issues fixed in January 2026. New findings require attention to achieve production-ready security posture for a financial application.
+
+### Remediation Priorities
+
+| Priority | Issue | Effort |
+|----------|-------|--------|
+| **IMMEDIATE** | Configure session cookie attributes | 30 min |
+| **IMMEDIATE** | Reduce Feign logging to BASIC | 30 min |
+| **IMMEDIATE** | Disable/secure actuator endpoints | 1 hour |
+| **HIGH** | Hash password reset tokens | 4 hours |
+| **HIGH** | Add HTTP security headers (CSP, HSTS) | 2 hours |
+| **HIGH** | Implement rate limiting | 8 hours |
+| **MEDIUM** | Sanitize JavaScript XSS patterns | 4 hours |
+| **MEDIUM** | Add DTO input validation | 8 hours |
 
 ### Next Steps
 
-1. **Immediate** (Today): Disable clear token logging, rotate API token
-2. **This Week**: Implement rate limiting, add security headers
-3. **This Month**: Add CAPTCHA, improve logging, session notifications
+1. **Immediate** (Today): Session cookies, Feign logging, actuator security
+2. **This Week**: Password reset tokens, HTTP headers, rate limiting
+3. **This Month**: XSS fixes, input validation, CAPTCHA
 4. **Ongoing**: Regular audits, dependency updates, monitoring
 
 ---
 
 **Report Prepared By:** Security Analysis Team
-**Date:** January 7, 2026
+**Date:** January 13, 2026 (Deep Security Review)
+**Previous Review:** January 7, 2026
 **Confidentiality:** Internal Use Only
 
 

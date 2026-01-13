@@ -1,8 +1,10 @@
 # Potential Issues & Technical Debt
 
-**Last Updated:** January 2026
+**Last Updated:** January 13, 2026 (Deep Security Review)
 
 This document tracks known issues, technical debt, code smells, and areas requiring improvement in the InnBucks Online Banking codebase. It serves as a central reference for future development work and code reviews.
+
+> **Note:** Items marked "NEW - January 2026" were identified in the deep security review on January 13, 2026.
 
 ## Table of Contents
 
@@ -28,7 +30,7 @@ This document tracks known issues, technical debt, code smells, and areas requir
 
 See `docs/guides/security-analysis.md` for comprehensive security assessment.
 
-> **Note:** The following critical issues were **RESOLVED in January 2026**. They are kept here for historical reference.
+> **Note:** Issues from early January 2026 have been resolved. New issues were identified in the January 13, 2026 deep security review.
 
 ### 1. ~~Clear Text Token Logging~~ (FIXED - January 2026)
 
@@ -40,6 +42,158 @@ See `docs/guides/security-analysis.md` for comprehensive security assessment.
 - Removed `setClearToken()` calls from `TokenServiceImpl.java`
 - Added production profile check to block logging even if flag is enabled
 - Changed log level to DEBUG and removed token values from logs
+
+
+
+
+### NEW: Missing Session Cookie Security Attributes (NEW - January 2026)
+
+**Status:** **OPEN**
+
+**Priority:** CRITICAL
+
+**Location:** Application configuration (missing from `application.yaml`)
+
+**Issue:**
+Session cookies lack explicit security attributes:
+- `HttpOnly` flag not explicitly set
+- `Secure` flag not explicitly set
+- `SameSite` attribute not configured
+
+**Impact:**
+- Session hijacking via XSS attacks
+- Cookie interception over HTTP
+- CSRF attacks possible
+
+**Remediation:**
+```yaml
+server:
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        secure: true
+        same-site: strict
+```
+
+**Effort:** 30 minutes
+
+
+
+
+### NEW: Password Reset Tokens Stored Unhashed (NEW - January 2026)
+
+**Status:** **OPEN**
+
+**Priority:** CRITICAL
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/model/PasswordResetToken.java:29`
+
+**Issue:**
+Unlike 2FA tokens which are BCrypt hashed, password reset tokens are stored in plaintext in the database.
+
+**Impact:**
+- Database breach = all active reset tokens compromised
+- Complete user account takeover
+
+**Remediation:**
+1. Hash tokens with BCrypt before storage
+2. Modify `UserService.sendPasswordResetNotification()` to store hashed token
+3. Update validation to BCrypt-compare submitted token
+
+**Effort:** 4 hours
+
+
+
+
+### NEW: Spring Boot Actuator Endpoints Exposed (NEW - January 2026)
+
+**Status:** **OPEN**
+
+**Priority:** HIGH
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:40`
+
+**Issue:**
+All actuator endpoints permitted without authentication:
+```java
+.requestMatchers("/actuator/**").permitAll()
+```
+
+**Impact:**
+- `/actuator/env` exposes database URLs, API keys
+- `/actuator/beans` exposes full application structure
+- Information disclosure enabling further attacks
+
+**Remediation:**
+```yaml
+management:
+  endpoints:
+    web:
+      exposure:
+        exclude: '*'
+```
+
+**Effort:** 1 hour
+
+
+
+
+### NEW: Feign Client FULL Logging (NEW - January 2026)
+
+**Status:** **OPEN**
+
+**Priority:** CRITICAL
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/config/FeignClientConfig.java:16-18`
+
+**Issue:**
+```java
+@Bean
+Logger.Level feignLoggerLevel() {
+    return Logger.Level.FULL;
+}
+```
+
+Logs complete request/response bodies including sensitive financial data.
+
+**Impact:**
+- Transaction data exposed in logs
+- PCI-DSS compliance violation
+- Credential exposure
+
+**Remediation:**
+Change to `Logger.Level.BASIC` in production.
+
+**Effort:** 30 minutes
+
+
+
+
+### NEW: No Rate Limiting on Authentication (NEW - January 2026)
+
+**Status:** **OPEN**
+
+**Priority:** HIGH
+
+**Location:** Multiple authentication controllers
+
+**Issue:**
+No HTTP-level rate limiting on:
+- `/auth/login`
+- `/api/auth/change-password`
+- `/api/multi-factor-auth/resendToken`
+- Token resend endpoints
+
+**Impact:**
+- Brute force attacks at high velocity
+- Credential stuffing
+- 2FA token brute forcing
+
+**Remediation:**
+Implement rate limiting using Bucket4j or Spring Cloud Gateway.
+
+**Effort:** 8 hours
 
 
 
@@ -623,25 +777,79 @@ public static String getUserId() {
 
 ## Missing Features
 
-### 1. Rate Limiting
+### 1. Rate Limiting (UPDATED - January 2026)
 
-**Current State:** No rate limiting implemented
+**Current State:** No HTTP-level rate limiting implemented
 
 **Impact:**
-- Vulnerable to brute force attacks
+- Vulnerable to brute force attacks at high velocity
 - No IP-based throttling
 - No API rate limiting
+- Credential stuffing attacks possible
+- 2FA token brute forcing (6-digit = 1M combinations)
+
+**Priority:** CRITICAL (Security)
+**Recommendation:**
+- Implement IP-based rate limiting for login (max 10 attempts/minute)
+- Rate limit token generation and verification
+- Rate limit password reset
+- Add exponential backoff for failed attempts
+- Use Bucket4j or Spring Cloud Gateway
+
+**Effort:** 8 hours
+**Dependencies:** Redis or Hazelcast for distributed rate limiting
+
+
+
+
+### NEW: HTTP Security Headers (NEW - January 2026)
+
+**Current State:** Only X-Frame-Options configured
+
+**Missing Headers:**
+- Content-Security-Policy (CSP) - No XSS mitigation
+- Strict-Transport-Security (HSTS) - No HTTPS enforcement
+- X-Content-Type-Options - MIME sniffing attacks possible
+- Referrer-Policy - Information leakage
 
 **Priority:** HIGH (Security)
-**Recommendation:**
-- Implement IP-based rate limiting for login
-- Rate limit token generation
-- Rate limit password reset
+**Effort:** 2 hours
+**Dependencies:** None
 
-**Effort:** 16 hours
-**Dependencies:** Redis or in-memory cache
 
-See `Documentation/SECURITY_ANALYSIS.md` for implementation details.
+
+
+### NEW: Input Validation on DTOs (NEW - January 2026)
+
+**Current State:** Many DTOs lack validation annotations
+
+**Affected DTOs:**
+- `TransactionDto.java` - No @NotBlank, @Size, @Pattern
+- `BatchDto.java` - No validation
+- `RtgsCsvLine.java` - Basic isBlank check only
+- `TransferCsvLine.java` - Insufficient validation
+
+**Priority:** MEDIUM (Security)
+**Effort:** 8 hours
+**Dependencies:** None
+
+
+
+
+### NEW: JavaScript XSS Sanitization (NEW - January 2026)
+
+**Current State:** Direct innerHTML and jQuery .html() usage
+
+**Locations:**
+- `helper.js:328-329` - innerHTML with unsanitized data
+- `users.js:108` - jQuery .html() with user data
+- `exchange-rates.js` - Multiple .html() usages
+
+**Priority:** MEDIUM (Security)
+**Effort:** 4 hours
+**Dependencies:** DOMPurify library (optional)
+
+See `docs/guides/security-analysis.md` for implementation details.
 
 
 
@@ -968,26 +1176,35 @@ Secrets in configuration files:
 **CRITICAL (Action Required Immediately):**
 1. ~~Clear text token logging~~ - **FIXED January 2026**
 2. ~~Hardcoded API secrets~~ - **FIXED January 2026** (was dead code)
+3. Missing session cookie security attributes (NEW - January 2026)
+4. Password reset tokens stored unhashed (NEW - January 2026)
+5. Feign client FULL logging exposes sensitive data (NEW - January 2026)
 
 **HIGH (Next Sprint):**
-3. ~~CSRF partially disabled~~ - **FIXED January 2026**
-4. ~~Username enumeration vulnerability~~ - **FIXED January 2026**
-5. Batch report generation
-6. Debit and credit reversal
-7. ~~Rate limiting implementation~~ - **Handled by CloudFlare/AWS WAF**
+6. ~~CSRF partially disabled~~ - **FIXED January 2026**
+7. ~~Username enumeration vulnerability~~ - **FIXED January 2026**
+8. Spring Boot actuator endpoints exposed (NEW - January 2026)
+9. No rate limiting on authentication endpoints (NEW - January 2026)
+10. Missing HTTP security headers - CSP, HSTS (NEW - January 2026)
+11. Batch report generation
+12. Debit and credit reversal
 
 **MEDIUM (Next Quarter):**
-8. Stale batch/transaction cleanup jobs
-9. Hardcoded email recipients
-10. God class refactoring
-11. N+1 query problems
-12. CAPTCHA implementation
-13. Unbounded queries
+13. XSS vulnerabilities in JavaScript code (NEW - January 2026)
+14. Missing input validation on DTOs (NEW - January 2026)
+15. Unvalidated batch upload parameters (NEW - January 2026)
+16. Stale batch/transaction cleanup jobs
+17. Hardcoded email recipients
+18. God class refactoring
+19. N+1 query problems
+20. CAPTCHA implementation
+21. Unbounded queries
+22. Session termination notifications
 
 **LOW (Backlog):**
-14. Code style inconsistencies
-15. Optional anti-pattern
-16. Documentation gaps
+23. Code style inconsistencies
+24. Optional anti-pattern
+25. Documentation gaps
 
 
 
@@ -1011,7 +1228,7 @@ Secrets in configuration files:
 
 ## Remediation Roadmap
 
-### Phase 1: Critical Security (COMPLETED - January 2026)
+### Phase 1: Critical Security (COMPLETED - Early January 2026)
 - [x] Disable clear token logging
 - [x] Rotate and externalize API secrets (removed dead code)
 - [x] Fix CSRF protection
@@ -1020,29 +1237,45 @@ Secrets in configuration files:
 - [x] Fix X-Forwarded-For header validation
 - [x] Increase BCrypt strength to 12 rounds
 
-### Phase 2: High Priority (Next Sprint)
+### Phase 2: New Critical Issues (IMMEDIATE - January 2026)
+- [ ] Configure session cookie security attributes
+- [ ] Reduce Feign logging to BASIC
+- [ ] Disable/secure actuator endpoints
+- [ ] Hash password reset tokens
+
+### Phase 3: High Priority (This Week)
+- [ ] Add HTTP security headers (CSP, HSTS)
+- [ ] Implement rate limiting on authentication endpoints
 - [ ] Add batch report generation
 - [ ] Complete reversal logic
 
-### Phase 3: Code Quality (Next Quarter)
+### Phase 4: Medium Priority (This Month)
+- [ ] Fix XSS vulnerabilities in JavaScript code
+- [ ] Add input validation to DTOs
+- [ ] Validate batch upload parameters
+- [ ] Add CAPTCHA after failed attempts
+- [ ] Implement session termination notifications
+
+### Phase 5: Code Quality (Next Quarter)
 - [ ] Cleanup jobs for stale data
 - [ ] Externalize email recipients
 - [ ] Fix N+1 queries
 - [ ] Add pagination
+- [ ] Refactor god classes
 
-### Phase 4: Enhancements (Backlog)
-- [ ] Add CAPTCHA
-- [ ] Session notifications
-- [ ] Improve logging
+### Phase 6: Enhancements (Backlog)
+- [ ] Improve logging structure
 - [ ] Add unit tests
+- [ ] Code style standardization
 
 ---
 
-**Document Version:** 1.1
-**Last Updated:** January 2026
+**Document Version:** 1.2
+**Last Updated:** January 13, 2026
 **Maintained By:** Development Team
 
 **Changelog:**
+- v1.2 (January 13, 2026): Added new security issues from deep review, updated roadmap
 - v1.1 (January 2026): Marked security issues as fixed, updated roadmap
 
 **Related Documents:**
