@@ -80,25 +80,56 @@ public class WebUtil {
         return permissions;
     }
 
+    // SECURITY: IP validation pattern (IPv4 and IPv6)
+    private static final String IPV4_PATTERN =
+            "^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$";
+    private static final String IPV6_PATTERN =
+            "^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^::$|^([0-9a-fA-F]{1,4}:){1,7}:$|^:(:([0-9a-fA-F]{1,4})){1,7}$";
+
     public static String getClientIpAddress() {
 
         var clientIp = "Unknown";
         var request = getHttpServletRequest();
 
         if (Objects.nonNull(request)) {
-            clientIp = request.getHeader("X-Forwarded-For");
+            // SECURITY: Priority order for trusted proxy chain (CloudFlare → AWS ALB → App)
+            // 1. CF-Connecting-IP is authoritative when behind CloudFlare (CloudFlare strips client-provided values)
+            clientIp = request.getHeader("CF-Connecting-IP");
 
-            if (!StringUtils.hasText(clientIp)) {
-                clientIp = request.getHeader("CF-Connecting-IP");
+            // 2. Fallback to X-Forwarded-For rightmost IP (added by trusted proxy, not client)
+            if (!StringUtils.hasText(clientIp) || !isValidIpAddress(clientIp)) {
+                String forwardedFor = request.getHeader("X-Forwarded-For");
+                if (StringUtils.hasText(forwardedFor)) {
+                    String[] ips = forwardedFor.split(",");
+                    // Use rightmost IP - this is added by the closest trusted proxy
+                    clientIp = ips[ips.length - 1].trim();
+                }
             }
 
-            if (!StringUtils.hasText(clientIp)) {
+            // 3. Last resort: direct connection IP
+            if (!StringUtils.hasText(clientIp) || !isValidIpAddress(clientIp)) {
                 clientIp = request.getRemoteAddr();
             }
         }
 
-        clientIp = clientIp.split(",")[0].trim();
-        return clientIp.replaceAll("[\\[\\]]", "");
+        // Clean up and validate
+        clientIp = clientIp.trim().replaceAll("[\\[\\]]", "");
+
+        // Final validation - return "Unknown" if IP doesn't match expected format
+        if (!isValidIpAddress(clientIp)) {
+            log.warn("Invalid IP address detected: {}", clientIp);
+            return "Unknown";
+        }
+
+        return clientIp;
+    }
+
+    private static boolean isValidIpAddress(String ip) {
+        if (!StringUtils.hasText(ip)) {
+            return false;
+        }
+        String cleanIp = ip.trim().replaceAll("[\\[\\]]", "");
+        return cleanIp.matches(IPV4_PATTERN) || cleanIp.matches(IPV6_PATTERN) || "localhost".equalsIgnoreCase(cleanIp);
     }
 
     public static String getDeviceDetails() {

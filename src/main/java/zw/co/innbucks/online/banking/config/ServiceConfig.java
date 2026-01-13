@@ -42,6 +42,12 @@ public class ServiceConfig {
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = false;
 
+	// SECURITY: IP address resolution configuration
+	// Set to true if application is behind CloudFlare (trusts CF-Connecting-IP header)
+	private boolean      behindCloudFlare                   = true;
+	// Set to true if application is behind a reverse proxy (uses X-Forwarded-For rightmost IP)
+	private boolean      behindReverseProxy                 = true;
+
 	// Report email subscriptions
 	private List<String> payrollReportRecipients                  = List.of("bjerahuni@innbucks.co.zw");
 	private List<String> payrollReportCcRecipients                = List.of();
