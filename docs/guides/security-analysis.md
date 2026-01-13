@@ -2179,33 +2179,56 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ## Priority Recommendations
 
-### IMMEDIATE (Do Today - Critical)
+### RESOLVED (Completed - Early January 2026)
 
-1. **Disable Clear Token Logging**
-   - Set `service-config.log-clear-token: false` in production
-   - **Severity:** CRITICAL
-   - **Effort:** 5 minutes
-   - **File:** `application.yaml`
+1. ~~**Disable Clear Token Logging**~~ - **FIXED**
+   - Changed `logClearToken` default to `false`
+   - Added production profile check
 
-2. **Remove Clear Token Storage**
-   - Delete `clearToken` field from `AuthToken` entity
-   - Remove all `setClearToken()` calls
+2. ~~**Remove Clear Token Storage**~~ - **FIXED**
+   - Deleted `clearToken` field from `AuthToken` entity
+   - Removed all `setClearToken()` calls
+
+3. ~~**Rotate Hardcoded API Token**~~ - **FIXED (Dead Code Removed)**
+   - Removed unused `ipInfoToken` field and LocationService
+
+4. ~~**Fix CSRF Protection**~~ - **FIXED**
+   - Enabled CSRF for all endpoints
+
+5. ~~**Username Enumeration Timing Attack**~~ - **FIXED**
+   - Added timing normalization with dummy BCrypt comparison
+
+6. ~~**BCrypt Strength**~~ - **FIXED**
+   - Increased from 10 to 12 rounds
+
+
+
+
+### IMMEDIATE (Do Today - Critical) - NEW January 2026
+
+1. **Configure Session Cookie Security Attributes**
+   - Add HttpOnly, Secure, SameSite flags
    - **Severity:** CRITICAL
    - **Effort:** 30 minutes
-   - **Files:** `AuthToken.java`, `TokenServiceImpl.java`
+   - **File:** `application.yaml`
 
-3. **Rotate Hardcoded API Token**
-   - Login to ipinfo.io and rotate token
-   - Move to environment variable
+2. **Reduce Feign Logging Level**
+   - Change from FULL to BASIC in production
    - **Severity:** CRITICAL
-   - **Effort:** 15 minutes
-   - **Files:** `ServiceConfig.java`, environment configuration
+   - **Effort:** 30 minutes
+   - **Files:** `FeignClientConfig.java`
 
-4. **Review and Purge Existing Logs**
-   - Search logs for exposed tokens
-   - Securely delete compromised log files
-   - **Severity:** CRITICAL
+3. **Disable/Secure Actuator Endpoints**
+   - Remove `/actuator/**` from permitAll()
+   - **Severity:** HIGH
    - **Effort:** 1 hour
+   - **Files:** `SecurityConfig.java`, `application.yaml`
+
+4. **Hash Password Reset Tokens**
+   - Store BCrypt hash instead of plaintext
+   - **Severity:** CRITICAL
+   - **Effort:** 4 hours
+   - **Files:** `UserService.java`, `PasswordResetToken.java`
 
 
 
@@ -2219,34 +2242,20 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ### HIGH PRIORITY (This Week)
 
-5. **Implement IP-Based Rate Limiting**
-   - Rate limit login attempts per IP
-   - Rate limit token generation per IP
-   - Rate limit password reset per IP
-   - **Severity:** HIGH
-   - **Effort:** 4-6 hours
-   - **Files:** New `RateLimitingService.java`, security config
-
-6. **Add Security Headers**
+5. **Add HTTP Security Headers**
    - Implement CSP, HSTS, X-Content-Type-Options
    - Configure referrer policy
    - **Severity:** HIGH
-   - **Effort:** 2-3 hours
+   - **Effort:** 2 hours
    - **Files:** `SecurityConfig.java`
 
-7. **Fix CSRF Protection**
-   - Re-enable CSRF for keep-alive endpoint
-   - Update frontend to include CSRF tokens
+6. **Implement Rate Limiting**
+   - Rate limit login attempts per IP
+   - Rate limit token generation/verification
+   - Rate limit password reset
    - **Severity:** HIGH
-   - **Effort:** 3-4 hours
-   - **Files:** `SecurityConfig.java`, frontend JavaScript
-
-8. **Change Feign Logging Level**
-   - Set to BASIC in production
-   - Implement profile-based configuration
-   - **Severity:** HIGH
-   - **Effort:** 30 minutes
-   - **Files:** `FeignClientConfig.java`, `application.yaml`
+   - **Effort:** 8 hours
+   - **Files:** New rate limiting service, security config
 
 
 
@@ -2260,47 +2269,37 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ### MEDIUM PRIORITY (This Month)
 
-9. **Implement Constant-Time Login Responses**
-   - Add timing normalization
-   - Prevent username enumeration
+7. **Fix JavaScript XSS Patterns**
+   - Replace innerHTML with textContent
+   - Replace jQuery .html() with .text()
    - **Severity:** MEDIUM
-   - **Effort:** 2-3 hours
-   - **Files:** `CredentialServiceImpl.java`
+   - **Effort:** 4 hours
+   - **Files:** `helper.js`, `users.js`, `exchange-rates.js`
 
-10. **Add CAPTCHA to Forms**
-    - Password reset form
+8. **Add DTO Input Validation**
+   - Add @NotBlank, @Size, @Pattern to DTOs
+   - Validate TransactionDto, BatchDto, CSV line classes
+   - **Severity:** MEDIUM
+   - **Effort:** 8 hours
+   - **Files:** Multiple DTO classes
+
+9. **Add CAPTCHA to Forms**
     - Login form after 3 failures
     - Token verification after 2 failures
     - **Severity:** MEDIUM
     - **Effort:** 6-8 hours
     - **Files:** Controllers, templates, new CAPTCHA service
 
-11. **Implement Session Hijacking Notifications**
-    - Email on session termination
-    - Display last login info
-    - Active sessions management
+10. **Implement Session Termination Notifications**
+    - Email on session terminated by new login
+    - Display last login info on dashboard
     - **Severity:** MEDIUM
     - **Effort:** 4-6 hours
     - **Files:** New notification service, dashboard controller
 
-12. **Add Timing Delay to Password Reset**
-    - Random delay 100-300ms
-    - Rate limiting per email/IP
-    - **Severity:** MEDIUM
-    - **Effort:** 2 hours
-    - **Files:** `SecurityServiceImp.java`
-
-13. **Increase BCrypt Strength**
-    - Change from 10 to 12 rounds
-    - Benchmark performance
-    - **Severity:** MEDIUM
-    - **Effort:** 1 hour
-    - **Files:** `SecurityConfig.java`
-
-14. **Implement Log Sanitization**
+11. **Implement Log Sanitization**
     - Mask sensitive data in logs
     - Separate audit logs
-    - Encrypt logs at rest
     - **Severity:** MEDIUM
     - **Effort:** 8-10 hours
     - **Files:** New logging utilities, `logback-spring.xml`
@@ -2317,22 +2316,22 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ### ONGOING (Continuous Improvement)
 
-15. **Regular Security Audits**
+12. **Regular Security Audits**
     - Quarterly penetration testing
     - Automated vulnerability scanning
     - Code security reviews
 
-16. **Dependency Updates**
+13. **Dependency Updates**
     - Weekly dependency checks
     - Security patch application
     - Spring Boot version updates
 
-17. **Security Monitoring**
+14. **Security Monitoring**
     - Implement SIEM integration
     - Real-time alerting for suspicious activities
     - Security dashboard
 
-18. **Security Training**
+15. **Security Training**
     - Developer security awareness
     - OWASP Top 10 training
     - Secure coding practices
