@@ -88,8 +88,9 @@ public class SecurityConfig {
 
 	@Bean
 	public BCryptPasswordEncoder bCryptPasswordEncoder() {
-
-		return new BCryptPasswordEncoder();
+		// SECURITY: Strength 12 provides ~4x more resistance to brute-force than default (10)
+		// Backward compatible - existing passwords hashed with lower strength still verify correctly
+		return new BCryptPasswordEncoder(12);
 	}
 	@Bean
 	public AccessDeniedHandler accessDeniedHandler(){

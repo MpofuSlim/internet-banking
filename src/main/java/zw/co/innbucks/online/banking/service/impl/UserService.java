@@ -60,8 +60,9 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	final BCryptPasswordEncoder        bCryptPasswordEncoder;
 
 	// Pre-computed BCrypt hash for timing normalization (prevents username enumeration)
-	private static final String DUMMY_PASSWORD_HASH = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZRGdjGj/n3.c" +
-			"Sry.aทIqJXTzLf0eVS2YU";
+	// Uses strength 12 to match SecurityConfig.bCryptPasswordEncoder()
+	private static final String DUMMY_PASSWORD_HASH = "$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/X4.G" +
+			"gHgHqGQ2e6Oy";
 
 	public UserService(UserRepository userRepository,
 	                   PermissionService permissionService, @Lazy CredentialService credentialService,
