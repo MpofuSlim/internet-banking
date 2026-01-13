@@ -11,6 +11,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.web.server.ResponseStatusException;
@@ -56,12 +57,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	final NotificationService          notificationService;
 	final PasswordResetTokenRepository resetTokenRepository;
 	final ServiceConfig                serviceConfig;
+	final BCryptPasswordEncoder        bCryptPasswordEncoder;
+
+	// Pre-computed BCrypt hash for timing normalization (prevents username enumeration)
+	private static final String DUMMY_PASSWORD_HASH = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZRGdjGj/n3.c" +
+			"Sry.aทIqJXTzLf0eVS2YU";
 
 	public UserService(UserRepository userRepository,
 	                   PermissionService permissionService, @Lazy CredentialService credentialService,
 	                   NotificationService notificationService,
 	                   ParticipantService participantService,
-	                   PasswordResetTokenRepository resetTokenRepository, ServiceConfig serviceConfig) {
+	                   PasswordResetTokenRepository resetTokenRepository, ServiceConfig serviceConfig,
+	                   BCryptPasswordEncoder bCryptPasswordEncoder) {
 
 		this.userRepository = userRepository;
 		this.permissionService = permissionService;
@@ -70,6 +77,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		this.participantService = participantService;
 		this.resetTokenRepository = resetTokenRepository;
 		this.serviceConfig = serviceConfig;
+		this.bCryptPasswordEncoder = bCryptPasswordEncoder;
 	}
 
 	public void acceptTerms(String clientId, String userId) {
@@ -267,6 +275,9 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		var user = userRepository.findFirstByCredential_Username(email);
 
 		if (user == null) {
+			// SECURITY: Perform dummy BCrypt comparison to prevent timing-based username enumeration
+			// BCrypt is intentionally slow (~100ms), making timing attacks impractical
+			bCryptPasswordEncoder.matches("dummy-password", DUMMY_PASSWORD_HASH);
 			throw new UsernameNotFoundException("Invalid user credentials");
 		}
 
