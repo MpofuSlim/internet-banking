@@ -102,7 +102,8 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 		//check if status is valid to be canceled
 		if (TranStatus.INITIATED != batch.getStatus() && TranStatus.PENDING != batch.getStatus()
-				&& TranStatus.PARTIALLY_APPROVED != batch.getStatus()) {
+				&& TranStatus.PARTIALLY_APPROVED != batch.getStatus()
+				&& TranStatus.PENDING_VERIFICATION != batch.getStatus()) {
 			throw new ValidationException("The batch is no longer eligible for cancellation");
 		}
 

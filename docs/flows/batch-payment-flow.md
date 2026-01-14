@@ -574,7 +574,8 @@ When batch status changes, all linked transactions update:
 ```java
 public void syncBatchApproval(Batch batch) {
     if (AUTH_APPROVED == batch.getStatus() || PENDING_BULK_DEBIT == batch.getStatus()) {
-        // Approve all transactions in batch
+        // Approve all INITIATED transactions in batch
+        // Query: WHERE batchId = :batchId AND status = 'INITIATED'
         repository.approveBatchTransactions(
             batch.getId(),
             batch.getApprovedBy(),
@@ -582,24 +583,27 @@ public void syncBatchApproval(Batch batch) {
         );
     }
     else if (BULK_DEBIT_APPROVED == batch.getStatus()) {
-        // Update with bulk debit reference
-        repository.approveBatchTransactions(
+        // Update PENDING_BULK_DEBIT transactions with bulk debit reference
+        // Query: WHERE batchId = :batchId AND status = 'PENDING_BULK_DEBIT'
+        repository.approveBulkDebitBatchTransactions(
             batch.getId(),
             batch.getStatus(),
             batch.getDebitReference()
         );
     }
     else if (REJECTED == batch.getStatus()) {
-        // Reject all transactions in batch
+        // Reject all INITIATED or PENDING_VERIFICATION transactions in batch
+        // Query: WHERE batchId = :batchId AND (status = 'INITIATED' OR status = 'PENDING_VERIFICATION')
         repository.rejectBatchTransactions(
             batch.getId(),
             batch.getRejectedBy(),
             batch.getRejectedReason()
         );
     }
-    else if (BULK_DEBIT_FAILED == batch.getStatus()) {
-        // Mark all as failed
-        repository.completeBatchTransactions(
+    else if (BULK_DEBIT_FAILED == batch.getStatus() || ERROR == batch.getStatus()) {
+        // Mark only PENDING_BULK_DEBIT transactions as failed (preserves rejected/cancelled entries)
+        // Query: WHERE batchId = :batchId AND status = 'PENDING_BULK_DEBIT'
+        repository.failBulkDebitBatchTransactions(
             batch.getId(),
             "001",
             "Bulk Debit Failed"
@@ -607,6 +611,8 @@ public void syncBatchApproval(Batch batch) {
     }
 }
 ```
+
+**Important:** All batch transaction queries now filter by specific status to preserve entries that were already rejected, cancelled, or in error state.
 
 **Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:155-171`
 
@@ -719,14 +725,16 @@ public Batch cancelBatch(String batchId) {
     // Validate status is eligible for cancellation
     if (INITIATED != batch.getStatus()
         && PENDING != batch.getStatus()
-        && PARTIALLY_APPROVED != batch.getStatus()) {
+        && PARTIALLY_APPROVED != batch.getStatus()
+        && PENDING_VERIFICATION != batch.getStatus()) {
         throw new ValidationException("Batch no longer eligible for cancellation");
     }
 
     // Cancel batch
     batch.setStatus(TranStatus.CANCELLED);
 
-    // Cancel all linked transactions
+    // Cancel all linked transactions (INITIATED or PENDING_VERIFICATION)
+    // Query: WHERE batchId = :batchId AND (status = 'INITIATED' OR status = 'PENDING_VERIFICATION')
     transactionService.cancelBatchTransactions(batchId);
 
     return put(batch);
@@ -735,7 +743,9 @@ public Batch cancelBatch(String batchId) {
 
 **Location:** `BatchServiceImpl.java:99-112`
 
-**Eligible Statuses:** INITIATED, PENDING, PARTIALLY_APPROVED
+**Eligible Statuses:** INITIATED, PENDING, PARTIALLY_APPROVED, PENDING_VERIFICATION
+
+**Note:** The cancel query only updates transactions in `INITIATED` or `PENDING_VERIFICATION` status, preserving any entries that were already rejected or in error state.
 
 
 
@@ -763,6 +773,20 @@ BatchTransactionSummary getBatchTransactionSummary(String clientId, String batch
 ```
 
 **Location:** `BatchServiceImpl.java:314-349`
+
+### Batch Transaction Update Queries
+
+The repository provides bulk update methods for batch transactions. Each query filters by specific status to preserve entries that are already in a terminal state (rejected, cancelled, error).
+
+| Query Method | Status Filter | Purpose | Preserves |
+|--------------|---------------|---------|-----------|
+| `cancelBatchTransactions` | `INITIATED` OR `PENDING_VERIFICATION` | Cancel batch entries | Rejected/error entries |
+| `approveBatchTransactions` | `INITIATED` | Approve batch → AUTH_APPROVED or PENDING_BULK_DEBIT | Rejected/cancelled/error entries |
+| `approveBulkDebitBatchTransactions` | `PENDING_BULK_DEBIT` | Bulk debit success → BULK_DEBIT_APPROVED | Rejected/cancelled/error entries |
+| `rejectBatchTransactions` | `INITIATED` OR `PENDING_VERIFICATION` | Reject batch entries | Cancelled/error entries |
+| `failBulkDebitBatchTransactions` | `PENDING_BULK_DEBIT` | Bulk debit failure → COMPLETED with error | Rejected/cancelled/error entries |
+
+**Location:** `TransactionRepository.java:107-147`
 
 
 

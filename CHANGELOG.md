@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Individual entries rejected within a batch now stay rejected when the batch is approved
 - Resolve approval flow issues for back office transactions
+- Batch payments using bulk debit now process correctly after approval
+  - Previously, approved batch entries would remain stuck waiting for processing
+- Batches pending verification can now be cancelled
+  - Allows users to cancel batch uploads before verification completes
+- Batch rejection now properly handles entries still being verified
+  - Ensures all pending entries are rejected when a batch is declined
 
 ### Security
 - Strengthen password protection with improved hashing algorithm

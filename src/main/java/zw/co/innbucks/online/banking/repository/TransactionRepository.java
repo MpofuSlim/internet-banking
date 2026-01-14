@@ -108,7 +108,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Transactional
 	@Query("UPDATE Transaction t " +
 			"SET t.status = 'CANCELLED', t.responseCode = '001', t.responseDescription = 'Request cancelled by initiator'" +
-			" WHERE t.batchId = :batchId AND t.status = 'INITIATED'")
+			" WHERE t.batchId = :batchId AND (t.status = 'INITIATED' OR t.status = 'PENDING_VERIFICATION')")
 	int cancelBatchTransactions(@Param("batchId") String batchId);
 
 	@Modifying
@@ -123,8 +123,9 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Transactional
 	@Query("UPDATE Transaction t " +
 			"SET t.status = :latestStatus, t.debitReference = :debitReference " +
-			"WHERE t.batchId = :batchId AND t.status = 'INITIATED'")
-	int approveBatchTransactions(@Param("batchId") String batchId, @Param("latestStatus") TranStatus latestStatus,
+			"WHERE t.batchId = :batchId AND t.status = 'PENDING_BULK_DEBIT'")
+	int approveBulkDebitBatchTransactions(@Param("batchId") String batchId,
+	                                    @Param("latestStatus") TranStatus latestStatus,
 	                             @Param("debitReference") String debitReference);
 
 	@Modifying
@@ -132,7 +133,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Query("UPDATE Transaction t " +
 			"SET t.status = 'REJECTED', t.rejectedReason = :rejectedReason, t.rejectedBy = :rejectedBy, " +
 			"t.responseDescription = 'Request was rejected', t.responseCode = '001' " +
-			"WHERE t.batchId = :batchId AND t.status = 'INITIATED'")
+			"WHERE t.batchId = :batchId AND (t.status = 'INITIATED' OR t.status = 'PENDING_VERIFICATION')")
 	int rejectBatchTransactions(@Param("batchId") String batchId, @Param("rejectedBy") List<String>  rejectedBy
 			, @Param("rejectedReason") String rejectedReason);
 
@@ -140,8 +141,8 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	@Transactional
 	@Query("UPDATE Transaction t " +
 			"SET t.status = 'COMPLETED', t.responseCode = :responseCode,  t.responseDescription = :responseDescription " +
-			"WHERE t.batchId = :batchId")
-	int completeBatchTransactions(@Param("batchId") String batchId,
+			"WHERE t.batchId = :batchId AND t.status = 'PENDING_BULK_DEBIT'")
+	int failBulkDebitBatchTransactions(@Param("batchId") String batchId,
 	                              @Param("responseCode") String responseCode,
 	                              @Param("responseDescription") String responseDescription);
 
