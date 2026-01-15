@@ -69,7 +69,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	                   NotificationService notificationService,
 	                   ParticipantService participantService,
 	                   PasswordResetTokenRepository resetTokenRepository, ServiceConfig serviceConfig,
-	                   BCryptPasswordEncoder bCryptPasswordEncoder) {
+	                   @Lazy BCryptPasswordEncoder bCryptPasswordEncoder) {
 
 		this.userRepository = userRepository;
 		this.permissionService = permissionService;

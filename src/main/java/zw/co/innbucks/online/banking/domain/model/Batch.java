@@ -38,6 +38,7 @@ import java.util.List;
 				@Index(name = "batches_client_id_index", columnList = "clientId"),
 				@Index(name = "batches_status_index", columnList = "status"),
 				@Index(name = "batches_created_index", columnList = "created"),
+				@Index(name = "batches_updated_index", columnList = "updated"),
 				@Index(name = "batches_deleted_index", columnList = "deleted")
 		})
 @Where(clause = "deleted is null")
