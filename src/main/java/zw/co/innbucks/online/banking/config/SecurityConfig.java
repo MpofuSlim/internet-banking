@@ -17,9 +17,9 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
-import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import zw.co.innbucks.online.banking.security.handlers.AccessDeniedHandlerImpl;
+import zw.co.innbucks.online.banking.security.handlers.AjaxAwareAuthenticationEntryPoint;
 import zw.co.innbucks.online.banking.security.handlers.CustomAuthenticationSuccessHandler;
 
 @Configuration
@@ -69,7 +69,7 @@ public class SecurityConfig {
 						.expiredUrl("/auth/login?expired=session"))
 					.exceptionHandling(config -> config
 						.accessDeniedHandler(accessDeniedHandler())
-						.authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint("/auth/login?error=unauth"))
+						.authenticationEntryPoint(new AjaxAwareAuthenticationEntryPoint("/auth/login?error=unauth"))
 					)
 				.headers(headers -> headers
 						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)

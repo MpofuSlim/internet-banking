@@ -61,13 +61,11 @@ const authEvents = {
                 authEvents.resetSessionTimers();
             },
             error: function(xhr) {
-                // 401 = Unauthorized (session expired), 403 could be CSRF or access denied
-                if (xhr.status === 401 || xhr.status === 0) {
-                    authEvents.autoLogout();
-                } else if (xhr.status === 403) {
-                    // CSRF token may have expired - reload page to get fresh token
-                    console.warn('Session keep-alive failed with 403 - reloading page');
-                    location.reload();
+                // 401 = Unauthorized (session expired or not authenticated)
+                // 403 = Forbidden (CSRF failure or access denied)
+                if (xhr.status === 401 || xhr.status === 403 || xhr.status === 0) {
+                    console.warn('Session keep-alive failed with ' + xhr.status + ' - redirecting to login');
+                    window.location.href = "/auth/login";
                 } else {
                     // Other errors - still logout for safety
                     authEvents.autoLogout();
