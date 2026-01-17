@@ -43,6 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.5] - 2026-01-XX
 
 ### Added
+- Server-side pagination for improved performance on large datasets
+  - Transactions list now loads paginated with search capability
+  - Batch payments list now loads paginated with search capability
+  - Corporate clients list (backoffice) now loads paginated with search capability
+  - See `docs/SERVER_SIDE_PAGINATION_GUIDE.md` for implementation details
 - Weekly usage report showing private banking customer activity
   - Track registration dates, last logins, and recent transactions
   - Automatic email delivery every Monday morning
@@ -50,9 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Improve SWIFT message delivery reliability
 - Adjust SWIFT notification scheduling
+- Update batch payments UI ordering for consistency
 
 ### Fixed
 - Resolve SWIFT message timing issues
+- Fix CSRF token handling for session keep-alive requests
 
 
 

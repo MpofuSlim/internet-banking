@@ -361,9 +361,51 @@ GET /api/v1/client/transaction/all
 
 **Note:** Returns all non-batch transactions (batchId is null)
 
-**Location:** `ClientTransactionApiController.java:110-115`
+**Location:** `ClientTransactionApiController.java:118-123`
 
-**Issue:** No pagination - could return large result sets
+**Deprecation Note:** Use `/paginated` endpoint instead for better performance.
+
+
+
+
+#### Get Transactions (Paginated)
+
+```
+GET /api/v1/client/transaction/paginated
+```
+
+**Purpose:** Retrieves paginated transactions for the current client with optional search
+
+**Query Parameters:**
+- `draw` (required) - DataTables draw counter for request tracking
+- `start` (required) - First record offset (0-based)
+- `length` (required) - Number of records per page (max 100)
+- `search` (optional) - Search term for filtering by beneficiary name or reference
+
+**Response:** DataTableDto with pagination metadata
+
+```json
+{
+  "draw": 1,
+  "start": 0,
+  "recordsTotal": 150,
+  "recordsFiltered": 150,
+  "data": [
+    {
+      "id": "txn-id-1",
+      "amount": 1000.00,
+      "currency": "USD",
+      "status": "COMPLETED",
+      "beneficiaryName": "John Doe",
+      "created": "2024-01-07T10:00:00"
+    }
+  ]
+}
+```
+
+**Sorting:** Results sorted by `updated` descending (most recently modified first)
+
+**Location:** `ClientTransactionApiController.java:125-151`
 
 
 
@@ -588,9 +630,52 @@ GET /api/v1/client/batch/all
 ]
 ```
 
-**Location:** `ClientBatchApiController.java:107-112`
+**Location:** `ClientBatchApiController.java:114-119`
 
-**Issue:** No pagination
+**Deprecation Note:** Use `/paginated` endpoint instead for better performance.
+
+
+
+
+#### Get Batches (Paginated)
+
+```
+GET /api/v1/client/batch/paginated
+```
+
+**Purpose:** Retrieves paginated batches for the current client with optional search
+
+**Query Parameters:**
+- `draw` (required) - DataTables draw counter for request tracking
+- `start` (required) - First record offset (0-based)
+- `length` (required) - Number of records per page (max 100)
+- `search` (optional) - Search term for filtering by batch reference
+
+**Response:** DataTableDto with pagination metadata
+
+```json
+{
+  "draw": 1,
+  "start": 0,
+  "recordsTotal": 50,
+  "recordsFiltered": 50,
+  "data": [
+    {
+      "id": "batch-id-1",
+      "reference": "Payroll January 2024",
+      "type": "INTERNAL_TRANSFER",
+      "status": "COMPLETED",
+      "debitMode": "BULK",
+      "fileName": "payroll_jan_2024.csv",
+      "created": "2024-01-07T09:00:00"
+    }
+  ]
+}
+```
+
+**Sorting:** Results sorted by `updated` descending (most recently modified first)
+
+**Location:** `ClientBatchApiController.java:121-147`
 
 
 
@@ -1022,21 +1107,51 @@ All API errors return consistent format:
 
 ## Pagination
 
-**Current Implementation:** None on most endpoints
+**Current Implementation:** Server-side pagination using DataTables format
 
-**Issue:** Endpoints like `/api/v1/client/transaction/all` return unbounded results
+Server-side pagination has been implemented for the main listing endpoints. These endpoints follow the DataTables server-side processing protocol.
 
-**Risk:** Performance degradation with large datasets
+### Paginated Endpoints Available
 
-**Recommendation:** Implement pagination with query parameters:
-- `page` - Page number (0-indexed)
-- `size` - Page size (default: 20, max: 100)
-- `sort` - Sort field and direction
+| Endpoint | Purpose | Search Field |
+|----------|---------|--------------|
+| `GET /api/v1/client/transaction/paginated` | Client transactions | Beneficiary name, reference |
+| `GET /api/v1/client/batch/paginated` | Client batch payments | Batch reference |
+| `GET /api/back-office/client/{type}/paginated` | Corporate/Individual clients | Client name |
 
-**Example Future Endpoint:**
+### Request Parameters
+
+All paginated endpoints accept these query parameters:
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `draw` | int | Yes | DataTables draw counter (for request tracking) |
+| `start` | int | Yes | First record offset (0-based) |
+| `length` | int | Yes | Number of records per page (max 100) |
+| `search` | string | No | Search term for filtering |
+
+### Response Format
+
+```json
+{
+  "draw": 1,
+  "start": 0,
+  "recordsTotal": 150,
+  "recordsFiltered": 150,
+  "data": [ /* array of DTOs */ ]
+}
 ```
-GET /api/v1/client/transaction/all?page=0&size=20&sort=created,desc
-```
+
+- `recordsTotal` - Total records in database (before filtering)
+- `recordsFiltered` - Total records after search filter applied
+
+### Legacy Endpoints
+
+The `/all` endpoints remain available for backward compatibility but return unbounded results. Use `/paginated` endpoints for better performance with large datasets.
+
+### Implementation Guide
+
+See `docs/SERVER_SIDE_PAGINATION_GUIDE.md` for adding pagination to new tables.
 
 
 
@@ -1123,20 +1238,22 @@ Response:
    - Risk: HIGH
    - See: CODE_ISSUES.md
 
-2. **No Pagination**
-   - Unbounded result sets on list endpoints
-   - Risk: MEDIUM - performance
-   - Endpoints affected: `/all` endpoints
-
-3. **No API Documentation**
+2. **No API Documentation**
    - No Swagger/OpenAPI spec
    - Risk: LOW - developer experience
    - This document serves as interim documentation
 
-4. **Session-Only Authentication**
+3. **Session-Only Authentication**
    - No token-based auth (JWT, OAuth)
    - Limits: Cannot support mobile apps or third-party integrations
    - Risk: LOW - architectural limitation
+
+### Resolved Issues
+
+1. **~~No Pagination~~** ✅ (Resolved January 2026)
+   - Server-side pagination now available via `/paginated` endpoints
+   - Legacy `/all` endpoints retained for backward compatibility
+   - See [Pagination](#pagination) section for details
 
 
 
@@ -1199,12 +1316,12 @@ The REST API provides:
 - ✅ File download endpoints (PDFs, CSVs)
 - ✅ Consistent JSON request/response format
 - ✅ 2FA integration for approvals
+- ✅ Server-side pagination for listing endpoints
 
-However, several areas need improvement:
+Areas that need improvement:
 - ⚠️ No rate limiting (security risk)
-- ⚠️ No pagination (performance risk)
 - ⚠️ No API documentation (Swagger/OpenAPI)
 - ⚠️ Response code inconsistency
 - ⚠️ Session-only auth (limits mobile/third-party integration)
 
-The API successfully serves the web UI and handles daily operations, but would benefit from rate limiting, pagination, proper API documentation, and potentially token-based authentication for broader integration scenarios.
+The API successfully serves the web UI and handles daily operations. Rate limiting and proper API documentation would enhance security and developer experience.
