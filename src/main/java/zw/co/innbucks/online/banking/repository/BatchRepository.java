@@ -1,5 +1,7 @@
 package zw.co.innbucks.online.banking.repository;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Batch;
@@ -10,6 +12,10 @@ import java.util.Optional;
 public interface BatchRepository extends JpaCrudRepository<Batch> {
 
 	List<Batch> findAllByClientIdOrderByUpdatedDesc(String clientId);
+
+	Page<Batch> findAllByClientId(String clientId, Pageable pageable);
+
+	Page<Batch> findAllByClientIdAndReferenceContainingIgnoreCase(String clientId, String reference, Pageable pageable);
 
 	List<Batch> findAllByStatusIn(List<TranStatus> status);
 

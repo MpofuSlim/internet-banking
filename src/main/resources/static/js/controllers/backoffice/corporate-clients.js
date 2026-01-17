@@ -60,14 +60,12 @@ const events = {
             },
             {
                 data: "created",
-                render: function (data, type) {
-                    if (type === "sort" || type === "type") return data;
+                render: function (data) {
                     return moment(data).format("DD MMM YYYY HH:mm");
                 }
             },
             {
                 data: "id",
-                orderable: false,
                 render: function (data) {
                     return "<a class='btn btn-white btn-sm' href='/admin/clients/corporates/" + data + "'><i class='bi-eye'></i> View</a>";
                 }

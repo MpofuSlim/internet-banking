@@ -3,6 +3,8 @@ package zw.co.innbucks.online.banking.service.impl;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.web.multipart.MultipartFile;
@@ -315,6 +317,18 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	public List<Batch> getClientBatches(String clientId) {
 
 		return repository.findAllByClientIdOrderByUpdatedDesc(clientId);
+	}
+
+	@Override
+	public Page<Batch> getClientBatches(String clientId, Pageable pageable) {
+
+		return repository.findAllByClientId(clientId, pageable);
+	}
+
+	@Override
+	public Page<Batch> searchClientBatchesByReference(String clientId, String reference, Pageable pageable) {
+
+		return repository.findAllByClientIdAndReferenceContainingIgnoreCase(clientId, reference, pageable);
 	}
 
 	@Override

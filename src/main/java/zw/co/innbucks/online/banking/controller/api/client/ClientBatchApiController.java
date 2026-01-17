@@ -5,9 +5,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
@@ -29,6 +35,7 @@ import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.mapper.BatchMapper;
+import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BatchService;
@@ -109,6 +116,34 @@ public class ClientBatchApiController {
 
 		var clientBatches = service.getClientBatches(WebUtil.getParticipantId());
 		return ResponseEntity.ok(batchMapper.mapFromDomainList(clientBatches));
+	}
+
+	@GetMapping("paginated")
+	ResponseEntity<DataTableDto<BatchDto>> getBatchesPaginated(
+			@RequestParam("draw") int draw,
+			@RequestParam("start") int start,
+			@RequestParam("length") int length,
+			@RequestParam(value = "search", required = false) String search) {
+
+		int page = start / length;
+		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "updated");
+
+		Page<Batch> batchesPage;
+		if (StringUtils.hasText(search)) {
+			batchesPage = service.searchClientBatchesByReference(WebUtil.getParticipantId(), search, pageable);
+		} else {
+			batchesPage = service.getClientBatches(WebUtil.getParticipantId(), pageable);
+		}
+
+		DataTableDto<BatchDto> dataTable = DataTableDto.<BatchDto>builder()
+				.draw(draw)
+				.start(start)
+				.recordsTotal(batchesPage.getTotalElements())
+				.recordsFiltered(batchesPage.getTotalElements())
+				.data(batchMapper.mapFromDomainList(batchesPage.getContent()))
+				.build();
+
+		return ResponseEntity.ok(dataTable);
 	}
 
 	@GetMapping("{batchId}/transactions")
