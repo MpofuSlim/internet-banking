@@ -126,3 +126,22 @@
     background-color: #001c39 !important;
     color: white !important;
 }
+
+/* DataTables server-side processing indicator - centered */
+.dataTables_processing {
+    position: absolute !important;
+    top: 50% !important;
+    left: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    margin: 0 !important;
+    padding: 1rem 2rem !important;
+    background: rgba(255, 255, 255, 0.9) !important;
+    border-radius: 0.5rem !important;
+    box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075) !important;
+    z-index: 100 !important;
+}
+
+.datatable-custom {
+    position: relative;
+    min-height: 200px;
+}

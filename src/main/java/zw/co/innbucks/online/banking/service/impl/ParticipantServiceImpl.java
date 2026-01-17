@@ -4,6 +4,8 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -84,6 +86,18 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	public List<Participant> getParticipantsByType(ParticipantType type) {
 
 		return repository.findAllByParticipantType(type);
+	}
+
+	@Override
+	public Page<Participant> getParticipantsByType(ParticipantType type, Pageable pageable) {
+
+		return repository.findAllByParticipantType(type, pageable);
+	}
+
+	@Override
+	public Page<Participant> getParticipantsByTypeAndName(ParticipantType type, String name, Pageable pageable) {
+
+		return repository.findAllByParticipantTypeAndNameContainingIgnoreCase(type, name, pageable);
 	}
 
 	private Participant getParticipant(String participantId) {
