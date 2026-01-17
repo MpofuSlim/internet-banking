@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.repository;
 
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -22,6 +23,18 @@ import java.util.Optional;
 public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
 	List<Transaction> findAllByClientIdAndBatchIdIsNullOrderByCreatedDesc(String clientId);
+
+	Page<Transaction> findAllByClientIdAndBatchIdIsNull(String clientId, Pageable pageable);
+
+	@Query("SELECT t FROM Transaction t WHERE t.clientId = :clientId AND t.batchId IS NULL AND (" +
+			"LOWER(t.reference) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+			"LOWER(t.narration) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+			"LOWER(t.beneficiaryAccount) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+			"LOWER(t.beneficiaryName) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+			"LOWER(t.beneficiaryBankName) LIKE LOWER(CONCAT('%', :search, '%')))")
+	Page<Transaction> searchClientTransactions(@Param("clientId") String clientId,
+	                                           @Param("search") String search,
+	                                           Pageable pageable);
 
 	Optional<Transaction> findFirstByIdAndClientId(String id, String clientId);
 

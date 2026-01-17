@@ -6,7 +6,9 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
 import org.springframework.beans.BeanUtils;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.SerializationUtils;
@@ -829,6 +831,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	public List<Transaction> getClientTransactions(String clientId) {
 
 		return repository.findAllByClientIdAndBatchIdIsNullOrderByCreatedDesc(clientId);
+	}
+
+	@Override
+	public Page<Transaction> getClientTransactions(String clientId, Pageable pageable) {
+
+		return repository.findAllByClientIdAndBatchIdIsNull(clientId, pageable);
+	}
+
+	@Override
+	public Page<Transaction> searchClientTransactions(String clientId, String search, Pageable pageable) {
+
+		return repository.searchClientTransactions(clientId, search, pageable);
 	}
 
 	@Override
