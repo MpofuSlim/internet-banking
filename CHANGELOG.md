@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Monthly transaction summary report delivered on the 1st of each month
 - Comprehensive documentation for developers and AI assistants
+- Back office can now edit corporate user contact details
+  - Update first name, last name, email, and mobile number
+  - Changes are tracked for audit purposes
+  - Username remains protected and cannot be changed
 
 ### Changed
 - Report email recipients can now be configured per environment without code changes

@@ -18,7 +18,9 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.UserStatusUpdateRequestDto;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
@@ -208,6 +210,56 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 		userRepository.saveAndFlush(user);
 
+	}
+
+	public User updateUserDetails(String clientId, String userId, UpdateUserDetailsDto request) {
+
+		var userOptional = userRepository.findFirstByParticipantIdAndId(clientId, userId);
+
+		if (userOptional.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+					String.format("Failed to locate requested user with id: %s", userId));
+		}
+
+		var user = userOptional.get();
+		var formattedMsisdn = Util.getFormattedMsisdn(request.getMsisdn());
+
+		// Track changed fields for audit logging
+		var changes = new StringBuilder();
+		if (!Objects.equals(user.getFirstName(), request.getFirstName())) {
+			changes.append(String.format("firstName: %s -> %s, ", user.getFirstName(), request.getFirstName()));
+			user.setFirstName(request.getFirstName());
+		}
+
+		if (!Objects.equals(user.getLastName(), request.getLastName())) {
+			changes.append(String.format("lastName: %s -> %s, ", user.getLastName(), request.getLastName()));
+			user.setLastName(request.getLastName());
+		}
+
+		if (!Objects.equals(user.getEmail(), request.getEmail())) {
+			changes.append(String.format("email: %s -> %s, ", user.getEmail(), request.getEmail()));
+			user.setEmail(request.getEmail());
+		}
+
+		if (!Objects.equals(user.getMsisdn(), formattedMsisdn)) {
+			changes.append(String.format("msisdn: %s -> %s, ", user.getMsisdn(), formattedMsisdn));
+			user.setMsisdn(formattedMsisdn);
+		}
+
+		if (changes.isEmpty()) {
+			log.info("No changes detected for userId={}, clientId={}", userId, clientId);
+			throw new ResponseStatusException(HttpStatus.NOT_MODIFIED, "No changes detected");
+		}
+
+		// Remove trailing comma and space
+		var changeLog = changes.substring(0, changes.length() - 2);
+		log.info("Updating user details for userId={}, clientId={}, changes=[{}]", userId, clientId, changeLog);
+
+		var savedUser = userRepository.saveAndFlush(user);
+
+		log.info("Updated user details for userId={}", userId);
+
+		return savedUser;
 	}
 
 	public void initiatePasswordReset(String userId, String clientId) {

@@ -129,7 +129,7 @@
                             <!-- Body -->
                             <div class="card-body">
                                 <!-- Form -->
-                                <form>
+                                <form id="userDetailsForm" class="needs-validation" novalidate>
                                     <div class="row mb-4">
                                         <label class="col-sm-3 col-form-label form-label" for="firstName">First Name</label>
 
@@ -138,6 +138,7 @@
                                                 <input type="text" required class="form-control" name="firstName"
                                                        id="firstName" aria-label="User first name"
                                                        th:value="${user.firstName}">
+                                                <div class="invalid-feedback" id="firstNameError">Please enter a valid first name.</div>
                                             </div>
                                         </div>
                                     </div>
@@ -149,15 +150,17 @@
                                                 <input type="text" class="form-control" name="lastName"
                                                        id="lastName" required aria-label="User last name"
                                                        th:value="${user.lastName}">
+                                                <div class="invalid-feedback" id="lastNameError">Please enter a valid last name.</div>
                                             </div>
                                         </div>
                                     </div>
                                     <div class="row mb-4">
                                         <label class="col-sm-3 col-form-label form-label" for="username">Username</label>
                                         <div class="col-sm-9">
-                                            <input type="text" required class="form-control" name="username"
-                                                   id="username" aria-label="Username"
+                                            <input type="text" readonly class="form-control form-control-plaintext"
+                                                   name="username" id="username" aria-label="Username"
                                                    th:value="${user.credential.username}">
+                                            <small class="form-text text-muted">Username cannot be changed.</small>
                                         </div>
                                     </div>
                                     <div class="row mb-4">
@@ -166,6 +169,7 @@
                                             <input type="email" required class="form-control" name="email"
                                                    id="email" aria-label="Email"
                                                    th:value="${user.email}">
+                                            <div class="invalid-feedback" id="emailError">Please enter a valid email address.</div>
                                         </div>
                                     </div>
                                     <div class="row mb-4">
@@ -176,10 +180,11 @@
                                             <input class="form-control" required id="mobileNumber" name="mobileNumber"
                                                    th:value="${user.msisdn}"
                                                    type="text">
+                                            <div class="invalid-feedback" id="mobileNumberError">Please enter a valid mobile number.</div>
                                         </div>
                                     </div>
                                     <div class="d-flex justify-content-end">
-                                        <button type="submit" disabled class="btn btn-primary">Save changes</button>
+                                        <button type="submit" id="saveBasicInfoBtn" class="btn btn-primary">Save changes</button>
                                     </div>
                                 </form>
                                 <!-- End Form -->
@@ -274,6 +279,16 @@
 
     <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
     <script th:src="@{/vendor/hs-scrollspy/dist/hs-scrollspy.min.js}"></script>
+
+    <!-- Pass server-side variables to JavaScript -->
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        var clientId = /*[[${client.id}]]*/ '';
+        var userId = /*[[${user.id}]]*/ '';
+        /*]]>*/
+    </script>
+
+    <script th:src="@{/js/controllers/backoffice/corporate-user.js}"></script>
 
     <script>
         (function () {

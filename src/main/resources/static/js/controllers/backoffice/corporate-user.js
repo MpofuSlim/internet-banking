@@ -1,0 +1,139 @@
+/**
+ * Corporate User Detail Page - Update User Details Handler
+ * Handles AJAX form submission for updating user basic information.
+ */
+
+// DOM element references
+let userDetailsForm, saveBasicInfoBtn;
+let firstNameInput, lastNameInput, emailInput, mobileNumberInput;
+
+// Field mapping: DTO field names to HTML element IDs
+const fieldMap = {
+    'firstName': 'firstName',
+    'lastName': 'lastName',
+    'email': 'email',
+    'msisdn': 'mobileNumber'
+};
+
+// Setup object - initialization
+const setup = {
+    bindUI: () => {
+        userDetailsForm = $('#userDetailsForm');
+        saveBasicInfoBtn = $('#saveBasicInfoBtn');
+        firstNameInput = $('#firstName');
+        lastNameInput = $('#lastName');
+        emailInput = $('#email');
+        mobileNumberInput = $('#mobileNumber');
+    },
+
+    onFormSubmit: () => {
+        userDetailsForm.on('submit', function (e) {
+            e.preventDefault();
+            events.updateUserDetails();
+        });
+    }
+};
+
+// Events object - AJAX calls and user interactions
+const events = {
+    updateUserDetails: () => {
+        // Clear previous validation errors
+        clearValidationErrors();
+
+        // Get form data
+        const formData = {
+            firstName: firstNameInput.val().trim(),
+            lastName: lastNameInput.val().trim(),
+            email: emailInput.val().trim(),
+            msisdn: mobileNumberInput.val().trim()
+        };
+
+        // Client-side validation
+        if (!helpers.validateForm(formData)) {
+            return;
+        }
+
+        // Disable submit button and show loading state
+        disableFormSubmit(true, saveBasicInfoBtn);
+
+        $.ajax({
+            type: 'PUT',
+            url: `/api/back-office/client/${clientId}/user/${userId}/details`,
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify(formData),
+            success: function (response, textStatus, xhr) {
+                if (xhr.status === 304) {
+                    // No changes detected
+                    displayToaster('No Changes', 'No changes were made to the user details', 'warning');
+                    return;
+                }
+
+                // Update form with response (especially standardized msisdn)
+                firstNameInput.val(response.firstName);
+                lastNameInput.val(response.lastName);
+                emailInput.val(response.email);
+                mobileNumberInput.val(response.msisdn);
+
+                displayToaster('Success', 'User details updated successfully', 'success');
+            },
+            error: function (xhr) {
+                if (xhr.status === 304) {
+                    // No changes detected - jQuery may treat 304 as error in some cases
+                    displayToaster('No Changes', 'No changes were made to the user details', 'warning');
+                } else if (xhr.status === 400 && xhr.responseJSON) {
+                    // Handle validation errors from server
+                    displayServerValidationErrors(xhr.responseJSON, fieldMap);
+                    displayToaster('Validation Error', 'Please correct the highlighted fields', 'error');
+                } else if (xhr.status === 404) {
+                    displayToaster('Error', 'User not found', 'error');
+                } else if (xhr.status === 403) {
+                    displayToaster('Error', 'You do not have permission to perform this action', 'error');
+                } else {
+                    displayToaster('Error', 'Failed to update user details. Please try again.', 'error');
+                }
+            },
+            complete: function () {
+                disableFormSubmit(false, saveBasicInfoBtn);
+            }
+        });
+    }
+};
+
+// Helpers object - page-specific utility functions
+const helpers = {
+    validateForm: (formData) => {
+        let isValid = true;
+
+        if (!formData.firstName) {
+            showFieldError('firstName', 'First name is required');
+            isValid = false;
+        }
+
+        if (!formData.lastName) {
+            showFieldError('lastName', 'Last name is required');
+            isValid = false;
+        }
+
+        if (!formData.email) {
+            showFieldError('email', 'Email is required');
+            isValid = false;
+        } else if (!isValidEmail(formData.email)) {
+            showFieldError('email', 'Please enter a valid email address');
+            isValid = false;
+        }
+
+        if (!formData.msisdn) {
+            showFieldError('mobileNumber', 'Mobile number is required');
+            isValid = false;
+        }
+
+        return isValid;
+    }
+};
+
+// Initialization
+$(document).ready(function () {
+    setup.bindUI();
+    initializeCsrf();
+    setup.onFormSubmit();
+});

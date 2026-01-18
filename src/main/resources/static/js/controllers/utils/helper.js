@@ -737,3 +737,60 @@ function initServerSideDataTable(selector, url, columns, options = {}) {
 
     return HSCore.components.HSDatatables.init($(selector), mergedOptions);
 }
+
+// ============================================
+// Form Validation Utilities
+// ============================================
+
+/**
+ * Validates email format
+ * @param {string} email - Email address to validate
+ * @returns {boolean} True if valid email format
+ */
+function isValidEmail(email) {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return emailRegex.test(email);
+}
+
+/**
+ * Clears all validation error states from form fields
+ */
+function clearValidationErrors() {
+    $('.is-invalid').removeClass('is-invalid');
+    $('.invalid-feedback').text('');
+}
+
+/**
+ * Shows validation error for a specific field
+ * @param {string} fieldId - The ID of the input field
+ * @param {string} message - Error message to display
+ */
+function showFieldError(fieldId, message) {
+    const field = $(`#${fieldId}`);
+    field.addClass('is-invalid');
+    $(`#${fieldId}Error`).text(message);
+}
+
+/**
+ * Displays validation errors from Spring Boot validation response
+ * @param {Object} errorResponse - Error response from server
+ * @param {Object} fieldMap - Optional mapping of DTO field names to HTML element IDs
+ */
+function displayServerValidationErrors(errorResponse, fieldMap = {}) {
+    // Handle Spring validation error response format
+    // Spring returns: { errors: [{ field: 'fieldName', defaultMessage: 'message' }] }
+    if (errorResponse.errors && Array.isArray(errorResponse.errors)) {
+        errorResponse.errors.forEach(function (error) {
+            const fieldId = fieldMap[error.field] || error.field;
+            showFieldError(fieldId, error.defaultMessage);
+        });
+    } else {
+        // Try to handle simple key-value format
+        Object.keys(errorResponse).forEach(function (field) {
+            if (field !== 'status' && field !== 'error' && field !== 'message' && field !== 'path' && field !== 'timestamp') {
+                const fieldId = fieldMap[field] || field;
+                showFieldError(fieldId, errorResponse[field]);
+            }
+        });
+    }
+}
