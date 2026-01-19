@@ -213,9 +213,13 @@
                             <div class="tom-select-custom tom-select-custom-with-tags">
                                 <select class="js-select form-select" autocomplete="off" required id="permissions"
                                         data-hs-tom-select-options='{"placeholder": "Assign role ..."}'>
-                                    <option value="SUPPORT"
-                                            data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-person-gear"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">System Support</span><span class="tom-select-custom-hide small">View balance for all linked accounts</span></div></div>'>
+                                    <option value="SYSTEM_SUPPORT"
+                                            data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-person-gear"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">System Support</span><span class="tom-select-custom-hide small">Allows technical support for system issues</span></div></div>'>
                                         System Support
+                                    </option>
+                                    <option value="SYSTEM_SUPPORT_SUPERVISOR"
+                                            data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-person-fill-check"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">System Support Supervisor</span><span class="tom-select-custom-hide small">Authorizes system actions initiate by system suppport</span></div></div>'>
+                                        System Support Supervisor
                                     </option>
                                     <option value="TELLER"
                                             data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-person-lines-fill"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Teller</span><span class="tom-select-custom-hide small">Processes digital transactions and verifies customer requests</span></div></div>'>
