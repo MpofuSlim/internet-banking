@@ -62,12 +62,6 @@ const events = {
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify(formData),
             success: function (response, textStatus, xhr) {
-                if (xhr.status === 304) {
-                    // No changes detected
-                    displayToaster('No Changes', 'No changes were made to the user details', 'warning');
-                    return;
-                }
-
                 // Update form with response (especially standardized msisdn)
                 firstNameInput.val(response.firstName);
                 lastNameInput.val(response.lastName);
@@ -77,13 +71,14 @@ const events = {
                 displayToaster('Success', 'User details updated successfully', 'success');
             },
             error: function (xhr) {
-                if (xhr.status === 304) {
-                    // No changes detected - jQuery may treat 304 as error in some cases
-                    displayToaster('No Changes', 'No changes were made to the user details', 'warning');
-                } else if (xhr.status === 400 && xhr.responseJSON) {
-                    // Handle validation errors from server
-                    displayServerValidationErrors(xhr.responseJSON, fieldMap);
-                    displayToaster('Validation Error', 'Please correct the highlighted fields', 'error');
+                if (xhr.status === 400 && xhr.responseJSON) {
+                    const message = xhr.responseJSON.message || '';
+                    if (message.includes('No changes detected')) {
+                        displayToaster('No Changes', 'No changes were made to the user details', 'warning');
+                    } else {
+                        displayServerValidationErrors(xhr.responseJSON, fieldMap);
+                        displayToaster('Validation Error', 'Please correct the highlighted fields', 'error');
+                    }
                 } else if (xhr.status === 404) {
                     displayToaster('Error', 'User not found', 'error');
                 } else if (xhr.status === 403) {

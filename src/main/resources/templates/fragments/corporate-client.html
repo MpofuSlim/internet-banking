@@ -22,6 +22,11 @@
             </li>
 
             <li class="list-inline-item">
+              <span th:if="${client.isActive}" class="badge bg-soft-success text-success">ACTIVE</span>
+              <span th:if="${!client.isActive}" class="badge bg-soft-danger text-danger">INACTIVE</span>
+            </li>
+
+            <li class="list-inline-item">
               <i class="bi bi-shield-check me-1"></i>
               <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(client.authType + ' authorization')}"></span>
             </li>
@@ -61,23 +66,16 @@
       </li>
       <li class="nav-item">
         <a class="nav-link"
-           th:classappend="${activeClientPage == 'transactions' ? 'active' : ''}"
-           th:href="@{/admin/clients/corporates/{corporateId}/transactions(corporateId=${client.id})}">
-          Transactions
-        </a>
-      </li>
-      <li class="nav-item">
-        <a class="nav-link"
-           th:classappend="${activeClientPage == 'authorizations' ? 'active' : ''}"
-           th:href="@{/admin/clients/corporates/{corporateId}/authorizations(corporateId=${client.id})}">
-          Authorizations
-        </a>
-      </li>
-      <li class="nav-item">
-        <a class="nav-link"
            th:classappend="${activeClientPage == 'users' ? 'active' : ''}"
            th:href="@{/admin/clients/corporates/{corporateId}/users(corporateId=${client.id})}">
           Users
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link"
+           th:classappend="${activeClientPage == 'details' ? 'active' : ''}"
+           th:href="@{/admin/clients/corporates/{corporateId}/details(corporateId=${client.id})}">
+          Details
         </a>
       </li>
     </ul>

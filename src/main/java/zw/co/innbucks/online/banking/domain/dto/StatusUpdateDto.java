@@ -4,14 +4,14 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import lombok.Data;
-import zw.co.innbucks.online.banking.domain.enums.UserStatus;
+import zw.co.innbucks.online.banking.domain.enums.Status;
 
 @Data
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class UserStatusUpdateRequestDto {
+public class StatusUpdateDto {
 
-	private String     userId;
+	private String id;
 	@Enumerated(EnumType.STRING)
-	private UserStatus status;
+	private Status status;
 
 }

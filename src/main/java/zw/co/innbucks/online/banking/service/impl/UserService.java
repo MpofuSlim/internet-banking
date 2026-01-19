@@ -21,10 +21,10 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
-import zw.co.innbucks.online.banking.domain.dto.UserStatusUpdateRequestDto;
+import zw.co.innbucks.online.banking.domain.dto.StatusUpdateDto;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
-import zw.co.innbucks.online.banking.domain.enums.UserStatus;
+import zw.co.innbucks.online.banking.domain.enums.Status;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.online.banking.domain.model.PasswordResetToken;
 import zw.co.innbucks.online.banking.domain.model.Permission;
@@ -192,26 +192,27 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 	}
 
-	public void updateUserStatus(String clientId, UserStatusUpdateRequestDto requestDto) {
+	public void updateUserStatus(String clientId, StatusUpdateDto requestDto) {
 
 		//get user
-		var userOptional = userRepository.findFirstByParticipantIdAndId(clientId, requestDto.getUserId());
+		var userOptional = userRepository.findFirstByParticipantIdAndId(clientId, requestDto.getId());
 
 		if (userOptional.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-					String.format("Failed to locate requested user with id: %s", requestDto.getUserId()));
+					String.format("Failed to locate requested user with id: %s", requestDto.getId()));
 		}
 		var user = userOptional.get();
-		user.setActive(UserStatus.ACTIVE == requestDto.getStatus());
+		user.setActive(Status.ACTIVE == requestDto.getStatus());
 
 		if (Objects.nonNull(user.getCredential())) {
-			user.getCredential().setActive(UserStatus.ACTIVE == requestDto.getStatus());
+			user.getCredential().setActive(Status.ACTIVE == requestDto.getStatus());
 		}
 
 		userRepository.saveAndFlush(user);
 
 	}
 
+	@SneakyThrows
 	public User updateUserDetails(String clientId, String userId, UpdateUserDetailsDto request) {
 
 		var userOptional = userRepository.findFirstByParticipantIdAndId(clientId, userId);
@@ -248,7 +249,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 		if (changes.isEmpty()) {
 			log.info("No changes detected for userId={}, clientId={}", userId, clientId);
-			throw new ResponseStatusException(HttpStatus.NOT_MODIFIED, "No changes detected");
+			throw new ValidationException("No changes detected");
 		}
 
 		// Remove trailing comma and space

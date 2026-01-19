@@ -8,8 +8,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -17,8 +20,11 @@ import zw.co.innbucks.core.api.AbstractApi;
 import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.core.mapper.BaseMapper;
+import zw.co.innbucks.online.banking.domain.dto.StatusUpdateDto;
 import zw.co.innbucks.online.banking.domain.dto.ParticipantDto;
+import zw.co.innbucks.online.banking.domain.dto.UpdateClientDetailsDto;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
+import zw.co.innbucks.online.banking.domain.enums.Status;
 import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.service.ParticipantService;
@@ -71,6 +77,21 @@ public class ClientApiController extends AbstractApi<ParticipantDto, Participant
 				.build();
 
 		return ResponseEntity.ok(dataTable);
+	}
+
+	@PutMapping(value = "/{clientId}/details")
+	ResponseEntity<ParticipantDto> updateClientDetails(@PathVariable String clientId,
+	                                                   @Valid @RequestBody UpdateClientDetailsDto request) {
+
+		var updatedParticipant = service.updateClientDetails(clientId, request);
+		return ResponseEntity.ok(mapper.mapFromDomain(updatedParticipant));
+	}
+
+	@PutMapping(value = "/status")
+	ResponseEntity<String> updateClientStatus(@RequestBody StatusUpdateDto request) {
+
+		service.changeActiveStatus(request.getId(), Status.ACTIVE == request.getStatus());
+		return ResponseEntity.ok().build();
 	}
 
 	@Override

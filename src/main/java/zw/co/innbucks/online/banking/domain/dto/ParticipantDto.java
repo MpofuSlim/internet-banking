@@ -31,4 +31,5 @@ public class ParticipantDto extends BaseDto {
 	private boolean         isActive;
 	@Enumerated(EnumType.STRING)
 	private AuthType        authType;
+	private boolean         twoFactorAuthEnabled;
 }

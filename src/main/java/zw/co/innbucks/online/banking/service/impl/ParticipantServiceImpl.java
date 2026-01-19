@@ -12,12 +12,16 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.domain.dto.UpdateClientDetailsDto;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.util.WebUtil;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 @Slf4j
@@ -98,6 +102,57 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	public Page<Participant> getParticipantsByTypeAndName(ParticipantType type, String name, Pageable pageable) {
 
 		return repository.findAllByParticipantTypeAndNameContainingIgnoreCase(type, name, pageable);
+	}
+
+	@Override
+	@SneakyThrows
+	public Participant updateClientDetails(String clientId, UpdateClientDetailsDto request) {
+
+		Participant participant = getParticipant(clientId);
+
+		List<String> changes = new ArrayList<>();
+
+		// Check and track name change
+		if (!Objects.equals(participant.getName(), request.getName())) {
+			// Validate name uniqueness (excluding current participant)
+			Participant existingByName = repository.findFirstByName(request.getName());
+			if (existingByName != null && !existingByName.getId().equals(clientId)) {
+				throw new ValidationException(String.format("Participant with name '%s' already exists",
+						request.getName()));
+			}
+
+			changes.add(String.format("name: '%s' -> '%s'", participant.getName(), request.getName()));
+			participant.setName(request.getName());
+		}
+
+		// Check and track email change
+		if (!Objects.equals(participant.getEmail(), request.getEmail())) {
+			changes.add(String.format("email: '%s' -> '%s'", participant.getEmail(), request.getEmail()));
+			participant.setEmail(request.getEmail());
+		}
+
+		// Check and track authType change
+		if (!Objects.equals(participant.getAuthType(), request.getAuthType())) {
+			changes.add(String.format("authType: '%s' -> '%s'", participant.getAuthType(), request.getAuthType()));
+			participant.setAuthType(request.getAuthType());
+		}
+
+		// Check and track twoFactorAuthEnabled change
+		if (participant.isTwoFactorAuthEnabled() != request.getTwoFactorAuthEnabled()) {
+			changes.add(String.format("twoFactorAuthEnabled: '%s' -> '%s'",
+					participant.isTwoFactorAuthEnabled(), request.getTwoFactorAuthEnabled()));
+			participant.setTwoFactorAuthEnabled(request.getTwoFactorAuthEnabled());
+		}
+
+		// If no changes were made, throw validation exception
+		if (changes.isEmpty()) {
+			throw new ValidationException("No changes detected");
+		}
+
+		log.info("User [{}] updating participant [{}] with changes: {}",
+				WebUtil.getUserFullName(), clientId, String.join(", ", changes));
+
+		return repository.saveAndFlush(participant);
 	}
 
 	private Participant getParticipant(String participantId) {

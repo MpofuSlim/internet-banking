@@ -19,7 +19,7 @@ import zw.co.innbucks.core.dto.UserDto;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.core.mapper.BaseMapper;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
-import zw.co.innbucks.online.banking.domain.dto.UserStatusUpdateRequestDto;
+import zw.co.innbucks.online.banking.domain.dto.StatusUpdateDto;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.service.impl.UserService;
@@ -62,7 +62,7 @@ public class BackOfficeClientUserApiController extends AbstractApi<UserDto, User
 
 	@PutMapping(value = "/status")
 	ResponseEntity<String> updateUserStatus(@PathVariable String clientId,
-	                                        @RequestBody UserStatusUpdateRequestDto request) {
+	                                        @RequestBody StatusUpdateDto request) {
 
 		userService.updateUserStatus(clientId, request);
 		return ResponseEntity.ok().build();
