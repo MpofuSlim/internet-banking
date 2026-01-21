@@ -259,14 +259,14 @@ function disableFormSubmit(shouldDisable, buttonElement) {
     if (!isNullOrUndefined(shouldDisable) && !isNullOrUndefined(buttonElement)) {
         if (shouldDisable === true) {
             buttonElement.addClass('disabled');
-            buttonElement.attr('data-original-text', buttonElement.textContent);
+            buttonElement.attr('data-original-text', buttonElement.text());
             buttonElement.html('Processing...');
         } else {
             let text = buttonElement.attr('data-original-text');
             text = isNullOrUndefined(text) ? 'Save' : text;
-            buttonElement.html(text)
+            buttonElement.html(text);
             buttonElement.removeClass('disabled');
-            buttonElement.removeData("original-text");
+            buttonElement.removeAttr('data-original-text');
         }
     }
 }

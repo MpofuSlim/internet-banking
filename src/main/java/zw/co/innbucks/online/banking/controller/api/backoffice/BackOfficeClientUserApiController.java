@@ -19,6 +19,8 @@ import zw.co.innbucks.core.dto.UserDto;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.core.mapper.BaseMapper;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
+import zw.co.innbucks.online.banking.domain.dto.UpdateUserPermissionsDto;
+import zw.co.innbucks.online.banking.domain.dto.UserRoleMatrix;
 import zw.co.innbucks.online.banking.domain.dto.StatusUpdateDto;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.domain.model.User;
@@ -75,6 +77,14 @@ public class BackOfficeClientUserApiController extends AbstractApi<UserDto, User
 
 		var updatedUser = userService.updateUserDetails(clientId, userId, request);
 		return ResponseEntity.ok(mapper.mapFromDomain(updatedUser));
+	}
+
+	@PutMapping(value = "/{userId}/permissions")
+	ResponseEntity<List<UserRoleMatrix>> updateUserPermissions(@PathVariable String clientId,
+	                                                           @PathVariable String userId,
+	                                                           @Valid @RequestBody UpdateUserPermissionsDto request) {
+
+		return ResponseEntity.ok(userService.updateUserPermissions(clientId, userId, request));
 	}
 
 	@Override

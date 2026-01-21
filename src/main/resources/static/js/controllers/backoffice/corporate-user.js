@@ -1,11 +1,17 @@
 /**
- * Corporate User Detail Page - Update User Details Handler
- * Handles AJAX form submission for updating user basic information.
+ * Corporate User Detail Page - Update User Details & Permissions Handler
+ * Handles AJAX form submission for updating user basic information and permissions.
  */
 
-// DOM element references
+// DOM element references - User Details
 let userDetailsForm, saveBasicInfoBtn;
 let firstNameInput, lastNameInput, emailInput, mobileNumberInput;
+
+// DOM element references - Permissions
+let permissionsForm, savePermissionsBtn;
+
+// DOM element references - User Options
+let activateUserBtn, deactivateUserBtn, resetPasswordBtn;
 
 // Field mapping: DTO field names to HTML element IDs
 const fieldMap = {
@@ -18,12 +24,36 @@ const fieldMap = {
 // Setup object - initialization
 const setup = {
     bindUI: () => {
+        // User details form elements
         userDetailsForm = $('#userDetailsForm');
         saveBasicInfoBtn = $('#saveBasicInfoBtn');
         firstNameInput = $('#firstName');
         lastNameInput = $('#lastName');
         emailInput = $('#email');
         mobileNumberInput = $('#mobileNumber');
+
+        // Permissions form elements
+        permissionsForm = $('#permissionsForm');
+        savePermissionsBtn = $('#savePermissionsBtn');
+
+        // User options elements
+        activateUserBtn = $('#activateUserBtn');
+        deactivateUserBtn = $('#deactivateUserBtn');
+        resetPasswordBtn = $('#resetPasswordBtn');
+    },
+
+    onClickEvents: () => {
+        activateUserBtn.on('click', function () {
+            events.updateUserStatus('ACTIVE');
+        });
+
+        deactivateUserBtn.on('click', function () {
+            events.updateUserStatus('INACTIVE');
+        });
+
+        resetPasswordBtn.on('click', function () {
+            events.initiatePasswordReset();
+        });
     },
 
     onFormSubmit: () => {
@@ -31,6 +61,47 @@ const setup = {
             e.preventDefault();
             events.updateUserDetails();
         });
+
+        permissionsForm.on('submit', function (e) {
+            e.preventDefault();
+            events.updateUserPermissions();
+        });
+    },
+
+    initPermissionToggles: () => {
+        const initiateToggle = $('[data-permission="INITIATE_TRANSACTION"]');
+        const approveToggle = $('[data-permission="APPROVE_TRANSACTION"]');
+        const viewToggle = $('[data-permission="VIEW_TRANSACTIONS"]');
+
+        // Handler to enforce VIEW_TRANSACTIONS rule
+        function enforceViewTransactionsRule() {
+            const initiateChecked = initiateToggle.is(':checked');
+            const approveChecked = approveToggle.is(':checked');
+
+            if (initiateChecked || approveChecked) {
+                // Force VIEW_TRANSACTIONS on and disable
+                viewToggle.prop('checked', true).prop('disabled', true);
+                helpers.updateToggleLabel(viewToggle, true);
+                helpers.updateBadge(viewToggle, true);
+            } else {
+                // Enable VIEW_TRANSACTIONS for manual control
+                viewToggle.prop('disabled', false);
+            }
+        }
+
+        // Attach handlers to INITIATE and APPROVE toggles
+        initiateToggle.on('change', enforceViewTransactionsRule);
+        approveToggle.on('change', enforceViewTransactionsRule);
+
+        // All toggles update their label and badge on change
+        $('.permission-toggle').on('change', function() {
+            const isChecked = $(this).is(':checked');
+            helpers.updateToggleLabel($(this), isChecked);
+            helpers.updateBadge($(this), isChecked);
+        });
+
+        // Initial state check
+        enforceViewTransactionsRule();
     }
 };
 
@@ -71,13 +142,14 @@ const events = {
                 displayToaster('Success', 'User details updated successfully', 'success');
             },
             error: function (xhr) {
-                if (xhr.status === 400 && xhr.responseJSON) {
-                    const message = xhr.responseJSON.message || '';
-                    if (message.includes('No changes detected')) {
+                if (xhr.status === 400) {
+                    if (xhr.responseText && xhr.responseText.includes('No changes detected')) {
                         displayToaster('No Changes', 'No changes were made to the user details', 'warning');
-                    } else {
+                    } else if (xhr.responseJSON) {
                         displayServerValidationErrors(xhr.responseJSON, fieldMap);
                         displayToaster('Validation Error', 'Please correct the highlighted fields', 'error');
+                    } else{
+                        displayToaster('Error', 'Failed to update user details. Please try again.', 'error');
                     }
                 } else if (xhr.status === 404) {
                     displayToaster('Error', 'User not found', 'error');
@@ -89,6 +161,111 @@ const events = {
             },
             complete: function () {
                 disableFormSubmit(false, saveBasicInfoBtn);
+            }
+        });
+    },
+
+    updateUserPermissions: () => {
+        // Collect all checked permissions
+        const permissions = [];
+        $('.permission-toggle:checked').each(function() {
+            const perm = $(this).data('permission');
+            if (perm) {
+                permissions.push(perm);
+            }
+        });
+
+        // Disable submit button and show loading state
+        disableFormSubmit(true, savePermissionsBtn);
+
+        $.ajax({
+            type: 'PUT',
+            url: `/api/back-office/client/${clientId}/user/${userId}/permissions`,
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify({ permissions: permissions }),
+            success: function (response) {
+                // Update UI with response (UserRoleMatrix list)
+                helpers.updatePermissionsUI(response);
+                displayToaster('Success', 'Permissions updated successfully', 'success');
+            },
+            error: function (xhr) {
+                // Extract message from various response formats
+                const responseData = xhr.responseJSON || {};
+                const message = xhr.responseText || responseData.message || responseData.reason || responseData.error || '';
+
+                if (xhr.status === 400) {
+                    if (message.includes('No changes detected')) {
+                        displayToaster('No Changes', 'No changes were made to the permissions', 'warning');
+                    } else {
+                        displayToaster('Error', message || 'Failed to update permissions. Please try again.', 'error');
+                    }
+                } else if (xhr.status === 404) {
+                    displayToaster('Error', 'User not found', 'error');
+                } else if (xhr.status === 403) {
+                    displayToaster('Error', 'You do not have permission to perform this action', 'error');
+                } else {
+                    displayToaster('Error', message || 'Failed to update permissions. Please try again.', 'error');
+                }
+            },
+            complete: function () {
+                disableFormSubmit(false, savePermissionsBtn);
+            }
+        });
+    },
+
+    updateUserStatus: (status) => {
+        const successNote = status === 'ACTIVE'
+            ? 'User has been successfully activated'
+            : 'User has been successfully deactivated';
+
+        const request = {
+            id: userId,
+            status: status
+        };
+
+        $.ajax({
+            type: 'PUT',
+            url: `/api/back-office/client/${clientId}/user/status`,
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify(request),
+            success: function () {
+                displayToaster('Success', successNote, 'success');
+                // Reload page to reflect status change in header badges
+                setTimeout(() => location.reload(), 1500);
+            },
+            error: function (xhr) {
+                if (xhr.status === 404) {
+                    displayToaster('Error', 'User not found', 'error');
+                } else if (xhr.status === 403) {
+                    displayToaster('Error', 'You do not have permission to perform this action', 'error');
+                } else {
+                    displayToaster('Error', 'Failed to update user status. Please try again.', 'error');
+                }
+            }
+        });
+    },
+
+    initiatePasswordReset: () => {
+        const request = {
+            userId: userId
+        };
+
+        $.ajax({
+            type: 'POST',
+            url: `/api/back-office/client/${clientId}/user/initiatePasswordReset`,
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify(request),
+            success: function () {
+                displayToaster('Success', 'Password reset link has been sent to the user\'s email', 'success');
+            },
+            error: function (xhr) {
+                if (xhr.status === 404) {
+                    displayToaster('Error', 'User not found', 'error');
+                } else if (xhr.status === 403) {
+                    displayToaster('Error', 'You do not have permission to perform this action', 'error');
+                } else {
+                    displayToaster('Error', 'Failed to initiate password reset. Please try again.', 'error');
+                }
             }
         });
     }
@@ -123,6 +300,45 @@ const helpers = {
         }
 
         return isValid;
+    },
+
+    // Update toggle label text (Enabled/Disabled)
+    updateToggleLabel: (toggle, isEnabled) => {
+        const label = toggle.siblings('.toggle-label');
+        label.text(isEnabled ? 'Enabled' : 'Disabled');
+    },
+
+    // Update badge next to toggle (ASSIGNED/NOT ASSIGNED)
+    updateBadge: (toggle, isAssigned) => {
+        const row = toggle.closest('.list-group-item');
+        const badge = row.find('.permission-badge');
+        const indicator = badge.find('.legend-indicator');
+        const badgeText = badge.find('.badge-text');
+
+        if (isAssigned) {
+            badge.removeClass('bg-soft-danger text-danger').addClass('badge bg-soft-success text-success');
+            indicator.removeClass('bg-danger').addClass('bg-success');
+            badgeText.text('ASSIGNED');
+        } else {
+            badge.removeClass('bg-soft-success text-success').addClass('badge bg-soft-danger text-danger');
+            indicator.removeClass('bg-success').addClass('bg-danger');
+            badgeText.text('NOT ASSIGNED');
+        }
+    },
+
+    // Update permissions UI from server response
+    updatePermissionsUI: (roleMatrix) => {
+        roleMatrix.forEach(function(role) {
+            const toggle = $(`[data-permission="${role.permissionSuffix}"]`);
+            if (toggle.length) {
+                toggle.prop('checked', role.assigned);
+                helpers.updateToggleLabel(toggle, role.assigned);
+                helpers.updateBadge(toggle, role.assigned);
+            }
+        });
+
+        // Re-enforce VIEW_TRANSACTIONS rule after update
+        setup.initPermissionToggles();
     }
 };
 
@@ -131,4 +347,6 @@ $(document).ready(function () {
     setup.bindUI();
     initializeCsrf();
     setup.onFormSubmit();
+    setup.onClickEvents();
+    setup.initPermissionToggles();
 });

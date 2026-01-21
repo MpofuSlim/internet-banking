@@ -83,10 +83,16 @@ public class PermissionServiceImpl extends AbstractJpaCrudService<Permission> im
 		userEligiblePermissions.stream().filter(permission -> ROLE_CLIENT != permission.getName()
 						&& ROLE_BACK_OFFICE != permission.getName())
 				.forEach(permission -> {
+					// Extract suffix from enum name: ROLE_CLIENT_ACCOUNT_BALANCE → ACCOUNT_BALANCE
+					String suffix = permission.getName().name()
+							.replace("ROLE_CLIENT_", "")
+							.replace("ROLE_BACK_OFFICE_", "");
+
 					var userRoleMatrix = UserRoleMatrix.builder()
 							.name(getPermissionDisplayText(permission.getName()))
 							.description(permission.getDescription())
 							.assigned(WebUtil.hasPermission(permission.getName(), permissions))
+							.permissionSuffix(suffix)
 							.build();
 
 					if (SystemPermission.ROLE_CLIENT_VIEW_TRANSACTIONS == permission.getName() &&

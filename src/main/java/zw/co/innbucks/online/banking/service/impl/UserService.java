@@ -13,6 +13,7 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.exception.ValidationException;
@@ -21,6 +22,8 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
+import zw.co.innbucks.online.banking.domain.dto.UpdateUserPermissionsDto;
+import zw.co.innbucks.online.banking.domain.dto.UserRoleMatrix;
 import zw.co.innbucks.online.banking.domain.dto.StatusUpdateDto;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
@@ -44,6 +47,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getAuthorities;
 
@@ -65,6 +70,15 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	// Uses strength 12 to match SecurityConfig.bCryptPasswordEncoder()
 	private static final String DUMMY_PASSWORD_HASH = "$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/X4.G" +
 			"gHgHqGQ2e6Oy";
+
+	// Valid client permission suffixes for permission update
+	private static final Set<String> VALID_CLIENT_PERMISSIONS = Set.of(
+			"ACCOUNT_BALANCE",
+			"ACCOUNT_STATEMENT",
+			"INITIATE_TRANSACTION",
+			"APPROVE_TRANSACTION",
+			"VIEW_TRANSACTIONS"
+	);
 
 	public UserService(UserRepository userRepository,
 	                   PermissionService permissionService, @Lazy CredentialService credentialService,
@@ -192,16 +206,29 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 	}
 
+	@Transactional
 	public void updateUserStatus(String clientId, StatusUpdateDto requestDto) {
 
-		//get user
 		var userOptional = userRepository.findFirstByParticipantIdAndId(clientId, requestDto.getId());
 
 		if (userOptional.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
 					String.format("Failed to locate requested user with id: %s", requestDto.getId()));
 		}
+
 		var user = userOptional.get();
+		var previousStatus = user.isActive() ? "ACTIVE" : "INACTIVE";
+		var newStatus = Status.ACTIVE == requestDto.getStatus() ? "ACTIVE" : "INACTIVE";
+
+		// Get current user for audit
+		var currentUser = WebUtil.getCurrentUser();
+		String modifiedBy = currentUser != null
+				? currentUser.getFirstName() + " " + currentUser.getLastName()
+				: "Unknown";
+
+		log.info("Updating user status: userId={}, clientId={}, status={} -> {}, modifiedBy={}",
+				requestDto.getId(), clientId, previousStatus, newStatus, modifiedBy);
+
 		user.setActive(Status.ACTIVE == requestDto.getStatus());
 
 		if (Objects.nonNull(user.getCredential())) {
@@ -210,9 +237,13 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 		userRepository.saveAndFlush(user);
 
+		log.info("Updated user status: userId={}, userName={} {}, status={}, modifiedBy={}",
+				user.getId(), user.getFirstName(), user.getLastName(), newStatus, modifiedBy);
+
 	}
 
 	@SneakyThrows
+	@Transactional
 	public User updateUserDetails(String clientId, String userId, UpdateUserDetailsDto request) {
 
 		var userOptional = userRepository.findFirstByParticipantIdAndId(clientId, userId);
@@ -261,6 +292,79 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		log.info("Updated user details for userId={}", userId);
 
 		return savedUser;
+	}
+
+	@SneakyThrows
+	@Transactional
+	public List<UserRoleMatrix> updateUserPermissions(String clientId, String userId, UpdateUserPermissionsDto request) {
+
+		// 1. Fetch user and validate ownership
+		var user = userRepository.findFirstByParticipantIdAndId(clientId, userId)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+						String.format("Failed to locate requested user with id: %s", userId)));
+
+		// 2. Validate all permission names
+		for (String perm : request.getPermissions()) {
+			if (!VALID_CLIENT_PERMISSIONS.contains(perm)) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+						"Invalid permission for client user: " + perm);
+			}
+		}
+
+		// 3. Build new permission set - always include ROLE_CLIENT
+		Set<Permission> newPermissions = new HashSet<>();
+
+		// Add base ROLE_CLIENT
+		permissionService.getPermissionByName(SystemPermission.ROLE_CLIENT)
+				.ifPresent(newPermissions::add);
+
+		// 4. Add requested permissions with ROLE_CLIENT_ prefix
+		Set<String> requestedPermissions = new HashSet<>(request.getPermissions());
+
+		// 5. Auto-include VIEW_TRANSACTIONS if INITIATE or APPROVE selected
+		if (requestedPermissions.contains("INITIATE_TRANSACTION") ||
+				requestedPermissions.contains("APPROVE_TRANSACTION")) {
+			requestedPermissions.add("VIEW_TRANSACTIONS");
+		}
+
+		for (String perm : requestedPermissions) {
+			SystemPermission systemPerm = SystemPermission.valueOf("ROLE_CLIENT_" + perm);
+			permissionService.getPermissionByName(systemPerm)
+					.ifPresent(newPermissions::add);
+		}
+
+		// 6. Check if any changes
+		if (user.getPermissions().equals(newPermissions)) {
+			log.info("No changes detected for userId={}, clientId={}", userId, clientId);
+			throw new ValidationException("No changes detected");
+		}
+
+		// 7. Get current user for audit
+		var currentUser = WebUtil.getCurrentUser();
+		String modifiedBy = currentUser != null
+				? currentUser.getFirstName() + " " + currentUser.getLastName()
+				: "Unknown";
+
+		// 8. Audit log - before state
+		Set<String> oldPermNames = user.getPermissions().stream()
+				.map(p -> p.getName().name())
+				.collect(Collectors.toSet());
+		Set<String> newPermNames = newPermissions.stream()
+				.map(p -> p.getName().name())
+				.collect(Collectors.toSet());
+
+		log.info("Updating permissions for userId={}, clientId={}, modifiedBy={}, old={}, new={}",
+				userId, clientId, modifiedBy, oldPermNames, newPermNames);
+
+		// 9. Update and save
+		user.setPermissions(newPermissions);
+		userRepository.saveAndFlush(user);
+
+		// 10. Audit log - after state
+		log.info("Updated permissions for userId={}, modifiedBy={}, permissions={}", userId, modifiedBy, newPermNames);
+
+		// 11. Return updated matrix for UI
+		return permissionService.getUserRoleMatrix(user.getPermissions());
 	}
 
 	public void initiatePasswordReset(String userId, String clientId) {
