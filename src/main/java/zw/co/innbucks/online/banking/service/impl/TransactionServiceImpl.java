@@ -273,9 +273,24 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				transaction.setResponseDescription("Request initiated and is now pending authorization");
 				put(transaction);
 
-				//trigger notification to approvers
-				var approvers = userService.getClientUsersByPermission(participant.getId(),
-						SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+				// Get approvers based on who initiated and send notification
+				boolean isBackOfficeInitiated = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE));
+				List<User> approvers;
+				if (isBackOfficeInitiated) {
+					// Segregated: Teller → Teller Supervisor, Operations → Operations Supervisor
+					if (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER))) {
+						approvers = userService.getClientUsersByPermission(
+								WebUtil.getParticipantId(), SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR);
+					} else if (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER))) {
+						approvers = userService.getClientUsersByPermission(
+								WebUtil.getParticipantId(), SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR);
+					} else {
+						approvers = Collections.emptyList();
+					}
+				} else {
+					approvers = userService.getClientUsersByPermission(participant.getId(),
+							SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+				}
 
 				if (!CollectionUtils.isEmpty(approvers)) {
 					var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
