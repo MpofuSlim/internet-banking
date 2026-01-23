@@ -12,6 +12,7 @@ This document describes the complete authentication and authorization flow in th
 - [Authentication Events](#authentication-events)
 - [Account Lockout Mechanism](#account-lockout-mechanism)
 - [Password Reset Flow](#password-reset-flow)
+- [Self-Service Password Change](#self-service-password-change)
 - [Session Management](#session-management)
 - [Role-Based Access Control (RBAC)](#role-based-access-control-rbac)
 - [Security Features](#security-features)
@@ -432,8 +433,57 @@ public String changePassword(String token, String password) {
 ```
 
 **Password Hashing:**
-- New password is hashed with BCrypt (strength: 10 rounds)
+- New password is hashed with BCrypt (strength: 12 rounds)
 - Old hashed password is replaced in database
+
+
+
+
+
+
+## Self-Service Password Change
+
+Authenticated users can change their password from their profile page without requiring a reset token.
+
+### Endpoint
+
+**Endpoint:** `POST /api/v1/user/change-password`
+**View:** `templates/user/user-profile.html`
+
+### Request
+
+```json
+{
+  "currentPassword": "oldPassword123",
+  "newPassword": "newPassword456",
+  "confirmPassword": "newPassword456"
+}
+```
+
+### Process
+
+1. Verify user is authenticated
+2. Validate current password against stored hash
+3. Validate new password meets policy (8-30 chars, mixed case, number, special char)
+4. Ensure new password differs from current password
+5. Hash new password with BCrypt and update database
+6. Return success response (user remains logged in)
+
+### Validation Rules
+
+- Current password must be correct
+- New password must be 8-30 characters
+- New password must contain: uppercase, lowercase, number, special character
+- New password must differ from current password
+- New password and confirm password must match
+
+### Security Notes
+
+- User session is preserved after password change (no logout required)
+- Failed attempts are logged for security auditing
+- Generic error messages prevent information disclosure
+
+**Location:** `UserApiController.java:40-62`, `UserService.changePasswordForAuthenticatedUser()`
 
 
 
@@ -582,7 +632,7 @@ if (WebUtil.hasPermission("ROLE_CLIENT_INITIATE_TRANSACTION")) {
 ### 1. Password Security
 
 **Hashing Algorithm:** BCrypt
-**Strength:** 10 rounds (default)
+**Strength:** 12 rounds
 **Salt:** Automatically generated per password
 
 **Code:**
