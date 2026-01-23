@@ -206,6 +206,56 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 	}
 
+	/**
+	 * Changes password for authenticated user.
+	 * Precondition: User must be logged in (has valid session).
+	 * Does NOT reset locked/active flags - user must already be authenticated.
+	 *
+	 * @param userId          The authenticated user's ID
+	 * @param currentPassword Raw current password for verification
+	 * @param newPassword     Raw new password to set
+	 * @throws ValidationException if current password is incorrect or new password invalid
+	 */
+	public void changePasswordForAuthenticatedUser(String userId, String currentPassword, String newPassword)
+			throws ValidationException {
+
+		var optionalUser = get(userId);
+
+		if (optionalUser.isEmpty()) {
+			log.warn("Password change attempted for non-existent user: {}", userId);
+			throw new ValidationException("Unable to change password. Please verify your current password.");
+		}
+
+		var user = optionalUser.get();
+		var credential = user.getCredential();
+
+		if (Objects.isNull(credential)) {
+			log.warn("Password change attempted for user without credential: {}", userId);
+			throw new ValidationException("Unable to change password. Please verify your current password.");
+		}
+
+		// Verify current password
+		if (!bCryptPasswordEncoder.matches(currentPassword, credential.getPassword())) {
+			log.info("Password change failed - incorrect current password for user: {} ({})",
+					user.getEmail(), user.getParticipantId());
+			throw new ValidationException("Unable to change password. Please verify your current password.");
+		}
+
+		// Verify new password is different from current
+		if (bCryptPasswordEncoder.matches(newPassword, credential.getPassword())) {
+			throw new ValidationException("New password must be different from your current password.");
+		}
+
+		credential.setPassword(bCryptPasswordEncoder.encode(newPassword));
+		userRepository.saveAndFlush(user);
+
+		log.info("Password changed successfully for user: {} ({}) from {} with IP: {}",
+				user.getEmail(),
+				user.getParticipantId(),
+				WebUtil.getDeviceDetails(),
+				WebUtil.getClientIpAddress());
+	}
+
 	@Transactional
 	public void updateUserStatus(String clientId, StatusUpdateDto requestDto) {
 

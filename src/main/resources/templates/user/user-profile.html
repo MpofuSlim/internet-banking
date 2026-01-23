@@ -91,13 +91,13 @@
                                     </a>
                                 </li>
                                 <li class="nav-item">
-                                    <a class="nav-link" href="#permissionsSection">
-                                        <i class="bi-shield-check nav-icon"></i> Permissions
+                                    <a class="nav-link" href="#passwordSection">
+                                        <i class="bi-key nav-icon"></i> Change Password
                                     </a>
                                 </li>
                                 <li class="nav-item">
-                                    <a class="nav-link" href="#passwordSection">
-                                        <i class="bi-key nav-icon"></i> Password
+                                    <a class="nav-link" href="#permissionsSection">
+                                        <i class="bi-shield-check nav-icon"></i> System Permissions
                                     </a>
                                 </li>
                             </ul>
@@ -179,6 +179,108 @@
                         </div>
                         <!-- End Card -->
 
+                        <div id="passwordSection" class="card">
+                            <div class="card-header">
+                                <h4 class="card-title">Change your password</h4>
+                            </div>
+                            <div class="card-body">
+                                <form id="changePasswordForm" class="js-validate needs-validation" novalidate>
+                                    <!-- Current Password -->
+                                    <div class="row mb-4">
+                                        <label class="col-sm-3 col-form-label form-label" for="currentPassword">
+                                            Current Password
+                                        </label>
+                                        <div class="col-sm-6">
+                                            <div class="input-group input-group-merge" data-hs-validation-validate-class>
+                                                <input type="password" class="js-toggle-password form-control"
+                                                       id="currentPassword" name="currentPassword"
+                                                       placeholder="Enter current password" required
+                                                       data-hs-toggle-password-options='{
+                                                           "target": ".js-toggle-password-target-1",
+                                                           "defaultClass": "bi-eye-slash",
+                                                           "showClass": "bi-eye",
+                                                           "classChangeTarget": ".js-toggle-password-show-icon-1"
+                                                       }'>
+                                                <a class="js-toggle-password-target-1 input-group-append input-group-text"
+                                                   href="javascript:;">
+                                                    <i class="js-toggle-password-show-icon-1 bi-eye"></i>
+                                                </a>
+                                            </div>
+                                            <span class="invalid-feedback">Please enter your current password</span>
+                                        </div>
+                                    </div>
+                                    <!-- End Current Password -->
+
+                                    <!-- New Password -->
+                                    <div class="row mb-4">
+                                        <label class="col-sm-3 col-form-label form-label" for="newPassword">
+                                            New Password
+                                        </label>
+                                        <div class="col-sm-6">
+                                            <div class="input-group input-group-merge" data-hs-validation-validate-class>
+                                                <input type="password" class="js-toggle-password form-control"
+                                                       id="newPassword" name="newPassword"
+                                                       placeholder="Enter new password" required
+                                                       minlength="8" maxlength="30"
+                                                       pattern="^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_])[A-Za-z\d\W_]{8,30}$"
+                                                       data-hs-toggle-password-options='{
+                                                           "target": ".js-toggle-password-target-2",
+                                                           "defaultClass": "bi-eye-slash",
+                                                           "showClass": "bi-eye",
+                                                           "classChangeTarget": ".js-toggle-password-show-icon-2"
+                                                       }'>
+                                                <a class="js-toggle-password-target-2 input-group-append input-group-text"
+                                                   href="javascript:;">
+                                                    <i class="js-toggle-password-show-icon-2 bi-eye"></i>
+                                                </a>
+                                            </div>
+                                            <span class="invalid-feedback">Password must be 8-30 characters with at least 1 uppercase, 1 lowercase, 1 number and 1 special character</span>
+                                            <div class="form-text">
+                                                Password must be 8-30 characters with at least one uppercase letter,
+                                                one lowercase letter, one number, and one special character.
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- End New Password -->
+
+                                    <!-- Confirm Password -->
+                                    <div class="row mb-4">
+                                        <label class="col-sm-3 col-form-label form-label" for="confirmPassword">
+                                            Confirm Password
+                                        </label>
+                                        <div class="col-sm-6">
+                                            <div class="input-group input-group-merge confirm-password-div"
+                                                 data-hs-validation-validate-class>
+                                                <input type="password" class="js-toggle-password form-control"
+                                                       id="confirmPassword" name="confirmPassword"
+                                                       placeholder="Confirm new password" required
+                                                       minlength="8" maxlength="30"
+                                                       data-hs-toggle-password-options='{
+                                                           "target": ".js-toggle-password-target-3",
+                                                           "defaultClass": "bi-eye-slash",
+                                                           "showClass": "bi-eye",
+                                                           "classChangeTarget": ".js-toggle-password-show-icon-3"
+                                                       }'>
+                                                <a class="js-toggle-password-target-3 input-group-append input-group-text"
+                                                   href="javascript:;">
+                                                    <i class="js-toggle-password-show-icon-3 bi-eye"></i>
+                                                </a>
+                                            </div>
+                                            <span class="invalid-feedback">Passwords do not match</span>
+                                        </div>
+                                    </div>
+                                    <!-- End Confirm Password -->
+
+                                    <div class="row">
+                                        <div class="col-sm-6 offset-sm-3">
+                                            <button type="submit" class="btn btn-primary" id="changePasswordBtn">
+                                                Change Password
+                                            </button>
+                                        </div>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
                         <div id="permissionsSection" class="card">
                             <div class="card-header">
                                 <h4 class="card-title">System Permissions</h4>
@@ -228,17 +330,6 @@
                                 </div>
                             </div>
                         </div>
-                        <div id="passwordSection" class="card">
-                            <div class="card-header">
-                                <h4 class="card-title">Change your password</h4>
-                            </div>
-                            <div class="card-body">
-                                <div class="alert alert-soft-dark card-alert text-center" role="alert">
-                                    Functionality currently not available, please contact our support team for
-                                    assistance
-                                </div>
-                            </div>
-                        </div>
                     </div>
                     <!-- Sticky Block End Point -->
                     <div id="stickyBlockEndPoint"></div>
@@ -252,6 +343,8 @@
 
     <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
     <script th:src="@{/vendor/hs-scrollspy/dist/hs-scrollspy.min.js}"></script>
+    <script th:src="@{/vendor/hs-toggle-password/dist/js/hs-toggle-password.js}"></script>
+    <script th:src="@{/js/controllers/user/user-profile.js}"></script>
 
     <script>
         (function () {
@@ -275,6 +368,10 @@
                     breakpoint: 'lg',
                     scrollOffset: -20
                 })
+
+                // INITIALIZATION OF TOGGLE PASSWORD
+                // =======================================================
+                new HSTogglePassword('.js-toggle-password')
             }
         })()
     </script>
