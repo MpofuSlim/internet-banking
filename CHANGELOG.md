@@ -11,12 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Users can change their password from the profile page
+  - Verify current password before allowing change
+  - Password policy enforced (8-30 characters, mixed case, numbers, special characters)
+  - Stay logged in after password change with success notification
 - Monthly transaction summary report delivered on the 1st of each month
 - Comprehensive documentation for developers and AI assistants
 - Back office can now edit corporate user contact details
   - Update first name, last name, email, and mobile number
   - Changes are tracked for audit purposes
   - Username remains protected and cannot be changed
+- Back office can now manage corporate user permissions
+  - Toggle individual permissions on or off
+  - View Transactions is automatically enabled when Initiate or Approve is selected
+- Back office can activate, deactivate, and reset passwords from the user detail page
+  - Previously only available from the users list
+- Back office can now edit corporate client settings from a new "Details" tab
+  - Update company name, email, authorization level, and two-factor authentication
+  - Activate or deactivate clients directly from the details page
+  - All changes are logged with the staff member's name for audit tracking
 
 ### Changed
 - Report email recipients can now be configured per environment without code changes

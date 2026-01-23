@@ -46,12 +46,12 @@ The system provides two types of endpoints:
 
 ### Authentication & Security
 
-#### Change Password
+#### Reset Password (Token-Based)
 ```
 POST /api/v1/auth/change-password
 ```
 
-**Purpose:** Changes user password using a password reset token
+**Purpose:** Changes user password using a password reset token (for forgot password flow)
 
 **Request Body:**
 ```json
@@ -75,6 +75,48 @@ POST /api/v1/auth/change-password
 **Location:** `src/main/java/zw/co/innbucks/online/banking/controller/api/AuthApiController.java:31-52`
 
 **Security Note:** Password is BCrypt hashed before storage
+
+
+
+
+#### Change Password (Authenticated User)
+```
+POST /api/v1/user/change-password
+```
+
+**Purpose:** Changes password for currently authenticated user from profile page
+
+**Request Body:**
+```json
+{
+  "currentPassword": "oldPassword123",
+  "newPassword": "newPassword456",
+  "confirmPassword": "newPassword456"
+}
+```
+
+**Response:**
+```json
+{
+  "message": "Password changed successfully."
+}
+```
+
+**Errors:**
+- `400 BAD_REQUEST` - Current password incorrect
+- `400 BAD_REQUEST` - New password same as current
+- `400 BAD_REQUEST` - Passwords do not match
+- `401 UNAUTHORIZED` - Not authenticated
+
+**Validation:**
+- Current password must be correct
+- New password must be 8-30 characters
+- New password must contain uppercase, lowercase, number, and special character
+- New password must differ from current password
+
+**Security Note:** User remains logged in after password change (session preserved)
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/controller/api/UserApiController.java:40-62`
 
 
 
