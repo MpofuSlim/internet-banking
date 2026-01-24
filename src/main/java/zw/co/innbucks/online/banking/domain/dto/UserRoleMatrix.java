@@ -10,5 +10,6 @@ public class UserRoleMatrix {
 	private String  name;
 	private String  description;
 	private boolean assigned;
+	private String  permissionSuffix;
 
 }

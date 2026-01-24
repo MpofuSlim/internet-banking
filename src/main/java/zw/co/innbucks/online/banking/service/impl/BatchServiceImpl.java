@@ -3,6 +3,8 @@ package zw.co.innbucks.online.banking.service.impl;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.web.multipart.MultipartFile;
@@ -102,7 +104,8 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 		//check if status is valid to be canceled
 		if (TranStatus.INITIATED != batch.getStatus() && TranStatus.PENDING != batch.getStatus()
-				&& TranStatus.PARTIALLY_APPROVED != batch.getStatus()) {
+				&& TranStatus.PARTIALLY_APPROVED != batch.getStatus()
+				&& TranStatus.PENDING_VERIFICATION != batch.getStatus()) {
 			throw new ValidationException("The batch is no longer eligible for cancellation");
 		}
 
@@ -313,7 +316,19 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	@Override
 	public List<Batch> getClientBatches(String clientId) {
 
-		return repository.findAllByClientIdOrderByCreatedDesc(clientId);
+		return repository.findAllByClientIdOrderByUpdatedDesc(clientId);
+	}
+
+	@Override
+	public Page<Batch> getClientBatches(String clientId, Pageable pageable) {
+
+		return repository.findAllByClientId(clientId, pageable);
+	}
+
+	@Override
+	public Page<Batch> searchClientBatchesByReference(String clientId, String reference, Pageable pageable) {
+
+		return repository.findAllByClientIdAndReferenceContainingIgnoreCase(clientId, reference, pageable);
 	}
 
 	@Override

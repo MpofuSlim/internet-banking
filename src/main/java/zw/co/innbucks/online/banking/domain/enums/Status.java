@@ -1,6 +1,6 @@
 package zw.co.innbucks.online.banking.domain.enums;
 
-public enum UserStatus {
+public enum Status {
 
 	ACTIVE,
 	INACTIVE

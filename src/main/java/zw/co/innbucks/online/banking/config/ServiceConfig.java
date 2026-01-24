@@ -25,11 +25,10 @@ public class ServiceConfig {
 	private long         passwordResetTokenExpiry           = 60;
 	private int          tranPollerLimit                    = 100;
 	private int          partitionSize                      = 50;
-	private boolean      logClearToken                      = true;
+	private boolean      logClearToken                      = false; // SECURITY: Never enable in production
 	private boolean      twoFactorAuthEnabled               = true;
 	private String       notificationSenderEmail            = "banking@innbucks.co.zw";
 	private String       notificationSenderName             = "Online Banking";
-	private String       ipInfoToken                        = "6175a4681ff06a";
 	private String       tokenCleanerCronSchedule           = "0 0/20 * * * ?";
 	private String       batchAccountValidationCronSchedule = "0 0/2 * * * ?";
 	private String       walletToRtgsSuspense               = "2002256793030";
@@ -43,9 +42,11 @@ public class ServiceConfig {
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = false;
 
-	// Service request notification recipients
-	private List<String> serviceRequestNotificationRecipients   = List.of();
-	private List<String> serviceRequestNotificationCcRecipients = List.of();
+	// SECURITY: IP address resolution configuration
+	// Set to true if application is behind CloudFlare (trusts CF-Connecting-IP header)
+	private boolean      behindCloudFlare                   = true;
+	// Set to true if application is behind a reverse proxy (uses X-Forwarded-For rightmost IP)
+	private boolean      behindReverseProxy                 = true;
 
 	// Report email subscriptions
 	private List<String> payrollReportRecipients                  = List.of("bjerahuni@innbucks.co.zw");

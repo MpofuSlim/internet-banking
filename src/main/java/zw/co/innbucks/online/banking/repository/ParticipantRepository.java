@@ -1,5 +1,7 @@
 package zw.co.innbucks.online.banking.repository;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
@@ -15,5 +17,13 @@ public interface ParticipantRepository extends JpaCrudRepository<Participant> {
 	long countAllByParticipantType(ParticipantType participantType);
 
 	List<Participant> findAllByParticipantType(ParticipantType type);
+
+	Page<Participant> findAllByParticipantType(ParticipantType type, Pageable pageable);
+
+	Page<Participant> findAllByParticipantTypeAndNameContainingIgnoreCase(
+			ParticipantType type,
+			String name,
+			Pageable pageable
+	);
 
 }

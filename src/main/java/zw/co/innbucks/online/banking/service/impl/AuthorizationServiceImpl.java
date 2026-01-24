@@ -46,16 +46,26 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	final               ActionService      actionService;
 	final               ServiceConfig      serviceConfig;
 	final               ParticipantService participantService;
+	final               UserService        userService;
 
 	@Override
 	public ActionResponseDto initiateAction(QueuedAction actionRequest) {
 
-		if ((Action.TRANSACTION == actionRequest.getAction() || Action.BATCH_PAYMENT == actionRequest.getAction())
-						&& !WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
-			return ActionResponseDto.builder()
-					.responseCode("03")
-					.responseDescription("User unauthorized for requested action")
-					.build();
+		if (Action.TRANSACTION == actionRequest.getAction() || Action.BATCH_PAYMENT == actionRequest.getAction()) {
+
+			boolean isClientInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
+					&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));
+
+			boolean isBackOfficeInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE))
+					&& (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER))
+							|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER)));
+
+			if (!isClientInitiator && !isBackOfficeInitiator) {
+				return ActionResponseDto.builder()
+						.responseCode("03")
+						.responseDescription("User unauthorized for requested action")
+						.build();
+			}
 		}
 
 		//validate queued action
@@ -106,6 +116,41 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					.responseCode("03")
 					.responseDescription("User unauthorized for requested action")
 					.build();
+		}
+
+		// Enforce back office team segregation: Teller → Teller Supervisor, Operations → Operations Supervisor
+		if (isBackOfficeSupervisor) {
+			var initiatorOptional = userService.get(queuedAction.getCreatedBy());
+			if (initiatorOptional.isEmpty()) {
+				return ActionResponseDto.builder()
+						.responseCode("06")
+						.responseDescription("Failed to locate transaction initiator")
+						.build();
+			}
+			var initiator = initiatorOptional.get();
+
+			boolean initiatorIsTeller = initiator.getPermissions().stream()
+					.anyMatch(p -> p.getName() == SystemPermission.ROLE_BACK_OFFICE_TELLER);
+			boolean initiatorIsOperations = initiator.getPermissions().stream()
+					.anyMatch(p -> p.getName() == SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER);
+
+			boolean approverIsTellerSupervisor = WebUtil.hasPermission(
+					String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR));
+			boolean approverIsOperationsSupervisor = WebUtil.hasPermission(
+					String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR));
+
+			if (initiatorIsTeller && !approverIsTellerSupervisor) {
+				return ActionResponseDto.builder()
+						.responseCode("03")
+						.responseDescription("Only teller supervisor can approve teller transactions")
+						.build();
+			}
+			if (initiatorIsOperations && !approverIsOperationsSupervisor) {
+				return ActionResponseDto.builder()
+						.responseCode("03")
+						.responseDescription("Only operations supervisor can approve operations transactions")
+						.build();
+			}
 		}
 
 		if (AuthType.SIMPLE != queuedAction.getAuthType() &&
@@ -180,6 +225,41 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 							.responseCode("03")
 							.responseDescription("User unauthorized for requested action")
 							.build();
+				}
+
+				// Enforce back office team segregation: Teller → Teller Supervisor, Operations → Operations Supervisor
+				if (isBackOfficeSupervisor) {
+					var initiatorOptional = userService.get(queuedAction.getCreatedBy());
+					if (initiatorOptional.isEmpty()) {
+						return ActionResponseDto.builder()
+								.responseCode("06")
+								.responseDescription("Failed to locate transaction initiator")
+								.build();
+					}
+					var initiator = initiatorOptional.get();
+
+					boolean initiatorIsTeller = initiator.getPermissions().stream()
+							.anyMatch(p -> p.getName() == SystemPermission.ROLE_BACK_OFFICE_TELLER);
+					boolean initiatorIsOperations = initiator.getPermissions().stream()
+							.anyMatch(p -> p.getName() == SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER);
+
+					boolean approverIsTellerSupervisor = WebUtil.hasPermission(
+							String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR));
+					boolean approverIsOperationsSupervisor = WebUtil.hasPermission(
+							String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR));
+
+					if (initiatorIsTeller && !approverIsTellerSupervisor) {
+						return ActionResponseDto.builder()
+								.responseCode("03")
+								.responseDescription("Only teller supervisor can approve teller transactions")
+								.build();
+					}
+					if (initiatorIsOperations && !approverIsOperationsSupervisor) {
+						return ActionResponseDto.builder()
+								.responseCode("03")
+								.responseDescription("Only operations supervisor can approve operations transactions")
+								.build();
+					}
 				}
 			}
 			case ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT -> {

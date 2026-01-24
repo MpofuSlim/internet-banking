@@ -118,11 +118,14 @@ public class CredentialServiceImpl extends AbstractJpaCrudService<Credential> im
 
 		Credential credential = repository.findFirstByUsername(username);
 
+		// Note: Timing normalization for non-existent users is handled in UserService.loadUserByUsername()
+		// This method is called after authentication fails, so timing leak would have already been prevented
 		if (!Objects.isNull(credential)) {
 			credential.setLoginAttempts(credential.getLoginAttempts() + 1);
 
 			if (credential.getLoginAttempts() >= maxLoginAttempts) {
 				credential.setLocked(true);
+				log.warn("Account locked for user {} after {} failed login attempts", username, maxLoginAttempts);
 			}
 
 			put(credential);

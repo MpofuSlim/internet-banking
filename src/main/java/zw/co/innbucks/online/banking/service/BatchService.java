@@ -1,5 +1,7 @@
 package zw.co.innbucks.online.banking.service;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -31,6 +33,10 @@ public interface BatchService extends JpaCrudService<Batch> {
 	                                     String addBeneficiaryDetailsOnStatement);
 
 	List<Batch> getClientBatches(String clientId);
+
+	Page<Batch> getClientBatches(String clientId, Pageable pageable);
+
+	Page<Batch> searchClientBatchesByReference(String clientId, String reference, Pageable pageable);
 
 	List<Batch> geBatchesByStatuses(List<TranStatus> statuses);
 

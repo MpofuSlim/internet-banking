@@ -386,8 +386,6 @@ const events = {
                 data: JSON.stringify(rejectBatchRequest),
                 beforeSend: function () {
                     $('#rejectTranModal').modal('hide');
-                    // toggleElementVisibility('requestProcessingDiv', true);
-                    // toggleElementVisibility('tranOptionsDiv');
                 },
                 success: function (response) {
                     if (isResponseCode(response, '02')) {

@@ -1,7 +1,9 @@
 package zw.co.innbucks.online.banking.controller.api.admin;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -10,11 +12,13 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.api.AbstractApi;
 import zw.co.innbucks.core.dto.UserDto;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.core.mapper.BaseMapper;
-import zw.co.innbucks.online.banking.domain.dto.UserStatusUpdateRequestDto;
+import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
+import zw.co.innbucks.online.banking.domain.dto.StatusUpdateDto;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.service.impl.UserService;
@@ -56,10 +60,23 @@ public class AdminUserApiController extends AbstractApi<UserDto, User> {
 
 	@PutMapping(value = "/{userId}/status")
 	ResponseEntity<String> updateUserStatus(@PathVariable String userId,
-	                                        @RequestBody UserStatusUpdateRequestDto request) {
+	                                        @RequestBody StatusUpdateDto request) {
 
 		userService.updateUserStatus(WebUtil.getParticipantId(), request);
 		return ResponseEntity.ok().build();
+	}
+
+	@PutMapping(value = "/{userId}/details")
+	ResponseEntity<UserDto> updateUserDetails(@PathVariable String userId,
+	                                          @Valid @RequestBody UpdateUserDetailsDto request) {
+
+		var userOptional = userService.get(userId);
+		if (userOptional.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found");
+		}
+		var user = userOptional.get();
+		var updatedUser = userService.updateUserDetails(user.getParticipantId(), userId, request);
+		return ResponseEntity.ok(mapper.mapFromDomain(updatedUser));
 	}
 
 	@Override

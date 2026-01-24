@@ -73,6 +73,14 @@ public class AdminClientController {
 		return modelView;
 	}
 
+	@GetMapping(value = "corporates/{corporateId}/details")
+	public ModelAndView getCorporateDetails(@PathVariable String corporateId) {
+
+		var modelView = new ModelAndView("backoffice/client/corporate-details");
+		mapClient(corporateId, modelView);
+		return modelView;
+	}
+
 	@GetMapping(value = "corporates/{corporateId}/users/{userId}")
 	public ModelAndView getCorporateUser(@PathVariable String corporateId, @PathVariable String userId,
 	                                     RedirectAttributes redirectAttributes) {

@@ -60,8 +60,16 @@ const authEvents = {
                 localStorage.setItem("session-keep-alive", Date.now());
                 authEvents.resetSessionTimers();
             },
-            error: function() {
-                authEvents.autoLogout();
+            error: function(xhr) {
+                // 401 = Unauthorized (session expired or not authenticated)
+                // 403 = Forbidden (CSRF failure or access denied)
+                if (xhr.status === 401 || xhr.status === 403 || xhr.status === 0) {
+                    console.warn('Session keep-alive failed with ' + xhr.status + ' - redirecting to login');
+                    window.location.href = "/auth/login";
+                } else {
+                    // Other errors - still logout for safety
+                    authEvents.autoLogout();
+                }
             }
         });
     },
@@ -89,6 +97,7 @@ const authHelpers = {
 }
 
 $(document).ready(function () {
+    initializeCsrf(); // Setup CSRF tokens for all AJAX requests
     authSetup.bindUI();
     authSetup.events();
     authHelpers.throttledKeepSessionAlive();

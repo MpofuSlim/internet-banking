@@ -36,7 +36,6 @@ public class AuthToken extends AbstractEntity {
 	private String               actionId;
 	private String               reference;
 	private LocalDateTime        expiryDate;
-	private String               clearToken;
 	private int                  resendAttempts;
 	private int                  verifyAttempts;
 	@Enumerated(EnumType.STRING)

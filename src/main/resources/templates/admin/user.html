@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title th:text="${user.firstName + ' ' + user.lastName + ' - User Profile'}">Profile</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-11">
+            <div class="page-header account-details-background mb-3">
+                <div class="row align-items-center">
+                    <div class="col">
+                    </div>
+                </div>
+            </div>
+            <!-- Profile Header -->
+            <div class="text-center mb-5">
+                <!-- Avatar -->
+                <label class="avatar avatar-xxl avatar-circle avatar-uploader profile-cover-avatar">
+                        <span class="avatar-initials"
+                              th:text="${user.initials}">PM</span>
+                    <input disabled type="file" class="js-file-attach avatar-uploader-input">
+                </label>
+                <!-- End Avatar -->
+                <h1 class="page-header-title">
+                    <span th:text="${user.firstName + ' ' + user.lastName}"></span>
+                    <i class="bi-patch-check-fill fs-2 text-primary"
+                       data-bs-toggle="tooltip" data-bs-placement="top"
+                       title="Verified"></i>
+                </h1>
+                <!-- List -->
+                <ul class="list-inline list-px-2">
+                    <li class="list-inline-item" th:if="${participant != null}">
+                        <i class="bi-building me-1"></i>
+                        <span th:text="${participant.name}">InnBucks</span>
+                    </li>
+                    <li class="list-inline-item">
+                        <i class="bi-building-add me-1"></i>
+                        <span th:text="${'Joined: ' + #temporals.format(user.created, 'dd MMM YYYY HH:mm')}">
+                            Joined March 2024
+                        </span>
+                    </li>
+                    <li class="list-inline-item" th:if="${user.credential != null && user.credential.lastLogin != null}">
+                        <i class="bi-box-arrow-in-right me-1"></i>
+                        <span
+                                th:text="${'Last Login: ' + #temporals.format(user.credential.lastLogin, 'dd MMM YYYY HH:mm')}">
+                            Last Login March 2024
+                        </span>
+                    </li>
+                    <li class="list-inline-item">
+                        <i class="bi-person-lock me-1"></i>
+                        <span th:if="${user.active}" class="badge bg-soft-success text-success">ACTIVE</span>
+                        <span th:if="${!user.active}" class="badge bg-soft-danger text-danger">INACTIVE</span>
+                        <span th:if="${user.credential != null && user.credential.locked}" class="badge bg-soft-danger text-danger">LOCKED</span>
+                        <span th:if="${user.credential != null && !user.credential.locked}" class="badge bg-soft-success text-success">UNLOCKED</span>
+                    </li>
+                </ul>
+                <!-- End List -->
+            </div>
+            <!-- End Profile Header -->
+            <div class="row">
+                <div class="col-md-3 offset-md-1">
+                    <!-- Navbar -->
+                    <div class="navbar-expand-lg navbar-vertical mb-3 mb-lg-5">
+                        <!-- Navbar Toggle -->
+                        <div class="d-grid">
+                            <button type="button" class="navbar-toggler btn btn-white mb-3"
+                                    data-bs-toggle="collapse"
+                                    data-bs-target="#navbarVerticalNavMenu" aria-label="Toggle navigation"
+                                    aria-expanded="false" aria-controls="navbarVerticalNavMenu">
+                                <span class="d-flex justify-content-between align-items-center">
+                                  <span class="text-dark">Menu</span>
+                                  <span class="navbar-toggler-default">
+                                    <i class="bi-list"></i>
+                                  </span>
+                                  <span class="navbar-toggler-toggled">
+                                    <i class="bi-x"></i>
+                                  </span>
+                                </span>
+                            </button>
+                        </div>
+                        <!-- Navbar Collapse -->
+                        <div id="navbarVerticalNavMenu" class="collapse navbar-collapse">
+                            <ul id="navbarSettings"
+                                class="js-sticky-block js-scrollspy card card-navbar-nav nav nav-tabs nav-lg nav-vertical"
+                                data-hs-sticky-block-options='{
+                                         "parentSelector": "#navbarVerticalNavMenu",
+                                         "targetSelector": "#header",
+                                         "breakpoint": "lg",
+                                         "startPoint": "#navbarVerticalNavMenu",
+                                         "endPoint": "#stickyBlockEndPoint",
+                                         "stickyOffsetTop": 20
+                                       }'>
+                                <li class="nav-item">
+                                    <a class="nav-link active" href="#basicInfoSection">
+                                        <i class="bi-person nav-icon"></i> Basic information
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link" href="#permissionsSection">
+                                        <i class="bi-shield-check nav-icon"></i> Permissions
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link" href="#userOptionsSelection">
+                                        <i class="bi-key nav-icon"></i> Options
+                                    </a>
+                                </li>
+                            </ul>
+                        </div>
+                        <!-- End Navbar Collapse -->
+                    </div>
+                    <!-- End Navbar -->
+                </div>
+                <div class="col-md-7">
+                    <div class="d-grid gap-3 gap-lg-5">
+                        <!-- Card -->
+                        <div class="card" id="basicInfoSection">
+                            <div class="card-header">
+                                <h2 class="card-title h4">Basic information</h2>
+                            </div>
+
+                            <!-- Body -->
+                            <div class="card-body">
+                                <!-- Form -->
+                                <form id="userDetailsForm" class="needs-validation" novalidate>
+                                    <div class="row mb-4">
+                                        <label class="col-sm-3 col-form-label form-label" for="firstName">First Name</label>
+
+                                        <div class="col-sm-9">
+                                            <div class="input-group input-group-sm-vertical">
+                                                <input type="text" required class="form-control" name="firstName"
+                                                       id="firstName" aria-label="User first name"
+                                                       th:value="${user.firstName}">
+                                                <div class="invalid-feedback" id="firstNameError">Please enter a valid first name.</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="row mb-4">
+                                        <label class="col-sm-3 col-form-label form-label" for="lastName">Last Name</label>
+
+                                        <div class="col-sm-9">
+                                            <div class="input-group input-group-sm-vertical">
+                                                <input type="text" class="form-control" name="lastName"
+                                                       id="lastName" required aria-label="User last name"
+                                                       th:value="${user.lastName}">
+                                                <div class="invalid-feedback" id="lastNameError">Please enter a valid last name.</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="row mb-4">
+                                        <label class="col-sm-3 col-form-label form-label" for="username">Username</label>
+                                        <div class="col-sm-9">
+                                            <input type="text" readonly class="form-control form-control-plaintext"
+                                                   name="username" id="username" aria-label="Username"
+                                                   th:value="${user.credential?.username}">
+                                            <small class="form-text text-muted">Username cannot be changed.</small>
+                                        </div>
+                                    </div>
+                                    <div class="row mb-4">
+                                        <label class="col-sm-3 col-form-label form-label" for="email">Email</label>
+                                        <div class="col-sm-9">
+                                            <input type="email" required class="form-control" name="email"
+                                                   id="email" aria-label="Email"
+                                                   th:value="${user.email}">
+                                            <div class="invalid-feedback" id="emailError">Please enter a valid email address.</div>
+                                        </div>
+                                    </div>
+                                    <div class="row mb-4">
+                                        <label class="col-sm-3 col-form-label form-label" for="mobileNumber">Mobile
+                                            Number
+                                        </label>
+                                        <div class="col-sm-9">
+                                            <input class="form-control" required id="mobileNumber" name="mobileNumber"
+                                                   th:value="${user.msisdn}"
+                                                   type="text">
+                                            <div class="invalid-feedback" id="mobileNumberError">Please enter a valid mobile number.</div>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex justify-content-end">
+                                        <button type="submit" id="saveBasicInfoBtn" class="btn btn-primary">Save changes</button>
+                                    </div>
+                                </form>
+                                <!-- End Form -->
+                            </div>
+                            <!-- End Body -->
+                        </div>
+                        <!-- End Card -->
+
+                        <div id="permissionsSection" class="card">
+                            <div class="card-header">
+                                <h4 class="card-title">System Permissions</h4>
+                            </div>
+                            <div class="card-body">
+                                <div class="list-group list-group-lg list-group-flush list-group-no-gutters">
+                                    <!-- Item -->
+                                    <div class="list-group-item pt-3 pb-3"
+                                         th:each="userRole, iterStat : ${userRolesMatrix}">
+                                        <div class="d-flex">
+                                            <div class="flex-shrink-0">
+                                                <i class="bi-shield-check list-group-icon"></i>
+                                            </div>
+
+                                            <div class="flex-grow-1">
+                                                <div class="row align-items-center">
+                                                    <div class="col-sm mb-2 mb-sm-0">
+                                                        <h4 class="mb-0" th:text="${userRole.name}">Role Name</h4>
+                                                        <p class="fs-5 text-body mb-0"
+                                                           th:text="${userRole.description}">Role Description</p>
+                                                    </div>
+                                                    <!-- End Col -->
+
+                                                    <div class="col-sm-auto">
+                                                         <span class="badge bg-soft-success text-success"
+                                                               th:if="${userRole.assigned}">
+                                                            <span class="legend-indicator bg-success"></span>
+                                                             ASSIGNED
+                                                          </span>
+                                                        <span class="badge bg-soft-danger text-danger"
+                                                              th:if="${!userRole.assigned}">
+                                                            <span class="legend-indicator bg-danger"></span>
+                                                             NOT ASSIGNED
+                                                          </span>
+                                                    </div>
+                                                    <!-- End Col -->
+                                                </div>
+                                                <!-- End Row -->
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- End Item -->
+                                </div>
+                                <div class="d-flex justify-content-end">
+                                    <button type="submit" disabled class="btn btn-primary">Save changes</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="userOptionsSelection" class="card">
+                            <div class="card-header">
+                                <h4 class="card-title">Options</h4>
+                            </div>
+                            <div class="card-body">
+                                <div class="d-flex justify-content-center">
+                                    <a href="javascript:;" class="btn btn-sm btn-soft-primary m-2 activateUser"
+                                       th:data-item-id="${user.id}">
+                                        <i class="bi bi-unlock me-2"></i>
+                                        Activate User
+                                    </a>
+                                    <a href="javascript:;" class="btn btn-sm btn-soft-primary m-2 deactivateUser"
+                                       th:data-item-id="${user.id}">
+                                        <i class="bi bi-ban me-2"></i>
+                                        Deactivate User
+                                    </a>
+                                    <a href="javascript:;" class="btn btn-sm btn-soft-primary m-2 unlockUser"
+                                       th:data-item-id="${user.id}"
+                                       th:if="${user.credential != null && user.credential.locked}">
+                                        <i class="bi bi-unlock-fill me-2"></i>
+                                        Unlock User
+                                    </a>
+                                    <a href="javascript:;" class="btn btn-sm btn-soft-primary m-2 initiatePasswordReset"
+                                       th:data-item-id="${user.id}">
+                                        <i class="bi bi-recycle me-2"></i>
+                                        Reset User Password
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Sticky Block End Point -->
+                    <div id="stickyBlockEndPoint"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+
+    <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
+    <script th:src="@{/vendor/hs-scrollspy/dist/hs-scrollspy.min.js}"></script>
+
+    <!-- Pass server-side variables to JavaScript -->
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        var userId = /*[[${user.id}]]*/ '';
+        /*]]>*/
+    </script>
+
+    <script th:src="@{/js/controllers/admin/user.js}"></script>
+
+    <script>
+        (function () {
+            window.onload = function () {
+
+                // INITIALIZATION OF STICKY BLOCKS
+                // =======================================================
+                new HSStickyBlock('.js-sticky-block', {
+                    targetSelector: document.getElementById('header').classList.contains('navbar-fixed') ? '#header' : null
+                })
+
+
+                // SCROLLSPY
+                // =======================================================
+                new bootstrap.ScrollSpy(document.body, {
+                    target: '#navbarSettings',
+                    offset: 100
+                })
+
+                new HSScrollspy('#navbarVerticalNavMenu', {
+                    breakpoint: 'lg',
+                    scrollOffset: -20
+                })
+            }
+        })()
+    </script>
+
+</section>
+</body>
+</html>

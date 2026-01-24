@@ -294,7 +294,12 @@ public class TransactionProcessor {
 					var debitSaf = getSafTransaction(transaction);
 
 					if (DebitMode.BULK == transaction.getDebitMode()) {
+						// Bulk debit reversals are disabled - mark as aborted immediately
 						debitSaf.setType(SafType.BULK_DEBIT_REVERSAL);
+						debitSaf.setStatus(TranStatus.ABORTED);
+						debitSaf.setResponseDescription("Bulk debit reversals are disabled");
+						log.info("Bulk debit reversal skipped for transaction {} in batch {} - manual intervention required",
+								transaction.getReference(), transaction.getBatchId());
 					} else {
 						debitSaf.setType(SafType.DEBIT_REVERSAL);
 					}
@@ -344,9 +349,11 @@ public class TransactionProcessor {
 							}
 						}
 						case BULK_DEBIT_REVERSAL -> {
-							safTransaction.setResponseCode("002");
-							safTransaction.setResponseDescription("Bulk debit reversal will be processed");
-							safTransaction.setStatus(TranStatus.INITIATED);
+							// Bulk debit reversals are disabled
+							safTransaction.setStatus(TranStatus.ABORTED);
+							safTransaction.setResponseDescription("Bulk debit reversals are disabled");
+							log.info("Bulk debit reversal aborted for transaction {} - manual intervention required",
+									originalTran.getReference());
 						}
 						default -> safTransaction.setResponseDescription("Invalid saf type: " + safTransaction.getType());
 					}
@@ -367,7 +374,7 @@ public class TransactionProcessor {
 
 	}
 
-	@Scheduled(fixedDelayString = "${app.job.schedule.bulk-debit-reversals:900000}", initialDelayString = "600000")
+//	@Scheduled(fixedDelayString = "${app.job.schedule.bulk-debit-reversals:900000}", initialDelayString = "600000")
 	public void processPendingBulkDebitReversals() {
 
 		//todo add limit on transaction polled
@@ -417,7 +424,7 @@ public class TransactionProcessor {
 	}
 
 	@Schedules({
-			@Scheduled(cron = "0 */5 7-11 ? * MON-FRI"),  // Every 5 min 7-11 AM
+			@Scheduled(cron = "0 */5 9-11 ? * MON-FRI"),  // Every 5 min 9-11 AM
 			@Scheduled(cron = "0 0 12 ? * MON-FRI")       // Exactly at 12:00 PM
 	})
 	public void processPendingSwiftMessages() {

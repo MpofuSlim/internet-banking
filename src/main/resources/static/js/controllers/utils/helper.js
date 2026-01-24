@@ -266,14 +266,14 @@ function disableFormSubmit(shouldDisable, buttonElement) {
     if (!isNullOrUndefined(shouldDisable) && !isNullOrUndefined(buttonElement)) {
         if (shouldDisable === true) {
             buttonElement.addClass('disabled');
-            buttonElement.attr('data-original-text', buttonElement.textContent);
+            buttonElement.attr('data-original-text', buttonElement.text());
             buttonElement.html('Processing...');
         } else {
             let text = buttonElement.attr('data-original-text');
             text = isNullOrUndefined(text) ? 'Save' : text;
-            buttonElement.html(text)
+            buttonElement.html(text);
             buttonElement.removeClass('disabled');
-            buttonElement.removeData("original-text");
+            buttonElement.removeAttr('data-original-text');
         }
     }
 }
@@ -697,4 +697,107 @@ function confirmationPrompt(callBackFunc, confirmationTitle) {
         callBackFunc();
         confirmationDialog.modal('hide');
     });
+}
+
+/**
+ * Initialize a server-side paginated DataTable
+ * @param {string} selector - jQuery selector for the table (e.g., '#corporatesDataTable')
+ * @param {string} url - API endpoint URL
+ * @param {Array} columns - DataTables column definitions
+ * @param {Object} options - Additional options (optional)
+ * @returns {DataTable} The initialized DataTable instance
+ */
+function initServerSideDataTable(selector, url, columns, options = {}) {
+    const defaultOptions = {
+        processing: true,
+        serverSide: true,
+        destroy: true,
+        ajax: {
+            url: url,
+            type: "GET",
+            data: function (d) {
+                return {
+                    draw: d.draw,
+                    start: d.start,
+                    length: d.length,
+                    search: d.search.value
+                };
+            }
+        },
+        pageLength: 10,
+        searching: true,
+        order: [],
+        search: "#datatableSearch",
+        entries: "#datatableEntries",
+        searchDelay: 400,
+        language: {
+            zeroRecords: '<div class="text-center p-4">' +
+                '<img class="mb-3" src="/svg/illustrations/oc-error.svg" alt="No data" style="width: 10rem;" data-hs-theme-appearance="default">' +
+                '<img class="mb-3" src="/svg/illustrations-light/oc-error.svg" alt="No data" style="width: 10rem;" data-hs-theme-appearance="dark">' +
+                '<p class="mb-0">No data to show</p></div>',
+            processing: '<div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div>'
+        },
+        columns: columns
+    };
+
+    const mergedOptions = { ...defaultOptions, ...options };
+
+    return HSCore.components.HSDatatables.init($(selector), mergedOptions);
+}
+
+// ============================================
+// Form Validation Utilities
+// ============================================
+
+/**
+ * Validates email format
+ * @param {string} email - Email address to validate
+ * @returns {boolean} True if valid email format
+ */
+function isValidEmail(email) {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return emailRegex.test(email);
+}
+
+/**
+ * Clears all validation error states from form fields
+ */
+function clearValidationErrors() {
+    $('.is-invalid').removeClass('is-invalid');
+    $('.invalid-feedback').text('');
+}
+
+/**
+ * Shows validation error for a specific field
+ * @param {string} fieldId - The ID of the input field
+ * @param {string} message - Error message to display
+ */
+function showFieldError(fieldId, message) {
+    const field = $(`#${fieldId}`);
+    field.addClass('is-invalid');
+    $(`#${fieldId}Error`).text(message);
+}
+
+/**
+ * Displays validation errors from Spring Boot validation response
+ * @param {Object} errorResponse - Error response from server
+ * @param {Object} fieldMap - Optional mapping of DTO field names to HTML element IDs
+ */
+function displayServerValidationErrors(errorResponse, fieldMap = {}) {
+    // Handle Spring validation error response format
+    // Spring returns: { errors: [{ field: 'fieldName', defaultMessage: 'message' }] }
+    if (errorResponse.errors && Array.isArray(errorResponse.errors)) {
+        errorResponse.errors.forEach(function (error) {
+            const fieldId = fieldMap[error.field] || error.field;
+            showFieldError(fieldId, error.defaultMessage);
+        });
+    } else {
+        // Try to handle simple key-value format
+        Object.keys(errorResponse).forEach(function (field) {
+            if (field !== 'status' && field !== 'error' && field !== 'message' && field !== 'path' && field !== 'timestamp') {
+                const fieldId = fieldMap[field] || field;
+                showFieldError(fieldId, errorResponse[field]);
+            }
+        });
+    }
 }

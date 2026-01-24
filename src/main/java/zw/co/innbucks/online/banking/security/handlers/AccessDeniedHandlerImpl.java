@@ -32,6 +32,17 @@ public class AccessDeniedHandlerImpl implements AccessDeniedHandler {
 
 		}
 
+		if (isAjaxRequest(request)) {
+			response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+			response.setContentType("application/json");
+			response.getWriter().write("{\"error\":\"Access denied\",\"redirect\":\"/auth/login\"}");
+			return;
+		}
+
 		response.sendRedirect("/error/access-denied");
+	}
+
+	private boolean isAjaxRequest(HttpServletRequest request) {
+		return "XMLHttpRequest".equals(request.getHeader("X-Requested-With"));
 	}
 }

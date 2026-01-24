@@ -732,24 +732,36 @@ public void postBatchTransactions(Batch batch, String sourceAccountType, BatchSe
 
 ### Batch Status Synchronization
 
-When a batch status changes, all linked transactions update:
+When a batch status changes, all linked transactions update. Each query filters by specific status to preserve entries that are already in a terminal state (rejected, cancelled, error).
 
 ```java
 public void syncBatchApproval(Batch batch) {
-    if (AUTH_APPROVED == batch.getStatus()) {
+    if (AUTH_APPROVED == batch.getStatus() || PENDING_BULK_DEBIT == batch.getStatus()) {
+        // Updates only INITIATED transactions
         repository.approveBatchTransactions(batch.getId(), batch.getApprovedBy(), batch.getStatus());
     }
     else if (BULK_DEBIT_APPROVED == batch.getStatus()) {
-        repository.approveBatchTransactions(batch.getId(), batch.getStatus(), batch.getDebitReference());
+        // Updates only PENDING_BULK_DEBIT transactions
+        repository.approveBulkDebitBatchTransactions(batch.getId(), batch.getStatus(), batch.getDebitReference());
     }
     else if (REJECTED == batch.getStatus()) {
+        // Updates only INITIATED or PENDING_VERIFICATION transactions
         repository.rejectBatchTransactions(batch.getId(), batch.getRejectedBy(), batch.getRejectedReason());
     }
-    else if (BULK_DEBIT_FAILED == batch.getStatus()) {
-        repository.completeBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
+    else if (BULK_DEBIT_FAILED == batch.getStatus() || ERROR == batch.getStatus()) {
+        // Updates only PENDING_BULK_DEBIT transactions
+        repository.failBulkDebitBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
     }
 }
 ```
+
+**Query Status Filters:**
+| Method | Filters For | Preserves |
+|--------|-------------|-----------|
+| `approveBatchTransactions` | `INITIATED` | Rejected/cancelled/error entries |
+| `approveBulkDebitBatchTransactions` | `PENDING_BULK_DEBIT` | Rejected/cancelled/error entries |
+| `rejectBatchTransactions` | `INITIATED` or `PENDING_VERIFICATION` | Cancelled/error entries |
+| `failBulkDebitBatchTransactions` | `PENDING_BULK_DEBIT` | Rejected/cancelled/error entries |
 
 **Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:155-171`
 

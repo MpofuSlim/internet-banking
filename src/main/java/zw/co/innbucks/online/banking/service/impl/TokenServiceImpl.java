@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,7 @@ import zw.co.innbucks.online.banking.service.TokenService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.Objects;
 
 import static zw.co.innbucks.core.util.Util.getRandomNumber;
@@ -42,6 +44,7 @@ public class TokenServiceImpl implements TokenService {
 	final NotificationService   notificationService;
 	final MessengerClient       messengerClient;
 	final BCryptPasswordEncoder bCryptPasswordEncoder;
+	final Environment           environment;
 	public static final String                INVALID_TOKEN_ERROR = "The token is invalid or expired, please try again.";
 
 	@Override
@@ -74,13 +77,12 @@ public class TokenServiceImpl implements TokenService {
 			String clearToken = getRandomNumber(6);
 			authToken.setToken(bCryptPasswordEncoder.encode(clearToken));
 
-			if (serviceConfig.isLogClearToken()) {
-				log.info("Queued Action Token details: actionId [{}], action [{}], token [{}], reference [{}], " +
-								"deliveryChannel [{}]",
-						queuedAction.getId(), queuedAction.getAction().toString(), clearToken,
-						authToken.getReference(),
-						deliveryChannel);
-				authToken.setClearToken(clearToken);
+			// SECURITY: Only log token metadata in non-production environments
+			boolean isProdProfile = Arrays.asList(environment.getActiveProfiles()).contains("prod");
+			if (serviceConfig.isLogClearToken() && !isProdProfile) {
+				log.debug("Queued Action Token generated: actionId [{}], action [{}], reference [{}], deliveryChannel [{}]",
+						queuedAction.getId(), queuedAction.getAction().toString(),
+						authToken.getReference(), deliveryChannel);
 			}
 
 			switch (queuedAction.getAction()) {

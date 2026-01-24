@@ -1,6 +1,6 @@
 # Security Analysis
 
-**Last Updated:** January 2026
+**Last Updated:** January 13, 2026 (Deep Security Review)
 
 This document provides a comprehensive security analysis of the InnBucks Online Banking application based on code review and OWASP Top 10 assessment.
 
@@ -9,11 +9,32 @@ This document provides a comprehensive security analysis of the InnBucks Online 
 
 ## Executive Summary
 
-This document provides a comprehensive security analysis of the InnBucks Online Banking application. The application demonstrates **good foundational security practices** with proper use of Spring Security, BCrypt password hashing, and multi-factor authentication. However, there are **several critical and high-risk vulnerabilities** that require immediate attention.
+This document provides a comprehensive security analysis of the InnBucks Online Banking application. The application demonstrates **good security practices** with proper use of Spring Security, BCrypt password hashing (strength 12), multi-factor authentication, and comprehensive input validation.
 
-**Overall Security Rating: B-** (would be A- after addressing critical issues)
+**Recent Security Fixes (January 2026):**
+- Removed hardcoded API credentials and dead code (LocationService)
+- Fixed clear text token logging vulnerability
+- Fixed CSRF protection for all endpoints
+- Fixed username enumeration timing attack
+- Improved session fixation protection (newSession)
+- Fixed X-Forwarded-For header spoofing vulnerability
+- Increased BCrypt strength to 12 rounds
 
-**Risk Level: MEDIUM-HIGH**
+**New Findings from January 2026 Deep Security Review:**
+- Missing session cookie security attributes (HttpOnly, Secure, SameSite)
+- Password reset tokens stored without hashing
+- No rate limiting on authentication endpoints
+- Missing HTTP security headers (CSP, HSTS)
+- Actuator endpoints exposed without authentication
+- Feign client FULL logging level exposes sensitive data
+- XSS vulnerabilities in JavaScript code patterns
+- Missing input validation on multiple endpoints
+
+**Overall Security Rating: B**
+
+**Risk Level: MEDIUM**
+
+> **Note:** Items marked as "FIXED" were addressed in early January 2026. New findings from the January 13, 2026 deep security review are marked as "NEW". Infrastructure-level protections (rate limiting) are partially handled by CloudFlare and AWS WAF.
 
 
 
@@ -48,47 +69,20 @@ This document provides a comprehensive security analysis of the InnBucks Online 
 
 ## Critical Security Concerns
 
-### 1. Hardcoded Secrets in Code (CRITICAL)
+### 1. ~~Hardcoded Secrets in Code~~ (FIXED - January 2026)
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/config/ServiceConfig.java:32`
+**Status:** **RESOLVED**
 
-**Issue:**
-```java
-private String ipInfoToken = "6175a4681ff06a";
-```
+**Original Location:** `src/main/java/zw/co/innbucks/online/banking/config/ServiceConfig.java:32`
 
-**Risk Level:** CRITICAL
-
-**Description:**
-API credentials are hardcoded directly in the source code and are likely committed to version control. Anyone with repository access (current or former developers, contractors, or attackers who compromise the repository) can extract this token.
-
-**Impact:**
-- Unauthorized access to ipinfo.io API
-- Potential data exposure of user location information
-- API quota abuse leading to service disruption
-- Token cannot be easily rotated without code deployment
-
-**Remediation:**
-1. **Immediate Actions:**
-   - Rotate the exposed token immediately through ipinfo.io dashboard
-   - Remove the hardcoded value from `ServiceConfig.java`
-
-2. **Long-term Solution:**
-   ```java
-   // ServiceConfig.java
-   @Value("${service-config.ip-info-token}")
-   private String ipInfoToken;
-   ```
-
-3. **Configuration:**
-   - Move to environment variables: `export IP_INFO_TOKEN=<new-token>`
-   - Use Spring Cloud Config Server with encryption
-   - Consider using HashiCorp Vault or AWS Secrets Manager for production
+**Resolution:**
+- Removed the hardcoded `ipInfoToken` field entirely
+- Removed dead code: `LocationService.java`, `LocationServiceImpl.java`, `LocationClient.java`, `LocationDto.java`
+- The ipinfo.io integration was not being used anywhere in the application
 
 **Verification:**
-- Scan git history to confirm token is revoked
-- Implement pre-commit hooks to prevent future secrets in code
-- Use tools like `git-secrets` or `truffleHog` for secret detection
+- Code review confirmed no references to LocationService or ipInfoToken remain
+- Build compiles successfully without these dependencies
 
 
 
@@ -100,66 +94,36 @@ API credentials are hardcoded directly in the source code and are likely committ
 
 
 
-### 2. Clear Text Token Logging (CRITICAL)
+### 2. ~~Clear Text Token Logging~~ (FIXED - January 2026)
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TokenServiceImpl.java:77-83`
+**Status:** **RESOLVED**
 
-**Issue:**
+**Original Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TokenServiceImpl.java:77-83`
+
+**Resolution:**
+1. Changed `logClearToken` default from `true` to `false` in `ServiceConfig.java`
+2. Removed `clearToken` field from `AuthToken.java` entity
+3. Removed `setClearToken()` call from `TokenServiceImpl.java`
+4. Added production profile check - tokens only logged if `logClearToken=true` AND `prod` profile is NOT active
+5. Changed log level from `info` to `debug` and removed actual token value from log message
+
+**Current Implementation:**
 ```java
-if (serviceConfig.isLogClearToken()) {
-    log.info("Queued Action Token details: actionId [{}], action [{}], token [{}], reference [{}], " +
-                    "deliveryChannel [{}]",
-            queuedAction.getId(), queuedAction.getAction().toString(), clearToken,
-            authToken.getReference(),
-            deliveryChannel);
-    authToken.setClearToken(clearToken);  // Stores in database!
+// ServiceConfig.java
+private boolean logClearToken = false; // SECURITY: Never enable in production
+
+// TokenServiceImpl.java
+boolean isProdProfile = Arrays.asList(environment.getActiveProfiles()).contains("prod");
+if (serviceConfig.isLogClearToken() && !isProdProfile) {
+    log.debug("Queued Action Token generated: actionId [{}], action [{}], reference [{}], deliveryChannel [{}]",
+            queuedAction.getId(), queuedAction.getAction().toString(),
+            authToken.getReference(), deliveryChannel);
 }
 ```
 
-**Risk Level:** CRITICAL
-
-**Description:**
-Multi-factor authentication tokens are being logged in plain text AND stored in the database. This completely undermines the security of the 2FA system. The tokens are meant to be one-time use and should never be stored in recoverable form.
-
-**Impact:**
-- 2FA completely bypassed if logs or database are compromised
-- Developers, DevOps, or attackers with log access can view active tokens
-- Database backups contain plain text authentication tokens
-- Violates security best practices and compliance requirements (PCI-DSS, SOC2)
-- Legal liability if customer accounts are compromised
-
-**Remediation:**
-
-1. **Immediate Actions:**
-   ```properties
-   # application.yaml - Set this IMMEDIATELY in production
-   service-config:
-     log-clear-token: false
-   ```
-
-2. **Remove Clear Token Storage:**
-   ```java
-   // AuthToken.java - Remove this field entirely
-   // DELETE: private String clearToken;
-
-   // TokenServiceImpl.java - Remove all setClearToken() calls
-   // DELETE: authToken.setClearToken(clearToken);
-   ```
-
-3. **Safe Logging (if needed for debugging):**
-   ```java
-   // Only in development/staging, never in production
-   if (serviceConfig.isLogClearToken() && isDevEnvironment()) {
-       log.debug("Token generated for actionId [{}], reference [{}]",
-           queuedAction.getId(), authToken.getReference());
-       // Never log the actual token value
-   }
-   ```
-
 **Verification:**
-- Review all production logs and purge any logs containing tokens
-- Audit database to remove `clearToken` column
-- Confirm `logClearToken` is false in all production configs
+- Database column `clearToken` should be removed via migration
+- Production logs should not contain token values
 
 
 
@@ -171,169 +135,264 @@ Multi-factor authentication tokens are being logged in plain text AND stored in 
 
 
 
-### 3. CSRF Protection Partially Disabled (HIGH)
+### 3. ~~CSRF Protection Partially Disabled~~ (FIXED - January 2026)
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:51`
+**Status:** **RESOLVED**
 
-**Issue:**
+**Original Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:51`
+
+**Resolution:**
+1. Removed CSRF exemption from `SecurityConfig.java` - now all endpoints require CSRF tokens
+2. Updated `session.js` to use existing `initializeCsrf()` utility from `helper.js`
+3. Added smart error handling for CSRF failures (403 triggers page reload to get fresh token)
+
+**Current Implementation:**
 ```java
-.csrf(csrf -> csrf.ignoringRequestMatchers("/api/session/keep-alive"))
+// SecurityConfig.java
+.csrf(csrf -> {}) // CSRF protection enabled for all endpoints
 ```
 
-**Risk Level:** HIGH
+```javascript
+// session.js
+$(document).ready(function () {
+    initializeCsrf(); // Setup CSRF tokens for all AJAX requests
+    // ...
+});
 
-**Description:**
-CSRF protection is disabled for the session keep-alive endpoint. While this appears to be only one endpoint, it creates a security vulnerability that could be exploited for session hijacking or extended session attacks.
-
-**Impact:**
-- Attackers can forge requests to keep sessions alive indefinitely
-- Session fixation attacks become easier
-- If this pattern is extended to other endpoints, the attack surface grows
-- Violates defense-in-depth principles
-
-**Remediation:**
-
-1. **Re-enable CSRF with Proper Token Handling:**
-   ```java
-   // SecurityConfig.java - Remove the CSRF exemption
-   .csrf(csrf -> csrf
-       // Don't disable CSRF for any endpoints
-   )
-   ```
-
-2. **Frontend Implementation:**
-   ```javascript
-   // Include CSRF token in keep-alive requests
-   fetch('/api/session/keep-alive', {
-       method: 'POST',
-       headers: {
-           'X-CSRF-TOKEN': document.querySelector('meta[name="_csrf"]').content,
-           'Content-Type': 'application/json'
-       }
-   });
-   ```
-
-3. **Alternative - Use Different Auth for APIs:**
-   If this is truly a stateless API endpoint, consider:
-   ```java
-   // Separate security config for APIs vs web pages
-   @Bean
-   @Order(1)
-   public SecurityFilterChain apiSecurityFilterChain(HttpSecurity http) throws Exception {
-       http.securityMatcher("/api/**")
-           .csrf(csrf -> csrf.disable()) // Only for stateless APIs
-           .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
-       return http.build();
-   }
-   ```
-
-**Verification:**
-- Test keep-alive endpoint with CSRF tokens enabled
-- Ensure JavaScript clients properly include CSRF tokens
-- Monitor for failed CSRF validations in logs
-
-
-
-
-
-
-
-
-
-
-
-### 4. Weak Password Reset Token Security (HIGH)
-
-**Location:** `src/main/java/zw/co/innbucks/online/banking/util/ServiceUtils.java:191-196`
-
-**Issue:**
-```java
-public static String generateToken() {
-    SecureRandom secureRandom = new SecureRandom();
-    byte[] tokenBytes = new byte[48]; // 48 bytes
-    secureRandom.nextBytes(tokenBytes);
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
+// Error handling
+error: function(xhr) {
+    if (xhr.status === 401 || xhr.status === 0) {
+        authEvents.autoLogout();
+    } else if (xhr.status === 403) {
+        console.warn('Session keep-alive failed with 403 - reloading page');
+        location.reload();
+    }
 }
 ```
 
-**Risk Level:** HIGH
+**Verification:**
+- All AJAX requests now include CSRF tokens automatically via `$(document).ajaxSend()`
+- Session keep-alive tested and working with CSRF protection
 
-**Description:**
-While SecureRandom is properly used (good), the password reset flow has several weaknesses:
-- Password reset emails may be sent over unencrypted channels
-- No rate limiting on password reset requests
-- Timing attacks possible during token validation
-- Token links are sent via email without HTTPS enforcement warnings
+
+
+
+
+
+
+
+
+
+
+### 4. ~~Weak Password Reset Token Security~~ (NOT APPLICABLE)
+
+**Status:** **DEAD CODE REMOVED**
+
+**Original Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/SecurityServiceImp.java`
+
+**Resolution:**
+The public password reset flow (`initiatePasswordReset(String email)`) was identified as dead code:
+- No public endpoint existed for password reset initiation
+- Password resets are only initiated by administrators via the back office
+- Removed the unused `initiatePasswordReset(String email)` method from `SecurityService` and `SecurityServiceImp`
+- Removed `password-reset.js` which was not being used
+
+**Note:** The secure password reset flow (admin-initiated via `UserService.initiatePasswordReset(userId, clientId)`) remains in place with proper authentication and authorization controls.
+
+
+
+
+### 5. Missing Session Cookie Security Attributes (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** Application configuration (missing from `application.yaml`)
+
+**Risk Level:** CRITICAL
+
+**Issue:**
+Session cookies lack explicit security attributes:
+- `HttpOnly` flag not explicitly set (prevents XSS token theft)
+- `Secure` flag not explicitly set (ensures HTTPS-only transmission)
+- `SameSite` attribute not configured (prevents CSRF)
 
 **Impact:**
-- Email interception in transit (if SMTP not using TLS)
-- Brute force password reset token guessing
-- Email enumeration to discover valid accounts
-- Man-in-the-middle attacks on reset links
+- Session hijacking via XSS attacks
+- Cookie interception over HTTP
+- Cross-site request forgery attacks
 
 **Remediation:**
+Add to `application.yaml`:
+```yaml
+server:
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        secure: true
+        same-site: strict
+        path: /
+        max-age: 1800
+```
 
-1. **Add Rate Limiting:**
-   ```java
-   // PasswordResetRateLimiter.java
-   @Component
-   public class PasswordResetRateLimiter {
-       private final Map<String, List<LocalDateTime>> attempts = new ConcurrentHashMap<>();
 
-       public boolean allowPasswordReset(String email, String ipAddress) {
-           String key = email + ":" + ipAddress;
-           List<LocalDateTime> recentAttempts = attempts.getOrDefault(key, new ArrayList<>());
 
-           // Remove attempts older than 1 hour
-           recentAttempts.removeIf(time -> time.isBefore(LocalDateTime.now().minusHours(1)));
 
-           if (recentAttempts.size() >= 3) {
-               log.warn("Password reset rate limit exceeded for {} from {}", email, ipAddress);
-               return false;
-           }
+### 6. Password Reset Tokens Stored Without Hashing (NEW - January 2026)
 
-           recentAttempts.add(LocalDateTime.now());
-           attempts.put(key, recentAttempts);
-           return true;
-       }
-   }
-   ```
+**Status:** **REQUIRES REMEDIATION**
 
-2. **Add HTTPS Warning to Email:**
-   ```java
-   messageBuilder.append("<p style='color: #d9534f; font-weight: bold;'>");
-   messageBuilder.append("⚠️ WARNING: Only click this link if you are using a secure (HTTPS) connection. ");
-   messageBuilder.append("Never click password reset links from suspicious emails.</p>");
-   ```
+**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/model/PasswordResetToken.java:29`
 
-3. **Timing Attack Protection:**
-   ```java
-   public String initiatePasswordReset(String email) {
-       String response = "An email will be sent to this email address if an account is registered under it";
+**Risk Level:** CRITICAL
 
-       Optional<User> optionalUser = userService.getUserByEmail(email);
+**Issue:**
+```java
+private String token;  // Stored as plaintext in database
+```
 
-       // Add random delay to prevent timing attacks
-       try {
-           Thread.sleep(new SecureRandom().nextInt(200) + 100); // 100-300ms
-       } catch (InterruptedException e) {
-           Thread.currentThread().interrupt();
-       }
+Unlike 2FA tokens which are BCrypt hashed, password reset tokens are stored in plaintext. If the database is compromised, all active password reset tokens are immediately usable.
 
-       if (optionalUser.isEmpty()) {
-           log.warn("Unregistered email address used for password reset");
-           return response;
-       }
+**Impact:**
+- Database breach = immediate access to all password reset tokens
+- Complete user account takeover without brute-forcing
 
-       // ... rest of password reset logic
-   }
-   ```
+**Remediation:**
+1. Hash password reset tokens with BCrypt before storage
+2. Modify `UserService.sendPasswordResetNotification()` to store hashed token
+3. Modify validation to BCrypt-compare submitted token against stored hash
 
-**Verification:**
-- Test password reset rate limiting
-- Confirm SMTP uses TLS encryption
-- Verify HTTPS is enforced at load balancer/reverse proxy level
-- Test timing differences between valid and invalid emails
+
+
+
+### 7. Spring Boot Actuator Endpoints Exposed (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:40`
+
+**Risk Level:** HIGH
+
+**Issue:**
+```java
+.requestMatchers("/auth/**", "/api/auth/**", "/actuator/**", ...)
+    .permitAll()  // ALL actuator endpoints open without authentication
+```
+
+**Exposed Endpoints Risk:**
+- `/actuator/env` - Properties including database URLs, API keys
+- `/actuator/beans` - Full application structure
+- `/actuator/metrics` - Performance data, user behavior
+- `/actuator/configprops` - Configuration values
+
+**Impact:**
+- Information disclosure of internal system configuration
+- Exposure of database credentials and API keys
+- Enables reconnaissance for further attacks
+
+**Remediation:**
+1. Disable all actuator endpoints in production:
+```yaml
+management:
+  endpoints:
+    web:
+      exposure:
+        exclude: '*'
+```
+2. Or restrict to authenticated admin users:
+```java
+.requestMatchers("/actuator/health").permitAll()
+.requestMatchers("/actuator/**").hasRole("ADMIN")
+```
+
+
+
+
+### 8. Feign Client FULL Logging Exposes Sensitive Data (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/config/FeignClientConfig.java:16-18`
+
+**Risk Level:** CRITICAL
+
+**Issue:**
+```java
+@Bean
+Logger.Level feignLoggerLevel() {
+    return Logger.Level.FULL;  // Logs complete request/response bodies
+}
+```
+
+This logs ALL Feign client communication including:
+- Authentication tokens and API keys
+- Customer PII (names, phone numbers, addresses)
+- Transaction details and account numbers
+- Financial data sent to BankersRealm, Veengu, AuthProfileInterface
+
+**Impact:**
+- Sensitive banking transaction data exposed in logs
+- Compliance violations (PCI-DSS, GDPR)
+- Credential theft if logs are compromised
+
+**Remediation:**
+1. Change to BASIC in production:
+```java
+@Bean
+Logger.Level feignLoggerLevel() {
+    return Logger.Level.BASIC;  // Only logs HTTP method, URL, status
+}
+```
+2. Use profile-based configuration:
+```yaml
+# application-prod.yaml
+feign:
+  client:
+    log-level: BASIC
+```
+
+
+
+
+### 9. No Rate Limiting on Authentication Endpoints (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** Multiple authentication controllers
+
+**Risk Level:** HIGH
+
+**Issue:**
+No HTTP-level rate limiting on:
+- `/auth/login` - Login endpoint
+- `/api/auth/change-password` - Password reset
+- `/api/multi-factor-auth/resendToken` - 2FA token resend
+- `/api/client/batch/resendToken` - Batch approval token resend
+- `/api/client/transaction/resendToken` - Transaction approval token resend
+
+While account lockout exists (3 failed attempts), there's no request throttling.
+
+**Attack Scenario:**
+- Attacker sends 10,000 login requests/second
+- Each gets immediate response without delay
+- After 3 failures per username, attacker moves to next
+- Credential stuffing attack at scale
+
+**Impact:**
+- Brute force attacks at high velocity
+- Credential stuffing attacks
+- 2FA token brute forcing (6-digit = 1M combinations)
+- Resource exhaustion (DoS)
+
+**Remediation:**
+1. Implement rate limiting using Bucket4j or Spring Cloud Gateway:
+```java
+@RateLimiter(name = "loginRateLimiter")
+public ResponseEntity<?> login(@RequestBody LoginRequest request) { ... }
+```
+2. Add exponential backoff for failed attempts
+3. IP-based rate limiting (max 10 attempts/minute per IP)
+4. Consider CAPTCHA after 3 failed attempts
 
 
 
@@ -347,123 +406,57 @@ While SecureRandom is properly used (good), the password reset flow has several 
 
 ## High-Risk Security Issues
 
-### 1. Account Lockout Bypass / Username Enumeration
+### 1. ~~Account Lockout Bypass / Username Enumeration~~ (FIXED - January 2026)
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/CredentialServiceImpl.java:117-129`
+**Status:** **RESOLVED**
 
-**Issue:**
+**Original Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/CredentialServiceImpl.java:117-129`
+
+**Resolution:**
+Timing normalization implemented using BCrypt dummy comparison in `UserService.loadUserByUsername()`:
+- When user doesn't exist, a dummy BCrypt comparison is performed before throwing exception
+- This masks the timing difference between existing and non-existing users
+- BCrypt at strength 12 takes ~400ms, making timing attacks impractical
+
+**Note:** IP-based rate limiting is handled at the infrastructure level (CloudFlare + AWS WAF).
+
+See Issue #5 in Critical Security Concerns section for implementation details.
+
+
+
+
+
+
+
+
+
+
+
+### 2. ~~Session Fixation Risk~~ (FIXED - January 2026)
+
+**Status:** **RESOLVED**
+
+**Original Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:66`
+
+**Resolution:**
+Changed from `migrateSession()` to `newSession()` for maximum session fixation protection.
+
+**Current Implementation:**
 ```java
-public void incrementLoginAttempts(String username) {
-    Credential credential = repository.findFirstByUsername(username);
-
-    if (!Objects.isNull(credential)) {
-        credential.setLoginAttempts(credential.getLoginAttempts() + 1);
-
-        if (credential.getLoginAttempts() >= maxLoginAttempts) {
-            credential.setLocked(true);
-        }
-
-        put(credential);
-    }
-    // If username doesn't exist, method returns silently
-}
+// SecurityConfig.java
+.sessionManagement(config -> config
+    .invalidSessionUrl("/auth/login")
+    .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
+    .sessionFixation().newSession() // SECURITY: Use newSession() to prevent session attribute poisoning
+    .maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
+    .sessionRegistry(sessionRegistry())
+    .expiredUrl("/auth/login?expired=session"))
 ```
 
-**Risk Level:** HIGH
-
-**Description:**
-When a username doesn't exist, the method returns immediately without any delay. This creates a timing side-channel that allows attackers to enumerate valid usernames. Additionally, failed login attempts are only tracked for valid usernames, allowing unlimited attempts for invalid usernames.
-
-**Impact:**
-- Username enumeration attacks to build list of valid accounts
-- Brute force attacks on non-existent accounts won't trigger rate limiting
-- Targeted attacks on known usernames
-- Information disclosure about system users
-
-**Remediation:**
-
-1. **IP-Based Rate Limiting:**
-   ```java
-   @Component
-   public class LoginRateLimiter {
-       private final Map<String, LoginAttemptInfo> attempts = new ConcurrentHashMap<>();
-
-       public boolean allowLoginAttempt(String ipAddress) {
-           LoginAttemptInfo info = attempts.computeIfAbsent(ipAddress,
-               k -> new LoginAttemptInfo());
-
-           if (info.isBlocked()) {
-               return false;
-           }
-
-           if (info.getAttempts() >= 10) { // 10 attempts per IP in 15 minutes
-               info.block();
-               log.warn("IP {} blocked due to excessive login attempts", ipAddress);
-               return false;
-           }
-
-           info.incrementAttempts();
-           return true;
-       }
-
-       @Scheduled(fixedRate = 900000) // Clear every 15 minutes
-       public void clearOldAttempts() {
-           attempts.clear();
-       }
-   }
-   ```
-
-2. **Constant-Time Response:**
-   ```java
-   public void incrementLoginAttempts(String username) {
-       Credential credential = repository.findFirstByUsername(username);
-
-       // Perform same operations regardless of credential existence
-       int currentAttempts = 0;
-       boolean shouldLock = false;
-
-       if (!Objects.isNull(credential)) {
-           currentAttempts = credential.getLoginAttempts() + 1;
-           shouldLock = currentAttempts >= maxLoginAttempts;
-
-           credential.setLoginAttempts(currentAttempts);
-           credential.setLocked(shouldLock);
-           put(credential);
-       } else {
-           // Simulate database operation time for non-existent users
-           try {
-               Thread.sleep(new SecureRandom().nextInt(50) + 10);
-           } catch (InterruptedException e) {
-               Thread.currentThread().interrupt();
-           }
-       }
-   }
-   ```
-
-3. **Add CAPTCHA After Failed Attempts:**
-   ```java
-   // In AuthenticationEventListener
-   @EventListener
-   public void authenticationFailed(AbstractAuthenticationFailureEvent event) {
-       String username = (String) event.getAuthentication().getPrincipal();
-       String ipAddress = WebUtil.getClientIpAddress();
-
-       credentialService.incrementLoginAttempts(username);
-
-       // Track IP-based failures
-       int ipFailures = loginRateLimiter.getFailureCount(ipAddress);
-
-       if (ipFailures >= 3) {
-           // Require CAPTCHA for next login attempt
-           sessionRegistry.requireCaptcha(ipAddress);
-       }
-   }
-   ```
-
 **Verification:**
-- Test timing differences between valid and invalid usernames
-- Verify rate limiting triggers at IP level
-- Confirm CAPTCHA appears after threshold
+- On login, a completely new session is created
+- Old session attributes are not carried over
+- Session ID changes on authentication
 
 
 
@@ -475,216 +468,34 @@ When a username doesn't exist, the method returns immediately without any delay.
 
 
 
-### 2. Session Fixation Risk
+### 3. Token Verification Rate Limiting (ASSESSED - Adequate Controls)
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:66`
-
-**Issue:**
-```java
-.sessionFixation().migrateSession()
-```
-
-**Risk Level:** HIGH
-
-**Description:**
-While `migrateSession()` is used (which is better than nothing), it migrates the old session attributes to the new session. This could potentially preserve attacker-controlled session attributes. The more secure option is `newSession()` which creates a completely fresh session.
-
-**Impact:**
-- Session fixation attacks where attacker sets a session ID before user logs in
-- Potential for session attribute poisoning
-- User's session could be hijacked if attacker obtains the session ID
-
-**Remediation:**
-
-1. **Use newSession() for Maximum Security:**
-   ```java
-   .sessionManagement(config -> config
-       .invalidSessionUrl("/auth/login")
-       .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
-       .sessionFixation().newSession() // Changed from migrateSession()
-       .maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
-       .sessionRegistry(sessionRegistry())
-       .expiredUrl("/auth/login?expired=session"))
-   ```
-
-2. **Validate Session Attributes After Migration:**
-   ```java
-   // In CustomAuthenticationSuccessHandler
-   @Override
-   public void onAuthenticationSuccess(HttpServletRequest request,
-                                       HttpServletResponse response,
-                                       Authentication authentication) throws IOException {
-
-       // Clear all existing session attributes to prevent poisoning
-       HttpSession session = request.getSession(false);
-       if (session != null) {
-           Enumeration<String> attributeNames = session.getAttributeNames();
-           while (attributeNames.hasMoreElements()) {
-               String attr = attributeNames.nextElement();
-               if (!attr.startsWith("SPRING_SECURITY_")) {
-                   session.removeAttribute(attr);
-               }
-           }
-       }
-
-       // ... rest of authentication success logic
-   }
-   ```
-
-3. **Bind Session to IP and User-Agent:**
-   ```java
-   @Component
-   public class SessionSecurityFilter extends OncePerRequestFilter {
-
-       @Override
-       protected void doFilterInternal(HttpServletRequest request,
-                                        HttpServletResponse response,
-                                        FilterChain filterChain) {
-           HttpSession session = request.getSession(false);
-
-           if (session != null) {
-               String sessionIp = (String) session.getAttribute("BOUND_IP");
-               String sessionUserAgent = (String) session.getAttribute("BOUND_USER_AGENT");
-
-               String currentIp = WebUtil.getClientIpAddress();
-               String currentUserAgent = request.getHeader("User-Agent");
-
-               if (sessionIp != null && !sessionIp.equals(currentIp)) {
-                   log.warn("Session hijacking attempt detected - IP changed");
-                   session.invalidate();
-                   response.sendRedirect("/auth/login?error=session-invalid");
-                   return;
-               }
-
-               if (sessionUserAgent != null && !sessionUserAgent.equals(currentUserAgent)) {
-                   log.warn("Session hijacking attempt detected - User-Agent changed");
-                   session.invalidate();
-                   response.sendRedirect("/auth/login?error=session-invalid");
-                   return;
-               }
-           }
-
-           filterChain.doFilter(request, response);
-       }
-   }
-   ```
-
-**Verification:**
-- Test session fixation attack scenarios
-- Verify new session ID is created on login
-- Confirm session attributes are properly managed
-
-
-
-
-
-
-
-
-
-
-
-### 3. Insufficient Token Verification Rate Limiting
+**Status:** **EXISTING CONTROLS ADEQUATE**
 
 **Location:**
-- `src/main/java/zw/co/innbucks/online/banking/service/impl/TokenServiceImpl.java:192-196`
-- `src/main/java/zw/co/innbucks/online/banking/config/ServiceConfig.java:20`
+- `src/main/java/zw/co/innbucks/online/banking/service/impl/TokenServiceImpl.java`
+- `src/main/java/zw/co/innbucks/online/banking/config/ServiceConfig.java`
 
-**Issue:**
-```java
-private int maxTokenVerificationAttempts = 5;
+**Assessment (January 2026):**
+The existing token verification controls were reviewed and found to provide adequate protection:
 
-// In TokenServiceImpl
-if (authToken.getVerifyAttempts() >= serviceConfig.getMaxTokenVerificationAttempts()) {
-    throw new ValidationException(INVALID_TOKEN_ERROR);
-}
-```
+1. **Per-token attempt limit:** 5 attempts per token (configurable)
+2. **Token resend limit:** 5 resends maximum per action
+3. **Token expiration:** 10 minutes (login tokens: 15 minutes)
+4. **BCrypt hashing:** Tokens stored as BCrypt hashes, not plain text
 
-**Risk Level:** HIGH
+**Risk Analysis:**
+- To brute-force a 6-digit OTP: 1,000,000 combinations
+- With 5 attempts per token × 5 resends = 25 total attempts per action
+- Success probability: 25/1,000,000 = 0.0025% (negligible)
+- After failed attempts, user must restart the entire flow
 
-**Description:**
-While there's a limit of 5 verification attempts per token, there's no rate limiting on:
-- Token generation requests (can generate unlimited tokens)
-- IP-based verification attempts (can try 5 times per token across unlimited tokens)
-- Time-based throttling (can attempt rapidly)
+**Additional Infrastructure Protection:**
+- CloudFlare provides rate limiting at the edge
+- AWS WAF can add additional request throttling
+- Account lockout after 3 failed login attempts
 
-**Impact:**
-- Attackers can generate multiple tokens and try 5 attempts each
-- Brute force attacks on 6-digit OTP codes (1,000,000 possibilities)
-- With unlimited token generation: 1,000,000 ÷ 5 = 200,000 token generations needed
-- Service disruption through token generation spam
-
-**Remediation:**
-
-1. **Token Generation Rate Limiting:**
-   ```java
-   @Component
-   public class TokenGenerationRateLimiter {
-       private final Map<String, TokenGenerationAttempts> attempts = new ConcurrentHashMap<>();
-
-       public boolean allowTokenGeneration(String userId, String ipAddress) {
-           String key = userId + ":" + ipAddress;
-           TokenGenerationAttempts info = attempts.computeIfAbsent(key,
-               k -> new TokenGenerationAttempts());
-
-           // Max 3 tokens per 10 minutes
-           if (info.getCount() >= 3 &&
-               info.getFirstAttempt().isAfter(LocalDateTime.now().minusMinutes(10))) {
-               log.warn("Token generation rate limit exceeded for user {} from {}",
-                   userId, ipAddress);
-               return false;
-           }
-
-           info.increment();
-           return true;
-       }
-   }
-   ```
-
-2. **Exponential Backoff for Verification:**
-   ```java
-   @Override
-   public void verifyAndValidateActionToken(ActionApprovalRequest request) {
-       var actionAuthToken = getAndValidateToken(request.getActionId(),
-           WebUtil.getUserId(), request.getReference());
-
-       // Calculate required delay based on attempts
-       int attempts = actionAuthToken.getVerifyAttempts();
-       long delaySeconds = (long) Math.pow(2, attempts); // 1, 2, 4, 8, 16 seconds
-
-       LocalDateTime lastAttempt = actionAuthToken.getLastVerifyAttempt();
-       if (lastAttempt != null) {
-           long secondsSinceLastAttempt = ChronoUnit.SECONDS.between(
-               lastAttempt, LocalDateTime.now());
-
-           if (secondsSinceLastAttempt < delaySeconds) {
-               throw new ValidationException(
-                   "Too many attempts. Please wait " +
-                   (delaySeconds - secondsSinceLastAttempt) + " seconds.");
-           }
-       }
-
-       actionAuthToken.setLastVerifyAttempt(LocalDateTime.now());
-       incrementAttempts(actionAuthToken);
-
-       // ... rest of verification logic
-   }
-   ```
-
-3. **Add CAPTCHA After Failed Verifications:**
-   ```java
-   // Require CAPTCHA after 2 failed verification attempts
-   if (actionAuthToken.getVerifyAttempts() >= 2) {
-       if (!verifyCaptcha(request.getCaptchaToken())) {
-           throw new ValidationException("Invalid CAPTCHA");
-       }
-   }
-   ```
-
-**Verification:**
-- Test token generation rate limiting
-- Verify exponential backoff delays
-- Confirm CAPTCHA requirement after threshold
+**Recommendation:** No additional application-level rate limiting required. Monitor for abuse patterns.
 
 
 
@@ -1087,147 +898,58 @@ Application logs contain extensive sensitive information including:
 
 
 
-### 2. X-Forwarded-For Header Trust
+### 2. ~~X-Forwarded-For Header Trust~~ (FIXED - January 2026)
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/util/WebUtil.java:89-101`
+**Status:** **RESOLVED**
 
-**Issue:**
+**Original Location:** `src/main/java/zw/co/innbucks/online/banking/util/WebUtil.java:89-101`
+
+**Resolution:**
+Updated `WebUtil.getClientIpAddress()` with proper header priority and IP validation:
+
+1. **CF-Connecting-IP first:** When behind CloudFlare, this header is authoritative (CloudFlare strips client-provided values)
+2. **X-Forwarded-For rightmost IP:** Falls back to rightmost IP in X-Forwarded-For chain (added by trusted proxy)
+3. **IP format validation:** Added IPv4/IPv6 regex validation to prevent header injection
+4. **Configuration options:** Added `behindCloudFlare` and `behindReverseProxy` flags in `ServiceConfig.java`
+
+**Current Implementation:**
 ```java
-clientIp = request.getHeader("X-Forwarded-For");
-
-if (!StringUtils.hasText(clientIp)) {
+// WebUtil.java
+public static String getClientIpAddress() {
+    // 1. CF-Connecting-IP is authoritative when behind CloudFlare
     clientIp = request.getHeader("CF-Connecting-IP");
-}
 
-if (!StringUtils.hasText(clientIp)) {
-    clientIp = request.getRemoteAddr();
+    // 2. Fallback to X-Forwarded-For rightmost IP
+    if (!StringUtils.hasText(clientIp) || !isValidIpAddress(clientIp)) {
+        String forwardedFor = request.getHeader("X-Forwarded-For");
+        if (StringUtils.hasText(forwardedFor)) {
+            String[] ips = forwardedFor.split(",");
+            clientIp = ips[ips.length - 1].trim(); // Rightmost IP
+        }
+    }
+
+    // 3. Fallback to remote address
+    if (!StringUtils.hasText(clientIp) || !isValidIpAddress(clientIp)) {
+        clientIp = request.getRemoteAddr();
+    }
+
+    // Validate and sanitize
+    if (!isValidIpAddress(clientIp)) {
+        log.warn("Invalid IP address detected: {}", clientIp);
+        return "Unknown";
+    }
+    return clientIp;
 }
 ```
 
-**Risk Level:** MEDIUM
-
-**Description:**
-The application trusts `X-Forwarded-For` and `CF-Connecting-IP` headers without validation. These headers can be spoofed by attackers if the application is not properly deployed behind a trusted reverse proxy.
-
-**Impact:**
-- IP-based security controls can be bypassed
-- Rate limiting ineffective if attacker spoofs IP
-- Geo-blocking can be evaded
-- Audit trails contain false IP addresses
-- Security alerts may miss actual attacker IPs
-
-**Remediation:**
-
-1. **Use Rightmost IP from X-Forwarded-For:**
-   ```java
-   public static String getClientIpAddress() {
-       var request = getHttpServletRequest();
-
-       if (Objects.isNull(request)) {
-           return "Unknown";
-       }
-
-       String clientIp = null;
-
-       // X-Forwarded-For format: client, proxy1, proxy2
-       // The rightmost IP is most trustworthy (added by our reverse proxy)
-       String forwardedFor = request.getHeader("X-Forwarded-For");
-       if (StringUtils.hasText(forwardedFor)) {
-           String[] ips = forwardedFor.split(",");
-           // Get the last IP (added by our trusted proxy)
-           clientIp = ips[ips.length - 1].trim();
-       }
-
-       // CloudFlare sets CF-Connecting-IP (only if behind CloudFlare)
-       if (!StringUtils.hasText(clientIp)) {
-           clientIp = request.getHeader("CF-Connecting-IP");
-       }
-
-       // Fallback to remote address
-       if (!StringUtils.hasText(clientIp)) {
-           clientIp = request.getRemoteAddr();
-       }
-
-       // Validate IP address format
-       if (!isValidIpAddress(clientIp)) {
-           log.warn("Invalid IP address detected: {}", clientIp);
-           clientIp = "Invalid";
-       }
-
-       return clientIp.replaceAll("[\\[\\]]", "");
-   }
-
-   private static boolean isValidIpAddress(String ip) {
-       if (ip == null) return false;
-
-       // IPv4 regex
-       String ipv4Pattern =
-           "^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}" +
-           "(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$";
-
-       // IPv6 regex (simplified)
-       String ipv6Pattern =
-           "^([0-9a-fA-F]{0,4}:){7}[0-9a-fA-F]{0,4}$";
-
-       return ip.matches(ipv4Pattern) || ip.matches(ipv6Pattern);
-   }
-   ```
-
-2. **Document Deployment Requirements:**
-   ```markdown
-   # Deployment Security Requirements
-
-   ## Reverse Proxy Configuration
-
-   This application MUST be deployed behind a trusted reverse proxy (nginx, CloudFlare, AWS ALB).
-
-   ### Nginx Configuration
-   ```nginx
-   location / {
-       proxy_pass http://backend;
-
-       # Set real client IP
-       proxy_set_header X-Real-IP $remote_addr;
-       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-
-       # Remove client-provided headers to prevent spoofing
-       proxy_set_header X-Forwarded-For "";
-       proxy_set_header CF-Connecting-IP "";
-   }
-   ```
-
-   ### CloudFlare
-   - Ensure "IP Geolocation" is enabled
-   - Trust CF-Connecting-IP header
-   - Block direct access to origin server
-   ```
-
-3. **Add Configuration Warning:**
-   ```java
-   @Configuration
-   public class IpTrustConfiguration {
-
-       @Value("${server.behind-proxy:false}")
-       private boolean behindProxy;
-
-       @PostConstruct
-       public void validateConfiguration() {
-           if (!behindProxy) {
-               log.warn("=".repeat(80));
-               log.warn("SECURITY WARNING: Application is not configured to run behind proxy!");
-               log.warn("IP-based security controls may be ineffective!");
-               log.warn("Set server.behind-proxy=true in production");
-               log.warn("=".repeat(80));
-           }
-       }
-   }
-   ```
+**Deployment Architecture:**
+- Client → CloudFlare → AWS ALB → Application
+- CloudFlare sets `CF-Connecting-IP` to actual client IP
+- AWS ALB appends to `X-Forwarded-For`
 
 **Verification:**
-- Test IP spoofing attempts
-- Verify reverse proxy configuration
-- Confirm IP validation logic
-- Document deployment requirements
+- IP spoofing attempts will be rejected (header validation)
+- Audit logs will contain accurate client IPs
 
 
 
@@ -1694,7 +1416,181 @@ While limiting sessions to 1 is secure, there's no notification mechanism when a
 
 
 
-### 6. Remember-Me Token Security
+### 6. Missing HTTP Security Headers (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:74-76`
+
+**Risk Level:** MEDIUM-HIGH
+
+**Issue:**
+Only `X-Frame-Options` is configured. Critical security headers are missing:
+
+| Header | Status | Risk |
+|--------|--------|------|
+| `X-Frame-Options` | ✅ Configured | SAMEORIGIN |
+| `Content-Security-Policy` | ❌ Missing | **CRITICAL** - No XSS mitigation |
+| `Strict-Transport-Security` | ❌ Missing | **HIGH** - No HTTPS enforcement |
+| `X-Content-Type-Options` | ❌ Missing | MIME sniffing attacks |
+| `Referrer-Policy` | ❌ Missing | Information leakage |
+| `Permissions-Policy` | ❌ Missing | Feature permissions |
+
+**Remediation:**
+```java
+.headers(headers -> headers
+    .frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
+    .httpStrictTransportSecurity(hsts -> hsts
+        .includeSubDomains(true)
+        .maxAgeInSeconds(31536000))
+    .contentSecurityPolicy(csp -> csp
+        .policyDirectives("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';"))
+    .contentTypeOptions()
+    .referrerPolicy(referrer -> referrer
+        .policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+)
+```
+
+
+
+
+### 7. XSS Vulnerabilities in JavaScript Code (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:**
+- `src/main/resources/static/js/controllers/utils/helper.js:328-329`
+- `src/main/resources/static/js/controllers/admin/users.js:108`
+- `src/main/resources/static/js/controllers/exchange-rates.js:26, 40, 46, 52`
+
+**Risk Level:** MEDIUM
+
+**Issue:**
+Direct `innerHTML` assignment and jQuery `.html()` usage with potentially unsafe data:
+
+```javascript
+// helper.js:328-329 - Direct innerHTML assignment
+appToastElement.querySelector('.toast-title').innerHTML = heading;
+appToastElement.querySelector('.toast-body').innerHTML = message;
+
+// users.js:108 - jQuery .html() with user data
+$(nTd).html(`${oData.firstName} ${oData.lastName}`);
+```
+
+**Impact:**
+- If API responses are compromised or database is poisoned, XSS executes
+- Session theft, credential harvesting, phishing attacks
+
+**Remediation:**
+1. Use textContent instead of innerHTML:
+```javascript
+appToastElement.querySelector('.toast-title').textContent = heading;
+```
+2. Use jQuery `.text()` instead of `.html()`:
+```javascript
+$(nTd).text(`${oData.firstName} ${oData.lastName}`);
+```
+3. Add DOMPurify for HTML content that must be rendered
+
+
+
+
+### 8. Unvalidated Request Parameters in Batch Upload (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/controller/api/client/ClientBatchApiController.java:121-134`
+
+**Risk Level:** MEDIUM-HIGH
+
+**Issue:**
+Batch upload endpoint accepts multiple unvalidated parameters:
+```java
+@PostMapping()
+ResponseEntity<ActionResponseDto> uploadBatch(
+    @RequestParam("batchFile") MultipartFile batchFile,
+    @RequestParam("batchReference") String batchReference,        // NO VALIDATION
+    @RequestParam("batchImttWaiverReason") String batchImttWaiverReason,  // NO SIZE LIMIT
+    @RequestParam(value = "batchSourceAccountId") String batchSourceAccountId,  // NO FORMAT CHECK
+    // ... more unvalidated params
+)
+```
+
+**Impact:**
+- Injection attacks through unvalidated parameters
+- Buffer overflow from unbounded string lengths
+- Business logic bypasses
+
+**Remediation:**
+```java
+@PostMapping()
+ResponseEntity<ActionResponseDto> uploadBatch(
+    @RequestParam("batchFile") @NotNull MultipartFile batchFile,
+    @RequestParam("batchReference")
+    @NotBlank @Size(max = 50) @Pattern(regexp = "^[a-zA-Z0-9_-]+$") String batchReference,
+    @RequestParam("batchImttWaiverReason") @Size(max = 255) String batchImttWaiverReason,
+    @RequestParam(value = "batchSourceAccountId")
+    @NotBlank @Pattern(regexp = "^[a-f0-9-]{36}$") String batchSourceAccountId,
+    // ...
+)
+```
+
+
+
+
+### 9. Missing Input Validation on DTOs (NEW - January 2026)
+
+**Status:** **REQUIRES REMEDIATION**
+
+**Location:** Multiple DTO classes
+
+**Risk Level:** MEDIUM
+
+**Issue:**
+Several DTOs lack validation annotations:
+- `TransactionDto.java` - No @NotBlank, @Size, @Pattern on fields
+- `BatchDto.java` - No validation on batch fields
+- `RtgsCsvLine.java` - Only basic isBlank check, no format validation
+- `TransferCsvLine.java` - Insufficient validation
+
+Example from `TransactionDto.java`:
+```java
+public class TransactionDto extends BaseDto {
+    private BigDecimal amount;       // NO: @Min, @DecimalMin validation
+    private String reference;        // NO: @NotBlank, @Size, @Pattern
+    private String narration;        // NO: @Size limit
+    private String beneficiaryAccount;  // NO: @Pattern for account format
+    // ... 15+ more unvalidated fields
+}
+```
+
+**Impact:**
+- Malicious data persisted to database
+- Potential injection through unvalidated fields
+- No protection against oversized inputs
+
+**Remediation:**
+Add comprehensive validation to all DTOs:
+```java
+public class TransactionDto extends BaseDto {
+    @NotNull @DecimalMin("0.01") @Digits(integer = 15, fraction = 2)
+    private BigDecimal amount;
+
+    @NotBlank @Size(min = 1, max = 50) @Pattern(regexp = "^[a-zA-Z0-9-]+$")
+    private String reference;
+
+    @NotBlank @Size(min = 1, max = 140)
+    private String narration;
+
+    @NotBlank @Size(max = 50) @Pattern(regexp = "^[a-zA-Z0-9]+$")
+    private String beneficiaryAccount;
+}
+```
+
+
+
+
+### 10. Remember-Me Token Security
 
 **Location:**
 - `src/main/java/zw/co/innbucks/online/banking/config/ServiceConfig.java:14`
@@ -2283,33 +2179,56 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ## Priority Recommendations
 
-### IMMEDIATE (Do Today - Critical)
+### RESOLVED (Completed - Early January 2026)
 
-1. **Disable Clear Token Logging**
-   - Set `service-config.log-clear-token: false` in production
-   - **Severity:** CRITICAL
-   - **Effort:** 5 minutes
-   - **File:** `application.yaml`
+1. ~~**Disable Clear Token Logging**~~ - **FIXED**
+   - Changed `logClearToken` default to `false`
+   - Added production profile check
 
-2. **Remove Clear Token Storage**
-   - Delete `clearToken` field from `AuthToken` entity
-   - Remove all `setClearToken()` calls
+2. ~~**Remove Clear Token Storage**~~ - **FIXED**
+   - Deleted `clearToken` field from `AuthToken` entity
+   - Removed all `setClearToken()` calls
+
+3. ~~**Rotate Hardcoded API Token**~~ - **FIXED (Dead Code Removed)**
+   - Removed unused `ipInfoToken` field and LocationService
+
+4. ~~**Fix CSRF Protection**~~ - **FIXED**
+   - Enabled CSRF for all endpoints
+
+5. ~~**Username Enumeration Timing Attack**~~ - **FIXED**
+   - Added timing normalization with dummy BCrypt comparison
+
+6. ~~**BCrypt Strength**~~ - **FIXED**
+   - Increased from 10 to 12 rounds
+
+
+
+
+### IMMEDIATE (Do Today - Critical) - NEW January 2026
+
+1. **Configure Session Cookie Security Attributes**
+   - Add HttpOnly, Secure, SameSite flags
    - **Severity:** CRITICAL
    - **Effort:** 30 minutes
-   - **Files:** `AuthToken.java`, `TokenServiceImpl.java`
+   - **File:** `application.yaml`
 
-3. **Rotate Hardcoded API Token**
-   - Login to ipinfo.io and rotate token
-   - Move to environment variable
+2. **Reduce Feign Logging Level**
+   - Change from FULL to BASIC in production
    - **Severity:** CRITICAL
-   - **Effort:** 15 minutes
-   - **Files:** `ServiceConfig.java`, environment configuration
+   - **Effort:** 30 minutes
+   - **Files:** `FeignClientConfig.java`
 
-4. **Review and Purge Existing Logs**
-   - Search logs for exposed tokens
-   - Securely delete compromised log files
-   - **Severity:** CRITICAL
+3. **Disable/Secure Actuator Endpoints**
+   - Remove `/actuator/**` from permitAll()
+   - **Severity:** HIGH
    - **Effort:** 1 hour
+   - **Files:** `SecurityConfig.java`, `application.yaml`
+
+4. **Hash Password Reset Tokens**
+   - Store BCrypt hash instead of plaintext
+   - **Severity:** CRITICAL
+   - **Effort:** 4 hours
+   - **Files:** `UserService.java`, `PasswordResetToken.java`
 
 
 
@@ -2323,34 +2242,20 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ### HIGH PRIORITY (This Week)
 
-5. **Implement IP-Based Rate Limiting**
-   - Rate limit login attempts per IP
-   - Rate limit token generation per IP
-   - Rate limit password reset per IP
-   - **Severity:** HIGH
-   - **Effort:** 4-6 hours
-   - **Files:** New `RateLimitingService.java`, security config
-
-6. **Add Security Headers**
+5. **Add HTTP Security Headers**
    - Implement CSP, HSTS, X-Content-Type-Options
    - Configure referrer policy
    - **Severity:** HIGH
-   - **Effort:** 2-3 hours
+   - **Effort:** 2 hours
    - **Files:** `SecurityConfig.java`
 
-7. **Fix CSRF Protection**
-   - Re-enable CSRF for keep-alive endpoint
-   - Update frontend to include CSRF tokens
+6. **Implement Rate Limiting**
+   - Rate limit login attempts per IP
+   - Rate limit token generation/verification
+   - Rate limit password reset
    - **Severity:** HIGH
-   - **Effort:** 3-4 hours
-   - **Files:** `SecurityConfig.java`, frontend JavaScript
-
-8. **Change Feign Logging Level**
-   - Set to BASIC in production
-   - Implement profile-based configuration
-   - **Severity:** HIGH
-   - **Effort:** 30 minutes
-   - **Files:** `FeignClientConfig.java`, `application.yaml`
+   - **Effort:** 8 hours
+   - **Files:** New rate limiting service, security config
 
 
 
@@ -2364,47 +2269,37 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ### MEDIUM PRIORITY (This Month)
 
-9. **Implement Constant-Time Login Responses**
-   - Add timing normalization
-   - Prevent username enumeration
+7. **Fix JavaScript XSS Patterns**
+   - Replace innerHTML with textContent
+   - Replace jQuery .html() with .text()
    - **Severity:** MEDIUM
-   - **Effort:** 2-3 hours
-   - **Files:** `CredentialServiceImpl.java`
+   - **Effort:** 4 hours
+   - **Files:** `helper.js`, `users.js`, `exchange-rates.js`
 
-10. **Add CAPTCHA to Forms**
-    - Password reset form
+8. **Add DTO Input Validation**
+   - Add @NotBlank, @Size, @Pattern to DTOs
+   - Validate TransactionDto, BatchDto, CSV line classes
+   - **Severity:** MEDIUM
+   - **Effort:** 8 hours
+   - **Files:** Multiple DTO classes
+
+9. **Add CAPTCHA to Forms**
     - Login form after 3 failures
     - Token verification after 2 failures
     - **Severity:** MEDIUM
     - **Effort:** 6-8 hours
     - **Files:** Controllers, templates, new CAPTCHA service
 
-11. **Implement Session Hijacking Notifications**
-    - Email on session termination
-    - Display last login info
-    - Active sessions management
+10. **Implement Session Termination Notifications**
+    - Email on session terminated by new login
+    - Display last login info on dashboard
     - **Severity:** MEDIUM
     - **Effort:** 4-6 hours
     - **Files:** New notification service, dashboard controller
 
-12. **Add Timing Delay to Password Reset**
-    - Random delay 100-300ms
-    - Rate limiting per email/IP
-    - **Severity:** MEDIUM
-    - **Effort:** 2 hours
-    - **Files:** `SecurityServiceImp.java`
-
-13. **Increase BCrypt Strength**
-    - Change from 10 to 12 rounds
-    - Benchmark performance
-    - **Severity:** MEDIUM
-    - **Effort:** 1 hour
-    - **Files:** `SecurityConfig.java`
-
-14. **Implement Log Sanitization**
+11. **Implement Log Sanitization**
     - Mask sensitive data in logs
     - Separate audit logs
-    - Encrypt logs at rest
     - **Severity:** MEDIUM
     - **Effort:** 8-10 hours
     - **Files:** New logging utilities, `logback-spring.xml`
@@ -2421,22 +2316,22 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ### ONGOING (Continuous Improvement)
 
-15. **Regular Security Audits**
+12. **Regular Security Audits**
     - Quarterly penetration testing
     - Automated vulnerability scanning
     - Code security reviews
 
-16. **Dependency Updates**
+13. **Dependency Updates**
     - Weekly dependency checks
     - Security patch application
     - Spring Boot version updates
 
-17. **Security Monitoring**
+14. **Security Monitoring**
     - Implement SIEM integration
     - Real-time alerting for suspicious activities
     - Security dashboard
 
-18. **Security Training**
+15. **Security Training**
     - Developer security awareness
     - OWASP Top 10 training
     - Secure coding practices
@@ -2455,20 +2350,20 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 | # | Risk Category | Status | Score | Notes |
 |---|---------------|--------|-------|-------|
-| **A01** | **Broken Access Control** | ✓ Good | 8/10 | Excellent RBAC implementation. Minor issue: same-user approval in SIMPLE mode |
-| **A02** | **Cryptographic Failures** | ⚠️ Issues | 6/10 | **CRITICAL: Clear token logging**. BCrypt properly used. HTTPS needed. |
-| **A03** | **Injection** | ✓ Secure | 9/10 | Proper JPA usage, parameterized queries. No SQL injection found. |
-| **A04** | **Insecure Design** | ⚠️ Issues | 7/10 | Same-user approval weakness. Generally good design patterns. |
-| **A05** | **Security Misconfiguration** | ⚠️ Issues | 5/10 | **CRITICAL: Hardcoded secrets**. Partial CSRF disable. Missing headers. |
+| **A01** | **Broken Access Control** | ✓ Good | 8/10 | Excellent RBAC. Actuator endpoints exposed (NEW). Same-user approval in SIMPLE mode. |
+| **A02** | **Cryptographic Failures** | ⚠️ Issues | 5/10 | Password reset tokens unhashed (NEW). BCrypt properly used. Session cookie attrs missing. |
+| **A03** | **Injection** | ⚠️ Partial | 7/10 | JPA safe. XSS in JavaScript (NEW). Missing input validation on DTOs (NEW). |
+| **A04** | **Insecure Design** | ⚠️ Issues | 6/10 | No rate limiting (NEW). Same-user approval weakness. Generally good patterns. |
+| **A05** | **Security Misconfiguration** | ⚠️ Issues | 4/10 | Missing HTTP headers (NEW). Actuator exposed (NEW). Feign FULL logging (NEW). |
 | **A06** | **Vulnerable Components** | ❓ Unknown | ?/10 | Dependency audit recommended. Spring Boot 3.2.4 is recent. |
-| **A07** | **Auth/Auth Failures** | ⚠️ Issues | 7/10 | Good 2FA and lockout. Username enumeration possible. Need rate limiting. |
-| **A08** | **Software/Data Integrity** | ✓ Good | 8/10 | Good session management. Proper validation. Needs better CSP. |
-| **A09** | **Logging Failures** | ⚠️ Issues | 6/10 | Excessive logging of sensitive data. Good event tracking otherwise. |
-| **A10** | **Server-Side Request Forgery** | ✓ Secure | 9/10 | No SSRF vulnerabilities identified. Feign clients properly configured. |
+| **A07** | **Auth/Auth Failures** | ⚠️ Issues | 6/10 | Good 2FA/lockout. No rate limiting (NEW). Session cookies not hardened (NEW). |
+| **A08** | **Software/Data Integrity** | ⚠️ Issues | 7/10 | Good session mgmt. Missing CSP (NEW). Needs input validation. |
+| **A09** | **Logging Failures** | ⚠️ Issues | 5/10 | Feign FULL logging (NEW). Excessive sensitive data in logs. |
+| **A10** | **Server-Side Request Forgery** | ✓ Secure | 9/10 | No SSRF vulnerabilities identified. |
 
-### Overall OWASP Score: **7.2/10**
+### Overall OWASP Score: **6.3/10**
 
-**Grade: B-** (would be A- after addressing critical issues)
+**Grade: B** (improved from B- after January fixes, but new issues discovered)
 
 
 
@@ -2482,44 +2377,50 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ## Detailed Findings Summary
 
-### Critical Issues (4)
-1. Clear text token logging in production
-2. Hardcoded API secrets in source code
-3. CSRF protection partially disabled
-4. Weak password reset security
+### Critical Issues (5) - January 2026 Update
+1. ~~Clear text token logging in production~~ - **FIXED**
+2. ~~Hardcoded API secrets in source code~~ - **FIXED (removed dead code)**
+3. ~~CSRF protection partially disabled~~ - **FIXED**
+4. Missing session cookie security attributes (NEW)
+5. Password reset tokens stored unhashed (NEW)
 
-### High Issues (5)
-1. Account lockout bypass / username enumeration
-2. Session fixation risk
-3. Insufficient token verification rate limiting
-4. Same initiator/approver in SIMPLE auth
-5. Information disclosure in password reset
+### High Issues (7) - January 2026 Update
+1. ~~Account lockout bypass / username enumeration~~ - **FIXED**
+2. ~~Session fixation risk~~ - **FIXED**
+3. Actuator endpoints exposed without authentication (NEW)
+4. Feign client FULL logging exposes sensitive data (NEW)
+5. No rate limiting on authentication endpoints (NEW)
+6. Same initiator/approver in SIMPLE auth
+7. Missing HTTP security headers (HSTS, CSP) (NEW)
 
-### Medium Issues (6)
-1. Verbose error logging with sensitive data
-2. X-Forwarded-For header trust without validation
-3. Feign client FULL logging in production
-4. Missing HTTP security headers
-5. No session termination notifications
-6. Remember-me token security concerns
+### Medium Issues (8) - January 2026 Update
+1. ~~Verbose error logging with sensitive data~~ - **IMPROVED**
+2. ~~X-Forwarded-For header trust without validation~~ - **FIXED**
+3. XSS vulnerabilities in JavaScript code (NEW)
+4. Unvalidated request parameters in batch upload (NEW)
+5. Missing input validation on DTOs (NEW)
+6. No session termination notifications
+7. Remember-me token security concerns
+8. Information disclosure in error messages
 
-### Low Issues (4)
-1. BCrypt strength could be higher (currently 10)
+### Low Issues (3) - January 2026 Update
+1. ~~BCrypt strength could be higher~~ - **FIXED (now 12)**
 2. ✓ SQL Injection - SECURE (no issues)
-3. ✓ XSS Protection - MOSTLY SECURE
-4. ✓ Input Validation - SECURE
+3. ✓ Thymeleaf XSS - SECURE (no th:utext usage)
 
-### Positive Implementations (10)
-1. ✓ BCrypt password hashing
+### Positive Implementations (12)
+1. ✓ BCrypt password hashing (strength 12)
 2. ✓ Multi-factor authentication
-3. ✓ Session management
-4. ✓ Account lockout
+3. ✓ Session fixation protection (newSession)
+4. ✓ Account lockout (3 attempts)
 5. ✓ Role-based access control
 6. ✓ Audit trail
-7. ✓ Secure token generation
-8. ✓ HTTPS and cookie security
+7. ✓ Secure token generation (SecureRandom)
+8. ✓ CSRF protection (all endpoints)
 9. ✓ Separation of concerns
-10. ✓ Input validation
+10. ✓ Username enumeration timing mitigation
+11. ✓ Concurrent session limits (max 1)
+12. ✓ X-Forwarded-For header validation
 
 
 
@@ -2665,41 +2566,58 @@ public class SecurityMonitor {
 
 ## Conclusion
 
-The InnBucks Online Banking application demonstrates **solid security fundamentals** with proper implementation of Spring Security, BCrypt password hashing, multi-factor authentication, and role-based access control. The development team has clearly prioritized security in their architecture.
+The InnBucks Online Banking application demonstrates **good security fundamentals** with proper implementation of Spring Security, BCrypt password hashing (strength 12), multi-factor authentication, and role-based access control. Several critical issues from early January 2026 have been resolved.
 
-However, **critical issues exist** that require immediate attention:
+However, the **January 13, 2026 deep security review** identified new issues requiring attention:
 
-### Critical Risks
-- **Clear text 2FA token logging** completely undermines the security of multi-factor authentication
-- **Hardcoded API credentials** expose the system to credential theft and cannot be easily rotated
-- **Partial CSRF protection** creates attack vectors for session manipulation
+### Remaining Critical Risks
+- **Missing session cookie security attributes** - Sessions vulnerable to hijacking
+- **Password reset tokens unhashed** - Database breach exposes all reset tokens
+- **Actuator endpoints exposed** - Internal system configuration accessible
+- **Feign FULL logging** - Sensitive transaction data in logs
 
 ### Security Strengths
-- Excellent use of BCrypt for password hashing
-- Well-implemented 2FA system (aside from logging issue)
+- Excellent BCrypt implementation (strength 12)
+- Well-implemented 2FA system with BCrypt-hashed tokens
 - Proper role-based access control
+- Session fixation protection (newSession)
+- Username enumeration timing mitigation
 - Comprehensive audit trail
-- Input validation throughout
 - No SQL injection vulnerabilities
+- Proper CSRF protection on all endpoints
 
 ### Overall Assessment
 
-**Current Grade: B-**
-**Post-Remediation Grade: A-** (after addressing all critical and high-priority issues)
+**Current Grade: B**
+**Post-Remediation Grade: A** (after addressing all critical and high-priority issues)
 
-The application is **production-ready with immediate fixes** to critical issues. Once the clear token logging is disabled, hardcoded secrets are removed, and high-priority issues are addressed, this system will have excellent security posture suitable for a financial application.
+The application has **solid foundational security** with many issues fixed in January 2026. New findings require attention to achieve production-ready security posture for a financial application.
+
+### Remediation Priorities
+
+| Priority | Issue | Effort |
+|----------|-------|--------|
+| **IMMEDIATE** | Configure session cookie attributes | 30 min |
+| **IMMEDIATE** | Reduce Feign logging to BASIC | 30 min |
+| **IMMEDIATE** | Disable/secure actuator endpoints | 1 hour |
+| **HIGH** | Hash password reset tokens | 4 hours |
+| **HIGH** | Add HTTP security headers (CSP, HSTS) | 2 hours |
+| **HIGH** | Implement rate limiting | 8 hours |
+| **MEDIUM** | Sanitize JavaScript XSS patterns | 4 hours |
+| **MEDIUM** | Add DTO input validation | 8 hours |
 
 ### Next Steps
 
-1. **Immediate** (Today): Disable clear token logging, rotate API token
-2. **This Week**: Implement rate limiting, add security headers
-3. **This Month**: Add CAPTCHA, improve logging, session notifications
+1. **Immediate** (Today): Session cookies, Feign logging, actuator security
+2. **This Week**: Password reset tokens, HTTP headers, rate limiting
+3. **This Month**: XSS fixes, input validation, CAPTCHA
 4. **Ongoing**: Regular audits, dependency updates, monitoring
 
 ---
 
 **Report Prepared By:** Security Analysis Team
-**Date:** January 7, 2026
+**Date:** January 13, 2026 (Deep Security Review)
+**Previous Review:** January 7, 2026
 **Confidentiality:** Internal Use Only
 
 

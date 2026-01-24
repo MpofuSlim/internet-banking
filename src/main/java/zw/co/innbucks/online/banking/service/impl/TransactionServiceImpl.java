@@ -6,7 +6,9 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
 import org.springframework.beans.BeanUtils;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.SerializationUtils;
@@ -158,13 +160,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (AUTH_APPROVED == batch.getStatus() || PENDING_BULK_DEBIT == batch.getStatus()) {
 			repository.approveBatchTransactions(batch.getId(), batch.getApprovedBy(), batch.getStatus());
 		} else if (BULK_DEBIT_APPROVED == batch.getStatus()) {
-			repository.approveBatchTransactions(batch.getId(), batch.getStatus(), batch.getDebitReference());
+			repository.approveBulkDebitBatchTransactions(batch.getId(), batch.getStatus(), batch.getDebitReference());
 		} else if (BULK_DEBIT_FAILED == batch.getStatus()) {
 			//todo set processed date and time here
-			repository.completeBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
+			repository.failBulkDebitBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
 		} else if (ERROR == batch.getStatus()) {
 			//todo set processed date and time here
-			repository.completeBatchTransactions(batch.getId(), "096",
+			repository.failBulkDebitBatchTransactions(batch.getId(), "096",
 					"Unexpected error occurred processing bulk debit");
 		} else if (REJECTED == batch.getStatus()) {
 			repository.rejectBatchTransactions(batch.getId(), batch.getRejectedBy(), batch.getRejectedReason());
@@ -271,9 +273,24 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				transaction.setResponseDescription("Request initiated and is now pending authorization");
 				put(transaction);
 
-				//trigger notification to approvers
-				var approvers = userService.getClientUsersByPermission(participant.getId(),
-						SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+				// Get approvers based on who initiated and send notification
+				boolean isBackOfficeInitiated = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE));
+				List<User> approvers;
+				if (isBackOfficeInitiated) {
+					// Segregated: Teller → Teller Supervisor, Operations → Operations Supervisor
+					if (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER))) {
+						approvers = userService.getClientUsersByPermission(
+								WebUtil.getParticipantId(), SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR);
+					} else if (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER))) {
+						approvers = userService.getClientUsersByPermission(
+								WebUtil.getParticipantId(), SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR);
+					} else {
+						approvers = Collections.emptyList();
+					}
+				} else {
+					approvers = userService.getClientUsersByPermission(participant.getId(),
+							SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+				}
 
 				if (!CollectionUtils.isEmpty(approvers)) {
 					var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
@@ -829,6 +846,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	public List<Transaction> getClientTransactions(String clientId) {
 
 		return repository.findAllByClientIdAndBatchIdIsNullOrderByCreatedDesc(clientId);
+	}
+
+	@Override
+	public Page<Transaction> getClientTransactions(String clientId, Pageable pageable) {
+
+		return repository.findAllByClientIdAndBatchIdIsNull(clientId, pageable);
+	}
+
+	@Override
+	public Page<Transaction> searchClientTransactions(String clientId, String search, Pageable pageable) {
+
+		return repository.searchClientTransactions(clientId, search, pageable);
 	}
 
 	@Override

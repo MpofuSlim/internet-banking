@@ -18,6 +18,9 @@ import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -50,6 +53,10 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	TransactionDto processRequest(TransactionDto transactionDto, Optional<Transaction> persistedTransOptional);
 
 	List<Transaction> getClientTransactions(String clientId);
+
+	Page<Transaction> getClientTransactions(String clientId, Pageable pageable);
+
+	Page<Transaction> searchClientTransactions(String clientId, String search, Pageable pageable);
 
 	Optional<Transaction> getClientTransaction(String clientId, String transactionId);
 

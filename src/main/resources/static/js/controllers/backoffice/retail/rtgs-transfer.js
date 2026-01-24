@@ -124,7 +124,10 @@ const events = {
                         authSpinnerText.text(response.responseDescription);
                     } else {
                         authHeader.text("Failed to initiate request");
-                        authSpinnerText.text(response.responseText);
+                        toggleElementVisibility('authSpinnerDiv');
+                        manageElementClass(authSpinnerText, 'text-primary');
+                        manageElementClass(authSpinnerText, 'text-danger', true);
+                        authSpinnerText.text(response.responseDescription);
                     }
                 },
                 error: function (response) {

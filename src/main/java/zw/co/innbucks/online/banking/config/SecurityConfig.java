@@ -17,9 +17,9 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
-import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import zw.co.innbucks.online.banking.security.handlers.AccessDeniedHandlerImpl;
+import zw.co.innbucks.online.banking.security.handlers.AjaxAwareAuthenticationEntryPoint;
 import zw.co.innbucks.online.banking.security.handlers.CustomAuthenticationSuccessHandler;
 
 @Configuration
@@ -48,7 +48,7 @@ public class SecurityConfig {
 							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())
-				.csrf(csrf -> csrf.ignoringRequestMatchers("/api/session/keep-alive"))
+				.csrf(csrf -> {}) // CSRF protection enabled for all endpoints
 				.formLogin( config -> config
 								.loginPage("/auth/login")
 								.loginProcessingUrl("/auth/login")
@@ -63,13 +63,13 @@ public class SecurityConfig {
 				.sessionManagement( config -> config
 						.invalidSessionUrl("/auth/login")
 						.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
-						.sessionFixation().migrateSession()
+						.sessionFixation().newSession() // SECURITY: Use newSession() to prevent session attribute poisoning
 						.maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
 						.sessionRegistry(sessionRegistry())
 						.expiredUrl("/auth/login?expired=session"))
 					.exceptionHandling(config -> config
 						.accessDeniedHandler(accessDeniedHandler())
-						.authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint("/auth/login?error=unauth"))
+						.authenticationEntryPoint(new AjaxAwareAuthenticationEntryPoint("/auth/login?error=unauth"))
 					)
 				.headers(headers -> headers
 						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
@@ -88,8 +88,9 @@ public class SecurityConfig {
 
 	@Bean
 	public BCryptPasswordEncoder bCryptPasswordEncoder() {
-
-		return new BCryptPasswordEncoder();
+		// SECURITY: Strength 12 provides ~4x more resistance to brute-force than default (10)
+		// Backward compatible - existing passwords hashed with lower strength still verify correctly
+		return new BCryptPasswordEncoder(12);
 	}
 	@Bean
 	public AccessDeniedHandler accessDeniedHandler(){

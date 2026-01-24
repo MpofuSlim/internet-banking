@@ -1,6 +1,7 @@
 let batchUploadModal, batchUploadForm, accountVerificationSwitch, bulkDebitSwitch, includeBeneficiaryDetailsSwitch;
 let csvFileInput, sourceAccountInput, batchReferenceInput, batchTypeInput, batchImttWaiverReasonInput;
 let formResetBtn, formSubmitBtn;
+let batchDataTableInstance;
 
 const setup = {
     bindUI: () => {
@@ -80,69 +81,56 @@ const setup = {
 
 const events = {
     loadTableData: () => {
-        $.ajax({
-            type: "GET",
-            url: "/api/client/batch/all",
-            success: function (response) {
-                if (!isNullOrUndefined(response)) {
-                    const customOptions = {
-                        data: response,
-                        pagination: "datatablePagination",
-                        "columnDefs": [{
-                            "targets": [5],
-                            "orderable": false
-                        }],
-                        "info": {
-                            "totalQty": "#datatableWithPaginationInfoTotalQty"
-                        },
-                        columns: [
-                            {
-                                "data": "created",
-                                render: function (data, type, row) {
-                                    if (type === "sort" || type === "type") {
-                                        return data;
-                                    }
-                                    return moment(data).format("DD MMM YYYY HH:mm");
-                                }
-                            },
-                            {
-                                "data": "type",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(toTitleCase(oData.type));
-                                }
-                            },
-                            {
-                                "data": "sourceAccount",
-                            },
-                            {
-                                "data": "reference"
-                            },
-                            {
-                                "data": "status",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(getTranDisplayBadge(oData.status, oData.status, '', true));
-                                }
-                            },
-                            {
-                                "data": "id",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html("<a class='btn btn-white btn-sm'" +
-                                        " href='/batch-payments/" + oData.id + "'><i" +
-                                        " class='bi-eye'></i> View</a>");
-                                }
-                            }
-                        ]
-                    };
-                    const dataTableOptions = $.extend(true, {}, getDefaultDatatableOptions(), customOptions);
-                    HSCore.components.HSDatatables.init($('#clientTransactionDataTable'), dataTableOptions);
-                } else {
-                    HSCore.components.HSDatatables.init($('#clientTransactionDataTable'), {});
+        const columns = [
+            {
+                data: "created",
+                render: function (data) {
+                    return moment(data).format("DD MMM YYYY HH:mm");
                 }
             },
-            error: function (response) {
-                HSCore.components.HSDatatables.init($('#clientTransactionDataTable'), {});
+            {
+                data: "type",
+                render: function (data) {
+                    return toTitleCase(data);
+                }
+            },
+            {
+                data: "sourceAccount"
+            },
+            {
+                data: "reference"
+            },
+            {
+                data: "status",
+                render: function (data) {
+                    return getTranDisplayBadge(data, data, '', true);
+                }
+            },
+            {
+                data: "id",
+                render: function (data) {
+                    return "<a class='btn btn-white btn-sm' href='/batch-payments/" + data + "'><i class='bi-eye'></i> View</a>";
+                }
             }
-        });
+        ];
+
+        batchDataTableInstance = initServerSideDataTable(
+            '#clientTransactionDataTable',
+            '/api/client/batch/paginated',
+            columns,
+            {
+                ordering: false,
+                pagination: "datatablePagination",
+                info: {
+                    totalQty: "#datatableWithPaginationInfoTotalQty"
+                }
+            }
+        );
+    },
+    reloadTableData: () => {
+        if (batchDataTableInstance) {
+            batchDataTableInstance.ajax.reload(null, false);
+        }
     },
     uploadNewBatch: (formData) => {
         $.ajax({

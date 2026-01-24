@@ -280,7 +280,7 @@ const events = {
         let URL = `/api/back-office/client/${clientId}/user/status`;
         let httpMethod = 'PUT';
         const request = {
-            userId,
+            id: userId,
             status
         }
 

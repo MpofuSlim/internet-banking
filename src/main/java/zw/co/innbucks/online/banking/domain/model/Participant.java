@@ -27,6 +27,7 @@ import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 				@Index(name = "participant_name_index", columnList = "name"),
 				@Index(name = "participant_active_index", columnList = "active"),
 				@Index(name = "participant_type_index", columnList = "participantType"),
+				@Index(name = "participant_updated_index", columnList = "updated"),
 				@Index(name = "participant_deleted_index", columnList = "deleted")
 		})
 @Where(clause = "deleted is null")

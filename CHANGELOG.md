@@ -11,21 +11,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Service requests for read-only custodial accounts
-  - Submit cash instructions with delivery details and fee account selection
-  - Leverages existing maker-checker approval workflow (SIMPLE, BASIC, EXTENDED)
-  - Email notifications to cash management team and business bank on approval
-  - Optional CC recipients per request
-  - Extensible design for future service request types
+- Users can change their password from the profile page
+  - Verify current password before allowing change
+  - Password policy enforced (8-30 characters, mixed case, numbers, special characters)
+  - Stay logged in after password change with success notification
 - Monthly transaction summary report delivered on the 1st of each month
 - Comprehensive documentation for developers and AI assistants
+- Back office can now edit corporate user contact details
+  - Update first name, last name, email, and mobile number
+  - Changes are tracked for audit purposes
+  - Username remains protected and cannot be changed
+- Back office can now manage corporate user permissions
+  - Toggle individual permissions on or off
+  - View Transactions is automatically enabled when Initiate or Approve is selected
+- Back office can activate, deactivate, and reset passwords from the user detail page
+  - Previously only available from the users list
+- Back office can now edit corporate client settings from a new "Details" tab
+  - Update company name, email, authorization level, and two-factor authentication
+  - Activate or deactivate clients directly from the details page
+  - All changes are logged with the staff member's name for audit tracking
 
 ### Changed
 - Report email recipients can now be configured per environment without code changes
+- Increase BCrypt password hashing strength from 10 to 12 rounds for better brute-force resistance
 
 ### Fixed
 - Individual entries rejected within a batch now stay rejected when the batch is approved
 - Resolve approval flow issues for back office transactions
+- Batch payments using bulk debit now process correctly after approval
+  - Previously, approved batch entries would remain stuck waiting for processing
+- Batches pending verification can now be cancelled
+  - Allows users to cancel batch uploads before verification completes
+- Batch rejection now properly handles entries still being verified
+  - Ensures all pending entries are rejected when a batch is declined
+
+### Security
+- Strengthen password protection with improved hashing algorithm
+- Enhance session security to better protect against session attacks
+- Improve login security to prevent account discovery attempts
+- Fix issue where verification codes could appear in system logs
+- Better protection against cross-site request attacks
+- More accurate client IP detection for security logging
+- Remove unused location tracking code
 
 
 
@@ -33,6 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.5] - 2026-01-XX
 
 ### Added
+- Server-side pagination for improved performance on large datasets
+  - Transactions list now loads paginated with search capability
+  - Batch payments list now loads paginated with search capability
+  - Corporate clients list (backoffice) now loads paginated with search capability
+  - See `docs/SERVER_SIDE_PAGINATION_GUIDE.md` for implementation details
 - Weekly usage report showing private banking customer activity
   - Track registration dates, last logins, and recent transactions
   - Automatic email delivery every Monday morning
@@ -40,9 +72,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Improve SWIFT message delivery reliability
 - Adjust SWIFT notification scheduling
+- Update batch payments UI ordering for consistency
 
 ### Fixed
 - Resolve SWIFT message timing issues
+- Fix CSRF token handling for session keep-alive requests
 
 
 

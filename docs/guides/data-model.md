@@ -860,7 +860,7 @@ repository.findAllByClientIdAndBatchIdIsNullOrderByCreatedDesc(clientId);
 repository.findAllByClientIdOrderByCreatedDesc(clientId);
 ```
 
-**Pagination:** Most user-facing queries should use pagination but currently some return unbounded results (see CODE_ISSUES.md).
+**Pagination:** Server-side pagination has been implemented for the main listing endpoints. See `docs/SERVER_SIDE_PAGINATION_GUIDE.md` for details. Legacy `/all` endpoints remain for backward compatibility.
 
 
 
@@ -889,10 +889,10 @@ repository.findAllByClientIdOrderByCreatedDesc(clientId);
    - Risk: MEDIUM - performance degradation
    - Location: `Transaction.java:112`
 
-4. **Unbounded Query Results**
-   - Multiple repositories return all results without pagination
-   - Risk: MEDIUM - memory issues with large datasets
-   - Examples: `getClientTransactions()`, `getClientBatches()`
+4. **~~Unbounded Query Results~~** ✅ (Resolved January 2026)
+   - Server-side pagination now available via `/paginated` endpoints
+   - Legacy `/all` methods retained for backward compatibility
+   - See: `docs/SERVER_SIDE_PAGINATION_GUIDE.md`
 
 
 
@@ -974,8 +974,11 @@ The data model supports a comprehensive online banking system with:
 
 However, several areas need attention:
 - ⚠️ Security vulnerabilities (clear token storage, username enumeration)
-- ⚠️ Performance concerns (N+1 queries, unbounded results)
+- ⚠️ Performance concerns (N+1 queries)
 - ⚠️ Complex status state machines (23 TranStatus values)
 - ⚠️ Lack of database-level referential integrity (String-based FKs)
 
-The system successfully handles the data requirements for daily operations but would benefit from security hardening, query optimization, and potentially introducing pagination and database constraints.
+Recent improvements:
+- ✅ Server-side pagination implemented for main listing endpoints (January 2026)
+
+The system successfully handles the data requirements for daily operations but would benefit from security hardening, query optimization, and database constraints.
