@@ -377,13 +377,13 @@ app:
 
 **Method:** `processPendingSwiftMessages()`
 **Schedule:** Multiple cron schedules
-- Every 5 minutes between 7-11 AM, Monday to Friday
+- Every 5 minutes between 9-11 AM, Monday to Friday
 - Exactly at 12:00 PM, Monday to Friday
 
 **Cron Expression:**
 ```java
 @Schedules({
-    @Scheduled(cron = "0 */5 7-11 ? * MON-FRI"),  // Every 5 min 7-11 AM
+    @Scheduled(cron = "0 */5 9-11 ? * MON-FRI"),  // Every 5 min 9-11 AM
     @Scheduled(cron = "0 0 12 ? * MON-FRI")       // Exactly at 12:00 PM
 })
 ```
@@ -678,7 +678,7 @@ Provides management with a high-level view of transaction volumes and values acr
 | **Failed Transactions (SAF)** | 30s | 30s | Create reversals |
 | **Pending Reversals** | 70s | 45s | Process reversals |
 | **Bulk Debit Reversals** | 15min | 10min | Process bulk reversals |
-| **SWIFT Messages** | 5min (7-11 AM) + 12 PM | N/A | Send SWIFT notifications |
+| **SWIFT Messages** | 5min (9-11 AM) + 12 PM | N/A | Send SWIFT notifications |
 | **Token Cleanup** | Every 20min | N/A | Delete expired tokens |
 | **RTGS Report** | 12:05 PM weekdays | N/A | Daily RTGS report |
 | **Payroll Report** | 6:05 AM daily | N/A | Daily payroll report |
