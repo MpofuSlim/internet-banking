@@ -1,0 +1,279 @@
+/**
+ * Back Office Batch Payments Controller
+ * Handles batch payment upload with account validation via account inquiry.
+ */
+let batchUploadModal, batchUploadForm, accountVerificationSwitch, bulkDebitSwitch, includeBeneficiaryDetailsSwitch;
+let csvFileInput, sourceAccountInput, batchReferenceInput, batchTypeInput, batchImttWaiverReasonInput;
+let formResetBtn, formSubmitBtn, validateAccountBtn;
+let accountDetailsSection, batchFormFields, accountValidationSection;
+let accountNameDisplay, currencyDisplay, currencyHidden;
+let batchDataTableInstance;
+let isAccountValidated = false;
+
+const setup = {
+    bindUI: () => {
+        batchUploadForm = $('#batchUploadForm');
+        batchUploadModal = $('#batchUploadModal');
+        sourceAccountInput = $('#batchSourceAccount');
+        batchReferenceInput = $('#batchReference');
+        batchImttWaiverReasonInput = $('#batchImttWaiverReason');
+        batchTypeInput = $('#batchType');
+        formResetBtn = $('#formResetBtn');
+        formSubmitBtn = $('#formSubmitBtn');
+        validateAccountBtn = $('#validateAccountBtn');
+        csvFileInput = $('#batchCsvFile');
+        accountVerificationSwitch = $('#accountVerificationSwitch');
+        bulkDebitSwitch = $('#bulkDebitSwitch');
+        includeBeneficiaryDetailsSwitch = $('#includeBeneficiaryDetailsSwitch');
+
+        // Progressive disclosure elements
+        accountDetailsSection = $('#accountDetailsSection');
+        batchFormFields = $('#batchFormFields');
+        accountValidationSection = $('#accountValidationSection');
+        accountNameDisplay = $('#accountNameDisplay');
+        currencyDisplay = $('#currencyDisplay');
+        currencyHidden = $('#currencyHidden');
+    },
+    loadData: () => {
+        events.loadTableData();
+    },
+    initializeComponents: () => {
+        HSCore.components.HSTomSelect.init('.js-select');
+        HSBsValidation.init('.js-validate');
+
+        batchTypeInput.on('change', function () {
+            if (batchTypeInput.val() === 'INTERNAL_TRANSFER') {
+                toggleElementsVisibility(['accountVerificationSwitchDiv', 'bulkDebitSwitchDiv'], true);
+            } else {
+                accountVerificationSwitch.prop('checked', false);
+                bulkDebitSwitch.prop('checked', false);
+                toggleElementsVisibility(['accountVerificationSwitchDiv', 'bulkDebitSwitchDiv'], false);
+            }
+        });
+
+        bulkDebitSwitch.on('change', function () {
+            if (this.checked) {
+                includeBeneficiaryDetailsSwitch.prop('checked', false);
+                toggleElementVisibility('includeBeneficiaryDetailsSwitchDiv', false);
+            } else {
+                toggleElementVisibility('includeBeneficiaryDetailsSwitchDiv', true);
+            }
+        });
+    },
+    onAccountValidate: () => {
+        validateAccountBtn.on('click', function () {
+            const accountNumber = sourceAccountInput.val().trim();
+            if (!accountNumber) {
+                displayToaster('Validation Error', 'Please enter a source account number', 'warning');
+                return;
+            }
+            events.validateAccount(accountNumber);
+        });
+
+        // Allow Enter key to trigger validation
+        sourceAccountInput.on('keypress', function (e) {
+            if (e.which === 13) {
+                e.preventDefault();
+                validateAccountBtn.click();
+            }
+        });
+    },
+    onFormSubmit: () => {
+        batchUploadForm.submit(function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+
+            if (!isAccountValidated) {
+                displayToaster('Validation Error', 'Please validate the source account first', 'warning');
+                return;
+            }
+
+            let batchEntryValidationMode = 'NO_VALIDATION';
+            if (batchTypeInput.val() === 'INTERNAL_TRANSFER') {
+                batchEntryValidationMode = accountVerificationSwitch.is(':checked') ? 'PRE_APPROVAL' : 'POST_APPROVAL';
+            }
+
+            if (event.target.checkValidity()) {
+                const formData = new FormData(this);
+                formData.append("batchFile", csvFileInput.prop('files')[0]);
+                formData.append("batchReference", batchReferenceInput.val());
+                formData.append("batchSourceAccount", sourceAccountInput.val());
+                formData.append("currency", currencyHidden.val());
+                formData.append("batchType", batchTypeInput.val());
+                formData.append("batchImttWaiverReason", batchImttWaiverReasonInput.val());
+                formData.append("debitMode", bulkDebitSwitch.is(':checked') ? 'BULK' : 'INDIVIDUAL');
+                formData.append("batchEntryValidationMode", batchEntryValidationMode);
+                formData.append("addBeneficiaryDetailsOnStatement", includeBeneficiaryDetailsSwitch.is(':checked') ? 'true' : 'false');
+                events.uploadNewBatch(formData);
+            }
+        });
+    },
+    modalEvents: () => {
+        batchUploadModal.on('hidden.bs.modal', function (e) {
+            // Reset form
+            batchUploadForm[0].reset();
+
+            // Reset progressive disclosure state
+            accountDetailsSection.addClass('d-none');
+            batchFormFields.addClass('d-none');
+            formSubmitBtn.addClass('d-none');
+            sourceAccountInput.prop('readonly', false);
+            validateAccountBtn.removeClass('d-none');
+
+            // Clear display fields
+            accountNameDisplay.val('');
+            currencyDisplay.val('');
+            currencyHidden.val('');
+
+            // Reset validation state
+            isAccountValidated = false;
+
+            // Reset switches visibility
+            toggleElementsVisibility(['accountVerificationSwitchDiv', 'bulkDebitSwitchDiv'], false);
+            toggleElementVisibility('includeBeneficiaryDetailsSwitchDiv', true);
+        });
+    }
+}
+
+const events = {
+    loadTableData: () => {
+        const columns = [
+            {
+                data: "created",
+                render: function (data) {
+                    return moment(data).format("DD MMM YYYY HH:mm");
+                }
+            },
+            {
+                data: "type",
+                render: function (data) {
+                    return toTitleCase(data);
+                }
+            },
+            {
+                data: "sourceAccount"
+            },
+            {
+                data: "reference"
+            },
+            {
+                data: "status",
+                render: function (data) {
+                    return getTranDisplayBadge(data, data, '', true);
+                }
+            },
+            {
+                data: "id",
+                render: function (data) {
+                    return "<a class='btn btn-white btn-sm' href='/back-office/batch-payments/" + data + "'><i class='bi-eye'></i> View</a>";
+                }
+            }
+        ];
+
+        batchDataTableInstance = initServerSideDataTable(
+            '#batchDataTable',
+            '/api/back-office/batch/paginated',
+            columns,
+            {
+                ordering: false,
+                pagination: "datatablePagination",
+                info: {
+                    totalQty: "#datatableWithPaginationInfoTotalQty"
+                }
+            }
+        );
+    },
+    reloadTableData: () => {
+        if (batchDataTableInstance) {
+            batchDataTableInstance.ajax.reload(null, false);
+        }
+    },
+    validateAccount: (accountNumber) => {
+        // Show loading state
+        $('#validateBtnText').addClass('d-none');
+        $('#validateBtnSpinner').removeClass('d-none');
+        validateAccountBtn.prop('disabled', true);
+
+        $.ajax({
+            url: `/api/back-office/accounts/${accountNumber}/details`,
+            type: "GET",
+            success: function (response) {
+                if (response.responseCode === '00') {
+                    // Populate account details
+                    accountNameDisplay.val(response.accountName || response.name || 'N/A');
+                    currencyDisplay.val(response.currency);
+                    currencyHidden.val(response.currency);
+
+                    // Show account details and form fields
+                    accountDetailsSection.removeClass('d-none');
+                    batchFormFields.removeClass('d-none');
+                    formSubmitBtn.removeClass('d-none');
+
+                    // Lock the account input
+                    sourceAccountInput.prop('readonly', true);
+                    validateAccountBtn.addClass('d-none');
+
+                    // Set validation state
+                    isAccountValidated = true;
+
+                    // Initialize TomSelect on newly visible elements
+                    HSCore.components.HSTomSelect.init('#batchType');
+                    HSCore.components.HSTomSelect.init('#batchImttWaiverReason');
+
+                    displayToaster('Account Validated', 'Account details retrieved successfully', 'success');
+                } else {
+                    displayToaster('Validation Failed', response.responseDescription || 'Account validation failed', 'error');
+                }
+            },
+            error: function (xhr) {
+                const errorMessage = xhr.responseJSON?.message || xhr.responseJSON?.responseDescription || 'Failed to validate account';
+                displayToaster('Validation Failed', errorMessage, 'error');
+            },
+            complete: function () {
+                // Reset loading state
+                $('#validateBtnText').removeClass('d-none');
+                $('#validateBtnSpinner').addClass('d-none');
+                validateAccountBtn.prop('disabled', false);
+            }
+        });
+    },
+    uploadNewBatch: (formData) => {
+        $.ajax({
+            url: "/api/back-office/batch",
+            type: "POST",
+            data: formData,
+            processData: false,
+            contentType: false,
+            beforeSend: function (msg) {
+                disableFormSubmit(true, formSubmitBtn);
+                disableFormSubmit(true, formResetBtn);
+            },
+            success: function (response) {
+                if (isSuccessfulResponse(response)) {
+                    batchUploadModal.modal('hide');
+                    displayToaster('Request processed', response.responseDescription, 'success');
+                    redirectToUrl(`/back-office/batch-payments/${response.resourceId}`);
+                } else {
+                    displayToaster('Request failed', response.responseDescription, 'error');
+                }
+            },
+            error: function (xhr) {
+                displayToaster('Request failed', (xhr.responseJSON?.message || "Upload failed"), 'error');
+            },
+            complete: function (data) {
+                disableFormSubmit(false, formSubmitBtn);
+                disableFormSubmit(false, formResetBtn);
+            }
+        });
+    }
+}
+
+$(document).ready(function () {
+    setup.bindUI();
+    setup.modalEvents();
+    setup.onAccountValidate();
+    setup.onFormSubmit();
+    setup.initializeComponents();
+    initializeCsrf();
+    setup.loadData();
+});

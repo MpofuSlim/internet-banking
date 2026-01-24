@@ -42,6 +42,25 @@ The Batch Payment feature allows clients to upload CSV files containing multiple
 - Automatic IMTT (tax) waiver for payroll
 - Progress tracking and error reporting
 
+### Client vs Back Office Batch Payments
+
+| Aspect | Client Portal | Back Office |
+|--------|---------------|-------------|
+| **URL** | `/batch-payments` | `/back-office/batch-payments` |
+| **API** | `/api/client/batch/` | `/api/back-office/batch` |
+| **Account Source** | Registered accounts (by ID) | Any account (validated via inquiry) |
+| **Currency** | From registered account | From account inquiry response |
+| **Approval** | Client approvers | Teller Supervisor / Ops Supervisor |
+| **Use Case** | Self-service batch payments | Walk-in customer batch processing |
+
+**Back Office Flow:**
+1. Staff enters customer's account number
+2. System validates account via account inquiry API
+3. Currency and account name retrieved from inquiry response
+4. Staff uploads CSV and submits batch
+5. Supervisor approves using 2FA
+6. Batch processes same as client batches
+
 
 
 
@@ -262,7 +281,11 @@ public class Batch extends AbstractEntity {
 
 ### Step 1: User Uploads CSV File
 
-Users navigate to `/batch-payments` and upload a CSV file with the following parameters:
+**Client Portal:** Users navigate to `/batch-payments` and upload a CSV file.
+
+**Back Office:** Staff navigate to `/back-office/batch-payments`, validate the source account first, then upload the CSV file.
+
+Upload parameters:
 
 - **batchFile** - The CSV file (max 5MB)
 - **batchReference** - User-provided reference/description
@@ -284,7 +307,7 @@ Users navigate to `/batch-payments` and upload a CSV file with the following par
 The service validates the uploaded file before processing:
 
 ```java
-public ActionResponseDto processBatchUpload(MultipartFile batchFile, ...) {
+public ActionResponseDto processBatchUpload(MultipartFile batchFile, ..., Optional<Currency> currency) {
     // 1. Check file is not empty
     if (batchFile.isEmpty()) {
         return error("Failed to read file");
@@ -302,10 +325,22 @@ public ActionResponseDto processBatchUpload(MultipartFile batchFile, ...) {
         return error("File size exceeds maximum limit (5MB)");
     }
 
-    // 4. Validate source account exists
-    var accountOptional = accountService.getClientAccount(clientId, sourceAccountId);
-    if (accountOptional.isEmpty()) {
-        return error("Failed to locate linked account");
+    // 4. Role-based account validation
+    if (WebUtil.hasPermission(String.valueOf(ROLE_CLIENT))) {
+        // Client flow: validate by registered account ID
+        var accountOptional = accountService.getClientAccount(clientId, sourceAccountId);
+        if (accountOptional.isEmpty()) {
+            return error("Failed to locate linked account");
+        }
+        sourceAccountNumber = account.getAccountNumber();
+        batchCurrency = account.getCurrency();
+    } else {
+        // Back office flow: account validated via inquiry, currency passed directly
+        if (currency.isEmpty()) {
+            return error("Currency is required for back office batch upload");
+        }
+        sourceAccountNumber = sourceAccountId;  // This IS the account number
+        batchCurrency = currency.get();
     }
 
     // ... continue processing
@@ -986,3 +1021,4 @@ The system successfully processes thousands of batch payments daily, particularl
 - **[Scheduled Jobs](../guides/scheduled-jobs.md)** - Background jobs that process batches
 - **[API Endpoints](../guides/api-endpoints.md)** - Batch payment API endpoints
 - **[Potential Issues](../guides/potential-issues.md)** - Known batch processing issues
+- **[Back Office Batch Payment Plan](../plans/BACKOFFICE_BATCH_PAYMENT.md)** - Implementation details for back office batch payments

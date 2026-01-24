@@ -1,0 +1,222 @@
+package zw.co.innbucks.online.banking.controller.api.backoffice;
+
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.annotation.Secured;
+import org.springframework.util.StringUtils;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import zw.co.innbucks.core.dto.DataTableDto;
+import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.BatchDto;
+import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
+import zw.co.innbucks.online.banking.domain.enums.BatchType;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
+import zw.co.innbucks.online.banking.domain.mapper.BatchMapper;
+import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
+import zw.co.innbucks.online.banking.domain.model.Batch;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BatchService;
+import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import zw.co.innbucks.core.dto.enums.Currency;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.springframework.http.ResponseEntity.ok;
+import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
+
+/**
+ * Back Office Batch Payment API Controller.
+ * Handles batch payment operations for walk-in customers processed by back office staff.
+ */
+@Slf4j
+@Validated
+@RestController
+@RequiredArgsConstructor
+@RequestMapping(BASE_URI + "/back-office/batch")
+public class BackOfficeBatchApiController {
+
+	protected final BatchService         batchService;
+	protected final BatchMapper          batchMapper;
+	protected final TransactionMapper    transactionMapper;
+	protected final FileExportService    fileExportService;
+	protected final AuthorizationService authorizationService;
+
+	/**
+	 * Upload a new batch payment.
+	 * Account validation must be done via /api/back-office/accounts/{accountNumber}/details
+	 * BEFORE calling this endpoint. Currency comes from account inquiry response.
+	 */
+	@PostMapping
+	@Secured({"ROLE_BACK_OFFICE_TELLER", "ROLE_BACK_OFFICE_OPERATIONS_OFFICER"})
+	ResponseEntity<ActionResponseDto> uploadBatch(
+			@RequestParam("batchFile") MultipartFile batchFile,
+			@RequestParam("batchReference") String batchReference,
+			@RequestParam("batchType") BatchType batchType,
+			@RequestParam("batchImttWaiverReason") String batchImttWaiverReason,
+			@RequestParam("debitMode") DebitMode debitMode,
+			@RequestParam("batchSourceAccount") String batchSourceAccount,
+			@RequestParam("currency") Currency currency,
+			@RequestParam("addBeneficiaryDetailsOnStatement") String addBeneficiaryDetailsOnStatement,
+			@RequestParam("batchEntryValidationMode") BatchEntryValidationMode batchEntryValidationMode) {
+
+		var response = batchService.processBatchUpload(batchFile, batchReference, batchSourceAccount,
+				batchType, batchImttWaiverReason, debitMode, batchEntryValidationMode,
+				addBeneficiaryDetailsOnStatement, Optional.of(currency));
+		return ResponseEntity.ok(response);
+	}
+
+	@GetMapping("paginated")
+	ResponseEntity<DataTableDto<BatchDto>> getBatchesPaginated(
+			@RequestParam("draw") int draw,
+			@RequestParam("start") int start,
+			@RequestParam("length") int length,
+			@RequestParam(value = "search", required = false) String search) {
+
+		int page = start / length;
+		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "updated");
+
+		Page<Batch> batchesPage;
+		if (StringUtils.hasText(search)) {
+			batchesPage = batchService.searchClientBatchesByReference(WebUtil.getParticipantId(), search, pageable);
+		} else {
+			batchesPage = batchService.getClientBatches(WebUtil.getParticipantId(), pageable);
+		}
+
+		DataTableDto<BatchDto> dataTable = DataTableDto.<BatchDto>builder()
+				.draw(draw)
+				.start(start)
+				.recordsTotal(batchesPage.getTotalElements())
+				.recordsFiltered(batchesPage.getTotalElements())
+				.data(batchMapper.mapFromDomainList(batchesPage.getContent()))
+				.build();
+
+		return ResponseEntity.ok(dataTable);
+	}
+
+	@GetMapping("{batchId}/transactions")
+	ResponseEntity<List<TransactionDto>> getBatchTransactions(@PathVariable String batchId) {
+
+		var batchTransactions = batchService.getClientBatchTransactions(WebUtil.getParticipantId(), batchId);
+		return ResponseEntity.ok(transactionMapper.mapFromDomainList(batchTransactions));
+	}
+
+	@PostMapping("initiate/approval")
+	@Secured({"ROLE_BACK_OFFICE_TELLER_SUPERVISOR", "ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR"})
+	ResponseEntity<ActionResponseDto> initiateBatchApproval(@RequestBody @Valid ActionRequestDto request) {
+
+		var response = batchService.initiateApproval(request.getRequestId());
+		return ResponseEntity.ok(response);
+	}
+
+	@PostMapping("approve")
+	@Secured({"ROLE_BACK_OFFICE_TELLER_SUPERVISOR", "ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR"})
+	ResponseEntity<ActionResponseDto> approveBatch(@RequestBody @Valid ActionApprovalRequest request) {
+
+		request.setStatus(ApprovalStatus.APPROVED);
+		var response = batchService.processApproval(request);
+		return ResponseEntity.ok(response);
+	}
+
+	@PostMapping("reject")
+	@Secured({"ROLE_BACK_OFFICE_TELLER_SUPERVISOR", "ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR"})
+	ResponseEntity<ActionResponseDto> rejectBatch(@RequestBody @Valid ActionRejectionRequest request) {
+
+		var approvalRequest = ActionApprovalRequest.builder()
+				.resourceId(request.getRequestId())
+				.message(request.getMessage())
+				.status(ApprovalStatus.REJECTED)
+				.build();
+
+		var response = batchService.processApproval(approvalRequest);
+		return ResponseEntity.ok(response);
+	}
+
+	@PostMapping("cancel")
+	ResponseEntity<BatchDto> cancelBatch(@RequestBody @Valid ActionRequestDto request) {
+
+		var response = batchService.cancelBatch(request.getRequestId());
+		return ResponseEntity.ok(batchMapper.mapFromDomain(response));
+	}
+
+	@PostMapping("resendToken")
+	public ResponseEntity<ActionResponseDto> resendToken(@RequestBody @Valid ActionTokenRequestDto request) {
+
+		var response = authorizationService.resendActionToken(request, false);
+		return ResponseEntity.ok(response);
+	}
+
+	@PostMapping("resendToken/alternateChannel")
+	public ResponseEntity<ActionResponseDto> resendTokenToAlternateChannel(
+			@RequestBody @Valid ActionTokenRequestDto request) {
+
+		var response = authorizationService.resendActionToken(request, true);
+		return ResponseEntity.ok(response);
+	}
+
+	@GetMapping("{batchId}/report/summary")
+	public ResponseEntity<Resource> downloadSummaryReport(@PathVariable String batchId) {
+
+		var stream = fileExportService.generateBatchReport(WebUtil.getParticipantId(), batchId);
+		var file = new InputStreamResource(stream);
+		var filename = String.format("Batch-Payment-Summary-Report-%s.pdf", LocalDateTime.now());
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.parseMediaType("application/pdf"))
+				.body(file);
+	}
+
+	@GetMapping("{batchId}/report/detailed")
+	public ResponseEntity<Resource> downloadDetailedReport(@PathVariable String batchId) {
+
+		var stream = fileExportService.generateDetailedBatchReport(WebUtil.getParticipantId(), batchId);
+		var file = new InputStreamResource(stream);
+		var filename = String.format("Batch-Payment-Detailed-Report-%s.csv", LocalDateTime.now());
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.parseMediaType("application/csv"))
+				.body(file);
+	}
+
+	@GetMapping("{batchId}/report/failed")
+	public ResponseEntity<Resource> downloadFailedPaymentsReport(@PathVariable String batchId) {
+
+		var stream = fileExportService.generateFailedPaymentsExtract(WebUtil.getParticipantId(), batchId);
+		var file = new InputStreamResource(stream);
+		var filename = String.format("Batch-Payment-Failed-Report-%s.csv", LocalDateTime.now());
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.parseMediaType("application/csv"))
+				.body(file);
+	}
+}

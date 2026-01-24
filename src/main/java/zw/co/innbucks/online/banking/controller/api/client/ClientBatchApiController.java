@@ -44,6 +44,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 import static org.springframework.http.ResponseEntity.ok;
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
@@ -164,7 +165,7 @@ public class ClientBatchApiController {
 	                                              @RequestParam(value = "batchEntryValidationMode") BatchEntryValidationMode batchEntryValidationMode) {
 
 		var response = service.processBatchUpload(batchFile, batchReference, batchSourceAccountId, batchType,
-				batchImttWaiverReason, debitMode, batchEntryValidationMode, addBeneficiaryDetailsOnStatement);
+				batchImttWaiverReason, debitMode, batchEntryValidationMode, addBeneficiaryDetailsOnStatement, Optional.empty());
 		return ResponseEntity.ok(response);
 	}
 
