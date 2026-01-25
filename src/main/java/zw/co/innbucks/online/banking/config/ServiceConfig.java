@@ -59,4 +59,8 @@ public class ServiceConfig {
 	private List<String> privateBankingActivityReportCcRecipients = List.of();
 	private List<String> transactionSummaryReportRecipients       = List.of("operations@innbucks.co.zw");
 	private List<String> transactionSummaryReportCcRecipients     = List.of();
+
+	// Service request notification recipients
+	private List<String> serviceRequestNotificationRecipients   = List.of();
+	private List<String> serviceRequestNotificationCcRecipients = List.of();
 }

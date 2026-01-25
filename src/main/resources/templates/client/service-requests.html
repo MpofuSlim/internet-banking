@@ -176,6 +176,16 @@
                             </div>
                         </div>
                         <div class="mb-2">
+                            <label class="form-label" for="amount">Amount</label>
+                            <input type="text" class="form-control form-control-light" name="amount"
+                                   id="amount" placeholder="Amount (e.g., 50000.00)" required
+                                   pattern="^\d+(\.\d{1,2})?$" aria-label="Amount"/>
+                            <span class="form-text">
+                                The amount for this cash instruction (e.g., 50000.00)
+                            </span>
+                            <span class="invalid-feedback">Please enter a valid amount (e.g., 50000.00)</span>
+                        </div>
+                        <div class="mb-2">
                             <label class="form-label" for="narration">Narration</label>
                             <input type="text" class="form-control form-control-light" name="narration"
                                    id="narration" placeholder="Brief summary for reference" required

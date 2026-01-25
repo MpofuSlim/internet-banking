@@ -32,6 +32,7 @@ import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ServiceRequestService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -121,10 +122,19 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 
 		var feeAccount = feeAccountOptional.get();
 
+		//validate amount
+		if (serviceRequest.getAmount() == null || serviceRequest.getAmount().compareTo(BigDecimal.ONE) <= 0) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Amount must be greater than 1")
+					.build();
+		}
+
 		//set request details
 		serviceRequest.setReference(TransactionUtil.getStan());
 		serviceRequest.setSourceAccount(sourceAccount.getAccountNumber());
 		serviceRequest.setFeeAccount(feeAccount.getAccountNumber());
+		serviceRequest.setCurrency(sourceAccount.getCurrency());
 		serviceRequest.setStatus(TranStatus.INITIATED);
 		serviceRequest.setInitiatedBy(WebUtil.getUserId());
 		serviceRequest.setInitiatorName(WebUtil.getUserFullName());

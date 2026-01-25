@@ -486,6 +486,16 @@ public class FileUtils {
 		paragraph.add(new Phrase(String.format(":%s", request.getReference()), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
+		if (request.getAmount() != null) {
+			paragraph.add(new Phrase("Amount", NORMAL_TEXT));
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(new Phrase(String.format(":%s",
+					WebUtil.formatAmount(request.getAmount(), String.valueOf(request.getCurrency()))), NORMAL_TEXT));
+			paragraph.add(Chunk.NEWLINE);
+		}
+
 		if (StringUtils.hasText(request.getNarration())) {
 			paragraph.add(new Phrase("Summary", NORMAL_TEXT));
 			paragraph.add(Chunk.TABBING);

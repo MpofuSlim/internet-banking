@@ -218,6 +218,11 @@ public class ServiceUtils {
 
 		emailBuilder.append(String.format("<h4>Type: %s</h4>", getDisplayText(String.valueOf(request.getType()))));
 
+		if (request.getAmount() != null) {
+			emailBuilder.append(String.format("<h4>Amount: %s</h4>",
+					WebUtil.formatAmount(request.getAmount(), String.valueOf(request.getCurrency()))));
+		}
+
 		if (StringUtils.isNotBlank(request.getNarration())) {
 			emailBuilder.append(String.format("<h4>Summary: %s</h4>", request.getNarration()));
 		}

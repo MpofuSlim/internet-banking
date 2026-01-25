@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.domain.model;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -12,11 +13,13 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.Where;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.RequestType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.util.StringListConverter;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -45,6 +48,11 @@ public class ServiceRequest extends AbstractEntity {
 	private String       sourceAccount;
 	private String       feeAccount;
 	private String       narration;
+	@Column(nullable = false)
+	private BigDecimal   amount;
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false)
+	private Currency     currency;
 	private String       details;
 	private String       reference;
 	private String       initiatedBy;

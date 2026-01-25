@@ -1,6 +1,6 @@
 # Service Request Flow
 
-**Last Updated:** January 2026
+**Last Updated:** January 25, 2026
 
 This document explains how service requests work in the InnBucks Online Banking system, covering the complete flow from initiation through approval and notification.
 
@@ -76,6 +76,8 @@ public class ServiceRequest extends AbstractEntity {
     private String sourceAccount;       // Account number
     private String feeAccount;          // Account for fee deductions
     private String narration;           // Brief summary for easy reference
+    private BigDecimal amount;          // Amount for the instruction (required, > 1)
+    private Currency currency;          // Currency from source account (auto-populated)
     private String details;             // Delivery instructions / request details
 
     // Initiator details
@@ -111,9 +113,12 @@ Users navigate to `/service-requests` and submit a request with:
 - **Request Type** - e.g., CASH_INSTRUCTION
 - **Source Account** - Read-only custodial account
 - **Fee Account** - Account for fee deductions
+- **Amount** - The amount for the instruction (required, must be > 1)
 - **Narration** - Brief summary for easy reference (e.g., "USD 50,000 cash delivery to Branch X")
 - **Instructions** - Delivery/handling instructions (maps to `details` field)
 - **Notification Recipients** - Additional email addresses to CC
+
+**Note:** Currency is automatically derived from the source account - users don't select it.
 
 **Location:** `src/main/resources/templates/client/service-requests.html`
 
@@ -377,6 +382,7 @@ Sent to approvers when a request is initiated:
 **Content:**
 - Reference
 - Request Type
+- Amount (formatted with currency, e.g., "USD 50,000.00")
 - Narration
 - Account
 - Instructions
@@ -401,12 +407,16 @@ Sent when request is fully approved:
 **Content:**
 - Reference
 - Request Type
+- Amount (formatted with currency)
 - Narration
 - Account
 - Fee Account
 - Instructions
 - Initiated By
 - Approved By
+
+**Attachments:**
+- PDF confirmation with full request details including amount
 
 **Location:** `ServiceUtils.java:234-268` and `ServiceRequestServiceImpl.java:325-365`
 
@@ -469,11 +479,17 @@ POST /api/v1/client/service-request/initiate
   "type": "CASH_INSTRUCTION",
   "sourceAccount": "account-id",
   "feeAccount": "fee-account-id",
+  "amount": "50000.00",
   "narration": "USD 50,000 cash delivery to Branch X",
   "details": "Deliver cash to Branch X by 2pm. Contact John Doe on arrival.",
   "notificationEmails": ["manager@company.com"]
 }
 ```
+
+**Validation:**
+- `amount` is required and must be greater than 1
+- `sourceAccount` must be a read-only custodial account for CASH_INSTRUCTION type
+- Currency is automatically set from the source account
 
 **Response:**
 ```json

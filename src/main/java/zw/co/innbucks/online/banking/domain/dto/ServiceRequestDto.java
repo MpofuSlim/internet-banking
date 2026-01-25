@@ -10,10 +10,12 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import zw.co.innbucks.core.dto.BaseDto;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.domain.enums.RequestType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.util.StringListConverter;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -33,6 +35,9 @@ public class ServiceRequestDto extends BaseDto {
 	private String       sourceAccount;
 	private String       feeAccount;
 	private String       narration;
+	private BigDecimal   amount;
+	@Enumerated(EnumType.STRING)
+	private Currency     currency;
 	private String       details;
 	private String       reference;
 	private String       initiatedBy;

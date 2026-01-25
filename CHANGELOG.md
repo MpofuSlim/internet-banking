@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Service requests for read-only custodial accounts
+  - Submit cash instructions with amount, source account, and delivery details
+  - Standard maker-checker approval workflow (BASIC/EXTENDED)
+  - Email notifications to configured team mailboxes on approval
+  - PDF confirmation attached to approval emails
+  - Custom CC recipients per request
 - Back office staff can now process batch payments for walk-in customers
   - Validate any bank account before uploading batch file
   - Same features as client batch payments (internal transfers, RTGS)

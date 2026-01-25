@@ -1,6 +1,6 @@
 let newServiceRequestModal, newServiceRequestForm, sourceAccountInput, feeAccountInput;
 let requestInstructionsInput, requestTypeInput, notificationRecipientsInput, narrationInput;
-let formResetBtn, formSubmitBtn;
+let amountInput, formResetBtn, formSubmitBtn;
 
 const setup = {
     bindUI: () => {
@@ -12,6 +12,7 @@ const setup = {
         requestTypeInput = $('#requestType');
         notificationRecipientsInput = $('#notificationRecipients');
         narrationInput = $('#narration');
+        amountInput = $('#amount');
         formResetBtn = $('#formResetBtn');
         formSubmitBtn = $('#formSubmitBtn');
     },
@@ -36,6 +37,7 @@ const setup = {
             requestInstructionsInput.val("");
             notificationRecipientsInput.val("");
             narrationInput.val("");
+            amountInput.val("");
             newServiceRequestForm[0].reset();
         })
     }
@@ -168,6 +170,7 @@ const helper = {
             type: requestTypeInput.val(),
             sourceAccount: sourceAccountInput.val(),
             feeAccount: feeAccountInput.val(),
+            amount: amountInput.val(),
             narration: narrationInput.val(),
             details: requestInstructionsInput.val(),
             notificationEmails: notificationEmails
