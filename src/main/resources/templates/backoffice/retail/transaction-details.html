@@ -244,7 +244,7 @@
                                     <div id="batchPaymentDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
                                          th:if="${transaction.batchId != null}">
                                         <a class="btn btn-soft-info"
-                                           th:href="@{/batch-payments/{batchId}(batchId=${transaction.batchId})}">
+                                           th:href="@{/back-office/batch-payments/{batchId}(batchId=${transaction.batchId})}">
                                             <i class="bi-journals me-1"></i> View Linked Batch Payment
                                         </a>
                                     </div>

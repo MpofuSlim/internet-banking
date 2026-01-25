@@ -16,6 +16,8 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
 import java.util.List;
 import java.util.Optional;
 
+import zw.co.innbucks.core.dto.enums.Currency;
+
 public interface BatchService extends JpaCrudService<Batch> {
 
 	ActionResponseDto initiateApproval(String batchId);
@@ -30,7 +32,8 @@ public interface BatchService extends JpaCrudService<Batch> {
 	                                     String batchSourceAccountId, BatchType batchType,
 	                                     String batchImttWaiverReason, DebitMode debitMode,
 	                                     BatchEntryValidationMode batchEntryValidationMode,
-	                                     String addBeneficiaryDetailsOnStatement);
+	                                     String addBeneficiaryDetailsOnStatement,
+	                                     Optional<Currency> currency);
 
 	List<Batch> getClientBatches(String clientId);
 

@@ -919,6 +919,103 @@ See `Documentation/SECURITY_ANALYSIS.md` for implementation details.
 **Effort:** 20 hours
 **Dependencies:** None
 
+**Detailed Plan:** See `docs/ADD_AUDIT_TRAIL.md`
+
+
+
+### 5. Change Password for Logged-in Users
+
+**Current State:**
+- Profile page shows "Functionality currently not available"
+- Password reset via email works
+- No in-app password change
+
+**Impact:**
+- Poor user experience
+- Users must use password reset flow to change password
+- Common banking feature missing
+
+**Recommendation:**
+- Add inline form on profile page
+- Require current password verification
+- Invalidate all sessions after change
+
+**Priority:** MEDIUM
+**Effort:** 8 hours
+**Dependencies:** None
+
+**Detailed Plan:** See `docs/CHANGE_PASSWORD.md`
+
+
+
+### 6. Login History & Active Sessions
+
+**Current State:**
+- Sessions tracked in-memory (SessionRegistry)
+- No persistent login history
+- Users cannot see or manage their sessions
+
+**Impact:**
+- Users cannot detect unauthorized access
+- No transparency about login activity
+- Cannot terminate compromised sessions
+
+**Recommendation:**
+- Store login history (IP, device, timestamp, result)
+- Show users their recent login activity
+- Allow users to view/terminate active sessions
+
+**Priority:** MEDIUM
+**Effort:** 16 hours
+**Dependencies:** None
+
+**Detailed Plan:** See `docs/ADD_LOGIN_HISTORY.md`
+
+
+
+### 7. Password Expiry Policy
+
+**Current State:**
+- Passwords never expire
+- No tracking of password age
+- No forced password rotation
+
+**Impact:**
+- Long-term compromised passwords remain valid
+- No compliance with security policies requiring rotation
+
+**Recommendation:**
+- Add `passwordChangedAt` to Credential entity
+- Configurable expiry period (e.g., 90 days)
+- Warn users before expiry, force change on expiry
+
+**Priority:** LOW
+**Effort:** 6 hours
+**Dependencies:** Change Password feature
+
+
+
+### 8. Two-Factor Authentication Enhancements
+
+**Current State:**
+- OTP via email/SMS only
+- No authenticator app support
+- No recovery codes
+
+**Impact:**
+- Limited 2FA options
+- Users dependent on email/SMS availability
+- No backup if phone lost
+
+**Recommendation:**
+- TOTP support (Google Authenticator, Authy)
+- Recovery codes for 2FA backup
+- "Remember this device" option (30 days)
+
+**Priority:** LOW
+**Effort:** 20 hours
+**Dependencies:** None
+
 
 
 
@@ -1202,11 +1299,16 @@ Secrets in configuration files:
 20. CAPTCHA implementation
 21. Unbounded queries
 22. Session termination notifications
+23. Change password for logged-in users (see `docs/CHANGE_PASSWORD.md`)
+24. Login history & active sessions (see `docs/ADD_LOGIN_HISTORY.md`)
+25. Audit trail enhancement (see `docs/ADD_AUDIT_TRAIL.md`)
 
 **LOW (Backlog):**
-23. Code style inconsistencies
-24. Optional anti-pattern
-25. Documentation gaps
+26. Code style inconsistencies
+27. Optional anti-pattern
+28. Documentation gaps
+29. Password expiry policy
+30. 2FA enhancements (TOTP, recovery codes)
 
 
 
@@ -1219,9 +1321,9 @@ Secrets in configuration files:
 |----------|--------|-----------------|
 | CRITICAL | 2 | 3 |
 | HIGH | 5 | 59 |
-| MEDIUM | 8 | 152 |
-| LOW | 6 | 31 |
-| **TOTAL** | **21** | **245 hours** (~6 weeks for 1 developer)
+| MEDIUM | 13 | 196 |
+| LOW | 5 | 57 |
+| **TOTAL** | **25** | **315 hours** (~8 weeks for 1 developer)
 
 
 
@@ -1257,6 +1359,7 @@ Secrets in configuration files:
 - [ ] Validate batch upload parameters
 - [ ] Add CAPTCHA after failed attempts
 - [ ] Implement session termination notifications
+- [ ] **Change password for logged-in users** (see `docs/CHANGE_PASSWORD.md`)
 
 ### Phase 5: Code Quality (Next Quarter)
 - [ ] Cleanup jobs for stale data
@@ -1264,19 +1367,24 @@ Secrets in configuration files:
 - [ ] Fix N+1 queries
 - [x] ~~Add pagination~~ ✅ (Completed January 2026)
 - [ ] Refactor god classes
+- [ ] **Audit trail system** (see `docs/ADD_AUDIT_TRAIL.md`)
+- [ ] **Login history & session management** (see `docs/ADD_LOGIN_HISTORY.md`)
 
 ### Phase 6: Enhancements (Backlog)
 - [ ] Improve logging structure
 - [ ] Add unit tests
 - [ ] Code style standardization
+- [ ] Password expiry policy
+- [ ] 2FA enhancements (TOTP support, recovery codes)
 
 ---
 
-**Document Version:** 1.3
-**Last Updated:** January 17, 2026
+**Document Version:** 1.4
+**Last Updated:** January 21, 2026
 **Maintained By:** Development Team
 
 **Changelog:**
+- v1.4 (January 21, 2026): Added new feature items (change password, login history, password expiry, 2FA enhancements), linked to detailed planning docs
 - v1.3 (January 17, 2026): Marked pagination issue as resolved
 - v1.2 (January 13, 2026): Added new security issues from deep review, updated roadmap
 - v1.1 (January 2026): Marked security issues as fixed, updated roadmap
@@ -1285,3 +1393,10 @@ Secrets in configuration files:
 - [Security Analysis](security-analysis.md)
 - [Authentication Flow](../flows/authentication-flow.md)
 - [Scheduled Jobs](scheduled-jobs.md)
+
+**Feature Planning Documents:**
+- [Change Password](../plans/CHANGE_PASSWORD.md) - Ready for implementation
+- [Audit Trail](../plans/ADD_AUDIT_TRAIL.md) - Comprehensive plan with 6 phases
+- [Login History](../plans/ADD_LOGIN_HISTORY.md) - Planning stage
+- [Rate Limiting](../plans/ADD_RATE_LIMITING.md) - Planning stage
+- [Feature Ideas Catalog](../plans/FEATURE_IDEAS.md) - Priority matrix for all features

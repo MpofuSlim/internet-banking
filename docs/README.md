@@ -212,7 +212,8 @@ When updating documentation:
 - Missing rate limiting on endpoints
 
 **Strengths:**
-- BCrypt password hashing (10 rounds)
+- BCrypt password hashing (12 rounds)
+- Self-service password change from profile page
 - Session fixation protection
 - CSRF protection
 - Concurrent session limits
