@@ -447,7 +447,7 @@ Authenticated users can change their password from their profile page without re
 
 ### Endpoint
 
-**Endpoint:** `POST /api/v1/user/change-password`
+**Endpoint:** `POST /api/user/change-password`
 **View:** `templates/user/user-profile.html`
 
 ### Request

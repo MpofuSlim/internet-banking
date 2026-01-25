@@ -203,7 +203,7 @@ public class Credential extends AbstractEntity {
 **Location:** `src/main/java/zw/co/innbucks/online/banking/domain/model/Credential.java`
 
 **Security Notes:**
-- Password hashed with BCrypt (strength: 10 rounds)
+- Password hashed with BCrypt (strength: 12 rounds)
 - Account locked after 3 failed attempts
 - Username enumeration vulnerability present (see CODE_ISSUES.md)
 

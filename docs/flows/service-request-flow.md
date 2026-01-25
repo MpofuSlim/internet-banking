@@ -155,9 +155,11 @@ public ActionResponseDto initiate(ServiceRequest serviceRequest) {
 The request is saved with initial details:
 
 ```java
-serviceRequest.setReference(Util.getRandomText(8).toUpperCase());
+serviceRequest.setReference(TransactionUtil.getStan());
 serviceRequest.setSourceAccount(sourceAccount.getAccountNumber());
-serviceRequest.setStatus(TranStatus.PENDING);
+serviceRequest.setFeeAccount(feeAccount.getAccountNumber());
+serviceRequest.setCurrency(sourceAccount.getCurrency());
+serviceRequest.setStatus(TranStatus.INITIATED);
 serviceRequest.setInitiatedBy(WebUtil.getUserId());
 serviceRequest.setInitiatorName(WebUtil.getUserFullName());
 serviceRequest.setClientId(participant.getId());
@@ -165,7 +167,7 @@ serviceRequest.setClientId(participant.getId());
 serviceRequest = this.post(serviceRequest);
 ```
 
-**Location:** `ServiceRequestServiceImpl.java:105-114`
+**Location:** `ServiceRequestServiceImpl.java:133-144`
 
 
 
@@ -235,7 +237,7 @@ public ActionResponseDto initiateApproval(String requestId) {
     var serviceRequest = repository.findFirstByIdAndClientId(requestId, clientId);
 
     // 2. Validate status is eligible for approval
-    if (TranStatus.PENDING != serviceRequest.getStatus()
+    if (TranStatus.INITIATED != serviceRequest.getStatus()
         && TranStatus.PARTIALLY_APPROVED != serviceRequest.getStatus()) {
         throw new ValidationException("Request no longer eligible for approval");
     }
@@ -248,7 +250,7 @@ public ActionResponseDto initiateApproval(String requestId) {
 }
 ```
 
-**Location:** `ServiceRequestServiceImpl.java:155-191`
+**Location:** `ServiceRequestServiceImpl.java:190-226`
 
 
 
@@ -353,7 +355,6 @@ public ServiceRequest cancelRequest(String requestId) {
 
     // Validate status is eligible for cancellation
     if (TranStatus.INITIATED != serviceRequest.getStatus()
-        && TranStatus.PENDING != serviceRequest.getStatus()
         && TranStatus.PARTIALLY_APPROVED != serviceRequest.getStatus()) {
         throw new ValidationException("Request no longer eligible for cancellation");
     }
@@ -363,9 +364,9 @@ public ServiceRequest cancelRequest(String requestId) {
 }
 ```
 
-**Eligible Statuses:** INITIATED, PENDING, PARTIALLY_APPROVED
+**Eligible Statuses:** INITIATED, PARTIALLY_APPROVED
 
-**Location:** `ServiceRequestServiceImpl.java:193-207`
+**Location:** `ServiceRequestServiceImpl.java:228-245`
 
 
 
@@ -465,12 +466,12 @@ service-config:
 
 ## API Endpoints
 
-All endpoints are under `/api/v1/client/service-request/`
+All endpoints are under `/api/client/service-request/`
 
 ### Initiate Request
 
 ```
-POST /api/v1/client/service-request/initiate
+POST /api/client/service-request/initiate
 ```
 
 **Request Body:**
@@ -505,7 +506,7 @@ POST /api/v1/client/service-request/initiate
 ### Initiate Approval
 
 ```
-POST /api/v1/client/service-request/initiate/approval
+POST /api/client/service-request/initiate/approval
 ```
 
 **Request Body:**
@@ -530,7 +531,7 @@ POST /api/v1/client/service-request/initiate/approval
 ### Approve Request
 
 ```
-POST /api/v1/client/service-request/approve
+POST /api/client/service-request/approve
 ```
 
 **Request Body:**
@@ -557,7 +558,7 @@ POST /api/v1/client/service-request/approve
 ### Reject Request
 
 ```
-POST /api/v1/client/service-request/reject
+POST /api/client/service-request/reject
 ```
 
 **Request Body:**
@@ -573,7 +574,7 @@ POST /api/v1/client/service-request/reject
 ### Cancel Request
 
 ```
-POST /api/v1/client/service-request/cancel
+POST /api/client/service-request/cancel
 ```
 
 **Request Body:**
@@ -588,7 +589,7 @@ POST /api/v1/client/service-request/cancel
 ### Get All Requests
 
 ```
-GET /api/v1/client/service-request/all
+GET /api/client/service-request/all
 ```
 
 **Response:** Array of ServiceRequestDto
@@ -598,8 +599,8 @@ GET /api/v1/client/service-request/all
 ### Resend Token
 
 ```
-POST /api/v1/client/service-request/resendToken
-POST /api/v1/client/service-request/resendToken/alternateChannel
+POST /api/client/service-request/resendToken
+POST /api/client/service-request/resendToken/alternateChannel
 ```
 
 **Location:** `src/main/java/zw/co/innbucks/online/banking/controller/api/client/ClientServiceRequestApiController.java`

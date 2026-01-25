@@ -225,7 +225,7 @@ if (transaction == null) {
 - **2FA Required** - All sensitive operations require 2FA token validation
 - **Session Limits** - Max 1 concurrent session per user (configurable via `serviceConfig.userMaxConcurrentSessions`)
 - **Account Lockout** - 3 failed attempts = account locked (configurable via `maxLoginAttempts`)
-- **BCrypt** - Password hashing with 10 rounds
+- **BCrypt** - Password hashing with 12 rounds
 
 ### Transaction Rules
 - **SIMPLE** auth = direct processing, no approval

@@ -75,7 +75,6 @@ spring:
 - Email/SMS gateway settings
 - Session timeout values
 - 2FA configuration
-- Transaction limits
 
 **3. Environment Variables (Container/Cloud):**
 - Override sensitive values

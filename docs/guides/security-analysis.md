@@ -1751,43 +1751,25 @@ Remember-me functionality is partially configured but not fully implemented. The
 
 ## Low-Risk Security Issues
 
-### 1. BCrypt Strength Configuration
+### 1. BCrypt Strength Configuration - RESOLVED
 
 **Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:90-93`
 
-**Issue:**
-```java
-@Bean
-public BCryptPasswordEncoder bCryptPasswordEncoder() {
-    return new BCryptPasswordEncoder();
-}
-```
+**Status:** ~~OPEN~~ **RESOLVED** (January 2026)
 
-**Risk Level:** LOW
+**Original Issue:**
+BCrypt was using default strength of 10 rounds.
 
-**Description:**
-BCrypt is properly used for password hashing (excellent!), but the default strength of 10 rounds is used. Modern hardware can handle higher rounds for better security.
-
-**Impact:**
-- Passwords slightly more vulnerable to brute force (but still very secure)
-- Newer GPUs can compute BCrypt faster
-- Defense-in-depth recommends higher rounds
-
-**Remediation:**
-
+**Resolution Applied:**
 ```java
 @Bean
 public BCryptPasswordEncoder bCryptPasswordEncoder() {
     // Use 12 rounds instead of default 10
-    // Benchmark on your hardware: should take 200-500ms per hash
     return new BCryptPasswordEncoder(12);
 }
 ```
 
-**Verification:**
-- Benchmark hash time (should be 200-500ms)
-- Test login performance under load
-- Existing passwords will still work (BCrypt stores rounds with hash)
+**Risk Level:** ~~LOW~~ RESOLVED
 
 
 

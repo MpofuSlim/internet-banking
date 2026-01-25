@@ -172,7 +172,7 @@ public AuthenticationProvider daoAuthenticationProvider() {
 
 **Components:**
 - **UserDetailsService** - Loads user by username from database
-- **PasswordEncoder** - BCrypt with 10 rounds
+- **PasswordEncoder** - BCrypt with 12 rounds
 - **DaoAuthenticationProvider** - Validates credentials
 
 **User Loading:**

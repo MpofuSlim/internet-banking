@@ -20,7 +20,6 @@
 - [API Endpoints](#api-endpoints)
 - [Deployment & Monitoring](#deployment--monitoring)
 - [Configuration Management](#configuration-management)
-- [Transaction Limits](#transaction-limits)
 - [Important Notes for Developers](#important-notes-for-developers)
 - [Related Documentation](#related-documentation)
 - [Quick Start (for Developers)](#quick-start-for-developers)
@@ -53,7 +52,7 @@ The application serves as a self-service banking portal where authorized users c
 
 **Security & Authentication:**
 - Spring Security 6 (session-based authentication)
-- BCrypt password hashing (10 rounds)
+- BCrypt password hashing (12 rounds)
 - Email/SMS 2FA integration
 - Concurrent session control
 
@@ -88,9 +87,9 @@ online-banking/
 │   ├── OnlineBankingApplication.java      # Main entry point
 │   ├── config/                            # Configuration classes
 │   │   ├── SecurityConfig.java            # Security & session setup
-│   │   ├── HazelcastConfig.java           # Distributed cache setup
-│   │   ├── MailConfig.java                # Email configuration
-│   │   └── FeignConfig.java               # External service clients
+│   │   ├── CacheConfig.java               # Hazelcast distributed cache setup
+│   │   ├── ServiceConfig.java             # Application configuration properties
+│   │   └── FeignClientConfig.java         # External service clients
 │   ├── controller/                        # Web controllers (20+ controllers)
 │   │   ├── AuthController.java            # Login, 2FA, password reset
 │   │   ├── DashboardController.java       # User dashboard
@@ -159,7 +158,7 @@ online-banking/
   - VIEW_ONLY - Read-only access
 - Session-based authentication with concurrent session limits
 - Password reset with email verification
-- Account lockout after failed login attempts (5 attempts)
+- Account lockout after failed login attempts (3 attempts, configurable)
 - Device and browser tracking
 
 ### 2. Transaction Processing
@@ -279,21 +278,23 @@ Used for data shared across multiple instances:
 ## Security Features
 
 1. **Session-Based Authentication** - Secure server-side session storage
-2. **BCrypt Password Hashing** - 10 rounds for password security
+2. **BCrypt Password Hashing** - 12 rounds for password security
 3. **Two-Factor Authentication** - Email/SMS token verification
 4. **CSRF Protection** - Cross-Site Request Forgery prevention
 5. **Session Fixation Protection** - New session on authentication
-6. **Concurrent Session Control** - Maximum 3 sessions per user
-7. **Account Lockout** - 5 failed attempts = 30 min lockout
+6. **Concurrent Session Control** - 1 session per user (configurable via `serviceConfig.userMaxConcurrentSessions`)
+7. **Account Lockout** - 3 failed attempts = account locked (configurable via `maxLoginAttempts`)
 8. **Role-Based Access Control** - Fine-grained permission system
 9. **Approval Workflow** - Multi-level transaction authorization
 10. **Audit Logging** - Comprehensive activity tracking
 
-**Security Concerns Identified:**
-- Clear text 2FA token logging (HIGH RISK)
-- Hardcoded API secrets in configuration (CRITICAL)
-- Username enumeration vulnerability (MEDIUM RISK)
+**Security Concerns (Open):**
+- Username enumeration vulnerability (MEDIUM RISK) - mitigated with timing normalization
 - Missing rate limiting on login endpoints (HIGH RISK)
+
+**Security Concerns (Resolved):**
+- ~~Clear text 2FA token logging~~ - Fixed: `logClearToken` defaults to false
+- ~~Hardcoded API secrets~~ - Fixed: moved to config server
 
 See **[docs/guides/security.md](docs/guides/security.md)** for security implementation details and **[docs/guides/security-analysis.md](docs/guides/security-analysis.md)** for OWASP Top 10 assessment and remediation steps.
 
@@ -440,27 +441,9 @@ The application uses Spring Cloud Config for centralized configuration:
 - Email/SMS gateway credentials
 - Hazelcast cluster settings
 - Session timeout values
-- Transaction limits
 
 **Important:** Never commit sensitive credentials to version control. All secrets should be externalized to config server or environment variables.
 
-
-
-
-
-## Transaction Limits
-
-Default transaction limits (configurable per client):
-
-| Transaction Type | Minimum | Maximum | Daily Limit |
-|-----------------|---------|---------|-------------|
-| Internal Transfer | $1 | $10,000 | $50,000 |
-| RTGS Payment | $1 | $50,000 | $100,000 |
-| Wallet to Bank | $1 | $5,000 | $20,000 |
-| Bank to Wallet | $1 | $5,000 | $20,000 |
-| Batch Payment | $1 | $1,000,000 | $5,000,000 |
-
-Limits are enforced at the service layer and can be customized per client account.
 
 
 
@@ -488,7 +471,7 @@ See **[docs/flows/batch-payment-flow.md](docs/flows/batch-payment-flow.md)** for
 QueuedActions expire after 24 hours. The cleanup job runs daily at 2:00 AM to remove expired approvals.
 
 ### Session Management
-Users can have maximum 3 concurrent sessions. When the limit is reached, the oldest session is automatically invalidated.
+Users can have maximum 1 concurrent session by default (configurable via `serviceConfig.userMaxConcurrentSessions`). When the limit is reached, the oldest session is automatically invalidated.
 
 
 

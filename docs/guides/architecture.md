@@ -618,7 +618,7 @@ Balancer    └→ Instance 3 ┘
    ↓
 3. UserDetailsService loads user from database
    ↓
-4. BCrypt password verification (10 rounds)
+4. BCrypt password verification (12 rounds)
    ↓
 5. If valid: Check account status (locked, active)
    ↓

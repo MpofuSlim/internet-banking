@@ -1065,8 +1065,8 @@ Repository methods without pagination could return unbounded results.
 
 **Resolution:**
 Server-side pagination has been implemented for the main listing endpoints:
-- `GET /api/v1/client/transaction/paginated` - Transactions list
-- `GET /api/v1/client/batch/paginated` - Batch payments list
+- `GET /api/client/transaction/paginated` - Transactions list
+- `GET /api/client/batch/paginated` - Batch payments list
 - `GET /api/back-office/client/{type}/paginated` - Corporate clients list
 
 **Implementation:**

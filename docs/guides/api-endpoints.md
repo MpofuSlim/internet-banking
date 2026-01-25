@@ -28,7 +28,7 @@ This document provides a comprehensive reference for all REST API endpoints and 
 
 The system provides two types of endpoints:
 
-1. **REST API** - JSON-based API for programmatic access (base: `/api/v1/`)
+1. **REST API** - JSON-based API for programmatic access (base: `/api/`)
 2. **Web UI** - Server-side rendered HTML pages using Thymeleaf
 
 **Authentication:**
@@ -36,7 +36,7 @@ The system provides two types of endpoints:
 - Session-based authentication for web UI
 - REST API uses session cookies
 
-**Base URI:** `/api/v1/` (defined in `AbstractApi.BASE_URI`)
+**Base URI:** `/api/` (defined in `AbstractApi.BASE_URI`)
 
 
 
@@ -48,7 +48,7 @@ The system provides two types of endpoints:
 
 #### Reset Password (Token-Based)
 ```
-POST /api/v1/auth/change-password
+POST /api/auth/change-password
 ```
 
 **Purpose:** Changes user password using a password reset token (for forgot password flow)
@@ -81,7 +81,7 @@ POST /api/v1/auth/change-password
 
 #### Change Password (Authenticated User)
 ```
-POST /api/v1/user/change-password
+POST /api/user/change-password
 ```
 
 **Purpose:** Changes password for currently authenticated user from profile page
@@ -125,7 +125,7 @@ POST /api/v1/user/change-password
 #### Multi-Factor Authentication (2FA)
 
 ```
-POST /api/v1/multi-factor-auth
+POST /api/multi-factor-auth
 ```
 
 **Purpose:** Processes 2FA token for login authentication
@@ -156,7 +156,7 @@ POST /api/v1/multi-factor-auth
 #### Resend 2FA Token
 
 ```
-POST /api/v1/multi-factor-auth/resendToken
+POST /api/multi-factor-auth/resendToken
 ```
 
 **Purpose:** Resends 2FA token to same channel
@@ -188,7 +188,7 @@ POST /api/v1/multi-factor-auth/resendToken
 #### Resend Token to Alternate Channel
 
 ```
-POST /api/v1/multi-factor-auth/resendToken/alternateChannel
+POST /api/multi-factor-auth/resendToken/alternateChannel
 ```
 
 **Purpose:** Resends 2FA token to alternate channel (EMAIL ↔ SMS)
@@ -205,7 +205,7 @@ POST /api/v1/multi-factor-auth/resendToken/alternateChannel
 
 ### Transactions
 
-All transaction endpoints are under `/api/v1/client/transaction/`
+All transaction endpoints are under `/api/client/transaction/`
 
 **Required Permission:** `ROLE_CLIENT_INITIATE_TRANSACTION` (initiate)
 **Required Permission:** `ROLE_CLIENT_APPROVE_TRANSACTION` (approve)
@@ -213,7 +213,7 @@ All transaction endpoints are under `/api/v1/client/transaction/`
 #### Initiate Transaction
 
 ```
-POST /api/v1/client/transaction/initiate
+POST /api/client/transaction/initiate
 ```
 
 **Purpose:** Creates a new transaction and enters approval workflow
@@ -254,7 +254,7 @@ POST /api/v1/client/transaction/initiate
 #### Initiate Transaction Approval
 
 ```
-POST /api/v1/client/transaction/initiate/approval
+POST /api/client/transaction/initiate/approval
 ```
 
 **Purpose:** Starts approval process (generates 2FA token)
@@ -287,7 +287,7 @@ POST /api/v1/client/transaction/initiate/approval
 #### Approve Transaction
 
 ```
-POST /api/v1/client/transaction/approve
+POST /api/client/transaction/approve
 ```
 
 **Purpose:** Approves transaction with 2FA token
@@ -329,7 +329,7 @@ POST /api/v1/client/transaction/approve
 #### Reject Transaction
 
 ```
-POST /api/v1/client/transaction/reject
+POST /api/client/transaction/reject
 ```
 
 **Purpose:** Rejects a pending transaction
@@ -353,7 +353,7 @@ POST /api/v1/client/transaction/reject
 #### Cancel Transaction
 
 ```
-POST /api/v1/client/transaction/cancel
+POST /api/client/transaction/cancel
 ```
 
 **Purpose:** Cancels a pending transaction (initiator only)
@@ -378,7 +378,7 @@ POST /api/v1/client/transaction/cancel
 #### Get All Transactions
 
 ```
-GET /api/v1/client/transaction/all
+GET /api/client/transaction/all
 ```
 
 **Purpose:** Retrieves all transactions for the current client
@@ -413,7 +413,7 @@ GET /api/v1/client/transaction/all
 #### Get Transactions (Paginated)
 
 ```
-GET /api/v1/client/transaction/paginated
+GET /api/client/transaction/paginated
 ```
 
 **Purpose:** Retrieves paginated transactions for the current client with optional search
@@ -456,7 +456,7 @@ GET /api/v1/client/transaction/paginated
 #### Download Transaction Confirmation
 
 ```
-GET /api/v1/client/transaction/{transactionId}/report
+GET /api/client/transaction/{transactionId}/report
 ```
 
 **Purpose:** Downloads PDF payment confirmation
@@ -479,8 +479,8 @@ GET /api/v1/client/transaction/{transactionId}/report
 #### Resend Transaction Approval Token
 
 ```
-POST /api/v1/client/transaction/resendToken
-POST /api/v1/client/transaction/resendToken/alternateChannel
+POST /api/client/transaction/resendToken
+POST /api/client/transaction/resendToken/alternateChannel
 ```
 
 **Purpose:** Resends approval token (same or alternate channel)
@@ -495,12 +495,12 @@ POST /api/v1/client/transaction/resendToken/alternateChannel
 
 ### Batch Payments
 
-All batch endpoints are under `/api/v1/client/batch/`
+All batch endpoints are under `/api/client/batch/`
 
 #### Upload Batch
 
 ```
-POST /api/v1/client/batch/
+POST /api/client/batch/
 ```
 
 **Purpose:** Uploads CSV file and creates batch payment
@@ -542,7 +542,7 @@ POST /api/v1/client/batch/
 #### Initiate Batch Approval
 
 ```
-POST /api/v1/client/batch/initiate/approval
+POST /api/client/batch/initiate/approval
 ```
 
 **Purpose:** Starts batch approval process (generates 2FA token)
@@ -565,7 +565,7 @@ POST /api/v1/client/batch/initiate/approval
 #### Approve Batch
 
 ```
-POST /api/v1/client/batch/approve
+POST /api/client/batch/approve
 ```
 
 **Purpose:** Approves batch with 2FA token
@@ -598,7 +598,7 @@ POST /api/v1/client/batch/approve
 #### Reject Batch
 
 ```
-POST /api/v1/client/batch/reject
+POST /api/client/batch/reject
 ```
 
 **Purpose:** Rejects a pending batch
@@ -624,7 +624,7 @@ POST /api/v1/client/batch/reject
 #### Cancel Batch
 
 ```
-POST /api/v1/client/batch/cancel
+POST /api/client/batch/cancel
 ```
 
 **Purpose:** Cancels a pending batch (initiator only)
@@ -649,7 +649,7 @@ POST /api/v1/client/batch/cancel
 #### Get All Batches
 
 ```
-GET /api/v1/client/batch/all
+GET /api/client/batch/all
 ```
 
 **Purpose:** Retrieves all batches for the current client
@@ -682,7 +682,7 @@ GET /api/v1/client/batch/all
 #### Get Batches (Paginated)
 
 ```
-GET /api/v1/client/batch/paginated
+GET /api/client/batch/paginated
 ```
 
 **Purpose:** Retrieves paginated batches for the current client with optional search
@@ -726,7 +726,7 @@ GET /api/v1/client/batch/paginated
 #### Get Batch Transactions
 
 ```
-GET /api/v1/client/batch/{batchId}/transactions
+GET /api/client/batch/{batchId}/transactions
 ```
 
 **Purpose:** Retrieves all transactions within a batch
@@ -745,7 +745,7 @@ GET /api/v1/client/batch/{batchId}/transactions
 #### Download Batch Summary Report
 
 ```
-GET /api/v1/client/batch/{batchId}/report/summary
+GET /api/client/batch/{batchId}/report/summary
 ```
 
 **Purpose:** Downloads PDF summary report
@@ -768,7 +768,7 @@ GET /api/v1/client/batch/{batchId}/report/summary
 #### Download Batch Detailed Report
 
 ```
-GET /api/v1/client/batch/{batchId}/report/detailed
+GET /api/client/batch/{batchId}/report/detailed
 ```
 
 **Purpose:** Downloads CSV with all batch transactions
@@ -791,7 +791,7 @@ GET /api/v1/client/batch/{batchId}/report/detailed
 #### Download Failed Payments Report
 
 ```
-GET /api/v1/client/batch/{batchId}/report/failed
+GET /api/client/batch/{batchId}/report/failed
 ```
 
 **Purpose:** Downloads CSV with only failed transactions
@@ -814,8 +814,8 @@ GET /api/v1/client/batch/{batchId}/report/failed
 #### Resend Batch Approval Token
 
 ```
-POST /api/v1/client/batch/resendToken
-POST /api/v1/client/batch/resendToken/alternateChannel
+POST /api/client/batch/resendToken
+POST /api/client/batch/resendToken/alternateChannel
 ```
 
 **Purpose:** Resends batch approval token
@@ -829,7 +829,7 @@ POST /api/v1/client/batch/resendToken/alternateChannel
 
 ### Service Requests
 
-All service request endpoints are under `/api/v1/client/service-request/`
+All service request endpoints are under `/api/client/service-request/`
 
 **Required Permission:** `ROLE_CLIENT_INITIATE_TRANSACTION` (initiate)
 **Required Permission:** `ROLE_CLIENT_APPROVE_TRANSACTION` (approve)
@@ -837,7 +837,7 @@ All service request endpoints are under `/api/v1/client/service-request/`
 #### Initiate Service Request
 
 ```
-POST /api/v1/client/service-request/initiate
+POST /api/client/service-request/initiate
 ```
 
 **Purpose:** Creates a new service request and enters approval workflow
@@ -872,7 +872,7 @@ POST /api/v1/client/service-request/initiate
 #### Initiate Service Request Approval
 
 ```
-POST /api/v1/client/service-request/initiate/approval
+POST /api/client/service-request/initiate/approval
 ```
 
 **Purpose:** Starts approval process (generates 2FA token)
@@ -901,7 +901,7 @@ POST /api/v1/client/service-request/initiate/approval
 #### Approve Service Request
 
 ```
-POST /api/v1/client/service-request/approve
+POST /api/client/service-request/approve
 ```
 
 **Purpose:** Approves request with 2FA token
@@ -937,7 +937,7 @@ POST /api/v1/client/service-request/approve
 #### Reject Service Request
 
 ```
-POST /api/v1/client/service-request/reject
+POST /api/client/service-request/reject
 ```
 
 **Purpose:** Rejects a pending service request
@@ -959,7 +959,7 @@ POST /api/v1/client/service-request/reject
 #### Cancel Service Request
 
 ```
-POST /api/v1/client/service-request/cancel
+POST /api/client/service-request/cancel
 ```
 
 **Purpose:** Cancels a pending service request (initiator only)
@@ -982,7 +982,7 @@ POST /api/v1/client/service-request/cancel
 #### Get All Service Requests
 
 ```
-GET /api/v1/client/service-request/all
+GET /api/client/service-request/all
 ```
 
 **Purpose:** Retrieves all service requests for the current client
@@ -996,8 +996,8 @@ GET /api/v1/client/service-request/all
 #### Resend Service Request Approval Token
 
 ```
-POST /api/v1/client/service-request/resendToken
-POST /api/v1/client/service-request/resendToken/alternateChannel
+POST /api/client/service-request/resendToken
+POST /api/client/service-request/resendToken/alternateChannel
 ```
 
 **Purpose:** Resends approval token (same or alternate channel)
@@ -1289,7 +1289,7 @@ All API errors return consistent format:
   "status": 400,
   "error": "Bad Request",
   "message": "Validation failed",
-  "path": "/api/v1/client/transaction/initiate"
+  "path": "/api/client/transaction/initiate"
 }
 ```
 
@@ -1349,7 +1349,7 @@ All API errors return consistent format:
 
 ## API Versioning
 
-**Current Version:** v1 (in base URI `/api/v1/`)
+**Current Version:** v1 (in base URI `/api/`)
 
 **Strategy:** URI versioning
 
@@ -1369,8 +1369,8 @@ Server-side pagination has been implemented for the main listing endpoints. Thes
 
 | Endpoint | Purpose | Search Field |
 |----------|---------|--------------|
-| `GET /api/v1/client/transaction/paginated` | Client transactions | Beneficiary name, reference |
-| `GET /api/v1/client/batch/paginated` | Client batch payments | Batch reference |
+| `GET /api/client/transaction/paginated` | Client transactions | Beneficiary name, reference |
+| `GET /api/client/batch/paginated` | Client batch payments | Batch reference |
 | `GET /api/back-office/client/{type}/paginated` | Corporate/Individual clients | Client name |
 
 ### Request Parameters
@@ -1417,7 +1417,7 @@ See `docs/SERVER_SIDE_PAGINATION_GUIDE.md` for adding pagination to new tables.
 
 **1. Initiate Transaction:**
 ```bash
-POST /api/v1/client/transaction/initiate
+POST /api/client/transaction/initiate
 Content-Type: application/json
 
 {
@@ -1442,7 +1442,7 @@ Response:
 
 **2. Initiate Approval (Approver):**
 ```bash
-POST /api/v1/client/transaction/initiate/approval
+POST /api/client/transaction/initiate/approval
 
 {
   "requestId": "txn-456"
@@ -1460,7 +1460,7 @@ Response:
 
 **3. Approve with Token:**
 ```bash
-POST /api/v1/client/transaction/approve
+POST /api/client/transaction/approve
 
 {
   "resourceId": "txn-456",
