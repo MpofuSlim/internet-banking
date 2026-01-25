@@ -6,7 +6,7 @@ let batchUploadModal, batchUploadForm, accountVerificationSwitch, bulkDebitSwitc
 let csvFileInput, sourceAccountInput, batchReferenceInput, batchTypeInput, batchImttWaiverReasonInput;
 let formResetBtn, formSubmitBtn, validateAccountBtn;
 let accountDetailsSection, batchFormFields, accountValidationSection;
-let accountNameDisplay, currencyDisplay, currencyHidden;
+let sourceAccountDisplay, accountNameDisplay, currencyHidden;
 let batchDataTableInstance;
 let isAccountValidated = false;
 
@@ -30,8 +30,8 @@ const setup = {
         accountDetailsSection = $('#accountDetailsSection');
         batchFormFields = $('#batchFormFields');
         accountValidationSection = $('#accountValidationSection');
+        sourceAccountDisplay = $('#sourceAccountDisplay');
         accountNameDisplay = $('#accountNameDisplay');
-        currencyDisplay = $('#currencyDisplay');
         currencyHidden = $('#currencyHidden');
     },
     loadData: () => {
@@ -114,15 +114,19 @@ const setup = {
             batchUploadForm[0].reset();
 
             // Reset progressive disclosure state
+            accountValidationSection.removeClass('d-none');
             accountDetailsSection.addClass('d-none');
             batchFormFields.addClass('d-none');
             formSubmitBtn.addClass('d-none');
-            sourceAccountInput.prop('readonly', false);
-            validateAccountBtn.removeClass('d-none');
+
+            // Reset validate button state
+            $('#validateBtnText').removeClass('d-none');
+            $('#validateBtnSpinner').addClass('d-none');
+            validateAccountBtn.prop('disabled', false);
 
             // Clear display fields
+            sourceAccountDisplay.val('');
             accountNameDisplay.val('');
-            currencyDisplay.val('');
             currencyHidden.val('');
 
             // Reset validation state
@@ -198,20 +202,20 @@ const events = {
             url: `/api/back-office/accounts/${accountNumber}/details`,
             type: "GET",
             success: function (response) {
-                if (response.responseCode === '00') {
-                    // Populate account details
-                    accountNameDisplay.val(response.accountName || response.name || 'N/A');
-                    currencyDisplay.val(response.currency);
+                if (isSuccessfulResponse(response)) {
+                    // Populate account details (matching rtgs-transfer pattern)
+                    let accountName = response.firstName && response.lastName
+                        ? response.firstName + ' ' + response.lastName
+                        : (response.accountName || response.name || 'N/A');
+                    sourceAccountDisplay.val(accountNumber + ' (' + response.currency + ')');
+                    accountNameDisplay.val(accountName);
                     currencyHidden.val(response.currency);
 
-                    // Show account details and form fields
+                    // Hide validation section, show account details and form fields
+                    accountValidationSection.addClass('d-none');
                     accountDetailsSection.removeClass('d-none');
                     batchFormFields.removeClass('d-none');
                     formSubmitBtn.removeClass('d-none');
-
-                    // Lock the account input
-                    sourceAccountInput.prop('readonly', true);
-                    validateAccountBtn.addClass('d-none');
 
                     // Set validation state
                     isAccountValidated = true;
