@@ -232,8 +232,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		validateTransaction(transaction);
-		transaction.setStatus(TranStatus.INITIATED);
-		transaction.setResponseDescription("Request initiated and now pending authorization");
 
 		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
 			mapTransferType(transaction, accountType);
@@ -266,6 +264,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var actionResponse = authorizationService.initiateAction(queuedAction);
 
 		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+
+			transaction.setStatus(TranStatus.INITIATED);
+			transaction.setResponseDescription("Request initiated and now pending authorization");
+
 			if (AuthType.SIMPLE == participant.getAuthType()) {
 				return authorizationService.initiateActionApproval(queuedAction);
 			} else {
@@ -312,6 +314,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			}
 
 		} else {
+
+			transaction.setResponseDescription(actionResponse.getResponseDescription());
 			transaction.setStatus(TranStatus.ERROR);
 
 			put(transaction);

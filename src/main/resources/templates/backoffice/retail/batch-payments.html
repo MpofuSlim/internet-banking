@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}" xmlns:sec="http://www.w3.org/1999/xhtml">
+<head>
+    <title>Back Office - Batch Payments</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <!-- Page Header -->
+    <div class="page-header transactions-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8">Batch Payments</h1>
+            </div>
+        </div>
+    </div>
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-12">
+            <div class="d-grid gap-3 gap-lg-5">
+                <!-- Card -->
+                <div class="card">
+                    <!-- Header -->
+                    <div class="card-header card-header-content-md-between">
+                        <div class="mb-2 mb-md-0">
+                            <form>
+                                <!-- Search -->
+                                <div class="input-group input-group-merge input-group-flush">
+                                    <div class="input-group-prepend input-group-text">
+                                        <i class="bi-search"></i>
+                                    </div>
+                                    <input aria-label="Search by reference" class="form-control" id="datatableSearch"
+                                           placeholder="Search by reference"
+                                           type="search">
+                                </div>
+                                <!-- End Search -->
+                            </form>
+                        </div>
+                        <div class="d-grid d-sm-flex gap-2">
+                            <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
+                               data-bs-target="#batchUploadModal"
+                               sec:authorize="hasAnyRole('ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER')">
+                                <i class="bi bi-upload me-2"></i>Upload New Batch
+                            </a>
+                            <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
+                               data-bs-target="#batchPaymentInfoModal">
+                                <i class="bi bi-patch-question me-2"></i>How it works
+                            </a>
+                        </div>
+                    </div>
+                    <!-- End Header -->
+
+                    <!-- Table -->
+                    <div class="table-responsive datatable-custom">
+                        <table class="table table-striped table-borderless table-thead-bordered table-text-center card-table w-100"
+                               id="batchDataTable">
+                            <thead class="thead-light">
+                            <tr>
+                                <th class="table-column-pe-0">Date</th>
+                                <th>Type</th>
+                                <th>Source Acc</th>
+                                <th>Reference</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            </tbody>
+                        </table>
+                    </div>
+                    <!-- End Table -->
+
+                    <!-- Footer -->
+                    <div class="card-footer">
+                        <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                            <div class="col-sm mb-2 mb-sm-0">
+                                <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                                    <span class="me-2">Showing:</span>
+                                    <!-- Select -->
+                                    <div class="tom-select-custom">
+                                        <select id="datatableEntries"
+                                                class="js-select form-select form-select-borderless" autocomplete="off"
+                                                data-hs-tom-select-options='{
+                                            "searchInDropdown": false,
+                                            "hideSearch": true
+                                          }'>
+                                            <option value="10" selected>10</option>
+                                            <option value="25">25</option>
+                                            <option value="50">50</option>
+                                            <option value="100">100</option>
+                                        </select>
+                                    </div>
+                                    <!-- End Select -->
+
+                                    <span class="text-secondary me-2">of</span>
+
+                                    <!-- Pagination Quantity -->
+                                    <span id="datatableWithPaginationInfoTotalQty"></span>
+                                </div>
+                            </div>
+                            <!-- End Col -->
+
+                            <div class="col-sm-auto">
+                                <div class="d-flex justify-content-center justify-content-sm-end">
+                                    <!-- Pagination -->
+                                    <nav id="datatablePagination" aria-label="Activity pagination"></nav>
+                                </div>
+                            </div>
+                            <!-- End Col -->
+                        </div>
+                        <!-- End Row -->
+                    </div>
+                    <!-- End Footer -->
+                </div>
+                <!-- End Card -->
+            </div>
+        </div>
+    </div>
+
+    <!-- new batch upload modal -->
+    <div class="modal fade" id="batchUploadModal" tabindex="-1" aria-labelledby="batchUploadModal"
+         aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form id="batchUploadForm" class="js-validate needs-validation" novalidate method="POST">
+                    <div class="modal-header">
+                        <h4 class="modal-title" id="uploadNewBatchModalLabel">Upload New Batch</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <!-- Body -->
+                    <div class="modal-body">
+                        <!-- Account Validation Section -->
+                        <div id="accountValidationSection">
+                            <div class="mb-3">
+                                <label class="form-label" for="batchSourceAccount">Source Account Number</label>
+                                <div class="input-group">
+                                    <input type="text" class="form-control" name="batchSourceAccount"
+                                           id="batchSourceAccount" placeholder="Enter source account number"
+                                           aria-label="Source account number" required>
+                                    <button class="btn btn-primary" type="button" id="validateAccountBtn">
+                                        <span id="validateBtnText">Validate</span>
+                                        <span id="validateBtnSpinner" class="spinner-border spinner-border-sm d-none" role="status"></span>
+                                    </button>
+                                </div>
+                                <span class="invalid-feedback">Please enter a source account number</span>
+                            </div>
+                        </div>
+
+                        <!-- Account Details (shown after validation) -->
+                        <div id="accountDetailsSection" class="d-none">
+                            <div class="mb-3">
+                                <label class="form-label">Source Account</label>
+                                <input type="text" class="form-control" id="sourceAccountDisplay" readonly>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Source Account Name</label>
+                                <input type="text" class="form-control" id="accountNameDisplay" readonly>
+                            </div>
+                        </div>
+
+                        <!-- Hidden fields for form submission -->
+                        <input type="hidden" name="currency" id="currencyHidden">
+
+                        <!-- Batch Form Fields (shown after validation) -->
+                        <div id="batchFormFields" class="d-none">
+                            <div class="mb-3">
+                                <label class="form-label" for="batchType">Batch Type</label>
+                                <div class="tom-select-custom tom-select-custom-with-tags">
+                                    <select class="js-select form-select" autocomplete="off" required id="batchType"
+                                            name="batchType"
+                                            data-hs-tom-select-options='{"placeholder": "Select type of batch..."}'>
+                                        <option value="">Select type of batch...</option>
+                                        <option value="INTERNAL_TRANSFER"
+                                                data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-arrow-left-right"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Internal Transfer</span><span class="tom-select-custom-hide small">Transfers within InnBucks to any bank or wallet account</span></div></div>'>
+                                            Internal Transfer
+                                        </option>
+                                        <option value="RTGS_TRANSFER"
+                                                data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-box-arrow-up-right"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Rtgs Transfer</span><span class="tom-select-custom-hide small">Transfers to accounts outside InnBucks</span></div></div>'>
+                                            Rtgs Transfer
+                                        </option>
+                                    </select>
+                                    <span class="invalid-feedback">Please select batch type</span>
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="batchReference">Reference</label>
+                                <input type="text" class="form-control form-control-light" name="batchReference"
+                                       id="batchReference" placeholder="Batch reference" aria-label="Batch reference"
+                                       required>
+                                <span class="invalid-feedback">Please enter a valid batch reference.</span>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="batchImttWaiverReason">IMT Tax Waiver Reason</label>
+                                <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                                   title="If you provide false or inaccurate information regarding the IMT Tax waiver,
+                            you will be held fully liable for any penalties, fines or legal actions imposed by ZIMRA as a result of such falsification."></i>
+                                <div class="tom-select-custom">
+                                    <div class="js-form-message">
+                                        <select class="js-select form-select" id="batchImttWaiverReason"
+                                                name="batchImttWaiverReason"
+                                                data-hs-tom-select-options='{"placeholder": "Select IMTT waiver reason if applicable..."}'>
+                                            <option selected value="None">None</option>
+                                            <option value="Foreign Currency Payment">Foreign Currency Payment</option>
+                                            <option value="Government Payment">Government Payment</option>
+                                            <option value="Intermediary Account Transfer">Intermediary Account Transfer
+                                            </option>
+                                            <option value="Money Market Instruments">Money Market Instruments</option>
+                                            <option value="Own Account Transfer">Own Account Transfer</option>
+                                            <option value="Pension Funds">Pension Funds</option>
+                                            <option value="Salaries Payment">Salaries Payment</option>
+                                            <option value="Tax Payment">Tax Payment</option>
+                                            <option value="Trading Stocks or Investments">Trading Stocks or Investments
+                                            </option>
+                                            <option value="Trust Account Transfer">Trust Account Transfer</option>
+                                        </select>
+                                        <span class="invalid-feedback">Please select IMTT waiver reason</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="js-form-message form-check form-switch mb-3 d-none"
+                                 id="bulkDebitSwitchDiv">
+                                <label class="form-check-valid" for="bulkDebitSwitch">
+                                    Debit source account once for total batch amount
+                                </label>
+                                <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                                   title="If selected, one debit will be made for the total batch before crediting individual beneficiaries"></i>
+                                <input class="form-check-input is-valid" id="bulkDebitSwitch" type="checkbox">
+                            </div>
+                            <div class="js-form-message form-check form-switch mb-3"
+                                 id="includeBeneficiaryDetailsSwitchDiv">
+                                <label class="form-check-valid" for="includeBeneficiaryDetailsSwitch">
+                                    Include beneficiary details on statement
+                                </label>
+                                <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                                   title="If selected, beneficiary details will appear on your account statement for this batch"></i>
+                                <input class="form-check-input is-valid" id="includeBeneficiaryDetailsSwitch" type="checkbox">
+                            </div>
+                            <div class="js-form-message form-check form-switch mb-3 d-none"
+                                 id="accountVerificationSwitchDiv">
+                                <label class="form-check-valid" for="accountVerificationSwitch">
+                                    Verify beneficiary accounts before batch approval
+                                </label>
+                                <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                                   title="If selected, the system will verify and retrieve beneficiary account details before the batch can be approved."></i>
+                                <input class="form-check-input is-valid" id="accountVerificationSwitch" type="checkbox">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="batchCsvFile">Batch file</label>
+                                <input type="file" class="form-control form-control-light" name="batchFile"
+                                       id="batchCsvFile" required
+                                       accept=".csv, text/csv, application/vnd.ms-excel, application/csv">
+                                <span class="invalid-feedback">Please upload a CSV file.</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <div class="d-flex justify-content-end gap-3 ms-auto">
+                            <button id="formResetBtn" type="button" class="btn btn-white" data-bs-dismiss="modal"
+                                    aria-label="Close"> Cancel
+                            </button>
+                            <button id="formSubmitBtn" type="submit" class="btn btn-primary d-none">
+                                Upload Batch
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- new batch upload modal -->
+
+    <!-- batch information modal -->
+    <div class="modal fade" id="batchPaymentInfoModal" tabindex="-1" aria-labelledby="batchPaymentInfoModalLabel"
+         role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
+            <div class="modal-content">
+                <!-- Header -->
+                <div class="modal-header">
+                    <h2 class="modal-title" id="batchPaymentInfoModalLabel">How batch payments work</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <!-- End Header -->
+
+                <!-- Body -->
+                <div class="modal-body pb-2 pt-3">
+                    <div class="row">
+                        <div class="col-md">
+                            <!-- Card -->
+                            <div class="card card-lg h-100 zi-1">
+                                <div class="card-header text-center">
+                                    <h4 class="card-title text-dark">1. Choose Your Batch Type</h4>
+                                </div>
+                                <div class="card-body pt-2 pb-2">
+                                    <p>We support different batch payment types depending on your needs</p>
+                                    <ul class="list-unstyled">
+                                        <li>
+                                            <div class="card-title h-5 text-dark">Internal Transfers</div>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+                                                <li class="list-checked-item">Transfer funds between accounts or
+                                                    wallets within InnBucks
+                                                </li>
+                                                <li class="list-checked-item">Instant settlement for all successful
+                                                    batch transactions
+                                                </li>
+                                            </ul>
+                                        </li>
+                                        <li>
+                                            <div class="card-title h-5 mt-3 text-dark">RTGS Transfers</div>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+                                                <li class="list-checked-item">Send funds to accounts at other banks</li>
+                                                <li class="list-checked-item">Settles at most T+1 business day
+                                                    (depending on recipient bank)
+                                                </li>
+                                            </ul>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                            <!-- End Card -->
+                        </div>
+                        <!-- End Col -->
+
+                        <div class="col-md">
+                            <!-- Card -->
+                            <div class="card card-lg h-100 zi-1">
+                                <div class="card-header text-center">
+                                    <h4 class="card-title text-dark">2. Prepare Your Payment File</h4>
+                                </div>
+                                <div class="card-body pt-3 pb-2">
+                                    <p>All batch files must be in CSV format</p>
+                                    <ul class="list-unstyled">
+                                        <li>
+                                            <div class="card-title h-5 text-dark">File Format Requirements</div>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+                                                <li class="list-checked-item">
+                                                    Column headers must match our template (see samples below)
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    Commas (,) separate values (no other delimiters)
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    No special characters in amount fields (e.g., 1000.00 is
+                                                    allowed instead of $1,000)
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    Only valid line items will be processed
+                                                </li>
+                                            </ul>
+                                        </li>
+                                        <li>
+                                            <div class="card-title h-5 mt-3 text-dark">Download Sample Files</div>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+                                                <li class="list-checked-item">
+                                                    <a th:href="@{~/samples/internalTransferBatchPaymentSample.csv}"
+                                                       class="text-info">Internal Transfer</a>
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    <a th:href="@{~/samples/rtgsTransferBatchPaymentSample.csv}"
+                                                       class="text-info">RTGS Transfer</a>
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    <a th:href="@{~/samples/rtgsBanks.csv}"
+                                                       class="text-info">RTGS Banks</a>
+                                                </li>
+                                            </ul>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                            <!-- End Card -->
+                        </div>
+                        <!-- End Col -->
+
+                        <div class="col-md">
+                            <!-- Card -->
+                            <div class="card card-lg h-100 zi-1">
+                                <div class="card-header text-center">
+                                    <h4 class="card-title text-dark">3. Upload, Authorize & Process</h4>
+                                </div>
+
+                                <div class="card-body pt-2 pb-2">
+                                    <p>Once you are happy with the file</p>
+                                    <ul class="list-unstyled">
+                                        <li>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+                                                <li class="list-checked-item">Go to Batch Payments → Upload New Batch
+                                                </li>
+                                                <li class="list-checked-item">Enter and validate source account</li>
+                                                <li class="list-checked-item">Select batch type</li>
+                                                <li class="list-checked-item">Enter your batch reference</li>
+                                                <li class="list-checked-item">Select IMTT waiver if it applies</li>
+                                                <li class="list-checked-item">Upload your CSV file
+                                                <li class="list-checked-item">Review and submit batch payment</li>
+                                                <li class="list-checked-item">Cancel or reject individual transactions
+                                                as needed</li>
+                                                <li class="list-checked-item">Supervisor approves batch payment for processing</li>
+                                            </ul>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                            <!-- End Card -->
+                        </div>
+                        <!-- End Col -->
+                    </div>
+                    <!-- End Row -->
+                </div>
+                <!-- End Body -->
+
+                <div class="modal-footer pt-2 pb-2">
+                    <div class="modal-footer-text">
+                        Batch payments enable processing hundreds or even thousands of transactions in a
+                        single upload, minimizing errors through structured CSV files
+                        while providing both summary reports and individual payment
+                        confirmations for complete tracking.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- batch information modal -->
+
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+    <script th:src="@{/vendor/dropzone/dist/min/dropzone.min.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/retail/batch-payments.js}"></script>
+</section>
+</body>
+</html>

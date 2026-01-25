@@ -309,6 +309,7 @@ Comprehensive documentation available in `docs/`:
 - **[Transaction Flow](docs/flows/transaction-flow.md)** - Transaction lifecycle
 - **[Approval Workflow](docs/flows/approval-workflow.md)** - Multi-level approvals
 - **[Batch Payment Flow](docs/flows/batch-payment-flow.md)** - CSV upload processing
+- **[Update Users](docs/plans/UPDATE_USERS.md)** - Back office user details update feature
 
 ## QA COMMANDS
 

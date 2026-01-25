@@ -142,13 +142,14 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			if (initiatorIsTeller && !approverIsTellerSupervisor) {
 				return ActionResponseDto.builder()
 						.responseCode("03")
-						.responseDescription("Only teller supervisor can approve teller transactions")
+						.responseDescription("Only teller supervisor can approve or reject teller transactions")
 						.build();
 			}
+
 			if (initiatorIsOperations && !approverIsOperationsSupervisor) {
 				return ActionResponseDto.builder()
 						.responseCode("03")
-						.responseDescription("Only operations supervisor can approve operations transactions")
+						.responseDescription("Only operations supervisor can approve or reject operations transactions")
 						.build();
 			}
 		}

@@ -116,8 +116,10 @@ The system supports approval workflows for various action types:
 | Action | Description | Who Can Initiate | Who Can Approve |
 |--------|-------------|-----------------|----------------|
 | **AUTH** | Authentication approval (e.g., login from new device) | Any user | Same user |
-| **TRANSACTION** | Single transaction | Users with ROLE_CLIENT_INITIATE_TRANSACTION | Users with ROLE_CLIENT_APPROVE_TRANSACTION |
-| **BATCH_PAYMENT** | Batch payment (multiple transactions) | Users with ROLE_CLIENT_INITIATE_TRANSACTION | Users with ROLE_CLIENT_APPROVE_TRANSACTION |
+| **TRANSACTION** | Single transaction (client or back office RTGS) | Client: ROLE_CLIENT_INITIATE_TRANSACTION | Client: ROLE_CLIENT_APPROVE_TRANSACTION |
+|  |  | Back office: ROLE_BACK_OFFICE_TELLER, ROLE_BACK_OFFICE_OPERATIONS_OFFICER | Back office: ROLE_BACK_OFFICE_TELLER_SUPERVISOR, ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR |
+| **BATCH_PAYMENT** | Batch payment (multiple transactions) | Client: ROLE_CLIENT_INITIATE_TRANSACTION | Client: ROLE_CLIENT_APPROVE_TRANSACTION |
+|  |  | Back office: ROLE_BACK_OFFICE_TELLER, ROLE_BACK_OFFICE_OPERATIONS_OFFICER | Back office: ROLE_BACK_OFFICE_TELLER_SUPERVISOR, ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR |
 | **ADD_CLIENT_ACCOUNT** | Adding account to online banking | Back office users | ROLE_BACK_OFFICE_SYSTEM_SUPPORT or ADMIN |
 | **REMOVE_CLIENT_ACCOUNT** | Removing account from online banking | Back office users | ROLE_BACK_OFFICE_SYSTEM_SUPPORT or ADMIN |
 

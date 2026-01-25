@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Back office staff can now process batch payments for walk-in customers
+  - Validate any bank account before uploading batch file
+  - Same features as client batch payments (internal transfers, RTGS)
+  - Maker-checker workflow: Tellers initiate, Supervisors approve
+  - View individual transactions and reject specific entries as needed
+  - Download summary, detailed, and failed payment reports
 - Users can change their password from the profile page
   - Verify current password before allowing change
   - Password policy enforced (8-30 characters, mixed case, numbers, special characters)
@@ -32,12 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - All changes are logged with the staff member's name for audit tracking
 
 ### Changed
+- Simplify back office navigation to match client side structure
+  - Separate "Transfers" dropdown for RTGS transfers
+  - Standalone "Transactions" and "Batch Payments" menu items
 - Report email recipients can now be configured per environment without code changes
 - Increase BCrypt password hashing strength from 10 to 12 rounds for better brute-force resistance
 
 ### Fixed
 - Individual entries rejected within a batch now stay rejected when the batch is approved
-- Resolve approval flow issues for back office transactions
 - Batch payments using bulk debit now process correctly after approval
   - Previously, approved batch entries would remain stuck waiting for processing
 - Batches pending verification can now be cancelled

@@ -34,8 +34,11 @@ import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
+import zw.co.innbucks.core.dto.enums.Currency;
 
 import java.io.IOException;
+
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -199,7 +202,8 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	                                            String batchSourceAccountId, BatchType batchType,
 	                                            String batchImttWaiverReason, DebitMode debitMode,
 	                                            BatchEntryValidationMode batchEntryValidationMode,
-	                                            String addBeneficiaryDetailsOnStatement) {
+	                                            String addBeneficiaryDetailsOnStatement,
+	                                            Optional<Currency> currency) {
 
 		if (batchFile.isEmpty()) {
 			return ActionResponseDto.builder()
@@ -225,19 +229,42 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 					.build();
 		}
 
-		var accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(), batchSourceAccountId);
+		// Role-based account validation (mirrors TransactionServiceImpl pattern)
+		String sourceAccountNumber;
+		Currency batchCurrency;
+		String accountType = "";
 
-		if (accountOptional.isEmpty()) {
-			log.warn("Failed to locate linked account with clientId: {} accountId: {}, requestedBy: {}",
-					WebUtil.getParticipantId(), batchSourceAccountId, WebUtil.getUserFullName());
+		if (WebUtil.hasPermission(String.valueOf(ROLE_CLIENT))) {
+			// Client flow: validate by registered account ID
+			var accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(), batchSourceAccountId);
 
-			return ActionResponseDto.builder()
-					.responseCode("06")
-					.responseDescription("Failed to locate linked account")
-					.build();
+			if (accountOptional.isEmpty()) {
+				log.warn("Failed to locate linked account with clientId: {} accountId: {}, requestedBy: {}",
+						WebUtil.getParticipantId(), batchSourceAccountId, WebUtil.getUserFullName());
+
+				return ActionResponseDto.builder()
+						.responseCode("06")
+						.responseDescription("Failed to locate linked account")
+						.build();
+			}
+
+			var account = accountOptional.get();
+			sourceAccountNumber = account.getAccountNumber();
+			batchCurrency = account.getCurrency();
+			accountType = account.getAccountType();
+		} else {
+			// Back office flow: account number and currency passed directly
+			// Currency comes from account inquiry (trusted source)
+			if (currency.isEmpty()) {
+				return ActionResponseDto.builder()
+						.responseCode("06")
+						.responseDescription("Currency is required for back office batch upload")
+						.build();
+			}
+			sourceAccountNumber = batchSourceAccountId;
+			batchCurrency = currency.get();
 		}
 
-		var account = accountOptional.get();
 		var batch = Batch.builder()
 				.type(batchType)
 				.debitMode(debitMode)
@@ -248,8 +275,8 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 				.initiatedBy(WebUtil.getUserId())
 				.initiatorName(WebUtil.getUserFullName())
 				.clientId(WebUtil.getParticipantId())
-				.currency(account.getCurrency())
-				.sourceAccount(account.getAccountNumber())
+				.currency(batchCurrency)
+				.sourceAccount(sourceAccountNumber)
 				.beneficiaryDetailsOnStatement("true".equalsIgnoreCase(addBeneficiaryDetailsOnStatement))
 				.build();
 
@@ -304,7 +331,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		}
 
 		//post transactions async
-		transactionService.postBatchTransactions(batch, account.getAccountType(), this);
+		transactionService.postBatchTransactions(batch, accountType, this);
 
 		return ActionResponseDto.builder()
 				.responseCode("00")
