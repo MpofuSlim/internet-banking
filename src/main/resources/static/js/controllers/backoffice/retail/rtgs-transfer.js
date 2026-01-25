@@ -122,6 +122,13 @@ const events = {
                         toggleElementsVisibility(['authSpinnerDiv', 'tranAuthImageDiv']);
                         toggleElementsVisibility(['transferFinishBtn', 'tranFinishFooter', 'tranInitiatedImageDiv'], true);
                         authSpinnerText.text(response.responseDescription);
+                    } else if (!isNullOrUndefined(response.resourceId)) {
+                        // Transaction initiated but pending authorization from another user
+                        authHeader.text("Transaction Initiated");
+                        transferFinishBtn.attr('href', `/back-office/transactions/${response.resourceId}`);
+                        toggleElementsVisibility(['authSpinnerDiv', 'tranAuthImageDiv']);
+                        toggleElementsVisibility(['transferFinishBtn', 'tranFinishFooter', 'tranInitiatedImageDiv'], true);
+                        authSpinnerText.text(response.responseDescription);
                     } else {
                         authHeader.text("Failed to initiate request");
                         toggleElementVisibility('authSpinnerDiv');

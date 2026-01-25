@@ -53,6 +53,7 @@ import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.BANK_TO_WA
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.WALLET_TO_BANK;
+import static zw.co.innbucks.online.banking.domain.enums.ParticipantType.BACK_OFFICE;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.AUTH_APPROVED;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.BULK_DEBIT_APPROVED;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.PENDING_VERIFICATION;
@@ -458,7 +459,7 @@ public class TransactionProcessor {
 
 				var participantOptional = participantService.get(transaction.getClientId());
 
-				if (participantOptional.isPresent()) {
+				if (participantOptional.isPresent() && BACK_OFFICE != participantOptional.get().getParticipantType()) {
 					tranRequest.getAdditionalData().put(SENDER_FULL_NAME, participantOptional.get().getName());
 				} else {
 					tranRequest.getAdditionalData().put(SENDER_FULL_NAME, transaction.getSourceAccountName());
