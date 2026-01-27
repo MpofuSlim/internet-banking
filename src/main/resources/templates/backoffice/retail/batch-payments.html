@@ -134,7 +134,7 @@
                             <div class="mb-3">
                                 <label class="form-label" for="batchSourceAccount">Source Account Number</label>
                                 <div class="input-group">
-                                    <input type="text" class="form-control" name="batchSourceAccount"
+                                    <input type="text" class="form-control"
                                            id="batchSourceAccount" placeholder="Enter source account number"
                                            aria-label="Source account number" required>
                                     <button class="btn btn-primary" type="button" id="validateAccountBtn">
@@ -159,7 +159,7 @@
                         </div>
 
                         <!-- Hidden fields for form submission -->
-                        <input type="hidden" name="currency" id="currencyHidden">
+                        <input type="hidden" id="currencyHidden">
 
                         <!-- Batch Form Fields (shown after validation) -->
                         <div id="batchFormFields" class="d-none">
@@ -167,7 +167,6 @@
                                 <label class="form-label" for="batchType">Batch Type</label>
                                 <div class="tom-select-custom tom-select-custom-with-tags">
                                     <select class="js-select form-select" autocomplete="off" required id="batchType"
-                                            name="batchType"
                                             data-hs-tom-select-options='{"placeholder": "Select type of batch..."}'>
                                         <option value="">Select type of batch...</option>
                                         <option value="INTERNAL_TRANSFER"
@@ -184,7 +183,7 @@
                             </div>
                             <div class="mb-3">
                                 <label class="form-label" for="batchReference">Reference</label>
-                                <input type="text" class="form-control form-control-light" name="batchReference"
+                                <input type="text" class="form-control form-control-light"
                                        id="batchReference" placeholder="Batch reference" aria-label="Batch reference"
                                        required>
                                 <span class="invalid-feedback">Please enter a valid batch reference.</span>
@@ -197,7 +196,6 @@
                                 <div class="tom-select-custom">
                                     <div class="js-form-message">
                                         <select class="js-select form-select" id="batchImttWaiverReason"
-                                                name="batchImttWaiverReason"
                                                 data-hs-tom-select-options='{"placeholder": "Select IMTT waiver reason if applicable..."}'>
                                             <option selected value="None">None</option>
                                             <option value="Foreign Currency Payment">Foreign Currency Payment</option>
@@ -246,7 +244,7 @@
                             </div>
                             <div class="mb-3">
                                 <label class="form-label" for="batchCsvFile">Batch file</label>
-                                <input type="file" class="form-control form-control-light" name="batchFile"
+                                <input type="file" class="form-control form-control-light"
                                        id="batchCsvFile" required
                                        accept=".csv, text/csv, application/vnd.ms-excel, application/csv">
                                 <span class="invalid-feedback">Please upload a CSV file.</span>
