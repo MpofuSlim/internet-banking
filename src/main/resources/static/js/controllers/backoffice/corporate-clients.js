@@ -67,7 +67,7 @@ const events = {
             {
                 data: "id",
                 render: function (data) {
-                    return "<a class='btn btn-white btn-sm' href='/admin/clients/corporates/" + data + "'><i class='bi-eye'></i> View</a>";
+                    return "<a class='btn btn-white btn-sm' href='/back-office/clients/corporates/" + data + "'><i class='bi-eye'></i> View</a>";
                 }
             }
         ];

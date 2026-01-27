@@ -96,7 +96,7 @@
             </div>
           </section>
 
-          <section sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE')">
+          <section sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
             <span class="dropdown-header mt-4">Back Office</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
