@@ -94,13 +94,13 @@
             </div>
           </section>
 
-          <section sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE', 'ROLE_BACK_OFFICE_SUPERVISOR')">
+          <section sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE')">
             <span class="dropdown-header mt-4">Back Office</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
-            <div class="nav-item" sec:authorize="hasRole('ROLE_ADMIN')">
-              <a class="nav-link" th:href="@{/admin/clients/corporates}" data-placement="left"
-                 th:classappend="${servletPath == '/admin/clients/corporates' ? 'active':''}">
+            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+              <a class="nav-link" th:href="@{/back-office/clients/corporates}" data-placement="left"
+                 th:classappend="${servletPath == '/back-office/clients/corporates' ? 'active':''}">
                 <i class="bi-buildings nav-icon"></i>
                 <span class="nav-link-title">Corporates</span>
               </a>

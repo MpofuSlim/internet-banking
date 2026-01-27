@@ -41,7 +41,7 @@ public class SecurityConfig {
 								"/img/**","/svg/**", "/vendor/**")
 							.permitAll()
 						.requestMatchers("/back-office/**","/api/back-office/**")
-							.hasAnyRole("ADMIN", "BACK_OFFICE")
+							.hasAnyRole("ADMIN", "BACK_OFFICE", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
 						.requestMatchers("/admin/**","/api/admin/**")
 							.hasAnyRole("ADMIN", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
 						.requestMatchers("/accounts/**","/batch-payments/**", "/transactions/**","/transfer/**","/api/client/**")

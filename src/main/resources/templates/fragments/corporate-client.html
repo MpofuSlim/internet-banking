@@ -60,21 +60,21 @@
       <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'accounts' ? 'active' : ''}"
-           th:href="@{/admin/clients/corporates/{corporateId}/accounts(corporateId=${client.id})}">
+           th:href="@{/back-office/clients/corporates/{corporateId}/accounts(corporateId=${client.id})}">
           Accounts
         </a>
       </li>
       <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'users' ? 'active' : ''}"
-           th:href="@{/admin/clients/corporates/{corporateId}/users(corporateId=${client.id})}">
+           th:href="@{/back-office/clients/corporates/{corporateId}/users(corporateId=${client.id})}">
           Users
         </a>
       </li>
       <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'details' ? 'active' : ''}"
-           th:href="@{/admin/clients/corporates/{corporateId}/details(corporateId=${client.id})}">
+           th:href="@{/back-office/clients/corporates/{corporateId}/details(corporateId=${client.id})}">
           Details
         </a>
       </li>

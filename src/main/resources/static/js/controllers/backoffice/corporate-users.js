@@ -159,7 +159,7 @@ const events = {
 
                                               <div class="dropdown-menu dropdown-menu-end mt-1"
                                                    aria-labelledby="settingsDropdown1">
-                                                  <a class="dropdown-item" href="/admin/clients/corporates/${clientId}/users/${oData.id}">
+                                                  <a class="dropdown-item" href="/back-office/clients/corporates/${clientId}/users/${oData.id}">
                                                       <i class="bi-eye dropdown-item-icon"></i> View
                                                   </a>
                                                   <a class="dropdown-item activateUser" 

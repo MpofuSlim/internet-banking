@@ -1,4 +1,4 @@
-package zw.co.innbucks.online.banking.controller.view.admin;
+package zw.co.innbucks.online.banking.controller.view.backoffice;
 
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
@@ -20,8 +20,8 @@ import zw.co.innbucks.online.banking.service.impl.UserService;
 @Slf4j
 @Controller
 @RequiredArgsConstructor
-@RequestMapping(path = "/admin/clients/")
-public class AdminClientController {
+@RequestMapping(path = "/back-office/clients/")
+public class BackOfficeClientController {
 
 	protected final     ParticipantService participantService;
 	protected final     PermissionService  permissionService;
@@ -92,7 +92,7 @@ public class AdminClientController {
 
 		if (userOptional.isEmpty()) {
 			redirectAttributes.addFlashAttribute("error", "User not found");
-			return new ModelAndView("redirect:/admin/clients/corporates/" + corporateId + "/users");
+			return new ModelAndView("redirect:/back-office/clients/corporates/" + corporateId + "/users");
 		}
 
 		var user = userOptional.get();
