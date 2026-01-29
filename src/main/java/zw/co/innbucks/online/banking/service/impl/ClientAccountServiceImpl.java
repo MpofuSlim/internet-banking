@@ -26,6 +26,8 @@ import zw.co.innbucks.online.banking.service.CacheService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
+import zw.co.innbucks.online.banking.util.WebUtil;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -204,6 +206,23 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 	public long getNumberOfAccounts(String client) {
 
 		return repository.countAllByParticipantId(client);
+	}
+
+	@SneakyThrows
+	@Override
+	public void unlinkAccount(String clientId, String accountId) {
+
+		var account = repository.findById(accountId)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
+
+		if (!account.getParticipantId().equals(clientId)) {
+			throw new ValidationException("Account does not belong to this client");
+		}
+
+		account.setDeleted(LocalDateTime.now());
+		repository.save(account);
+
+		log.info("Account {} unlinked from client {} by {}", accountId, clientId, WebUtil.getUserFullName());
 	}
 
 	@Override

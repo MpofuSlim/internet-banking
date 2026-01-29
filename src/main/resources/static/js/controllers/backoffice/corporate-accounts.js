@@ -43,6 +43,12 @@ const setup = {
             }
 
         });
+
+        $(document).on('click', '.unlink-account', function (e) {
+            e.preventDefault();
+            const accountId = $(this).data('account-id');
+            events.unlinkAccount(accountId);
+        });
     },
     accountModalEvents: () => {
         linkClientAccountModal.on('hidden.bs.modal', function (e) {
@@ -106,23 +112,9 @@ const events = {
                                 "data": "id",
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     $(nTd).html(
-                                        `
-                                          <div class="hs-unfold">
-                                            <button type="button" class="btn btn-ghost-secondary btn-icon btn-sm rounded-circle" id="settingsDropdown1" data-bs-toggle="dropdown" aria-expanded="false">
-                                              <i class="bi-three-dots-vertical"></i>
-                                            </button>
-
-                                              <div class="dropdown-menu dropdown-menu-end mt-1"
-                                                   aria-labelledby="settingsDropdown1">
-                                                  <a class="dropdown-item" href="#">
-                                                      <i class="bi-x-octagon dropdown-item-icon"></i> UnLink
-                                                  </a>
-                                                  <a class="dropdown-item" href="#">
-                                                      <i class="bi-arrow-repeat dropdown-item-icon"></i> Sync Details
-                                                  </a>
-                                              </div>
-                                          </div>
-                                        `
+                                        `<button class="btn btn-outline-danger btn-sm unlink-account" data-account-id="${oData.id}">
+                                            <i class="bi-x-octagon"></i> Unlink
+                                        </button>`
                                     );
                                 }
                             }
@@ -230,6 +222,28 @@ const events = {
             displayToaster('Lookup failed', "Something went wrong looking up account details", 'warning');
             helpers.displayAccountDetail(false);
         }
+    },
+    unlinkAccount: (accountId) => {
+        $.ajax({
+            type: 'DELETE',
+            url: `/api/back-office/accounts/client/${clientId}/account/${accountId}`,
+            success: function () {
+                displayToaster('Request processed', 'Account unlinked successfully', 'success');
+                events.loadTableData();
+            },
+            error: function (xhr) {
+                if (xhr.status === 404) {
+                    displayToaster('Error', 'Account not found', 'error');
+                } else if (xhr.status === 400) {
+                    const message = xhr.responseText || 'Failed to unlink account';
+                    displayToaster('Error', message, 'error');
+                } else if (xhr.status === 403) {
+                    displayToaster('Error', 'You do not have permission to perform this action', 'error');
+                } else {
+                    displayToaster('Error', 'Failed to unlink account. Please try again.', 'error');
+                }
+            }
+        });
     }
 }
 

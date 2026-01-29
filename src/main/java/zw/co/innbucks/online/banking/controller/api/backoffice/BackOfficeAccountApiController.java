@@ -3,6 +3,7 @@ package zw.co.innbucks.online.banking.controller.api.backoffice;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -44,6 +45,13 @@ public class BackOfficeAccountApiController extends AbstractApi<ClientAccountDto
 
 		var responseDto = transactionService.getAccountDetails(accountNumber, Optional.empty());
 		return ResponseEntity.ok(responseDto);
+	}
+
+	@DeleteMapping(value = "/client/{clientId}/account/{accountId}")
+	ResponseEntity<Void> unlinkAccount(@PathVariable String clientId, @PathVariable String accountId) {
+
+		clientAccountService.unlinkAccount(clientId, accountId);
+		return ResponseEntity.ok().build();
 	}
 
 	@Override

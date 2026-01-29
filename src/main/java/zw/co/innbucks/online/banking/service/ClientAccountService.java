@@ -27,4 +27,6 @@ public interface ClientAccountService extends JpaCrudService<ClientAccount> {
 
 	long getNumberOfAccounts(String client);
 
+	void unlinkAccount(String clientId, String accountId);
+
 }
