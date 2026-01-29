@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Back office can now update corporate user usernames
+  - Correct username typos that prevent users from logging in
+  - User receives email notification when their username changes
+- Back office can now permanently remove corporate users
+  - Remove users who have left the company from the user list
+  - Transaction history is preserved for record-keeping
+  - Staff cannot delete their own account
+- Back office can now unlink accounts from corporate clients
+  - Remove account links when no longer needed
+  - Account history is preserved for record-keeping
 - Service requests for read-only custodial accounts
   - Submit cash instructions with amount, source account, and delivery details
   - Standard maker-checker approval workflow (BASIC/EXTENDED)
@@ -44,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - All changes are logged with the staff member's name for audit tracking
 
 ### Changed
+- Streamline corporate users list for easier navigation
+  - Click "View" to access all user actions on the detail page
+  - Activate, deactivate, reset password, and delete options available in one place
 - Simplify back office navigation to match client side structure
   - Separate "Transfers" dropdown for RTGS transfers
   - Standalone "Transactions" and "Batch Payments" menu items
@@ -51,6 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Increase BCrypt password hashing strength from 10 to 12 rounds for better brute-force resistance
 
 ### Fixed
+- Form errors now display correctly when submitting incomplete information
+  - Error messages appear next to the fields that need attention
+  - Forms clear properly when closing and reopening
 - Individual entries rejected within a batch now stay rejected when the batch is approved
 - Batch payments using bulk debit now process correctly after approval
   - Previously, approved batch entries would remain stuck waiting for processing
