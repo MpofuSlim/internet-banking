@@ -19,12 +19,29 @@ const setup = {
     },
     onFormSubmit: () => {
         addClientUserForm.submit(function (event) {
-                if (event.target.checkValidity()) {
-                    event.preventDefault();
-                    events.addSystemUser();
-                }
+            event.preventDefault();
+
+            if (event.target.checkValidity()) {
+                events.addSystemUser();
+            } else {
+                $(this).addClass('was-validated');
             }
-        );
+        });
+    },
+    modalEvents: () => {
+        addUserModal.on('hidden.bs.modal', function () {
+            addClientUserForm.removeClass('was-validated');
+            addClientUserForm[0].reset();
+            // Reset TomSelect if initialized
+            const tomSelectInstance = permissionsSelect[0]?.tomselect;
+            if (tomSelectInstance) {
+                tomSelectInstance.clear();
+            }
+        });
+    },
+    initializeComponents: () => {
+        HSCore.components.HSTomSelect.init('.js-select');
+        HSBsValidation.init('.js-validate');
     },
     loadData: () => {
         events.loadTableData();
@@ -322,8 +339,10 @@ const helpers = {
 
 $(document).ready(function () {
     setup.bindUI();
-    initializeCsrf();
+    setup.modalEvents();
+    setup.initializeComponents();
     setup.onFormSubmit();
+    initializeCsrf();
     setup.loadData();
     setup.onClickEvents();
 });

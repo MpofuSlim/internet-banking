@@ -26,14 +26,18 @@ const setup = {
     },
     onFormSubmit: () => {
         newServiceRequestForm.submit(function (event) {
+            event.preventDefault();
+
             if (event.target.checkValidity()) {
-                event.preventDefault();
                 events.initiateServiceRequest();
+            } else {
+                $(this).addClass('was-validated');
             }
         });
     },
     modalEvents: () => {
         newServiceRequestModal.on('hidden.bs.modal', function (e) {
+            newServiceRequestForm.removeClass('was-validated');
             requestInstructionsInput.val("");
             notificationRecipientsInput.val("");
             narrationInput.val("");

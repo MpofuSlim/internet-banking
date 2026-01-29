@@ -82,12 +82,14 @@ const setup = {
             }
         );
         rejectTranForm.submit(function (ev) {
-                if (ev.target.checkValidity()) {
-                    ev.preventDefault();
-                    events.rejectTransaction();
-                }
+            ev.preventDefault();
+
+            if (ev.target.checkValidity()) {
+                events.rejectTransaction();
+            } else {
+                $(this).addClass('was-validated');
             }
-        );
+        });
     },
     modalEvents: () => {
         tranAuthorizationModal.on('hidden.bs.modal', function (e) {

@@ -91,12 +91,14 @@ const setup = {
             }
         );
         rejectBatchForm.submit(function (ev) {
-                if (ev.target.checkValidity()) {
-                    ev.preventDefault();
-                    events.rejectBatch();
-                }
+            ev.preventDefault();
+
+            if (ev.target.checkValidity()) {
+                events.rejectBatch();
+            } else {
+                $(this).addClass('was-validated');
             }
-        );
+        });
     },
     modalEvents: () => {
         batchAuthorizationModal.on('hidden.bs.modal', function (e) {

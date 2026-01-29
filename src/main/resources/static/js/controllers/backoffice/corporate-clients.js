@@ -17,12 +17,29 @@ const setup = {
     },
     onFormSubmit: () => {
         corporateForm.submit(function (event) {
-                if (event.target.checkValidity()) {
-                    event.preventDefault();
-                    events.saveCorporate();
-                }
+            event.preventDefault();
+
+            if (event.target.checkValidity()) {
+                events.saveCorporate();
+            } else {
+                $(this).addClass('was-validated');
             }
-        );
+        });
+    },
+    modalEvents: () => {
+        newCorporateClientModal.on('hidden.bs.modal', function () {
+            corporateForm.removeClass('was-validated');
+            corporateForm[0].reset();
+            // Reset TomSelect if initialized
+            const tomSelectInstance = corporateAuthTypeSelect[0]?.tomselect;
+            if (tomSelectInstance) {
+                tomSelectInstance.clear();
+            }
+        });
+    },
+    initializeComponents: () => {
+        HSCore.components.HSTomSelect.init('.js-select');
+        HSBsValidation.init('.js-validate');
     },
     loadData: () => {
         events.loadTableData();
@@ -147,7 +164,9 @@ const helpers = {
 
 $(document).ready(function () {
     setup.bindUI();
-    initializeCsrf();
+    setup.modalEvents();
+    setup.initializeComponents();
     setup.onFormSubmit();
+    initializeCsrf();
     setup.loadData();
 });
