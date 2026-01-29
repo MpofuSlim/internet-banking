@@ -32,6 +32,7 @@ import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.online.banking.domain.model.PasswordResetToken;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.User;
+import zw.co.innbucks.online.banking.repository.CredentialRepository;
 import zw.co.innbucks.online.banking.repository.PasswordResetTokenRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.CredentialService;
@@ -60,6 +61,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	final PermissionService            permissionService;
 	final UserRepository               userRepository;
 	final CredentialService            credentialService;
+	final CredentialRepository         credentialRepository;
 	final ParticipantService           participantService;
 	final NotificationService          notificationService;
 	final PasswordResetTokenRepository resetTokenRepository;
@@ -82,6 +84,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 	public UserService(UserRepository userRepository,
 	                   PermissionService permissionService, @Lazy CredentialService credentialService,
+	                   CredentialRepository credentialRepository,
 	                   NotificationService notificationService,
 	                   ParticipantService participantService,
 	                   PasswordResetTokenRepository resetTokenRepository, ServiceConfig serviceConfig,
@@ -90,6 +93,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		this.userRepository = userRepository;
 		this.permissionService = permissionService;
 		this.credentialService = credentialService;
+		this.credentialRepository = credentialRepository;
 		this.notificationService = notificationService;
 		this.participantService = participantService;
 		this.resetTokenRepository = resetTokenRepository;
@@ -328,6 +332,22 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 			user.setMsisdn(formattedMsisdn);
 		}
 
+		// Username change handling
+		boolean usernameChanged = false;
+		String oldUsername = user.getCredential().getUsername();
+		String newUsername = request.getUsername().trim();
+
+		if (!Objects.equals(oldUsername.toLowerCase(), newUsername.toLowerCase())) {
+			// Check uniqueness (case-insensitive, exclude current user's credential)
+			var existingCredential = credentialRepository.findFirstByUsername(newUsername);
+			if (existingCredential != null && !existingCredential.getId().equals(user.getCredential().getId())) {
+				throw new ValidationException("Username already exists");
+			}
+			changes.append(String.format("username: %s -> %s, ", oldUsername, newUsername));
+			user.getCredential().setUsername(newUsername);
+			usernameChanged = true;
+		}
+
 		if (changes.isEmpty()) {
 			log.info("No changes detected for userId={}, clientId={}", userId, clientId);
 			throw new ValidationException("No changes detected");
@@ -340,6 +360,11 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		var savedUser = userRepository.saveAndFlush(user);
 
 		log.info("Updated user details for userId={}", userId);
+
+		// Send notification if username changed
+		if (usernameChanged) {
+			sendUsernameChangeNotification(savedUser, newUsername);
+		}
 
 		return savedUser;
 	}
@@ -608,6 +633,23 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		notificationService.sendEmail(new String[]{user.getEmail()}, subject, messageBuilder.toString(), true);
 	}
 
+	/**
+	 * Sends email notification when username is changed.
+	 * Called after successful username update.
+	 * Note: Email sending is async via NotificationService.sendEmail().
+	 *
+	 * @param user The user whose username was changed
+	 * @param newUsername The new username
+	 */
+	private void sendUsernameChangeNotification(User user, String newUsername) {
+		String subject = "InnBucks Online Banking Profile Updated";
+		String content = ServiceUtils.getUsernameChangeEmailNotification(user.getFirstName(), newUsername);
+
+		notificationService.sendEmail(new String[]{user.getEmail()}, subject, content, true);
+
+		log.info("Sent username change notification to userId={}, email={}", user.getId(), user.getEmail());
+	}
+
 	@SneakyThrows
 	private void validateUser(User user) {
 
@@ -626,6 +668,51 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	public List<User> getUsers() {
 
 		return userRepository.findAll();
+	}
+
+	/**
+	 * Permanently deletes a user by setting the deleted timestamp.
+	 * Deleted users will not appear in queries due to @Where(clause = "deleted is null").
+	 * This is a soft delete - the record remains in the database for audit purposes.
+	 *
+	 * Business Rules:
+	 * - Cannot delete yourself
+	 * - Preserves all related data (transactions, batches, approvals)
+	 * - Also soft-deletes the associated credential to free up the username
+	 *
+	 * @param clientId The participant ID (corporate/retail client)
+	 * @param userId The user ID to delete
+	 * @throws ResponseStatusException 404 if user not found, 403 if trying to delete self
+	 */
+	@Transactional
+	public void deleteUser(String clientId, String userId) {
+		// 1. Fetch user and validate ownership
+		var user = userRepository.findFirstByParticipantIdAndId(clientId, userId)
+			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+
+		// 2. Business rule: Cannot delete yourself
+		String currentUserId = WebUtil.getCurrentUser().getId();
+		if (userId.equals(currentUserId)) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+				"Cannot delete yourself. Please have another administrator perform this action.");
+		}
+
+		// 3. Get current user details for audit log
+		String deletedBy = WebUtil.getCurrentUser().getFullName();
+		String fullName = user.getFirstName() + " " + user.getLastName();
+		String loginUsername = user.getCredential() != null ? user.getCredential().getUsername() : "N/A";
+
+		// 4. Soft delete - set deleted timestamp on both user and credential
+		LocalDateTime now = LocalDateTime.now();
+		user.setDeleted(now);
+		if (user.getCredential() != null) {
+			user.getCredential().setDeleted(now);
+		}
+		userRepository.saveAndFlush(user);
+
+		// 5. Audit log
+		log.info("Permanently deleted user: userId={}, fullName={}, email={}, loginUsername={}, clientId={}, deletedBy={}",
+			userId, fullName, user.getEmail(), loginUsername, clientId, deletedBy);
 	}
 
 	@Override

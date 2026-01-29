@@ -5,20 +5,21 @@
 
 // DOM element references - User Details
 let userDetailsForm, saveBasicInfoBtn;
-let firstNameInput, lastNameInput, emailInput, mobileNumberInput;
+let firstNameInput, lastNameInput, emailInput, mobileNumberInput, usernameInput;
 
 // DOM element references - Permissions
 let permissionsForm, savePermissionsBtn;
 
 // DOM element references - User Options
-let activateUserBtn, deactivateUserBtn, resetPasswordBtn;
+let activateUserBtn, deactivateUserBtn, resetPasswordBtn, deleteUserBtn;
 
 // Field mapping: DTO field names to HTML element IDs
 const fieldMap = {
     'firstName': 'firstName',
     'lastName': 'lastName',
     'email': 'email',
-    'msisdn': 'mobileNumber'
+    'msisdn': 'mobileNumber',
+    'username': 'username'
 };
 
 // Setup object - initialization
@@ -31,6 +32,7 @@ const setup = {
         lastNameInput = $('#lastName');
         emailInput = $('#email');
         mobileNumberInput = $('#mobileNumber');
+        usernameInput = $('#username');
 
         // Permissions form elements
         permissionsForm = $('#permissionsForm');
@@ -40,6 +42,7 @@ const setup = {
         activateUserBtn = $('#activateUserBtn');
         deactivateUserBtn = $('#deactivateUserBtn');
         resetPasswordBtn = $('#resetPasswordBtn');
+        deleteUserBtn = $('#deleteUserBtn');
     },
 
     onClickEvents: () => {
@@ -53,6 +56,10 @@ const setup = {
 
         resetPasswordBtn.on('click', function () {
             events.initiatePasswordReset();
+        });
+
+        deleteUserBtn.on('click', function () {
+            events.deleteUser();
         });
     },
 
@@ -116,7 +123,8 @@ const events = {
             firstName: firstNameInput.val().trim(),
             lastName: lastNameInput.val().trim(),
             email: emailInput.val().trim(),
-            msisdn: mobileNumberInput.val().trim()
+            msisdn: mobileNumberInput.val().trim(),
+            username: usernameInput.val().trim()
         };
 
         // Client-side validation
@@ -133,11 +141,14 @@ const events = {
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify(formData),
             success: function (response, textStatus, xhr) {
-                // Update form with response (especially standardized msisdn)
+                // Update form with response (especially standardized msisdn and username)
                 firstNameInput.val(response.firstName);
                 lastNameInput.val(response.lastName);
                 emailInput.val(response.email);
                 mobileNumberInput.val(response.msisdn);
+                if (response.credential && response.credential.username) {
+                    usernameInput.val(response.credential.username);
+                }
 
                 displayToaster('Success', 'User details updated successfully', 'success');
             },
@@ -145,6 +156,9 @@ const events = {
                 if (xhr.status === 400) {
                     if (xhr.responseText && xhr.responseText.includes('No changes detected')) {
                         displayToaster('No Changes', 'No changes were made to the user details', 'warning');
+                    } else if (xhr.responseText && xhr.responseText.includes('Username already exists')) {
+                        showFieldError('username', 'Username already exists');
+                        displayToaster('Validation Error', 'Username already exists. Please choose a different username.', 'error');
                     } else if (xhr.responseJSON) {
                         displayServerValidationErrors(xhr.responseJSON, fieldMap);
                         displayToaster('Validation Error', 'Please correct the highlighted fields', 'error');
@@ -268,6 +282,32 @@ const events = {
                 }
             }
         });
+    },
+
+    deleteUser: () => {
+        $.ajax({
+            type: 'DELETE',
+            url: `/api/back-office/client/${clientId}/user/${userId}/delete`,
+            success: function () {
+                displayToaster('Success', 'User has been permanently deleted', 'success');
+                // Redirect to corporate users list after 1.5 seconds
+                setTimeout(() => {
+                    window.location.href = `/back-office/clients/corporates/${clientId}/users`;
+                }, 1500);
+            },
+            error: function (xhr) {
+                if (xhr.status === 403) {
+                    const message = xhr.responseText && xhr.responseText.includes('Cannot delete yourself')
+                        ? 'You cannot delete yourself. Please have another administrator perform this action.'
+                        : 'You do not have permission to perform this action';
+                    displayToaster('Error', message, 'error');
+                } else if (xhr.status === 404) {
+                    displayToaster('Error', 'User not found', 'error');
+                } else {
+                    displayToaster('Error', 'Failed to delete user. Please try again.', 'error');
+                }
+            }
+        });
     }
 };
 
@@ -296,6 +336,22 @@ const helpers = {
 
         if (!formData.msisdn) {
             showFieldError('mobileNumber', 'Mobile number is required');
+            isValid = false;
+        }
+
+        // Username validation
+        const usernameRegex = /^[a-zA-Z0-9][a-zA-Z0-9_.]*[a-zA-Z0-9]$/;
+        if (!formData.username) {
+            showFieldError('username', 'Username is required');
+            isValid = false;
+        } else if (formData.username.length < 5) {
+            showFieldError('username', 'Username must be at least 5 characters');
+            isValid = false;
+        } else if (formData.username.length > 25) {
+            showFieldError('username', 'Username must not exceed 25 characters');
+            isValid = false;
+        } else if (!usernameRegex.test(formData.username)) {
+            showFieldError('username', 'Username must start and end with a letter or number, and can only contain letters, numbers, underscores and dots');
             isValid = false;
         }
 

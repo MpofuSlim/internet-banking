@@ -3,6 +3,7 @@ package zw.co.innbucks.online.banking.domain.dto;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -24,5 +25,11 @@ public class UpdateUserDetailsDto {
 
 	@NotBlank(message = "Mobile number is required")
 	private String msisdn;
+
+	@NotBlank(message = "Username is required")
+	@Size(min = 5, max = 25, message = "Username must be between 5 and 25 characters")
+	@Pattern(regexp = "^[a-zA-Z0-9][a-zA-Z0-9_.]*[a-zA-Z0-9]$",
+			message = "Username must start and end with a letter or number, and can only contain letters, numbers, underscores and dots")
+	private String username;
 
 }

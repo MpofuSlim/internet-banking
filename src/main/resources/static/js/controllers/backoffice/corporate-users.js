@@ -19,31 +19,33 @@ const setup = {
     },
     onFormSubmit: () => {
         addClientUserForm.submit(function (event) {
-                if (event.target.checkValidity()) {
-                    event.preventDefault();
-                    events.addClientUser();
-                }
+            event.preventDefault();  // Always prevent form submission
+
+            if (event.target.checkValidity()) {
+                events.addClientUser();
+            } else {
+                // Show validation errors using Bootstrap's validation styles
+                $(this).addClass('was-validated');
             }
-        );
+        });
     },
     loadData: () => {
         events.loadTableData();
     },
-    onClickEvents: () => {
-        $(document).on('click', '.initiatePasswordReset', function () {
-            const itemId = $(this).attr('data-item-id');
-            events.initiatePasswordReset(itemId)
+    modalEvents: () => {
+        addClientUserModal.on('hidden.bs.modal', function () {
+            addClientUserForm.removeClass('was-validated');
+            addClientUserForm[0].reset();
+            // Reset TomSelect if initialized
+            const tomSelectInstance = permissionsSelect[0]?.tomselect;
+            if (tomSelectInstance) {
+                tomSelectInstance.clear();
+            }
         });
-
-        $(document).on('click', '.activateUser', function () {
-            const itemId = $(this).attr('data-item-id');
-            events.updateUserStatus(itemId, 'ACTIVE');
-        });
-
-        $(document).on('click', '.deActivateUser', function () {
-            const itemId = $(this).attr('data-item-id');
-            events.updateUserStatus(itemId, 'INACTIVE');
-        });
+    },
+    initializeComponents: () => {
+        HSCore.components.HSTomSelect.init('.js-select');
+        HSBsValidation.init('.js-validate');
     }
 }
 
@@ -149,35 +151,8 @@ const events = {
                             },
                             {
                                 "data": "id",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(
-                                        `
-                                          <div class="hs-unfold">
-                                            <button type="button" class="btn btn-ghost-secondary btn-icon btn-sm rounded-circle" id="settingsDropdown1" data-bs-toggle="dropdown" aria-expanded="false">
-                                              <i class="bi-three-dots-vertical"></i>
-                                            </button>
-
-                                              <div class="dropdown-menu dropdown-menu-end mt-1"
-                                                   aria-labelledby="settingsDropdown1">
-                                                  <a class="dropdown-item" href="/back-office/clients/corporates/${clientId}/users/${oData.id}">
-                                                      <i class="bi-eye dropdown-item-icon"></i> View
-                                                  </a>
-                                                  <a class="dropdown-item activateUser" 
-                                                  data-item-id="${oData.id}" type="button">
-                                                      <i class="bi-unlock dropdown-item-icon"></i> Activate
-                                                  </a>
-                                                  <a class="dropdown-item deActivateUser" 
-                                                  data-item-id="${oData.id}" type="button">
-                                                      <i class="bi-ban dropdown-item-icon"></i> Deactivate
-                                                  </a>
-                                                  <a class="dropdown-item initiatePasswordReset"
-                                                     data-item-id="${oData.id}" type="button">
-                                                      <i class="bi-recycle dropdown-item-icon"></i> Reset Password
-                                                  </a>
-                                              </div>
-                                          </div>
-                                        `
-                                    );
+                                render: function (data, type, row) {
+                                    return `<a class='btn btn-white btn-sm' href='/back-office/clients/corporates/${clientId}/users/${data}'><i class='bi-eye'></i> View</a>`;
                                 }
                             }
                         ]
@@ -247,61 +222,6 @@ const events = {
         } else {
             displayToaster('Adding client user failed', "Something went wrong adding client user", 'warning');
         }
-    },
-    initiatePasswordReset: (userId) => {
-        const successNote = 'Password reset link sent to user by email';
-        let URL = `/api/back-office/client/${clientId}/user/initiatePasswordReset`;
-        let httpMethod = 'POST';
-        const clientUser = {
-            userId: userId
-        }
-
-        if (!isNullOrUndefined(clientUser)) {
-            $.ajax({
-                type: httpMethod,
-                url: URL,
-                contentType: "application/json; charset=utf-8",
-                data: JSON.stringify(clientUser),
-                success: function (response) {
-                    displayToaster('Request processed', successNote, 'success');
-                },
-                error: function (response) {
-                    console.log("Error response: " + response)
-                    displayToaster('Request failed', null, 'error');
-                }
-            });
-        } else {
-            displayToaster('Adding client user failed', "Something went wrong adding client user", 'warning');
-        }
-    },
-    updateUserStatus: (userId, status) => {
-        const successNote = status === 'ACTIVE' ? 'User has been successfully activated'
-            : 'User has been successfully deactivated';
-        let URL = `/api/back-office/client/${clientId}/user/status`;
-        let httpMethod = 'PUT';
-        const request = {
-            id: userId,
-            status
-        }
-
-        if (!isNullOrUndefined(request)) {
-            $.ajax({
-                type: httpMethod,
-                url: URL,
-                contentType: "application/json; charset=utf-8",
-                data: JSON.stringify(request),
-                success: function (response) {
-                    displayToaster('Request processed', successNote, 'success');
-                    events.loadTableData();
-                },
-                error: function (response) {
-                    console.log("Error response: " + response)
-                    displayToaster('Request failed', null, 'error');
-                }
-            });
-        } else {
-            displayToaster('Update client user status failed', "Something went wrong updating client user status", 'warning');
-        }
     }
 }
 
@@ -323,8 +243,9 @@ const helpers = {
 
 $(document).ready(function () {
     setup.bindUI();
-    initializeCsrf();
+    setup.modalEvents();
+    setup.initializeComponents();
     setup.onFormSubmit();
+    initializeCsrf();
     setup.loadData();
-    setup.onClickEvents();
 });

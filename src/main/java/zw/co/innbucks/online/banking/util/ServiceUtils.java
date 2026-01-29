@@ -252,6 +252,21 @@ public class ServiceUtils {
 				"</div>";
 	}
 
+	public static String getUsernameChangeEmailNotification(String firstName, String newUsername) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>" +
+				String.format("Hello %s,<br/><br/>", firstName) +
+				"Your InnBucks Online Banking profile has been updated.<br/><br/>" +
+				String.format("<h4>Your new username is: %s</h4>", newUsername) +
+				"<p>If you did not request this change, please contact support immediately.</p>" +
+				"<p>For your security, please do not share your username with anyone.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
 	@SneakyThrows
 	public static void validateResendAttempts(int currentAttempts, int maxAttempts) {
 

@@ -19,6 +19,7 @@ import zw.co.innbucks.online.banking.service.CredentialService;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -57,15 +58,37 @@ public class CredentialServiceImpl extends AbstractJpaCrudService<Credential> im
 		super.post(credential);
 	}
 
+	// Username format: 5-25 chars, must start and end with alphanumeric, allows underscores and dots in middle
+	private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9_.]*[a-zA-Z0-9]$");
+	private static final int USERNAME_MIN_LENGTH = 5;
+	private static final int USERNAME_MAX_LENGTH = 25;
+
 	@SneakyThrows
 	@Override
 	public void validateCredential(Credential credential) {
+		String username = credential.getUsername();
 
-		Credential existingCredential = repository.findFirstByUsername(credential.getUsername());
+		// Validate username is not blank
+		if (username == null || username.trim().isEmpty()) {
+			throw new ValidationException("Username is required");
+		}
 
+		username = username.trim();
+
+		// Validate username length
+		if (username.length() < USERNAME_MIN_LENGTH || username.length() > USERNAME_MAX_LENGTH) {
+			throw new ValidationException("Username must be between 5 and 25 characters");
+		}
+
+		// Validate username format
+		if (!USERNAME_PATTERN.matcher(username).matches()) {
+			throw new ValidationException("Username must start and end with a letter or number, and can only contain letters, numbers, underscores and dots");
+		}
+
+		// Validate username uniqueness (case-insensitive)
+		Credential existingCredential = repository.findFirstByUsername(username);
 		if (existingCredential != null) {
-			throw new ValidationException(String.format("Credential with username: %s already exists",
-					credential.getUsername()));
+			throw new ValidationException("Username already exists");
 		}
 	}
 

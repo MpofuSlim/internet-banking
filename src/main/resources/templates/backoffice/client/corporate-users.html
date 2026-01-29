@@ -115,7 +115,7 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <!-- Body -->
-          <div class="modal-body">
+          <div class="modal-body pb-0">
             <div class="mb-4">
               <label class="form-label" for="firstName">Name</label>
               <input type="text" class="form-control form-control-light" name="firstName"
@@ -148,8 +148,13 @@
               <label class="form-label" for="username">Username</label>
               <input type="text" class="form-control form-control-light" name="username"
                      id="username"
-                     placeholder="jPhiri.Abc" aria-label="Phiri" required>
+                     placeholder="john.doe" aria-label="Username" required
+                     minlength="5" maxlength="25"
+                     pattern="^[a-zA-Z0-9][a-zA-Z0-9_.]*[a-zA-Z0-9]$">
               <span class="invalid-feedback">Please enter a valid username.</span>
+              <small class="form-text text-muted">
+                5-25 characters. Letters, numbers, underscores and dots allowed. Must start and end with a letter or number.
+              </small>
             </div>
             <div class="mb-4">
               <label class="form-label" for="permissions">Permissions</label>

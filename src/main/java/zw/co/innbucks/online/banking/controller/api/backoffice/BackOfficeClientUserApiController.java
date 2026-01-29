@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.ObjectUtils;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -85,6 +86,20 @@ public class BackOfficeClientUserApiController extends AbstractApi<UserDto, User
 	                                                           @Valid @RequestBody UpdateUserPermissionsDto request) {
 
 		return ResponseEntity.ok(userService.updateUserPermissions(clientId, userId, request));
+	}
+
+	@Override
+	public void delete(@PathVariable String userId) {
+		log.warn("Generic delete method called for userId: {}. This operation is not supported. Use DELETE /{userId}/delete with clientId instead.", userId);
+		throw new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED, "Operation not supported");
+	}
+
+	@DeleteMapping(value = "/{userId}/delete")
+	ResponseEntity<Void> deleteUser(@PathVariable String clientId,
+	                                @PathVariable String userId) {
+
+		userService.deleteUser(clientId, userId);
+		return ResponseEntity.noContent().build();
 	}
 
 	@Override
