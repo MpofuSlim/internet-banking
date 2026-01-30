@@ -11,6 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Service requests for custodial accounts
+  - Submit cash instructions with amount, source account, and delivery details
+  - Approval workflow based on company settings
+  - Email notifications to team mailboxes on approval
+  - PDF confirmation attached to approval emails
+  - Custom CC recipients per request
+
+
+
+
+## [1.0.5] - 2026-01-30
+
+### Added
+- Faster loading for large lists with search and pagination
+  - Transactions list loads faster with search capability
+  - Batch payments list loads faster with search capability
+  - Corporate clients list (back office) loads faster with search capability
+- Weekly usage report showing private banking customer activity
+  - Track registration dates, last logins, and recent transactions
+  - Automatic email delivery every Monday morning
 - Back office can now update corporate user usernames
   - Correct username typos that prevent users from logging in
   - User receives email notification when their username changes
@@ -21,16 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Back office can now unlink accounts from corporate clients
   - Remove account links when no longer needed
   - Account history is preserved for record-keeping
-- Service requests for read-only custodial accounts
-  - Submit cash instructions with amount, source account, and delivery details
-  - Standard maker-checker approval workflow (BASIC/EXTENDED)
-  - Email notifications to configured team mailboxes on approval
-  - PDF confirmation attached to approval emails
-  - Custom CC recipients per request
 - Back office staff can now process batch payments for walk-in customers
   - Validate any bank account before uploading batch file
   - Same features as client batch payments (internal transfers, RTGS)
-  - Maker-checker workflow: Tellers initiate, Supervisors approve
+  - Tellers initiate, Supervisors approve
   - View individual transactions and reject specific entries as needed
   - Download summary, detailed, and failed payment reports
 - Users can change their password from the profile page
@@ -38,7 +52,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Password policy enforced (8-30 characters, mixed case, numbers, special characters)
   - Stay logged in after password change with success notification
 - Monthly transaction summary report delivered on the 1st of each month
-- Comprehensive documentation for developers and AI assistants
 - Back office can now edit corporate user contact details
   - Update first name, last name, email, and mobile number
   - Changes are tracked for audit purposes
@@ -54,16 +67,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - All changes are logged with the staff member's name for audit tracking
 
 ### Changed
+- Improve SWIFT message delivery reliability
+- Adjust SWIFT notification scheduling
+- Update batch payments UI ordering for consistency
 - Streamline corporate users list for easier navigation
   - Click "View" to access all user actions on the detail page
   - Activate, deactivate, reset password, and delete options available in one place
 - Simplify back office navigation to match client side structure
   - Separate "Transfers" dropdown for RTGS transfers
   - Standalone "Transactions" and "Batch Payments" menu items
-- Report email recipients can now be configured per environment without code changes
-- Increase BCrypt password hashing strength from 10 to 12 rounds for better brute-force resistance
+- Report email recipients can now be configured per environment
 
 ### Fixed
+- Resolve SWIFT message timing issues
+- Sessions now stay active while you are using the application
 - Form errors now display correctly when submitting incomplete information
   - Error messages appear next to the fields that need attention
   - Forms clear properly when closing and reopening
@@ -76,42 +93,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Ensures all pending entries are rejected when a batch is declined
 
 ### Security
-- Strengthen password protection with improved hashing algorithm
-- Enhance session security to better protect against session attacks
-- Improve login security to prevent account discovery attempts
-- Fix issue where verification codes could appear in system logs
-- Better protection against cross-site request attacks
-- More accurate client IP detection for security logging
-- Remove unused location tracking code
+- Stronger password protection
+- Better session security
+- Improved login security to prevent account discovery
+- Verification codes no longer appear in system logs
+- Better protection against unauthorized requests
+- More accurate device tracking for security logs
 
 
 
 
-## [1.0.5] - 2026-01-XX
-
-### Added
-- Server-side pagination for improved performance on large datasets
-  - Transactions list now loads paginated with search capability
-  - Batch payments list now loads paginated with search capability
-  - Corporate clients list (backoffice) now loads paginated with search capability
-  - See `docs/SERVER_SIDE_PAGINATION_GUIDE.md` for implementation details
-- Weekly usage report showing private banking customer activity
-  - Track registration dates, last logins, and recent transactions
-  - Automatic email delivery every Monday morning
-
-### Changed
-- Improve SWIFT message delivery reliability
-- Adjust SWIFT notification scheduling
-- Update batch payments UI ordering for consistency
-
-### Fixed
-- Resolve SWIFT message timing issues
-- Fix CSRF token handling for session keep-alive requests
-
-
-
-
-## [1.0.4] - 2025-XX-XX
+## [1.0.4] - 2025-11-29
 
 ### Added
 - Automatic reversal of failed transactions
@@ -128,7 +120,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-## [1.0.3] - 2025-XX-XX
+## [1.0.3] - 2025-09-23
 
 ### Added
 - Daily RTGS report with separate USD and ZWG summaries
@@ -142,7 +134,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-## [1.0.2] - 2025-XX-XX
+## [1.0.2] - 2025-08-07
 
 ### Added
 - Multi-level approval system based on company settings
@@ -164,7 +156,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-## [1.0.1] - 2025-XX-XX
+## [1.0.1] - 2025-07-17
 
 ### Added
 - Two-factor authentication for sensitive actions
@@ -189,7 +181,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-## [1.0.0] - 2025-XX-XX
+## [1.0.0] - 2025-03-11
 
 ### Added
 - Initial release of online banking platform
