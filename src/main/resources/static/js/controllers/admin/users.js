@@ -40,7 +40,6 @@ const setup = {
         });
     },
     initializeComponents: () => {
-        HSCore.components.HSTomSelect.init('.js-select');
         HSBsValidation.init('.js-validate');
     },
     loadData: () => {
