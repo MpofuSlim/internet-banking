@@ -400,8 +400,13 @@ function getSafeErrorMessage(xhr, defaultMessage = 'We are unable to process the
         if (response.error) {
             return response.error;
         }
+        // Handle validation errors array (MethodArgumentNotValidException, ConstraintViolationException)
+        if (response.errors && Array.isArray(response.errors) && response.errors.length > 0) {
+            return response.errors.join('. ');
+        }
     } catch (e) {
         // Not JSON - likely HTML error page (Cloudflare, nginx, etc.)
+        // All backend exceptions return JSON, so non-JSON means gateway/proxy error
         console.debug('Response is not JSON, using status-based message');
     }
 

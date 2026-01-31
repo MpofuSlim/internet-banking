@@ -59,8 +59,9 @@ const events = {
                     statementReferenceInput.val(response.reference)
                     return response.transactions;
                 },
-                error: function (xhr, status, error) {
-                    displayToaster('Failed to get data', error, 'error');
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Failed to load statement.');
+                    displayToaster('Failed to get data', message, 'error');
                     HSCore.components.HSDatatables.init($('#statementDataTable'), getDefaultDatatableOptions());
                 }
             },
