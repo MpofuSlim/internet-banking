@@ -57,8 +57,9 @@ const events = {
                 infoHeading.text("Your password has been successfully updated. Please proceed to log in");
                 toggleElementVisibility('infoHeading', true);
             },
-            error: function () {
-                infoHeading.text("We are unable to process the request at the moment, please try again later");
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr);
+                infoHeading.text(message);
                 manageElementClass(infoHeading, 'text-white');
                 manageElementClass(infoHeading, 'text-danger', true);
                 toggleElementVisibility('infoHeading', true);

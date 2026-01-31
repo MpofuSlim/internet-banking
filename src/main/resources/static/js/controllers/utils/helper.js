@@ -364,6 +364,76 @@ function displayToaster(heading, message, toastType) {
     }
 }
 
+/**
+ * Extracts a safe, user-friendly error message from an AJAX error response.
+ * Prevents raw HTML/stack traces from being displayed to users.
+ *
+ * @param {XMLHttpRequest} xhr - The XMLHttpRequest object from the error callback
+ * @param {string} defaultMessage - Fallback message if no specific error can be extracted
+ * @returns {string} A safe error message to display to the user
+ */
+function getSafeErrorMessage(xhr, defaultMessage = 'We are unable to process the request at the moment, please try again later.') {
+    // Debug logging (truncate responseText to avoid flooding console)
+    console.debug('AJAX Error:', {
+        status: xhr.status,
+        statusText: xhr.statusText,
+        url: xhr.responseURL || 'unknown',
+        responsePreview: xhr.responseText?.substring(0, 200)
+    });
+
+    // Handle 401 - redirect to login
+    if (xhr.status === 401) {
+        console.debug('Session expired, redirecting to login');
+        window.location.href = '/auth/login?expired=session';
+        return 'Session expired. Redirecting to login...';
+    }
+
+    // Try to parse JSON response (Spring Boot returns JSON errors)
+    try {
+        const response = JSON.parse(xhr.responseText);
+        if (response.responseDescription) {
+            return response.responseDescription;
+        }
+        if (response.message) {
+            return response.message;
+        }
+        if (response.error) {
+            return response.error;
+        }
+    } catch (e) {
+        // Not JSON - likely HTML error page (Cloudflare, nginx, etc.)
+        console.debug('Response is not JSON, using status-based message');
+    }
+
+    // Handle specific HTTP status codes with user-friendly messages
+    switch (xhr.status) {
+        case 0:
+            return 'Unable to connect to server. Please check your internet connection.';
+        case 400:
+            return 'Invalid request. Please check your input and try again.';
+        case 403:
+            return 'You do not have permission to perform this action.';
+        case 404:
+            return 'The requested resource was not found.';
+        case 408:
+            return 'Request timed out. Please try again.';
+        case 409:
+            return 'This action conflicts with the current state. Please refresh and try again.';
+        case 422:
+            return 'The submitted data is invalid. Please check and try again.';
+        case 429:
+            return 'Too many requests. Please wait a moment and try again.';
+        case 500:
+            return 'Server error. Please try again later.';
+        case 502:
+        case 503:
+        case 504:
+            return 'Service temporarily unavailable. Please try again later.';
+        default:
+            return defaultMessage;
+    }
+}
+
 function toggleElementsVisibility(elementIds, showHidden = false) {
     if (!Array.isArray(elementIds)) {
         console.error("Element IDs must be provided as an array.");
