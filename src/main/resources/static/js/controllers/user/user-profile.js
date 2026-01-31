@@ -82,18 +82,8 @@ const events = {
                 displayToaster('Password Changed', response.message, 'success');
             },
             error: function (xhr) {
-                const message = xhr.responseText || 'An error occurred. Please try again.';
-
-                if (xhr.status === 400) {
-                    displayToaster('Request Failed', message, 'error');
-                } else if (xhr.status === 401) {
-                    displayToaster('Session Expired', 'Please log in again.', 'error');
-                    setTimeout(function () {
-                        window.location.href = '/auth/login';
-                    }, 2000);
-                } else {
-                    displayToaster('Request Failed', message, 'error');
-                }
+                const message = getSafeErrorMessage(xhr, 'Password change failed. Please try again.');
+                displayToaster('Request Failed', message, 'error');
             },
             complete: function () {
                 disableFormSubmit(false, formSubmitBtn);

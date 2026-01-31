@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - PDF confirmation attached to approval emails
   - Custom CC recipients per request
 
+### Fixed
+- Error messages now display clearly when something goes wrong
+  - No more confusing technical pages appearing in pop-ups
+  - Helpful messages guide you on what to do next
+
 
 
 
