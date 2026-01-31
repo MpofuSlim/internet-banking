@@ -247,11 +247,12 @@ const events = {
                         authSpinnerText.text(response.responseDescription);
                     }
                 },
-                error: function (response) {
+                error: function (xhr) {
                     toggleElementVisibility('authSpinnerDiv');
                     manageElementClass(authSpinnerText, 'text-primary');
                     manageElementClass(authSpinnerText, 'text-danger', true);
-                    authSpinnerText.text(response.responseText);
+                    const message = getSafeErrorMessage(xhr, 'Failed to initiate approval.');
+                    authSpinnerText.text(message);
                 }
             });
         }
@@ -294,8 +295,9 @@ const events = {
                         displayToaster('Request failed', response.responseDescription, 'error');
                     }
                 },
-                error: function (response) {
-                    displayToaster('Request failed', response.responseText, 'error');
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Failed to resend code.');
+                    displayToaster('Request failed', message, 'error');
                 },
                 complete: function (response) {
                     toggleProperty('transferFinishBtn', 'disabled');
@@ -340,9 +342,10 @@ const events = {
 
                     reloadPage();
                 },
-                error: function (response) {
+                error: function (xhr) {
                     helper.resetAuthInputTextBox();
-                    authInputText.text(response.responseText);
+                    const message = getSafeErrorMessage(xhr, 'Batch approval failed.');
+                    authInputText.text(message);
                     manageElementClass(authInputText, 'text-danger', true);
                     toggleProperty('authorizeBatchBtn', 'disabled');
                     toggleElementVisibility('authProcessingDisplayDiv');
@@ -369,8 +372,9 @@ const events = {
                     displayToaster('Request processed', successNote, 'success');
                     reloadPage();
                 },
-                error: function (response) {
-                    displayToaster('Request failed', response.responseText, 'error');
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Failed to cancel batch.');
+                    displayToaster('Request failed', message, 'error');
                 },
                 complete: function (data) {
                 }
