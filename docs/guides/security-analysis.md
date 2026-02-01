@@ -27,7 +27,7 @@ This document provides a comprehensive security analysis of the InnBucks Online 
 - Missing HTTP security headers (CSP, HSTS)
 - Actuator endpoints exposed without authentication
 - Feign client FULL logging level exposes sensitive data
-- XSS vulnerabilities in JavaScript code patterns
+- ~~XSS vulnerabilities in JavaScript code patterns~~ - **FIXED**
 - Missing input validation on multiple endpoints
 
 **Overall Security Rating: B**
@@ -1454,43 +1454,28 @@ Only `X-Frame-Options` is configured. Critical security headers are missing:
 
 
 
-### 7. XSS Vulnerabilities in JavaScript Code (NEW - January 2026)
+### 7. ~~XSS Vulnerabilities in JavaScript Code~~ (FIXED - January 2026)
 
-**Status:** **REQUIRES REMEDIATION**
+**Status:** **RESOLVED**
 
-**Location:**
-- `src/main/resources/static/js/controllers/utils/helper.js:328-329`
-- `src/main/resources/static/js/controllers/admin/users.js:108`
-- `src/main/resources/static/js/controllers/exchange-rates.js:26, 40, 46, 52`
+**Resolution Applied (2026-01-31):**
 
-**Risk Level:** MEDIUM
+Fixed XSS vulnerabilities across 4 files by replacing unsafe `.html()` and `innerHTML` with safe alternatives:
 
-**Issue:**
-Direct `innerHTML` assignment and jQuery `.html()` usage with potentially unsafe data:
+| File | Fix Applied |
+|------|-------------|
+| `helper.js:335-336` | `innerHTML` → `textContent` (also added null check) |
+| `users.js:124` | `.html()` → `.text()` for user names |
+| `transfers.js:226-231` | Static HTML template + `.text()` for dynamic currency values |
+| `exchange-rates.js:23-33` | Safe DOM construction with jQuery `.attr()` and `.text()` |
 
-```javascript
-// helper.js:328-329 - Direct innerHTML assignment
-appToastElement.querySelector('.toast-title').innerHTML = heading;
-appToastElement.querySelector('.toast-body').innerHTML = message;
+**Verification:**
+- Toast messages display correctly
+- User names render safely in admin table
+- Currency mismatch errors display properly
+- Exchange rates table renders with flags and currency names
 
-// users.js:108 - jQuery .html() with user data
-$(nTd).html(`${oData.firstName} ${oData.lastName}`);
-```
-
-**Impact:**
-- If API responses are compromised or database is poisoned, XSS executes
-- Session theft, credential harvesting, phishing attacks
-
-**Remediation:**
-1. Use textContent instead of innerHTML:
-```javascript
-appToastElement.querySelector('.toast-title').textContent = heading;
-```
-2. Use jQuery `.text()` instead of `.html()`:
-```javascript
-$(nTd).text(`${oData.firstName} ${oData.lastName}`);
-```
-3. Add DOMPurify for HTML content that must be rendered
+**Note:** LOW risk `.html()` usages (static HTML badges, action buttons, formatted numbers via `formatAmount()`) were left as-is since they don't use user-controlled data.
 
 
 
@@ -1590,154 +1575,36 @@ public class TransactionDto extends BaseDto {
 
 
 
-### 10. Remember-Me Token Security
+### 10. Remember-Me Token Security — NOT AN ISSUE
+
+**Status:** NOT AN ISSUE (Verified 2026-01-31)
 
 **Location:**
 - `src/main/java/zw/co/innbucks/online/banking/config/ServiceConfig.java:14`
 - `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:62`
 
-**Issue:**
-```java
-// ServiceConfig.java
-private String rememberMeToken;
+**Finding:**
+Remember-me functionality is **NOT implemented**. Investigation found:
 
-// SecurityConfig.java
-.deleteCookies("JSESSIONID", "remember-me")
+1. **SecurityConfig.java** has NO `.rememberMe()` configuration
+2. The `.deleteCookies("remember-me")` on line 62 is defensive cleanup during logout only
+3. **ServiceConfig.java** has `rememberMeToken` and `rememberMeTokenValidity` fields but they are **never used**
+
+```java
+// SecurityConfig.java - NO rememberMe() call exists
+.logout(config -> config
+    .logoutUrl("/auth/logout")
+    .clearAuthentication(true)
+    .invalidateHttpSession(true)
+    .logoutSuccessUrl("/auth/login?logout=success")
+    .deleteCookies("JSESSIONID", "remember-me"))  // Defensive cleanup only
 ```
 
-**Risk Level:** MEDIUM
+**Risk Level:** NONE
 
-**Description:**
-Remember-me functionality is partially configured but not fully implemented. The token secret is externalized (good), but:
-- No evidence of persistent token storage
-- Token rotation not implemented
-- Cookie security attributes not explicitly set
-- No mechanism for token revocation
-
-**Impact:**
-- Session hijacking via stolen remember-me cookies
-- Tokens may persist after password change
-- No way to remotely invalidate remember-me tokens
-- Shared secrets across environments if misconfigured
-
-**Remediation:**
-
-1. **Implement Persistent Token Approach:**
-   ```java
-   @Entity
-   @Table(name = "persistent_logins")
-   public class PersistentLogin {
-       @Id
-       private String series;  // Identifies the remember-me session
-
-       private String username;
-       private String token;   // Rotated on each use
-       private LocalDateTime lastUsed;
-       private String ipAddress;
-       private String userAgent;
-
-       // Getters and setters
-   }
-   ```
-
-2. **Configure Remember-Me Properly:**
-   ```java
-   @Bean
-   public PersistentTokenRepository persistentTokenRepository(DataSource dataSource) {
-       JdbcTokenRepositoryImpl tokenRepository = new JdbcTokenRepositoryImpl();
-       tokenRepository.setDataSource(dataSource);
-       return tokenRepository;
-   }
-
-   @Bean
-   public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
-       http.authorizeHttpRequests(/* ... */)
-           // ... other configurations
-           .rememberMe(remember -> remember
-               .key(serviceConfig.getRememberMeToken())
-               .tokenRepository(persistentTokenRepository(dataSource))
-               .tokenValiditySeconds(serviceConfig.getRememberMeTokenValidity())
-               .userDetailsService(userDetailsService)
-               .rememberMeParameter("remember-me")
-               .rememberMeCookieName("remember-me")
-               .useSecureCookie(true)  // HTTPS only
-               .alwaysRemember(false)  // Require explicit opt-in
-           )
-           .logout(logout -> logout
-               .logoutUrl("/auth/logout")
-               .deleteCookies("JSESSIONID", "remember-me")
-               .clearAuthentication(true)
-               .invalidateHttpSession(true)
-           );
-
-       return http.build();
-   }
-   ```
-
-3. **Token Cleanup and Rotation:**
-   ```java
-   @Component
-   public class RememberMeTokenCleanup {
-
-       @Autowired
-       private PersistentLoginRepository repository;
-
-       // Clean up old tokens every day
-       @Scheduled(cron = "0 0 2 * * ?")
-       public void cleanupExpiredTokens() {
-           LocalDateTime expiryDate = LocalDateTime.now()
-               .minusDays(serviceConfig.getRememberMeTokenValidity() / 86400);
-
-           int deleted = repository.deleteByLastUsedBefore(expiryDate);
-           log.info("Cleaned up {} expired remember-me tokens", deleted);
-       }
-
-       // Invalidate all tokens on password change
-       public void invalidateUserTokens(String username) {
-           repository.deleteByUsername(username);
-           log.info("Invalidated all remember-me tokens for user: {}", username);
-       }
-   }
-   ```
-
-4. **Security Validation:**
-   ```java
-   @Component
-   public class SecureRememberMeServices extends PersistentTokenBasedRememberMeServices {
-
-       @Override
-       protected UserDetails processAutoLoginCookie(String[] cookieTokens,
-                                                     HttpServletRequest request,
-                                                     HttpServletResponse response) {
-           // Validate IP and User-Agent haven't changed
-           PersistentLogin login = repository.findBySeries(cookieTokens[0]);
-
-           if (login != null) {
-               String currentIp = WebUtil.getClientIpAddress();
-               String currentUserAgent = request.getHeader("User-Agent");
-
-               // If IP or User-Agent changed, invalidate token
-               if (!login.getIpAddress().equals(currentIp) ||
-                   !login.getUserAgent().equals(currentUserAgent)) {
-
-                   log.warn("Remember-me token validation failed - " +
-                       "IP or User-Agent changed for user: {}", login.getUsername());
-
-                   repository.deleteBySeries(cookieTokens[0]);
-                   throw new CookieTheftException("Token parameters changed");
-               }
-           }
-
-           return super.processAutoLoginCookie(cookieTokens, request, response);
-       }
-   }
-   ```
-
-**Verification:**
-- Test remember-me functionality
-- Verify token rotation on use
-- Test token invalidation on password change
-- Confirm secure cookie attributes
+**Cleanup Applied (2026-01-31):**
+- Removed unused `rememberMeToken` and `rememberMeTokenValidity` fields from ServiceConfig.java
+- Kept `.deleteCookies("remember-me")` as defensive cleanup (harmless)
 
 
 
@@ -2375,14 +2242,14 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 6. Same initiator/approver in SIMPLE auth
 7. Missing HTTP security headers (HSTS, CSP) (NEW)
 
-### Medium Issues (8) - January 2026 Update
+### Medium Issues (7) - January 2026 Update
 1. ~~Verbose error logging with sensitive data~~ - **IMPROVED**
 2. ~~X-Forwarded-For header trust without validation~~ - **FIXED**
-3. XSS vulnerabilities in JavaScript code (NEW)
+3. ~~XSS vulnerabilities in JavaScript code~~ - **FIXED**
 4. Unvalidated request parameters in batch upload (NEW)
 5. Missing input validation on DTOs (NEW)
 6. No session termination notifications
-7. Remember-me token security concerns
+7. ~~Remember-me token security concerns~~ - **NOT AN ISSUE** (not implemented)
 8. Information disclosure in error messages
 
 ### Low Issues (3) - January 2026 Update

@@ -22,6 +22,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Error messages now display clearly when something goes wrong
   - No more confusing technical pages appearing in pop-ups
   - Helpful messages guide you on what to do next
+- Toast notifications now handle missing elements gracefully
+  - No more page errors when toast element is not present
+- Password requirements now visible before you start typing
+  - See what's needed upfront instead of after an error
+- Password field label now correctly linked to password input
+  - Screen readers properly announce "Password" when focused
+- Dark theme color now displays correctly
+  - Fixed missing # in hex color value across all pages
+- Dark mode now stays on when you navigate between pages
+  - Your theme choice is remembered as you use the app
+  - Error pages now also respect your dark mode preference
+
+### Changed
+- Improved accessibility for screen reader users
+  - Password visibility toggles now keyboard accessible
+  - Decorative images no longer announced by screen readers
+  - Password label correctly linked to input field
+
+### Removed
+- Unused "remember me" feature configuration
+  - Cleaned up settings that were never active
+
+### Security
+- Fixed potential security issue in notification messages
+  - Messages now display safely without executing code
+- Fixed potential security issue in user name displays
+- Fixed potential security issue in currency displays
+- Fixed potential security issue in exchange rate displays
 
 
 
