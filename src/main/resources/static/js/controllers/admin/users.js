@@ -121,7 +121,7 @@ const events = {
                             {
                                 "data": "firstName",
                                 fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(`${oData.firstName} ${oData.lastName}`);
+                                    $(nTd).text(`${oData.firstName} ${oData.lastName}`);
                                 }
                             },
                             {

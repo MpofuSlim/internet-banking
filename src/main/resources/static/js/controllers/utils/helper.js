@@ -332,8 +332,12 @@ function displayToaster(heading, message, toastType) {
         && !isNullOrUndefined(toastType)) {
 
         const appToastElement = document.getElementById('appToast');
-        appToastElement.querySelector('.toast-title').innerHTML = heading;
-        appToastElement.querySelector('.toast-body').innerHTML = message;
+        if (!appToastElement) {
+            console.warn('Toast element not found. Message:', heading, message);
+            return;
+        }
+        appToastElement.querySelector('.toast-title').textContent = heading;
+        appToastElement.querySelector('.toast-body').textContent = message;
         appToastElement.classList.remove('bg-primary', 'bg-success', 'bg-danger', "bg-warning", 'text-white', 'text-dark');
         const visibleToast = new bootstrap.Toast(appToastElement, {'autohide': true, 'delay': 5000});
 

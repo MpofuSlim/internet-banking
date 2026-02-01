@@ -225,8 +225,9 @@ const events = {
                             toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
                         } else {
                             tranAlertHeader.text("Cross currency not allowed");
-                            tranAlertText.html(`Source account currency (${selectedAccount.currency}) differs from
-                            beneficiary account currency (${response.currency}).<br>Please verify and try again.`);
+                            tranAlertText.html('Source account currency (<span class="currency-source"></span>) differs from beneficiary account currency (<span class="currency-dest"></span>).<br>Please verify and try again.');
+                            tranAlertText.find('.currency-source').text(selectedAccount.currency);
+                            tranAlertText.find('.currency-dest').text(response.currency);
                             toggleElementVisibility('tranAlertDiv', true);
                         }
                     } else {

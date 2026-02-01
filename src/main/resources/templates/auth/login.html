@@ -47,7 +47,7 @@
             "primary": "#377dff",
             "transparent": "transparent",
             "white": "#fff",
-            "dark": "132144",
+            "dark": "#132144",
             "gray": {"100": "#f9fafc", "900": "#1e2022"}
           }, "font": "Inter"
         }
@@ -182,7 +182,7 @@
             <span class="invalid-feedback">Please enter a valid username</span>
           </div>
           <div class="mb-4">
-            <label class="form-label text-white" for="username">Password</label>
+            <label class="form-label text-white" for="password">Password</label>
             <div class="input-group input-group-merge border-0" data-hs-validation-validate-class>
               <input type="password" class="js-toggle-password form-control rounded-3 fs-3"
                      name="password" id="password" placeholder="Enter your password" aria-label="password"
@@ -192,9 +192,10 @@
                            "showClass": "bi-eye",
                            "classChangeTarget": ".js-toggle-password-show-icon"
                          }'>
-              <a class="js-toggle-password-target input-group-append input-group-text rounded-3" href="javascript:;">
-                <i class="js-toggle-password-show-icon bi-eye"></i>
-              </a>
+              <button type="button" class="js-toggle-password-target input-group-append input-group-text rounded-3 border-0"
+                      aria-label="Toggle password visibility">
+                <i class="js-toggle-password-show-icon bi-eye" aria-hidden="true"></i>
+              </button>
             </div>
             <span class="invalid-feedback">Please enter a valid password</span>
           </div>
