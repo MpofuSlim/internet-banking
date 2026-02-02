@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Bank-to-wallet transactions now include sender details for reporting
+  - Company name and IMTT waiver reason passed to wallet system
+  - Helps support staff identify who sent funds when investigating issues
 - Service requests for custodial accounts
   - Submit cash instructions with amount, source account, and delivery details
   - Approval workflow based on company settings

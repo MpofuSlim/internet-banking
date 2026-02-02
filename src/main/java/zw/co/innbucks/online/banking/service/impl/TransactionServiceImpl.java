@@ -769,6 +769,16 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			//process wallet credit - 2nd leg
 			var creditRequest = SerializationUtils.clone(transactionDto);
 			creditRequest.getAdditionalData().clear();
+
+			// Add IMTT waiver reason if applicable
+			if (StringUtils.hasText(persistedTransaction.getImttWaiverReason())) {
+				creditRequest.getAdditionalData().put(IMTT_WAIVER_REASON, persistedTransaction.getImttWaiverReason());
+			}
+
+			// Add sender name (participant name) for reporting/support
+			participantService.get(persistedTransaction.getClientId())
+				.ifPresent(participant -> creditRequest.getAdditionalData().put("SENDER_NAME", participant.getName()));
+
 			creditRequest.setTransactionType(TransactionTypeDto.DEPOSIT);
 			creditRequest.setSourceAccount(serviceConfig.getBankToWalletSuspense());
 			var creditResponse = walletClient.postTransaction(creditRequest);
