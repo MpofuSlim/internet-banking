@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - PDF confirmation attached to approval emails
   - Custom CC recipients per request
 
+### Fixed
+- Daily RTGS report now shows the correct account holder name for back office transactions
+  - Previously displayed "Innbucks Back office" for all back office transfers
+  - Now shows the name of the account being debited
+
 
 
 

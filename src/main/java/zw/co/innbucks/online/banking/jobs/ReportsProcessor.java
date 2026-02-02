@@ -4,11 +4,13 @@ import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.enums.ActivityReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.PayrollReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.ReconReportCsvHeader;
@@ -202,9 +204,16 @@ public class ReportsProcessor {
 					.sorted(Comparator.comparing(Transaction::getProcessed))
 					.forEach(tran -> {
 
-						var participantName = participantService.get(tran.getClientId())
-								.map(Participant::getName)
-								.orElse("");
+						var participant = participantService.get(tran.getClientId()).orElse(null);
+						var participantName = "";
+						if (participant != null) {
+							if (participant.getParticipantType() == ParticipantType.BACK_OFFICE
+									&& StringUtils.isNotBlank(tran.getSourceAccountName())) {
+								participantName = tran.getSourceAccountName();
+							} else {
+								participantName = participant.getName();
+							}
+						}
 
 						try {
 							csvPrinter.printRecord(
