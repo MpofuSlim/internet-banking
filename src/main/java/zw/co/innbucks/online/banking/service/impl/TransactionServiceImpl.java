@@ -772,7 +772,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			// Add IMTT waiver reason if applicable
 			if (StringUtils.hasText(persistedTransaction.getImttWaiverReason())) {
-				creditRequest.getAdditionalData().put(IMTT_WAIVER_REASON, persistedTransaction.getImttWaiverReason());
+				creditRequest.getAdditionalData().put(IMTT_WAIVER_REASON, persistedTransaction.getImttWaiverReason().trim());
 			}
 
 			// Add sender name (participant name) for reporting/support
@@ -904,7 +904,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			if (transaction.isImttWaived()) {
 				tranRequest.getAdditionalData().put(IMTT_WAIVED, "TRUE");
-				tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, transaction.getImttWaiverReason());
+				if (StringUtils.hasText(transaction.getImttWaiverReason())) {
+					tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, transaction.getImttWaiverReason().trim());
+				}
 			}
 
 			if (transaction.isBeneficiaryDetailsOnStatement()) {

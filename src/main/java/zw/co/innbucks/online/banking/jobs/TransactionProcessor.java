@@ -235,7 +235,9 @@ public class TransactionProcessor {
 
 				if (batch.isImttWaived()) {
 					tranRequest.getAdditionalData().put(IMTT_WAIVED, "TRUE");
-					tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, batch.getImttWaiverReason());
+					if (StringUtils.hasText(batch.getImttWaiverReason())) {
+						tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, batch.getImttWaiverReason().trim());
+					}
 				}
 
 				batch.setDebitReference(tranRequest.getReference());
