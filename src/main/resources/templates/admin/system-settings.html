@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>System Settings</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" href="#">Admin</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">System Settings</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">System Settings</h1>
+                    <p class="page-header-text">Manage system-wide configuration settings</p>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Card -->
+        <div class="card">
+            <!-- Header -->
+            <div class="card-header card-header-content-md-between">
+                <div class="mb-2 mb-md-0">
+                    <div class="row g-2">
+                        <div class="col-auto">
+                            <input type="text" id="keyFilter" class="form-control form-control-sm"
+                                   placeholder="Search by key" style="min-width: 200px;">
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-primary" id="filterBtn">
+                                <i class="bi-funnel me-1"></i> Filter
+                            </button>
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-white" id="clearFilterBtn">
+                                <i class="bi-x-circle me-1"></i> Clear
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="d-grid d-sm-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-soft-primary" data-bs-toggle="modal"
+                            data-bs-target="#addSettingModal">
+                        <i class="bi bi-plus-circle me-2"></i>Add Setting
+                    </button>
+                </div>
+            </div>
+            <!-- End Header -->
+
+            <!-- Table -->
+            <div class="table-responsive datatable-custom">
+                <table class="table table-hover table-borderless table-thead-bordered card-table w-100"
+                       id="systemSettingsTable">
+                    <thead class="thead-light">
+                    <tr>
+                        <th>Key</th>
+                        <th>Description</th>
+                        <th>Type</th>
+                        <th>Value Preview</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+            <!-- End Table -->
+
+            <!-- Footer -->
+            <div class="card-footer">
+                <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                            <span class="me-2">Showing:</span>
+                            <div class="tom-select-custom">
+                                <select id="datatableEntries"
+                                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                                    <option value="10" selected>10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                </select>
+                            </div>
+                            <span class="text-secondary me-2">of</span>
+                            <span id="datatableWithPaginationInfoTotalQty"></span>
+                        </div>
+                    </div>
+                    <div class="col-sm-auto">
+                        <div class="d-flex justify-content-center justify-content-sm-end">
+                            <nav id="datatablePagination" aria-label="Activity pagination"></nav>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- End Footer -->
+        </div>
+        <!-- End Card -->
+    </div>
+
+    <!-- Add Setting Modal -->
+    <div class="modal fade" id="addSettingModal" tabindex="-1" aria-labelledby="addSettingModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form id="addSettingForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="addSettingModalLabel">Add System Setting</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label for="newSettingKey" class="form-label">Key <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="newSettingKey" required
+                                   placeholder="e.g., RTGS_STP_THRESHOLDS">
+                            <span class="invalid-feedback">Please enter a setting key.</span>
+                        </div>
+                        <div class="mb-3">
+                            <label for="newSettingDescription" class="form-label">Description <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="newSettingDescription" required
+                                   placeholder="Description of this setting">
+                            <span class="invalid-feedback">Please enter a description.</span>
+                        </div>
+                        <div class="mb-3">
+                            <label for="newSettingValue" class="form-label">Value <span class="text-danger">*</span></label>
+                            <textarea class="form-control font-monospace" id="newSettingValue" rows="5" required
+                                      placeholder="Enter value"></textarea>
+                            <span class="invalid-feedback">Please enter a value.</span>
+                        </div>
+                        <div class="mb-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="newSettingJsonValue">
+                                <label class="form-check-label toggle-label" for="newSettingJsonValue">
+                                    JSON Value
+                                </label>
+                            </div>
+                            <small class="form-text text-muted">Enable to validate and format value as JSON</small>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Save Setting</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Setting Modal -->
+    <div class="modal fade" id="editSettingModal" tabindex="-1" aria-labelledby="editSettingModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <form id="editSettingForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="editSettingModalLabel">Edit Setting</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <input type="hidden" id="editSettingKey">
+                        <input type="hidden" id="editSettingJsonValue">
+                        <div class="mb-3">
+                            <label class="form-label">Key</label>
+                            <input type="text" class="form-control" id="editSettingKeyDisplay" readonly>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Description</label>
+                            <p id="editSettingDescription" class="text-muted"></p>
+                        </div>
+                        <div class="mb-3">
+                            <label for="editSettingValue" class="form-label">
+                                Value
+                                <span id="editJsonBadge" class="badge bg-soft-info text-info ms-2" style="display: none;">JSON</span>
+                            </label>
+                            <textarea class="form-control font-monospace" id="editSettingValue" rows="10"
+                                      style="font-size: 0.875rem;"></textarea>
+                            <span class="invalid-feedback">Invalid JSON format.</span>
+                            <div class="d-flex justify-content-between mt-2">
+                                <small class="text-muted" id="editJsonHint" style="display: none;">This setting requires valid JSON format.</small>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="formatJsonBtn" style="display: none;">
+                                    <i class="bi-braces me-1"></i>Format JSON
+                                </button>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="editSettingEnabled" checked>
+                                <label class="form-check-label" for="editSettingEnabled">
+                                    Enabled
+                                </label>
+                            </div>
+                            <small class="form-text text-muted">Disable to deactivate this setting without deleting it</small>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Save Changes</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script src="/vendor/tom-select/dist/js/tom-select.complete.min.js"></script>
+    <script src="/vendor/datatables/media/js/jquery.dataTables.min.js"></script>
+    <script src="/js/hs.datatables.js"></script>
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
+    <script th:src="@{/js/controllers/admin/system-settings.js}"></script>
+</section>
+</body>
+</html>

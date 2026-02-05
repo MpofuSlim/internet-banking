@@ -38,7 +38,7 @@ public class ServiceConfig {
 	private List<String> reversalFinalResponseCodes;
 	private int          maxReversalAttempts                = 25;
 	private int          reversalWindowHours                = 1;
-	private boolean      rtgsNotificationsEnabled           = false;
+	private boolean      rtgsNotificationsEnabled           = true;
 
 	// SECURITY: IP address resolution configuration
 	// Set to true if application is behind CloudFlare (trusts CF-Connecting-IP header)
@@ -61,4 +61,8 @@ public class ServiceConfig {
 	// Service request notification recipients
 	private List<String> serviceRequestNotificationRecipients   = List.of();
 	private List<String> serviceRequestNotificationCcRecipients = List.of();
+
+	// RTGS review notification recipients
+	private List<String> rtgsReviewNotificationRecipients   = List.of();
+	private List<String> rtgsReviewNotificationCcRecipients = List.of();
 }

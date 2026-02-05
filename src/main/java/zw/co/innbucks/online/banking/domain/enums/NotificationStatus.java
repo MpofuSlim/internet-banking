@@ -4,5 +4,7 @@ public enum NotificationStatus {
 
 	PENDING,
 	SUBMITTED,
-	NOT_REQUIRED
+	NOT_REQUIRED,
+	PENDING_REVIEW,
+	REVIEW_REJECTED
 }

@@ -8,19 +8,8 @@
 
   <link href="/img/favicon.ico" rel="shortcut icon">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
-  <link as="style" data-hs-appearance="default" href="/css/theme.min.css" rel="preload">
-  <link as="style" data-hs-appearance="dark" href="/css/theme-dark.min.css" rel="preload">
+  <link href="/css/theme.min.css" rel="stylesheet">
   <link href="/vendor/bootstrap-icons/font/bootstrap-icons.css" rel="stylesheet">
-
-  <style data-hs-appearance-onload-styles>
-    * {
-      transition: unset !important;
-    }
-
-    body {
-      opacity: 0;
-    }
-  </style>
 
   <script>
     window.hs_config = {
@@ -47,7 +36,7 @@
             "primary": "#377dff",
             "transparent": "transparent",
             "white": "#fff",
-            "dark": "#132144",
+            "dark": "132144",
             "gray": {"100": "#f9fafc", "900": "#1e2022"}
           }, "font": "Inter"
         }
@@ -160,7 +149,6 @@
 </head>
 
 <body>
-<script src="/js/hs.theme-appearance.js"></script>
 <!-- ========== MAIN CONTENT ========== -->
 <main class="main" id="content" role="main">
   <!-- Content -->
@@ -169,10 +157,7 @@
       <div class="row justify-content-center align-items-sm-center w-100">
         <div class="col-9 col-sm-6 col-lg-4">
           <div class="text-center text-sm-end me-sm-4 mb-5 mb-sm-0">
-            <img alt="" class="img-fluid" data-hs-theme-appearance="default"
-                 src="/svg/illustrations/oc-thinking.svg">
-            <img alt="" class="img-fluid"
-                 data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-thinking.svg">
+            <img alt="Server error illustration" class="img-fluid" src="/svg/illustrations/oc-thinking.svg">
           </div>
         </div>
         <!-- End Col -->

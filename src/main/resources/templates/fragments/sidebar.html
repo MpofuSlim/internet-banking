@@ -140,6 +140,13 @@
                 <span class="nav-link-title">Batch Payments</span>
               </a>
             </div>
+            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR')">
+              <a class="nav-link" th:href="@{/back-office/transactions/rtgs}" data-placement="left"
+                 th:classappend="${#strings.contains(servletPath, '/back-office/transactions/rtgs') ? 'active':''}">
+                <i class="bi bi-bank nav-icon"></i>
+                <span class="nav-link-title">RTGS Transactions</span>
+              </a>
+            </div>
           </section>
 
           <section sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
@@ -162,6 +169,13 @@
               <a class="nav-link" th:href="@{/admin/audit}" data-placement="left">
                 <i class="bi bi-upc-scan nav-icon"></i>
                 <span class="nav-link-title">Audit</span>
+              </a>
+            </div>
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/admin/system-settings}" data-placement="left"
+                 th:classappend="${servletPath == '/admin/system-settings' ? 'active':''}">
+                <i class="bi bi-gear nav-icon"></i>
+                <span class="nav-link-title">System Settings</span>
               </a>
             </div>
           </section>

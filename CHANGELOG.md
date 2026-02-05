@@ -11,12 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Service requests for custodial accounts
-  - Submit cash instructions with amount, source account, and delivery details
-  - Approval workflow based on company settings
-  - Email notifications to team mailboxes on approval
-  - PDF confirmation attached to approval emails
-  - Custom CC recipients per request
+- RTGS Straight-Through Processing (STP) controls
+  - Back office can review RTGS transactions before they are sent
+  - Flag specific customers to require manual approval for all their RTGS transfers
+  - Set amount thresholds per currency - transfers above the limit need review
+  - View pending reviews at Back Office → RTGS Transactions
+  - Approve to send, or reject with a reason
+  - Email notifications alert the team when transactions need attention
+  - Download filtered transaction reports as CSV
+  - View transaction details with STP status and download payment confirmation
+  - Daily RTGS reports now generate faster with correct account holder names
+  - Login and error pages now display correctly regardless of theme settings
+  - Feature is off by default until thresholds are configured
+
+- System Settings management for administrators (Admin → System Settings)
+  - View and manage system-wide configuration settings
+  - Search settings by key name
+  - Create new settings with optional JSON validation
+  - Edit existing settings with formatted JSON display
+  - Enable or disable individual settings without deleting them
+  - Disabled settings are ignored by the system (e.g., disabled thresholds won't apply)
 
 ### Fixed
 - Error messages now display clearly when something goes wrong

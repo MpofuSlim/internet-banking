@@ -50,6 +50,7 @@ import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
+import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
@@ -235,6 +236,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
 			mapTransferType(transaction, accountType);
+		}
+
+		// Set sourceAccountName for non-backoffice participants (backoffice sets it manually)
+		if (participant.getParticipantType() != ParticipantType.BACK_OFFICE
+				&& !StringUtils.hasText(transaction.getSourceAccountName())) {
+			transaction.setSourceAccountName(participant.getName());
 		}
 
 		if (!StringUtils.hasText(transaction.getId())) {
@@ -524,6 +531,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	public void postBatchTransactions(Batch batch, String sourceAccountType, BatchService batchService) {
 
+		// Resolve source account name once (for non-backoffice participants)
+		String sourceAccountName = resolveSourceAccountName(batch.getClientId());
+
 		if (BatchType.INTERNAL_TRANSFER == batch.getType()) {
 			var batchEntries = batch.getInternalTransferEntries();
 			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
@@ -543,6 +553,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.currency(batch.getCurrency())
 						.status(tranStatus)
 						.sourceAccount(batch.getSourceAccount())
+						.sourceAccountName(sourceAccountName)
 						.imttWaived(batch.isImttWaived())
 						.imttWaiverReason(batch.getImttWaiverReason())
 						.beneficiaryDetailsOnStatement(batch.isBeneficiaryDetailsOnStatement())
@@ -571,6 +582,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.currency(batch.getCurrency())
 						.status(TranStatus.INITIATED)
 						.sourceAccount(batch.getSourceAccount())
+						.sourceAccountName(sourceAccountName)
 						.imttWaived(batch.isImttWaived())
 						.imttWaiverReason(batch.getImttWaiverReason())
 						.beneficiaryDetailsOnStatement(batch.isBeneficiaryDetailsOnStatement())
@@ -769,6 +781,16 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			//process wallet credit - 2nd leg
 			var creditRequest = SerializationUtils.clone(transactionDto);
 			creditRequest.getAdditionalData().clear();
+
+			// Add IMTT waiver reason if applicable
+			if (StringUtils.hasText(persistedTransaction.getImttWaiverReason())) {
+				creditRequest.getAdditionalData().put(IMTT_WAIVER_REASON, persistedTransaction.getImttWaiverReason().trim());
+			}
+
+			// Add sender name (participant name) for reporting/support
+			participantService.get(persistedTransaction.getClientId())
+				.ifPresent(participant -> creditRequest.getAdditionalData().put("SENDER_NAME", participant.getName()));
+
 			creditRequest.setTransactionType(TransactionTypeDto.DEPOSIT);
 			creditRequest.setSourceAccount(serviceConfig.getBankToWalletSuspense());
 			var creditResponse = walletClient.postTransaction(creditRequest);
@@ -894,7 +916,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			if (transaction.isImttWaived()) {
 				tranRequest.getAdditionalData().put(IMTT_WAIVED, "TRUE");
-				tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, transaction.getImttWaiverReason());
+				if (StringUtils.hasText(transaction.getImttWaiverReason())) {
+					tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, transaction.getImttWaiverReason().trim());
+				}
 			}
 
 			if (transaction.isBeneficiaryDetailsOnStatement()) {
@@ -944,6 +968,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		return transaction;
+	}
+
+	/**
+	 * Resolves source account name from participant.
+	 * Returns null for BACK_OFFICE participants (they set it manually).
+	 */
+	private String resolveSourceAccountName(String clientId) {
+		return participantService.get(clientId)
+				.filter(p -> p.getParticipantType() != ParticipantType.BACK_OFFICE)
+				.map(zw.co.innbucks.online.banking.domain.model.Participant::getName)
+				.orElse(null);
 	}
 
 	@Override

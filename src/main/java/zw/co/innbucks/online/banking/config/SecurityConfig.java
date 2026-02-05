@@ -40,6 +40,10 @@ public class SecurityConfig {
 						.requestMatchers("/auth/**",  "/api/auth/**", "/actuator/**","/css/**", "/js/**",
 								"/img/**","/svg/**", "/vendor/**")
 							.permitAll()
+						// RTGS Review - accessible by tellers and operations
+						.requestMatchers("/back-office/transactions/rtgs/**", "/api/back-office/transactions/rtgs/**")
+							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
+									"BACK_OFFICE_OPERATIONS_OFFICER", "BACK_OFFICE_OPERATIONS_SUPERVISOR")
 						.requestMatchers("/back-office/**","/api/back-office/**")
 							.hasAnyRole("ADMIN", "BACK_OFFICE", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
 						.requestMatchers("/admin/**","/api/admin/**")

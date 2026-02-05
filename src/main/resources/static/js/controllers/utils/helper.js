@@ -784,9 +784,12 @@ function confirmationPrompt(callBackFunc, confirmationTitle) {
  * @param {string} url - API endpoint URL
  * @param {Array} columns - DataTables column definitions
  * @param {Object} options - Additional options (optional)
+ * @param {Function} options.extraData - Optional callback returning extra query params (e.g., filters)
  * @returns {DataTable} The initialized DataTable instance
  */
 function initServerSideDataTable(selector, url, columns, options = {}) {
+    const { extraData, ...restOptions } = options;
+
     const defaultOptions = {
         processing: true,
         serverSide: true,
@@ -795,12 +798,22 @@ function initServerSideDataTable(selector, url, columns, options = {}) {
             url: url,
             type: "GET",
             data: function (d) {
-                return {
+                const params = {
                     draw: d.draw,
                     start: d.start,
                     length: d.length,
                     search: d.search.value
                 };
+                // Merge extra data from callback if provided
+                if (typeof extraData === 'function') {
+                    const extra = extraData();
+                    Object.keys(extra).forEach(key => {
+                        if (extra[key] !== null && extra[key] !== undefined && extra[key] !== '') {
+                            params[key] = extra[key];
+                        }
+                    });
+                }
+                return params;
             }
         },
         pageLength: 10,
@@ -819,7 +832,7 @@ function initServerSideDataTable(selector, url, columns, options = {}) {
         columns: columns
     };
 
-    const mergedOptions = { ...defaultOptions, ...options };
+    const mergedOptions = { ...defaultOptions, ...restOptions };
 
     return HSCore.components.HSDatatables.init($(selector), mergedOptions);
 }
