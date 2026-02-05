@@ -124,11 +124,29 @@
                                         <div class="form-check form-switch mt-2">
                                             <input class="form-check-input" type="checkbox" id="twoFactorAuthEnabled"
                                                    th:checked="${client.twoFactorAuthEnabled}">
-                                            <label class="form-check-label" for="twoFactorAuthEnabled">
-                                                <span th:if="${client.twoFactorAuthEnabled}">Enabled</span>
-                                                <span th:if="${!client.twoFactorAuthEnabled}">Disabled</span>
+                                            <label class="form-check-label toggle-label" for="twoFactorAuthEnabled"
+                                                   th:text="${client.twoFactorAuthEnabled ? 'Enabled' : 'Disabled'}">
+                                                Enabled
                                             </label>
                                         </div>
+                                    </div>
+                                </div>
+
+                                <!-- RTGS STP -->
+                                <div class="row mb-4">
+                                    <label class="col-sm-3 col-form-label form-label" for="rtgsStpEnabled">RTGS STP</label>
+                                    <div class="col-sm-9">
+                                        <div class="form-check form-switch mt-2">
+                                            <input class="form-check-input" type="checkbox" id="rtgsStpEnabled"
+                                                   th:checked="${client.rtgsStpEnabled}">
+                                            <label class="form-check-label toggle-label" for="rtgsStpEnabled"
+                                                   th:text="${client.rtgsStpEnabled ? 'Automatic processing enabled' : 'Manual review required'}">
+                                                Automatic processing enabled
+                                            </label>
+                                        </div>
+                                        <small class="form-text text-muted">
+                                            When disabled, all RTGS transactions require manual review before straight through processing (STP).
+                                        </small>
                                     </div>
                                 </div>
 

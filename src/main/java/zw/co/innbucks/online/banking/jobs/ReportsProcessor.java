@@ -10,18 +10,15 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
-import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.enums.ActivityReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.PayrollReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.ReconReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.RtgsReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.enums.TransactionSummaryReportCsvHeader;
-import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.service.NotificationService;
-import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
 import java.io.ByteArrayInputStream;
@@ -47,8 +44,7 @@ import java.util.stream.Collectors;
 public class ReportsProcessor {
 
 	private final NotificationService notificationService;
-	private final ParticipantService  participantService;
-	private final TransactionService transactionService;
+	private final TransactionService  transactionService;
 	private final ServiceConfig       serviceConfig;
 
 	@Scheduled(cron = "0 5 12 * * MON-FRI")
@@ -87,17 +83,12 @@ public class ReportsProcessor {
 				transactions.stream()
 						.sorted(Comparator.comparing(Transaction::getProcessed))
 						.forEach(tran -> {
-
-							var participantName = participantService.get(tran.getClientId())
-									.map(Participant::getName)
-									.orElse("");
-
-							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ?tran.getBeneficiaryBankName() : "InnBucks";
+							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ? tran.getBeneficiaryBankName() : "InnBucks";
 
 							try {
 								csvPrinter.printRecord(
 										tran.getProcessed().format(formatter),
-										participantName,
+										StringUtils.defaultString(tran.getSourceAccountName(), ""),
 										tran.getExtendedType(),
 										tran.getCurrency(),
 										tran.getAmount(),
@@ -203,22 +194,10 @@ public class ReportsProcessor {
 			transactions.stream()
 					.sorted(Comparator.comparing(Transaction::getProcessed))
 					.forEach(tran -> {
-
-						var participant = participantService.get(tran.getClientId()).orElse(null);
-						var participantName = "";
-						if (participant != null) {
-							if (participant.getParticipantType() == ParticipantType.BACK_OFFICE
-									&& StringUtils.isNotBlank(tran.getSourceAccountName())) {
-								participantName = tran.getSourceAccountName();
-							} else {
-								participantName = participant.getName();
-							}
-						}
-
 						try {
 							csvPrinter.printRecord(
 									tran.getProcessed().format(formatter),
-									participantName,
+									StringUtils.defaultString(tran.getSourceAccountName(), ""),
 									tran.getSourceAccount(),
 									tran.getCurrency(),
 									tran.getAmount(),

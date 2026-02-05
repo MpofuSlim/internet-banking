@@ -20,6 +20,7 @@ import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
@@ -104,6 +105,12 @@ public class Transaction extends AbstractEntity {
 	private NotificationStatus   notificationStatus;
 	private String               notificationReference;
 	private String               notificationResponseDescription;
+	@Enumerated(EnumType.STRING)
+	private NotificationReviewReasonCode notificationReviewReasonCode;
+	private String               notificationReviewedBy;
+	private LocalDateTime        notificationReviewedAt;
+	@Column(columnDefinition = "TEXT")
+	private String               notificationReviewReason;
 	@Convert(converter = StringListConverter.class)
 	private List<String>         approvedBy                    = new ArrayList<>();
 	@Convert(converter = StringListConverter.class)

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>RTGS Transactions</title>
+    <link rel="stylesheet" href="/vendor/daterangepicker/daterangepicker.css">
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" href="#">Back Office</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">RTGS Transactions</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">RTGS Transactions</h1>
+                    <p class="page-header-text">View all RTGS transactions for reconciliation and manage STP approvals</p>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Card -->
+        <div class="card">
+            <!-- Header -->
+            <div class="card-header card-header-content-md-between">
+                <div class="mb-2 mb-md-0">
+                    <div class="row g-2">
+                        <div class="col-auto">
+                            <input type="text" id="referenceFilter" class="form-control form-control-sm"
+                                   placeholder="Reference" style="min-width: 150px;">
+                        </div>
+                        <div class="col-auto">
+                            <div class="tom-select-custom">
+                                <select id="statusFilter" class="js-select form-select form-select-sm" autocomplete="off"
+                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                                    <option value="ALL">All STP Statuses</option>
+                                    <option value="PENDING_REVIEW">Pending Review</option>
+                                    <option value="PENDING">Pending Submission</option>
+                                    <option value="SUBMITTED">Submitted</option>
+                                    <option value="REVIEW_REJECTED">Rejected</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-auto">
+                            <input type="text" id="dateRangeFilter" class="form-control form-control-sm"
+                                   placeholder="Select date range" style="min-width: 200px;">
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-primary" id="filterBtn">
+                                <i class="bi-funnel me-1"></i> Filter
+                            </button>
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-white" id="clearFilterBtn">
+                                <i class="bi-x-circle me-1"></i> Clear
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-grid d-sm-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-soft-primary" id="downloadCsvBtn">
+                        <i class="bi-download me-2"></i> Download CSV
+                    </button>
+                </div>
+            </div>
+            <!-- End Header -->
+
+            <!-- Table -->
+            <div class="table-responsive datatable-custom">
+                <table id="rtgsTransactionDataTable"
+                       class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <th>Date</th>
+                        <th>Reference</th>
+                        <th>Sender</th>
+                        <th>Amount</th>
+                        <th>Beneficiary</th>
+                        <th>Bank</th>
+                        <th>STP Status</th>
+                        <th>Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+            <!-- End Table -->
+
+            <!-- Footer -->
+            <div class="card-footer">
+                <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                            <span class="me-2">Showing:</span>
+                            <div class="tom-select-custom">
+                                <select id="datatableEntries"
+                                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                                    <option value="10" selected>10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                            <span class="text-secondary me-2">of</span>
+                            <span id="datatableWithPaginationInfoTotalQty"></span>
+                        </div>
+                    </div>
+                    <div class="col-sm-auto">
+                        <div class="d-flex justify-content-center justify-content-sm-end">
+                            <nav id="datatablePagination" aria-label="Activity pagination"></nav>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- End Footer -->
+        </div>
+        <!-- End Card -->
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script src="/vendor/tom-select/dist/js/tom-select.complete.min.js"></script>
+    <script src="/vendor/daterangepicker/moment.min.js"></script>
+    <script src="/vendor/daterangepicker/daterangepicker.js"></script>
+    <script src="/vendor/datatables/media/js/jquery.dataTables.min.js"></script>
+    <script src="/js/hs.datatables.js"></script>
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
+    <script th:src="@{/js/controllers/backoffice/transactions/rtgs.js}"></script>
+</section>
+</body>
+</html>

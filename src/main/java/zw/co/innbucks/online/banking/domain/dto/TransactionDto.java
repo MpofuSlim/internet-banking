@@ -11,6 +11,8 @@ import lombok.experimental.SuperBuilder;
 import zw.co.innbucks.core.dto.BaseDto;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
+import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 
@@ -60,5 +62,15 @@ public class TransactionDto extends BaseDto {
 	private boolean       imttWaived;
 	private String        imttWaiverReason;
 	private boolean       beneficiaryDetailsOnStatement;
+
+	// STP notification fields
+	@Enumerated(EnumType.STRING)
+	private NotificationStatus             notificationStatus;
+	private String                         notificationReference;
+	@Enumerated(EnumType.STRING)
+	private NotificationReviewReasonCode   notificationReviewReasonCode;
+	private String                         notificationReviewedBy;
+	private LocalDateTime                  notificationReviewedAt;
+	private String                         notificationReviewReason;
 
 }

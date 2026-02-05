@@ -29,4 +29,7 @@ public class UpdateClientDetailsDto {
 	@NotNull(message = "Two factor auth enabled is required")
 	private Boolean twoFactorAuthEnabled;
 
+	@NotNull(message = "RTGS STP enabled is required")
+	private Boolean rtgsStpEnabled;
+
 }

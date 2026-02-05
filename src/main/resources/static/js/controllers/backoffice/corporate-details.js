@@ -5,7 +5,7 @@
 
 // DOM element references
 let clientDetailsForm, saveDetailsBtn;
-let clientNameInput, clientEmailInput, authTypeSelect, twoFactorAuthEnabledCheckbox;
+let clientNameInput, clientEmailInput, authTypeSelect, twoFactorAuthEnabledCheckbox, rtgsStpEnabledCheckbox;
 let activateBtn, deactivateBtn;
 
 // Field mapping: DTO field names to HTML element IDs
@@ -13,7 +13,8 @@ const fieldMap = {
     'name': 'clientName',
     'email': 'clientEmail',
     'authType': 'authType',
-    'twoFactorAuthEnabled': 'twoFactorAuthEnabled'
+    'twoFactorAuthEnabled': 'twoFactorAuthEnabled',
+    'rtgsStpEnabled': 'rtgsStpEnabled'
 };
 
 // Setup object - initialization
@@ -25,6 +26,7 @@ const setup = {
         clientEmailInput = $('#clientEmail');
         authTypeSelect = $('#authType');
         twoFactorAuthEnabledCheckbox = $('#twoFactorAuthEnabled');
+        rtgsStpEnabledCheckbox = $('#rtgsStpEnabled');
         activateBtn = $('#activateBtn');
         deactivateBtn = $('#deactivateBtn');
     },
@@ -48,12 +50,13 @@ const setup = {
         }
 
         twoFactorAuthEnabledCheckbox.on('change', function () {
-            const label = $(this).siblings('label');
-            if (this.checked) {
-                label.html('Enabled');
-            } else {
-                label.html('Disabled');
-            }
+            const label = $(this).siblings('.toggle-label');
+            label.text(this.checked ? 'Enabled' : 'Disabled');
+        });
+
+        rtgsStpEnabledCheckbox.on('change', function () {
+            const label = $(this).siblings('.toggle-label');
+            label.text(this.checked ? 'Automatic processing enabled' : 'Manual review required');
         });
     }
 };
@@ -67,7 +70,8 @@ const events = {
             name: clientNameInput.val().trim(),
             email: clientEmailInput.val().trim(),
             authType: authTypeSelect.val(),
-            twoFactorAuthEnabled: twoFactorAuthEnabledCheckbox.is(':checked')
+            twoFactorAuthEnabled: twoFactorAuthEnabledCheckbox.is(':checked'),
+            rtgsStpEnabled: rtgsStpEnabledCheckbox.is(':checked')
         };
 
         if (!helpers.validateForm(formData)) {
