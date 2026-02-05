@@ -38,32 +38,10 @@ public class AdminSystemSettingApiController extends AbstractApi<SystemSettingDt
 	protected final SystemSettingService systemSettingService;
 	protected final SystemSettingMapper  mapper;
 
-	@GetMapping
-	ResponseEntity<DataTableDto<SystemSettingDto>> getSettingsPaginated(
-			@RequestParam("draw") int draw,
-			@RequestParam("start") int start,
-			@RequestParam("length") int length,
-			@RequestParam(value = "search", required = false) String search) {
+	@Override
+	protected Page<SystemSetting> findAllWithSearch(String search, Pageable pageable) {
 
-		int page = start / length;
-		Pageable pageable = PageRequest.of(page, length, Sort.Direction.ASC, "key");
-
-		Page<SystemSetting> settingsPage;
-		if (StringUtils.hasText(search)) {
-			settingsPage = systemSettingService.searchByKey(search, pageable);
-		} else {
-			settingsPage = systemSettingService.findAll(pageable);
-		}
-
-		DataTableDto<SystemSettingDto> dataTable = DataTableDto.<SystemSettingDto>builder()
-				.draw(draw)
-				.start(start)
-				.recordsTotal(settingsPage.getTotalElements())
-				.recordsFiltered(settingsPage.getTotalElements())
-				.data(mapper.mapFromDomainList(settingsPage.getContent()))
-				.build();
-
-		return ResponseEntity.ok(dataTable);
+		return systemSettingService.searchByKey(search, pageable);
 	}
 
 	@GetMapping("/key/{key}")

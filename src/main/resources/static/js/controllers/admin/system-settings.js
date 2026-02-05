@@ -27,7 +27,7 @@ const events = {
             processing: true,
             serverSide: true,
             ajax: {
-                url: '/api/admin/system-settings',
+                url: '/api/admin/system-settings/search',
                 type: 'GET',
                 data: function(d) {
                     const params = {
