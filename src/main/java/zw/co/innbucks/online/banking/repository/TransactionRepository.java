@@ -17,6 +17,7 @@ import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -186,5 +187,35 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			""", nativeQuery = true)
 	List<TransactionSummary> getTransactionSummary(@Param("startDate") LocalDateTime startDate,
 	                                               @Param("endDate") LocalDateTime endDate);
+
+	Page<Transaction> findAllByTypeAndExtendedTypeAndNotificationStatusIn(
+			TranType type,
+			ExtendedType extendedType,
+			Collection<NotificationStatus> notificationStatuses,
+			Pageable pageable);
+
+	Page<Transaction> findAllByTypeAndExtendedTypeAndNotificationStatusInAndCreatedBetween(
+			TranType type,
+			ExtendedType extendedType,
+			Collection<NotificationStatus> notificationStatuses,
+			LocalDateTime fromDate,
+			LocalDateTime toDate,
+			Pageable pageable);
+
+	Page<Transaction> findAllByTypeAndExtendedTypeAndNotificationStatusInAndReferenceContainingIgnoreCase(
+			TranType type,
+			ExtendedType extendedType,
+			Collection<NotificationStatus> notificationStatuses,
+			String reference,
+			Pageable pageable);
+
+	Page<Transaction> findAllByTypeAndExtendedTypeAndNotificationStatusInAndReferenceContainingIgnoreCaseAndCreatedBetween(
+			TranType type,
+			ExtendedType extendedType,
+			Collection<NotificationStatus> notificationStatuses,
+			String reference,
+			LocalDateTime fromDate,
+			LocalDateTime toDate,
+			Pageable pageable);
 
 }

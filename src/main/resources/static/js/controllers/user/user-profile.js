@@ -5,6 +5,8 @@
 
 let changePasswordForm, currentPasswordInput, newPasswordInput, confirmPasswordInput, formSubmitBtn;
 
+const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_])[A-Za-z\d\W_]{8,30}$/;
+
 const setup = {
     bindUI: () => {
         // Password change form elements
@@ -15,13 +17,6 @@ const setup = {
         formSubmitBtn = $('#changePasswordBtn');
     },
 
-    initializeUtils: () => {
-        HSBsValidation.init('.js-validate', {
-            onSubmit: data => {
-            }
-        });
-    },
-
     initializePasswordChange: () => {
         if (changePasswordForm.length === 0) return;
 
@@ -29,32 +24,103 @@ const setup = {
         changePasswordForm.submit(function (ev) {
             ev.preventDefault();
 
-            if (ev.target.checkValidity() && newPasswordInput.val() === confirmPasswordInput.val()) {
+            const isValid = validation.validateAll();
+
+            if (isValid) {
                 events.changePassword();
-            } else {
-                $('.confirm-password-div').addClass('is-invalid').removeClass('is-valid');
             }
         });
 
-        // Password match validation on input
-        confirmPasswordInput.on('input', function () {
-            if (newPasswordInput.val() !== confirmPasswordInput.val()) {
-                $('.confirm-password-div').addClass('is-invalid').removeClass('is-valid');
-            } else {
-                $('.confirm-password-div').addClass('is-valid').removeClass('is-invalid');
-            }
+        // Validate on input change
+        currentPasswordInput.on('input', function () {
+            validation.validateCurrentPassword();
         });
 
-        // Re-validate confirm password when new password changes
         newPasswordInput.on('input', function () {
-            // Only validate if confirm password has a value
+            validation.validateNewPassword();
+            // Re-validate confirm if it has a value
             if (confirmPasswordInput.val()) {
-                if (newPasswordInput.val() !== confirmPasswordInput.val()) {
-                    $('.confirm-password-div').addClass('is-invalid').removeClass('is-valid');
-                } else {
-                    $('.confirm-password-div').addClass('is-valid').removeClass('is-invalid');
-                }
+                validation.validateConfirmPassword();
             }
+        });
+
+        confirmPasswordInput.on('input', function () {
+            validation.validateConfirmPassword();
+        });
+    }
+};
+
+const validation = {
+    validateAll: () => {
+        const currentValid = validation.validateCurrentPassword();
+        const newValid = validation.validateNewPassword();
+        const confirmValid = validation.validateConfirmPassword();
+
+        return currentValid && newValid && confirmValid;
+    },
+
+    validateCurrentPassword: () => {
+        const currentPassword = currentPasswordInput.val();
+
+        if (!currentPassword) {
+            validation.setInvalid(currentPasswordInput, 'Please enter your current password.');
+            return false;
+        }
+
+        validation.setValid(currentPasswordInput);
+        return true;
+    },
+
+    validateNewPassword: () => {
+        const newPassword = newPasswordInput.val();
+
+        if (!newPassword || !PASSWORD_PATTERN.test(newPassword)) {
+            validation.setInvalid(newPasswordInput, 'Password does not meet the requirements below.');
+            return false;
+        }
+
+        validation.setValid(newPasswordInput);
+        return true;
+    },
+
+    validateConfirmPassword: () => {
+        const newPassword = newPasswordInput.val();
+        const confirmPassword = confirmPasswordInput.val();
+
+        if (!confirmPassword) {
+            validation.setInvalid(confirmPasswordInput, 'Please confirm your password.');
+            return false;
+        }
+
+        if (newPassword !== confirmPassword) {
+            validation.setInvalid(confirmPasswordInput, 'Passwords do not match.');
+            return false;
+        }
+
+        validation.setValid(confirmPasswordInput);
+        return true;
+    },
+
+    setInvalid: (input, message) => {
+        input.addClass('is-invalid').removeClass('is-valid');
+        const inputGroup = input.closest('.input-group');
+        inputGroup.addClass('is-invalid').removeClass('is-valid');
+        inputGroup.siblings('.invalid-feedback').text(message).addClass('d-block');
+    },
+
+    setValid: (input) => {
+        input.removeClass('is-invalid').addClass('is-valid');
+        const inputGroup = input.closest('.input-group');
+        inputGroup.removeClass('is-invalid').addClass('is-valid');
+        inputGroup.siblings('.invalid-feedback').removeClass('d-block');
+    },
+
+    clearAll: () => {
+        [currentPasswordInput, newPasswordInput, confirmPasswordInput].forEach(input => {
+            input.removeClass('is-invalid is-valid');
+            const inputGroup = input.closest('.input-group');
+            inputGroup.removeClass('is-invalid is-valid');
+            inputGroup.siblings('.invalid-feedback').removeClass('d-block');
         });
     }
 };
@@ -80,25 +146,15 @@ const events = {
             },
             success: function (response) {
                 displayToaster('Password Changed', response.message, 'success');
+                changePasswordForm[0].reset();
+                validation.clearAll();
             },
             error: function (xhr) {
-                const message = xhr.responseText || 'An error occurred. Please try again.';
-
-                if (xhr.status === 400) {
-                    displayToaster('Request Failed', message, 'error');
-                } else if (xhr.status === 401) {
-                    displayToaster('Session Expired', 'Please log in again.', 'error');
-                    setTimeout(function () {
-                        window.location.href = '/auth/login';
-                    }, 2000);
-                } else {
-                    displayToaster('Request Failed', message, 'error');
-                }
+                const message = getSafeErrorMessage(xhr, 'Password change failed. Please try again.');
+                displayToaster('Request Failed', message, 'error');
             },
             complete: function () {
                 disableFormSubmit(false, formSubmitBtn);
-                changePasswordForm[0].reset();
-                $('.confirm-password-div').removeClass('is-invalid is-valid');
             }
         });
     }
@@ -108,5 +164,4 @@ $(document).ready(function () {
     setup.bindUI();
     initializeCsrf();
     setup.initializePasswordChange();
-    setup.initializeUtils();
 });

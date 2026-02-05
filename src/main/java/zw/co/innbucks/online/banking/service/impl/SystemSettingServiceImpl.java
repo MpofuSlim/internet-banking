@@ -1,0 +1,118 @@
+package zw.co.innbucks.online.banking.service.impl;
+
+import jakarta.transaction.Transactional;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.domain.dto.RtgsStpThresholdDto;
+import zw.co.innbucks.online.banking.domain.model.SystemSetting;
+import zw.co.innbucks.online.banking.repository.SystemSettingRepository;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+
+@Slf4j
+@Service
+@Transactional
+public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetting> implements SystemSettingService {
+
+	private static final String RTGS_STP_THRESHOLDS_KEY = "RTGS_STP_THRESHOLDS";
+
+	final SystemSettingRepository repository;
+
+	public SystemSettingServiceImpl(SystemSettingRepository repository) {
+
+		this.repository = repository;
+	}
+
+	@Override
+	public JpaCrudRepository<SystemSetting> getRepository() {
+
+		return repository;
+	}
+
+	@Override
+	public Optional<SystemSetting> findByKey(String key) {
+
+		return repository.findByKey(key);
+	}
+
+	@Override
+	public SystemSetting post(SystemSetting setting) {
+
+		if (setting.isJsonValue()) {
+			validateJson(setting.getValue());
+		}
+
+		return super.post(setting);
+	}
+
+	@Override
+	public SystemSetting update(String key, String value, boolean enabled) {
+
+		var setting = repository.findByKey(key)
+				.orElseThrow(() -> new IllegalArgumentException("Setting not found: " + key));
+
+		if (setting.isJsonValue()) {
+			validateJson(value);
+		}
+
+		setting.setValue(value);
+		setting.setEnabled(enabled);
+
+		return repository.save(setting);
+	}
+
+	@Override
+	public Page<SystemSetting> searchByKey(String key, Pageable pageable) {
+
+		return repository.findByKeyContainingIgnoreCase(key, pageable);
+	}
+
+	@Override
+	public List<RtgsStpThresholdDto> getRtgsStpThresholds() {
+
+		var settingOptional = repository.findByKey(RTGS_STP_THRESHOLDS_KEY);
+
+		if (settingOptional.isEmpty() || settingOptional.get().getValue() == null) {
+			log.debug("No RTGS STP thresholds configured");
+			return Collections.emptyList();
+		}
+
+		var setting = settingOptional.get();
+
+		// Only return thresholds if the setting is enabled
+		if (!setting.isEnabled()) {
+			log.debug("RTGS STP thresholds setting is disabled");
+			return Collections.emptyList();
+		}
+
+		var thresholds = Util.fromJsonList(setting.getValue(), RtgsStpThresholdDto.class);
+
+		if (thresholds == null) {
+			log.error("Failed to parse RTGS STP thresholds");
+			return Collections.emptyList();
+		}
+
+		return thresholds;
+	}
+
+	private void validateJson(String value) {
+
+		if (value == null || value.isBlank()) {
+			return;
+		}
+
+		try {
+			Util.getJacksonObjectMapper().readTree(value);
+		} catch (Exception e) {
+			throw new IllegalArgumentException("Invalid JSON format: " + e.getMessage());
+		}
+	}
+}

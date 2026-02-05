@@ -11,20 +11,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Bank-to-wallet transactions now include sender details for reporting
-  - Company name and IMTT waiver reason passed to wallet system
-  - Helps support staff identify who sent funds when investigating issues
-- Service requests for custodial accounts
-  - Submit cash instructions with amount, source account, and delivery details
-  - Approval workflow based on company settings
-  - Email notifications to team mailboxes on approval
-  - PDF confirmation attached to approval emails
-  - Custom CC recipients per request
+- RTGS Straight-Through Processing (STP) controls
+  - Back office can review RTGS transactions before they are sent
+  - Flag specific customers to require manual approval for all their RTGS transfers
+  - Set amount thresholds per currency - transfers above the limit need review
+  - View pending reviews at Back Office → RTGS Transactions
+  - Approve to send, or reject with a reason
+  - Email notifications alert the team when transactions need attention
+  - Download filtered transaction reports as CSV
+  - View transaction details with STP status and download payment confirmation
+  - Daily RTGS reports now generate faster with correct account holder names
+  - Login and error pages now display correctly regardless of theme settings
+  - Feature is off by default until thresholds are configured
+
+- System Settings management for administrators (Admin → System Settings)
+  - View and manage system-wide configuration settings
+  - Search settings by key name
+  - Create new settings with optional JSON validation
+  - Edit existing settings with formatted JSON display
+  - Enable or disable individual settings without deleting them
+  - Disabled settings are ignored by the system (e.g., disabled thresholds won't apply)
 
 ### Fixed
-- Daily RTGS report now shows the correct account holder name for back office transactions
-  - Previously displayed "Innbucks Back office" for all back office transfers
-  - Now shows the name of the account being debited
+- Error messages now display clearly when something goes wrong
+  - No more confusing technical pages appearing in pop-ups
+  - Helpful messages guide you on what to do next
+- Toast notifications now handle missing elements gracefully
+  - No more page errors when toast element is not present
+- Password requirements now visible before you start typing
+  - See what's needed upfront instead of after an error
+- Password field label now correctly linked to password input
+  - Screen readers properly announce "Password" when focused
+- Dark theme color now displays correctly
+  - Fixed missing # in hex color value across all pages
+- Dark mode now stays on when you navigate between pages
+  - Your theme choice is remembered as you use the app
+  - Error pages now also respect your dark mode preference
+
+### Changed
+- Improved accessibility for screen reader users
+  - Password visibility toggles now keyboard accessible
+  - Decorative images no longer announced by screen readers
+  - Password label correctly linked to input field
+
+### Removed
+- Unused "remember me" feature configuration
+  - Cleaned up settings that were never active
+
+### Security
+- Fixed potential security issue in notification messages
+  - Messages now display safely without executing code
+- Fixed potential security issue in user name displays
+- Fixed potential security issue in currency displays
+- Fixed potential security issue in exchange rate displays
 
 
 

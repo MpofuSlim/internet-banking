@@ -23,15 +23,14 @@ const events = {
                             {
                                 "data": "currencyId",
                                 fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(
-                                        `
-                                        <div class="d-flex align-items-center justify-content-center">
-                                            <img class="avatar avatar-l avatar-4x3 me-2" 
-                                            src="${getFlagByCurrency(oData.currencyId)}" alt="${oData.currencyId}-flag">
-                                            <span class="h5 text-inherit text-dark">${getDisplayText(oData.currencyId)}</span>
-                                         </div>
-                                        `
-                                    );
+                                    const wrapper = $('<div class="d-flex align-items-center justify-content-center">');
+                                    const img = $('<img class="avatar avatar-l avatar-4x3 me-2">')
+                                        .attr('src', getFlagByCurrency(oData.currencyId))
+                                        .attr('alt', oData.currencyId + '-flag');
+                                    const span = $('<span class="h5 text-inherit text-dark">')
+                                        .text(getDisplayText(oData.currencyId));
+                                    wrapper.append(img).append(span);
+                                    $(nTd).empty().append(wrapper);
                                 }
                             },
                             {

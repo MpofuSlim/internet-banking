@@ -76,9 +76,10 @@ const events = {
                         toggleElementVisibility('authInputTextDiv', true);
                     }
                 },
-                error: function (response) {
+                error: function (xhr) {
                     resetOtpInputFields();
-                    authInputText.text(response.responseText)
+                    const message = getSafeErrorMessage(xhr);
+                    authInputText.text(message);
                     toggleProperty('multiFactorVerifyBtn', 'disabled');
                     toggleElementVisibility('authInputTextDiv', true);
                 }
@@ -125,8 +126,9 @@ const events = {
 
                     toggleElementsVisibility(['authReferenceDisplayDiv'], true);
                 },
-                error: function (response) {
-                    authInputText.text(response.responseText)
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr);
+                    authInputText.text(message);
                     toggleProperty('multiFactorVerifyBtn', 'disabled');
                     toggleElementVisibility('authInputTextDiv', true);
                 },

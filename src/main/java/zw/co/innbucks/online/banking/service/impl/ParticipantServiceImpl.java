@@ -144,6 +144,13 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 			participant.setTwoFactorAuthEnabled(request.getTwoFactorAuthEnabled());
 		}
 
+		// Check and track rtgsStpEnabled change
+		if (request.getRtgsStpEnabled() != null && participant.isRtgsStpEnabled() != request.getRtgsStpEnabled()) {
+			changes.add(String.format("rtgsStpEnabled: '%s' -> '%s'",
+					participant.isRtgsStpEnabled(), request.getRtgsStpEnabled()));
+			participant.setRtgsStpEnabled(request.getRtgsStpEnabled());
+		}
+
 		// If no changes were made, throw validation exception
 		if (changes.isEmpty()) {
 			throw new ValidationException("No changes detected");

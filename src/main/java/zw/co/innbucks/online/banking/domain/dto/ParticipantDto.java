@@ -32,4 +32,5 @@ public class ParticipantDto extends BaseDto {
 	@Enumerated(EnumType.STRING)
 	private AuthType        authType;
 	private boolean         twoFactorAuthEnabled;
+	private boolean         rtgsStpEnabled;
 }

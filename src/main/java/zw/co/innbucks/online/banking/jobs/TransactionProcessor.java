@@ -20,6 +20,7 @@ import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.SafType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -27,7 +28,9 @@ import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
+import zw.co.innbucks.online.banking.service.BackOfficeRtgsService;
 import zw.co.innbucks.online.banking.service.BatchService;
+import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SafTransactionService;
 import zw.co.innbucks.online.banking.service.TransactionService;
@@ -58,6 +61,7 @@ import static zw.co.innbucks.online.banking.domain.enums.TranStatus.AUTH_APPROVE
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.BULK_DEBIT_APPROVED;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.PENDING_VERIFICATION;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getRtgsReviewNotificationEmailBody;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.mapSafResponse;
 
 @Slf4j
@@ -73,6 +77,8 @@ public class TransactionProcessor {
 	protected final BankersRealmClient    bankersRealmClient;
 	protected final SafTransactionService safTransactionService;
 	protected final ParticipantService    participantService;
+	protected final BackOfficeRtgsService backOfficeRtgsService;
+	protected final NotificationService   notificationService;
 
 	@Scheduled(fixedDelayString = "${app.job.schedule.pending-batch-transactions:3000}",
 			initialDelayString = "4500")
@@ -443,6 +449,17 @@ public class TransactionProcessor {
 
 		transactions.parallelStream().forEach(transaction -> {
 			try {
+				var participantOptional = participantService.get(transaction.getClientId());
+
+				// Check if transaction requires manual review (STP control)
+				// Skip check if already reviewed and approved (notificationReviewedBy is set)
+				if (participantOptional.isPresent() &&
+						BACK_OFFICE != participantOptional.get().getParticipantType() &&
+						!StringUtils.hasText(transaction.getNotificationReviewedBy()) &&
+						backOfficeRtgsService.requiresManualReview(transaction, participantOptional.get())) {
+					flagForManualReview(transaction, participantOptional.get());
+					return;
+				}
 
 				var tranRequest = TransactionDto.builder()
 						.currency(transaction.getCurrency())
@@ -458,8 +475,6 @@ public class TransactionProcessor {
 						.extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType().name()))
 						.additionalData(new HashMap<>())
 						.build();
-
-				var participantOptional = participantService.get(transaction.getClientId());
 
 				if (participantOptional.isPresent() && BACK_OFFICE != participantOptional.get().getParticipantType()) {
 					tranRequest.getAdditionalData().put(SENDER_FULL_NAME, participantOptional.get().getName());
@@ -486,6 +501,54 @@ public class TransactionProcessor {
 				transactionService.updateTransactionAsync(transaction);
 			}
 		});
+	}
+
+	/**
+	 * Flag transaction for manual review and send notification email.
+	 * Note: Does not save - the finally block in processPendingSwiftMessages handles the save.
+	 */
+	private void flagForManualReview(Transaction transaction,
+	                                 zw.co.innbucks.online.banking.domain.model.Participant participant) {
+
+		if (!participant.isRtgsStpEnabled()) {
+			transaction.setNotificationReviewReasonCode(NotificationReviewReasonCode.PARTICIPANT_FLAGGED);
+		} else {
+			transaction.setNotificationReviewReasonCode(NotificationReviewReasonCode.AMOUNT_THRESHOLD);
+		}
+
+		transaction.setNotificationStatus(NotificationStatus.PENDING_REVIEW);
+
+		// Note: Don't call updateTransactionAsync here - the finally block handles the save.
+		// Calling it twice causes Hibernate session conflicts with lazy collections.
+
+		sendReviewNotificationEmail(transaction, participant.getName());
+
+		log.info("Transaction {} flagged for manual review: {}",
+				transaction.getReference(), transaction.getNotificationReviewReasonCode());
+	}
+
+	/**
+	 * Send email notification for flagged RTGS transaction.
+	 */
+	private void sendReviewNotificationEmail(Transaction transaction, String customerName) {
+
+		var recipients = serviceConfig.getRtgsReviewNotificationRecipients();
+
+		if (CollectionUtils.isEmpty(recipients)) {
+			log.warn("No RTGS review notification recipients configured");
+			return;
+		}
+
+		String subject = String.format("RTGS Transaction Pending Review - %s", transaction.getReference());
+		String body = getRtgsReviewNotificationEmailBody(transaction, customerName);
+
+		try {
+			notificationService.sendEmail(recipients.toArray(new String[0]), subject, body, true);
+			log.debug("Review notification email sent for transaction {}", transaction.getReference());
+		} catch (Exception e) {
+			log.error("Failed to send review notification email for transaction {}: {}",
+					transaction.getReference(), e.getMessage());
+		}
 	}
 
 	private boolean isBeneficiaryBankValid(Transaction transaction) {

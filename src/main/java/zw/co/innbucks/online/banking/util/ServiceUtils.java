@@ -14,6 +14,7 @@ import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
@@ -349,5 +350,30 @@ public class ServiceUtils {
 		} else if (serviceConfig.getReversalFinalResponseCodes().contains(reversalResponse.getResponseCode())) {
 			safTransaction.setStatus(TranStatus.COMPLETED);
 		}
+	}
+
+	public static String getRtgsReviewNotificationEmailBody(Transaction transaction, String customerName) {
+
+		String reviewReason = transaction.getNotificationReviewReasonCode() == NotificationReviewReasonCode.PARTICIPANT_FLAGGED
+				? "Customer flagged for manual review"
+				: "Amount exceeds threshold";
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				"An RTGS transaction has been flagged for manual review before straight through processing (STP). Please review the details below:" +
+				String.format("<h4>Customer: %s</h4>", customerName) +
+				String.format("<h4>Reference: %s</h4>", transaction.getReference()) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(transaction.getAmount(),
+						String.valueOf(transaction.getCurrency()))) +
+				String.format("<h4>Beneficiary: %s</h4>", transaction.getBeneficiaryName()) +
+				String.format("<h4>Beneficiary Bank: %s</h4>", transaction.getBeneficiaryBankName()) +
+				String.format("<h4>Review Reason: %s</h4>", reviewReason) +
+				"<p>To approve or reject this transaction, please login to the back office portal.<br/><br/>" +
+				"For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
 	}
 }

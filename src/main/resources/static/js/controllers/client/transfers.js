@@ -162,13 +162,13 @@ const events = {
                         authSpinnerText.text(response.responseDescription);
                     }
                 },
-                error: function (response) {
-                    //find a way to move back or show error to user
+                error: function (xhr) {
                     authHeader.text("Failed to initiate request");
                     toggleElementVisibility('authSpinnerDiv');
                     manageElementClass(authSpinnerText, 'text-primary');
                     manageElementClass(authSpinnerText, 'text-danger', true);
-                    authSpinnerText.text(response.responseText);
+                    const message = getSafeErrorMessage(xhr);
+                    authSpinnerText.text(message);
                 }
             });
         }
@@ -198,10 +198,11 @@ const events = {
                         toggleElementVisibility('tranProcessingDisplayDiv');
                     }
                 },
-                error: function (response) {
+                error: function (xhr) {
                     toggleElementsVisibility(['tranResponseDisplayDiv'], true);
                     toggleElementVisibility('tranProcessingDisplayDiv');
-                    tranResponseMessageHeader.text(`Request failed: ${response.responseText}`);
+                    const message = getSafeErrorMessage(xhr, 'Transfer approval failed. Please try again.');
+                    tranResponseMessageHeader.text(`Request failed: ${message}`);
                 }
             });
         }
@@ -224,8 +225,9 @@ const events = {
                             toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
                         } else {
                             tranAlertHeader.text("Cross currency not allowed");
-                            tranAlertText.html(`Source account currency (${selectedAccount.currency}) differs from
-                            beneficiary account currency (${response.currency}).<br>Please verify and try again.`);
+                            tranAlertText.html('Source account currency (<span class="currency-source"></span>) differs from beneficiary account currency (<span class="currency-dest"></span>).<br>Please verify and try again.');
+                            tranAlertText.find('.currency-source').text(selectedAccount.currency);
+                            tranAlertText.find('.currency-dest').text(response.currency);
                             toggleElementVisibility('tranAlertDiv', true);
                         }
                     } else {
@@ -289,8 +291,9 @@ const events = {
                         displayToaster('Request failed', response.responseDescription, 'error');
                     }
                 },
-                error: function (response) {
-                    displayToaster('Request failed', response.responseText, 'error');
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Failed to resend code. Please try again.');
+                    displayToaster('Request failed', message, 'error');
                 },
                 complete: function (response) {
                     toggleElementVisibility('authProcessingDisplayDiv');

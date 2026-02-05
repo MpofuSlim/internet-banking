@@ -137,13 +137,13 @@ const events = {
                         authSpinnerText.text(response.responseDescription);
                     }
                 },
-                error: function (response) {
-                    //find a way to move back or show error to user
+                error: function (xhr) {
                     authHeader.text("Failed to initiate request");
                     toggleElementVisibility('authSpinnerDiv');
                     manageElementClass(authSpinnerText, 'text-primary');
                     manageElementClass(authSpinnerText, 'text-danger', true);
-                    authSpinnerText.text(response.responseText);
+                    const message = getSafeErrorMessage(xhr, 'Failed to initiate transfer.');
+                    authSpinnerText.text(message);
                 }
             });
         }

@@ -42,5 +42,7 @@ public class Participant extends AbstractEntity {
 	private AuthType        authType;
 	@Column(nullable = false)
 	private boolean twoFactorAuthEnabled = true;
+	@Column(nullable = false)
+	private boolean rtgsStpEnabled = true;
 
 }

@@ -11,10 +11,8 @@ import java.util.List;
 @ConfigurationProperties("service-config")
 public class ServiceConfig {
 
-	private String       rememberMeToken;
 	private String       appName                            = "InnBucks Online Banking";
 	private String       appBaseUrl                         = "http://3.214.51.211:7095/";
-	private int          rememberMeTokenValidity;
 	private int          userMaxConcurrentSessions          = 1;
 	private int          maxUserPendingActions              = 5;
 	private int          maxTokenVerificationAttempts       = 5;
@@ -40,7 +38,7 @@ public class ServiceConfig {
 	private List<String> reversalFinalResponseCodes;
 	private int          maxReversalAttempts                = 25;
 	private int          reversalWindowHours                = 1;
-	private boolean      rtgsNotificationsEnabled           = false;
+	private boolean      rtgsNotificationsEnabled           = true;
 
 	// SECURITY: IP address resolution configuration
 	// Set to true if application is behind CloudFlare (trusts CF-Connecting-IP header)
@@ -63,4 +61,8 @@ public class ServiceConfig {
 	// Service request notification recipients
 	private List<String> serviceRequestNotificationRecipients   = List.of();
 	private List<String> serviceRequestNotificationCcRecipients = List.of();
+
+	// RTGS review notification recipients
+	private List<String> rtgsReviewNotificationRecipients   = List.of();
+	private List<String> rtgsReviewNotificationCcRecipients = List.of();
 }

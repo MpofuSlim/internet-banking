@@ -300,6 +300,25 @@ if (transaction == null) {
 
 - **[CHANGELOG.md](CHANGELOG.md)** - Version history and release notes
 
+### Changelog Writing Style
+CHANGELOG.md is read by non-technical users (bank staff, support teams). Write entries that:
+- **Focus on user impact** - "Your theme choice is remembered" not "Fixed localStorage persistence"
+- **Use friendly language** - "Error messages now display clearly" not "Refactored error handler logic"
+- **Avoid jargon** - No "dead code", "refactor", "localStorage", "DOM", "API endpoints"
+- **Describe what users see** - "Password requirements now visible before typing" not "Added helper text div"
+- **Group related changes** - Use sub-bullets for details under a main change
+
+```markdown
+# Good examples
+- Dark mode now stays on when you navigate between pages
+  - Your theme choice is remembered as you use the app
+  - Error pages now also respect your dark mode preference
+
+# Bad examples (too technical)
+- Fixed localStorage.removeItem() call in scripts.html that was clearing theme
+- Added data-hs-appearance preload links to error templates
+```
+
 Comprehensive documentation available in `docs/`:
 
 - **[Architecture](docs/guides/architecture.md)** - System design, patterns, deployment

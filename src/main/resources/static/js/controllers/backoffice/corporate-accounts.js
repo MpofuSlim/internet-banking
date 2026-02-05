@@ -176,8 +176,9 @@ const events = {
                     displayToaster('Request processed', successNote, 'success');
                     events.loadTableData();
                 },
-                error: function (response) {
-                    displayToaster('Request failed', response.responseText, 'error');
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Failed to link account.');
+                    displayToaster('Request failed', message, 'error');
                 },
                 complete: function (data) {
                     disableFormSubmit(false, formSubmitBtn, formResetBtn);
