@@ -68,7 +68,7 @@ public class BackOfficeRtgsTransactionApiController {
 			@DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
 
 		int page = start / length;
-		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "created");
+		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "processed");
 
 		List<NotificationStatus> statuses;
 		if (status != null) {

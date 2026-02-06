@@ -50,6 +50,8 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 			validateJson(setting.getValue());
 		}
 
+		setting.setEnabled(true);
+
 		return super.post(setting);
 	}
 

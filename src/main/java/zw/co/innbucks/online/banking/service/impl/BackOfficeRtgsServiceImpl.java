@@ -88,7 +88,7 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 		boolean hasDateRange = fromDate != null && toDate != null;
 
 		if (hasReference && hasDateRange) {
-			return transactionRepository.findAllByTypeAndExtendedTypeAndNotificationStatusInAndReferenceContainingIgnoreCaseAndCreatedBetween(
+			return transactionRepository.findAllByTypeAndExtendedTypeAndNotificationStatusInAndReferenceContainingIgnoreCaseAndProcessedBetween(
 					TranType.TRANSFER,
 					ExtendedType.RTGS,
 					statuses,
@@ -104,7 +104,7 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 					reference,
 					pageable);
 		} else if (hasDateRange) {
-			return transactionRepository.findAllByTypeAndExtendedTypeAndNotificationStatusInAndCreatedBetween(
+			return transactionRepository.findAllByTypeAndExtendedTypeAndNotificationStatusInAndProcessedBetween(
 					TranType.TRANSFER,
 					ExtendedType.RTGS,
 					statuses,
@@ -210,7 +210,7 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 				NotificationStatus.REVIEW_REJECTED
 		);
 
-		var transactions = transactionRepository.findAllByTypeAndExtendedTypeAndNotificationStatusInAndCreatedBetween(
+		var transactions = transactionRepository.findAllByTypeAndExtendedTypeAndNotificationStatusInAndProcessedBetween(
 				TranType.TRANSFER,
 				ExtendedType.RTGS,
 				allStatuses,
@@ -230,7 +230,7 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 						try {
 							csvPrinter.printRecord(
 									tran.getProcessed() != null ? tran.getProcessed().format(CSV_DATE_FORMAT) : "",
-									StringUtils.defaultString(tran.getSourceAccountName(), ""),
+									StringUtils.defaultString(tran.getSourceAccountName()),
 									tran.getSourceAccount(),
 									tran.getCurrency(),
 									tran.getAmount(),

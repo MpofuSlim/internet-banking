@@ -194,7 +194,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			Collection<NotificationStatus> notificationStatuses,
 			Pageable pageable);
 
-	Page<Transaction> findAllByTypeAndExtendedTypeAndNotificationStatusInAndCreatedBetween(
+	Page<Transaction> findAllByTypeAndExtendedTypeAndNotificationStatusInAndProcessedBetween(
 			TranType type,
 			ExtendedType extendedType,
 			Collection<NotificationStatus> notificationStatuses,
@@ -209,7 +209,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			String reference,
 			Pageable pageable);
 
-	Page<Transaction> findAllByTypeAndExtendedTypeAndNotificationStatusInAndReferenceContainingIgnoreCaseAndCreatedBetween(
+	Page<Transaction> findAllByTypeAndExtendedTypeAndNotificationStatusInAndReferenceContainingIgnoreCaseAndProcessedBetween(
 			TranType type,
 			ExtendedType extendedType,
 			Collection<NotificationStatus> notificationStatuses,

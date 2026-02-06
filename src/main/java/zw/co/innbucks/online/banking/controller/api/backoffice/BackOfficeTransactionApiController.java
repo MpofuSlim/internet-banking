@@ -6,17 +6,25 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
@@ -54,6 +62,34 @@ public class BackOfficeTransactionApiController {
 
 		var transactions = transactionService.getClientTransactions(WebUtil.getParticipantId());
 		return ResponseEntity.ok(mapper.mapFromDomainList(transactions));
+	}
+
+	@GetMapping("paginated")
+	ResponseEntity<DataTableDto<TransactionDto>> getClientTransactionsPaginated(
+			@RequestParam("draw") int draw,
+			@RequestParam("start") int start,
+			@RequestParam("length") int length,
+			@RequestParam(value = "search", required = false) String search) {
+
+		int page = start / length;
+		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "updated");
+
+		Page<Transaction> transactionsPage;
+		if (StringUtils.hasText(search)) {
+			transactionsPage = transactionService.searchClientTransactions(WebUtil.getParticipantId(), search, pageable);
+		} else {
+			transactionsPage = transactionService.getClientTransactions(WebUtil.getParticipantId(), pageable);
+		}
+
+		DataTableDto<TransactionDto> dataTable = DataTableDto.<TransactionDto>builder()
+				.draw(draw)
+				.start(start)
+				.recordsTotal(transactionsPage.getTotalElements())
+				.recordsFiltered(transactionsPage.getTotalElements())
+				.data(mapper.mapFromDomainList(transactionsPage.getContent()))
+				.build();
+
+		return ResponseEntity.ok(dataTable);
 	}
 
 	@PostMapping(value = "initiate")
