@@ -41,7 +41,7 @@ public interface BackOfficeRtgsService {
 	ActionResponseDto rejectTrustlinkNotification(String transactionId, String reviewedBy, String reason);
 
 	/**
-	 * Generate CSV report of RTGS transactions.
+	 * Generate ZIP report of RTGS transactions, one CSV per currency.
 	 */
 	InputStream generateRtgsCsvReport(LocalDateTime fromDate, LocalDateTime toDate);
 }

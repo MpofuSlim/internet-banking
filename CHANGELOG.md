@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - View pending reviews at Back Office → RTGS Transactions
   - Approve to send, or reject with a reason
   - Email notifications alert the team when transactions need attention
-  - Download filtered transaction reports as CSV
+  - Download filtered transaction reports as a ZIP file with separate CSVs per currency
   - View transaction details with STP status and download payment confirmation
   - Daily RTGS reports now generate faster with correct account holder names
   - Login and error pages now display correctly regardless of theme settings

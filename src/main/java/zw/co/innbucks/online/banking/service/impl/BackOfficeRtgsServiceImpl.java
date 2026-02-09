@@ -33,7 +33,12 @@ import java.time.format.DateTimeFormatter;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 @Slf4j
 @Service
@@ -219,11 +224,40 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 				Pageable.unpaged()
 		);
 
-		try (var out = new ByteArrayOutputStream();
-		     var csvPrinter = new CSVPrinter(new PrintWriter(out),
-				     CSVFormat.DEFAULT.builder().setHeader(RtgsReportCsvHeader.class).build())) {
+		String dateSuffix = fromDate.toLocalDate() + "-to-" + toDate.toLocalDate();
+		Map<zw.co.innbucks.core.dto.enums.Currency, List<Transaction>> byCurrency =
+				new HashMap<>(transactions.getContent().stream().collect(Collectors.groupingBy(Transaction::getCurrency)));
 
-			transactions.getContent().stream()
+		try (var out = new ByteArrayOutputStream();
+		     var zipOut = new ZipOutputStream(out)) {
+
+			// Always include USD and ZWG entries (headers-only if no data)
+			byCurrency.putIfAbsent(zw.co.innbucks.core.dto.enums.Currency.USD, List.of());
+			byCurrency.putIfAbsent(zw.co.innbucks.core.dto.enums.Currency.ZWG, List.of());
+
+			byCurrency.forEach((currency, trans) -> writeCsvEntry(zipOut, currency, trans, dateSuffix));
+
+			zipOut.finish();
+			return new ByteArrayInputStream(out.toByteArray());
+
+		} catch (Exception e) {
+			log.error("Error generating RTGS CSV report", e);
+			throw new ValidationException("Failed to generate RTGS CSV report");
+		}
+	}
+
+	@SneakyThrows
+	private void writeCsvEntry(ZipOutputStream zipOut, zw.co.innbucks.core.dto.enums.Currency currency,
+	                           List<Transaction> transactions, String dateSuffix) {
+
+		String entryName = String.format("RTGS-%s-Transactions-%s.csv", currency.name(), dateSuffix);
+		zipOut.putNextEntry(new ZipEntry(entryName));
+
+		var csvOut = new ByteArrayOutputStream();
+		try (var csvPrinter = new CSVPrinter(new PrintWriter(csvOut),
+				CSVFormat.DEFAULT.builder().setHeader(RtgsReportCsvHeader.class).build())) {
+
+			transactions.stream()
 					.sorted(Comparator.comparing(Transaction::getProcessed,
 							Comparator.nullsLast(Comparator.naturalOrder())))
 					.forEach(tran -> {
@@ -246,11 +280,9 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 					});
 
 			csvPrinter.flush();
-			return new ByteArrayInputStream(out.toByteArray());
-
-		} catch (Exception e) {
-			log.error("Error generating RTGS CSV report", e);
-			throw new ValidationException("Failed to generate RTGS CSV report");
 		}
+
+		zipOut.write(csvOut.toByteArray());
+		zipOut.closeEntry();
 	}
 }
