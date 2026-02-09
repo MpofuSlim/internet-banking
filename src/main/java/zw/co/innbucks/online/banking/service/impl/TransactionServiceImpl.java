@@ -6,6 +6,7 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
 import org.springframework.beans.BeanUtils;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -41,8 +42,11 @@ import zw.co.innbucks.online.banking.domain.dto.OnlineBankingActivity;
 import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLine;
 import zw.co.innbucks.online.banking.domain.dto.TransactionSummary;
 import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
+import zw.co.innbucks.online.banking.domain.enums.BeneficiaryStatus;
+import zw.co.innbucks.online.banking.domain.model.Beneficiary;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
@@ -65,6 +69,7 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TransactionService;
@@ -118,6 +123,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final ParticipantService    participantService;
 	protected final NotificationService   notificationService;
 	protected final AuthorizationService  authorizationService;
+	protected final BeneficiaryService    beneficiaryService;
 
 	@Override
 	@SneakyThrows
@@ -145,6 +151,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		transaction.setProcessed(LocalDateTime.now());
 		transaction.setReference(getReference(transaction));
 		transaction.setResponseDescription("Request cancelled by initiator");
+
+		//invalidate queued action to prevent stale approvals
+		actionService.getActionByResource(transactionId, WebUtil.getParticipantId())
+				.ifPresent(action -> {
+					action.setStatus(ActionStatus.CANCELLED);
+					actionService.put(action);
+				});
+
 		return put(transaction);
 
 	}
@@ -256,6 +270,40 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.build();
 			} else {
 				transaction = tranOptional.get();
+			}
+		}
+
+		// Track beneficiary usage if a saved beneficiary was selected
+		if (StringUtils.hasText(transaction.getBeneficiaryId())) {
+			try {
+				beneficiaryService.updateUsage(transaction.getBeneficiaryId());
+			} catch (Exception e) {
+				log.warn("Failed to update beneficiary usage for beneficiaryId: {}: {}",
+						transaction.getBeneficiaryId(), e.getMessage());
+			}
+		}
+
+		// Save as beneficiary if requested (independent of transaction approval)
+		if (transaction.isSaveAsBeneficiary() && StringUtils.hasText(transaction.getBeneficiaryAlias())) {
+			try {
+				var beneficiary = Beneficiary.builder()
+						.name(transaction.getBeneficiaryAlias())
+						.type(transaction.getExtendedType() == RTGS
+								? BeneficiaryType.RTGS_TRANSFER : BeneficiaryType.INTERNAL_TRANSFER)
+						.accountNumber(transaction.getBeneficiaryAccount())
+						.accountName(transaction.getBeneficiaryName())
+						.bankId(transaction.getBeneficiaryBankId())
+						.currency(transaction.getCurrency() != null
+								? transaction.getCurrency() : Currency.USD)
+						.clientId(WebUtil.getParticipantId())
+						.initiatedBy(WebUtil.getUserId())
+						.initiatorName(WebUtil.getUserFullName())
+						.status(BeneficiaryStatus.INITIATED)
+						.usageCount(0)
+						.build();
+				beneficiaryService.createFromTransaction(beneficiary);
+			} catch (Exception e) {
+				log.warn("Failed to save beneficiary from transaction: {}", e.getMessage());
 			}
 		}
 
@@ -410,6 +458,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		var transaction = transactionOptional.get();
+
+		if (transaction.getStatus() != TranStatus.INITIATED &&
+				transaction.getStatus() != TranStatus.PARTIALLY_APPROVED) {
+			log.warn("Attempted approval on transaction {} in non-approvable status {}", transaction.getId(), transaction.getStatus());
+			return Transaction.builder()
+					.responseCode("06")
+					.responseDescription("Transaction is no longer eligible for approval")
+					.build();
+		}
 
 		//authorize request
 		var authResponse = authorizationService.authorizeAction(request, queuedAction);
@@ -616,6 +673,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Cacheable(value = "account-inquiry",
+			key = "#accountNumber + '-' + (#currencyOptional.isPresent() ? #currencyOptional.get().name() : 'NONE')",
+			unless = "#result == null || !'000'.equals(#result.responseCode)")
 	public AccountInquiryResponseDto getAccountDetails(String accountNumber, Optional<Currency> currencyOptional) {
 
 		var tranRequest = TransactionDto.builder()
@@ -979,6 +1039,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.filter(p -> p.getParticipantType() != ParticipantType.BACK_OFFICE)
 				.map(zw.co.innbucks.online.banking.domain.model.Participant::getName)
 				.orElse(null);
+	}
+
+	@Override
+	public long countPendingByBeneficiary(String clientId, String beneficiaryId) {
+		return repository.countPendingByBeneficiary(clientId, beneficiaryId);
 	}
 
 	@Override

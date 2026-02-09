@@ -39,6 +39,7 @@ public class ServiceConfig {
 	private int          maxReversalAttempts                = 25;
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = true;
+	private int          maxBeneficiariesPerClient          = 30;
 
 	// SECURITY: IP address resolution configuration
 	// Set to true if application is behind CloudFlare (trusts CF-Connecting-IP header)

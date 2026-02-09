@@ -11,6 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Save and reuse beneficiary details for future transfers
+  - Create beneficiaries for internal (InnBucks) and external (RTGS) accounts
+  - Beneficiaries go through your company's approval process before they can be used
+  - Search your saved beneficiaries by name, account, or bank when making a transfer
+    - Your most recently used beneficiaries appear first
+    - Use keyboard arrow keys and Enter to quickly select a beneficiary
+    - Source account currency automatically filters to matching beneficiaries
+  - Pay a beneficiary directly from their details page with the "Pay This Beneficiary" button
+  - Or continue entering details manually - saved beneficiaries are optional
+  - Save a beneficiary directly from the transfer form with the "Save as beneficiary" option
+  - View, cancel, or archive beneficiaries from the new Beneficiaries page
+  - Back office can view client beneficiaries for support and audit purposes
+
 - RTGS Straight-Through Processing (STP) controls
   - Back office can review RTGS transactions before they are sent
   - Flag specific customers to require manual approval for all their RTGS transfers
@@ -32,7 +45,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Enable or disable individual settings without deleting them
   - Disabled settings are ignored by the system (e.g., disabled thresholds won't apply)
 
+### Improved
+- Bank list on the "Add Beneficiary" form now loads from the server instead of a fixed list
+  - New banks added to the system will appear automatically
+- Beneficiaries page stays highlighted in the sidebar when viewing beneficiary details
+- "Add Beneficiary" form now only shows fields relevant to your selection
+  - Account Name appears after selecting RTGS or after validating an internal account
+  - The Validate button shows a loading spinner while checking the account
+- You can now choose a currency (USD or ZWG) when adding a beneficiary
+  - Account validation uses the selected currency
+  - Currency is displayed on the beneficiary list, details page, and back office view
+  - Changing currency clears any previous account validation
+- Success and error messages on the beneficiary form now appear as toast notifications
+  - Consistent with the style used across other pages like batch payments
+- Cancelling or archiving a beneficiary now shows a confirmation message before the page refreshes
+  - You can see the result of your action before the page navigates away
+- Action buttons (Approve, Reject, Archive) now use the same soft colour style as the rest of the app
+- Dates on the beneficiary list now display in the same format as other pages (e.g. "06 Feb 2026 14:30")
+- Status labels in the back office beneficiary table now display without underscores (e.g. "PARTIALLY APPROVED")
+
 ### Fixed
+- Creating a new beneficiary no longer fails with "Invalid account number" after validating the account
+  - The account check now completes correctly on the first attempt
+- Repeated account checks during beneficiary creation are now faster
+  - The system remembers recent account lookups for 5 minutes to avoid unnecessary delays
 - Error messages now display clearly when something goes wrong
   - No more confusing technical pages appearing in pop-ups
   - Helpful messages guide you on what to do next
@@ -59,6 +95,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Cleaned up settings that were never active
 
 ### Security
+- Cancelling a request now fully closes it for approvers too
+  - Previously, an approver with the page already open could still approve a cancelled request
+  - Cancellation now immediately invalidates the approval action across all request types (transfers, batches, service requests, beneficiaries)
 - Fixed potential security issue in notification messages
   - Messages now display safely without executing code
 - Fixed potential security issue in user name displays

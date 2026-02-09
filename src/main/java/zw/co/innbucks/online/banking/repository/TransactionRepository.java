@@ -218,4 +218,11 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			LocalDateTime toDate,
 			Pageable pageable);
 
+	@Query("SELECT COUNT(t) FROM Transaction t WHERE t.clientId = :clientId " +
+			"AND t.beneficiaryId = :beneficiaryId " +
+			"AND t.status NOT IN ('COMPLETED', 'REJECTED', 'CANCELLED', 'ERROR', 'ABORTED', 'EXPIRED', 'BULK_DEBIT_FAILED')")
+	long countPendingByBeneficiary(
+			@Param("clientId") String clientId,
+			@Param("beneficiaryId") String beneficiaryId);
+
 }

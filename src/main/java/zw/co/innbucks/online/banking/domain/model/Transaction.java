@@ -93,6 +93,11 @@ public class Transaction extends AbstractEntity {
 	private String               beneficiaryBankName;
 	private String               beneficiaryBankId;
 	private String               beneficiaryBankSwiftCode;
+	private String               beneficiaryId;
+	@Transient
+	private boolean              saveAsBeneficiary;
+	@Transient
+	private String               beneficiaryAlias;
 	private String               responseCode;
 	private String               debitResponseCode;
 	private String               creditResponseCode;

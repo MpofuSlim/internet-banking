@@ -73,6 +73,14 @@ public class BackOfficeClientController {
 		return modelView;
 	}
 
+	@GetMapping(value = "corporates/{corporateId}/beneficiaries")
+	public ModelAndView getCorporateBeneficiaries(@PathVariable String corporateId) {
+
+		var modelView = new ModelAndView("backoffice/client/corporate-beneficiaries");
+		mapClient(corporateId, modelView);
+		return modelView;
+	}
+
 	@GetMapping(value = "corporates/{corporateId}/details")
 	public ModelAndView getCorporateDetails(@PathVariable String corporateId) {
 

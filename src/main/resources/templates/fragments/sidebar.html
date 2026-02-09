@@ -78,6 +78,13 @@
                 <span class="nav-link-title">Batch Payments</span>
               </a>
             </div>
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/beneficiaries}" data-placement="left"
+                 th:classappend="${#strings.startsWith(servletPath, '/beneficiaries') ? 'active':''}">
+                <i class="bi bi-person-check nav-icon"></i>
+                <span class="nav-link-title">Beneficiaries</span>
+              </a>
+            </div>
             <!-- Service Requests disabled for now
             <div class="nav-item">
               <a class="nav-link" th:href="@{/service-requests}" data-placement="left"

@@ -86,7 +86,7 @@ public class TokenServiceImpl implements TokenService {
 			}
 
 			switch (queuedAction.getAction()) {
-				case TRANSACTION, BATCH_PAYMENT -> {
+				case TRANSACTION, BATCH_PAYMENT, ADD_BENEFICIARY -> {
 					switch (deliveryChannel) {
 						case EMAIL -> {
 							var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,

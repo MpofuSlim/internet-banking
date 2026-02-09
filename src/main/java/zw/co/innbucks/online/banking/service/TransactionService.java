@@ -85,4 +85,6 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	List<Transaction> getFailedTransactions(LocalDateTime createdAfter);
 
 	List<TransactionSummary> getTransactionSummary(LocalDateTime startDate, LocalDateTime endDate);
+
+	long countPendingByBeneficiary(String clientId, String beneficiaryId);
 }

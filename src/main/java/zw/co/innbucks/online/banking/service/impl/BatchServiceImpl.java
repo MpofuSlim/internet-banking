@@ -114,6 +114,14 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 		batch.setStatus(TranStatus.CANCELLED);
 		transactionService.cancelBatchTransactions(batchId);
+
+		//invalidate queued action to prevent stale approvals
+		actionService.getActionByResource(batchId, WebUtil.getParticipantId())
+				.ifPresent(action -> {
+					action.setStatus(ActionStatus.CANCELLED);
+					actionService.put(action);
+				});
+
 		return put(batch);
 	}
 
@@ -152,6 +160,15 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		}
 
 		var batch = batchOptional.get();
+
+		if (batch.getStatus() != TranStatus.INITIATED &&
+				batch.getStatus() != TranStatus.PARTIALLY_APPROVED) {
+			log.warn("Attempted approval on batch {} in non-approvable status {}", batch.getId(), batch.getStatus());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Batch payment is no longer eligible for approval")
+					.build();
+		}
 
 		//authorize request
 		var authResponse = authorizationService.authorizeAction(request, queuedAction);

@@ -13,12 +13,14 @@ import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Permission;
+import zw.co.innbucks.online.banking.domain.model.Beneficiary;
 import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
@@ -350,6 +352,60 @@ public class ServiceUtils {
 		} else if (serviceConfig.getReversalFinalResponseCodes().contains(reversalResponse.getResponseCode())) {
 			safTransaction.setStatus(TranStatus.COMPLETED);
 		}
+	}
+
+	public static String getBeneficiaryApprovalRequiredEmailNotification(Beneficiary beneficiary, String clientName) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				"Good day,<br/><br/>" +
+				"A beneficiary has been added and requires your approval. Please review the details below:");
+
+		emailBuilder.append(String.format("<h4>Beneficiary Type: %s</h4>", getDisplayText(String.valueOf(beneficiary.getType()))));
+		emailBuilder.append(String.format("<h4>Beneficiary Name: %s</h4>", beneficiary.getName()));
+
+		if (StringUtils.isNotBlank(beneficiary.getBankName())) {
+			emailBuilder.append(String.format("<h4>Beneficiary Bank: %s</h4>", beneficiary.getBankName()));
+		}
+
+		emailBuilder.append(String.format("<h4>Account Name: %s</h4>", beneficiary.getAccountName()));
+		emailBuilder.append(String.format("<h4>Initiated By: %s</h4>", beneficiary.getInitiatorName()));
+
+		emailBuilder.append(String.format("<p>To verify and approve this beneficiary, please login to your Online Banking (%s) " +
+				"profile.<br/><br/>", clientName));
+		emailBuilder.append("For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>");
+
+		return emailBuilder.toString();
+	}
+
+	public static String getBeneficiaryRejectedEmailNotification(Beneficiary beneficiary) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				String.format("Hi %s,<br/><br/>", beneficiary.getInitiatorName()) +
+				"We regret to inform you that the following beneficiary you added has been rejected:");
+
+		emailBuilder.append(String.format("<h4>Beneficiary Name: %s</h4>", beneficiary.getName()));
+
+		if (!CollectionUtils.isEmpty(beneficiary.getRejectedBy())) {
+			emailBuilder.append(String.format("<h4>Rejected By: %s</h4>", beneficiary.getRejectedBy().get(0)));
+		}
+
+		emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>",
+				StringUtils.isNotBlank(beneficiary.getRejectedReason()) ? beneficiary.getRejectedReason() : "No reason provided"));
+		emailBuilder.append("<br/><p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>");
+
+		return emailBuilder.toString();
 	}
 
 	public static String getRtgsReviewNotificationEmailBody(Transaction transaction, String customerName) {

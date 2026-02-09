@@ -19,3 +19,5 @@ hazelcast:
       time-to-live-seconds: 43200
     exchange-rates:
       time-to-live-seconds: 1920
+    account-inquiry:
+      time-to-live-seconds: 300

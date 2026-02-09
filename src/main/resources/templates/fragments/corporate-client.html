@@ -73,6 +73,13 @@
       </li>
       <li class="nav-item">
         <a class="nav-link"
+           th:classappend="${activeClientPage == 'beneficiaries' ? 'active' : ''}"
+           th:href="@{/back-office/clients/corporates/{corporateId}/beneficiaries(corporateId=${client.id})}">
+          Beneficiaries
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link"
            th:classappend="${activeClientPage == 'details' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/details(corporateId=${client.id})}">
           Details

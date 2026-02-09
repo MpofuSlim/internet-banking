@@ -1,0 +1,451 @@
+package zw.co.innbucks.online.banking.service.impl;
+
+import jakarta.transaction.Transactional;
+import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.stereotype.Service;
+import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.BeneficiaryStatus;
+import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.model.Beneficiary;
+import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.User;
+import zw.co.innbucks.online.banking.repository.BeneficiaryRepository;
+import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AuthProfileService;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BeneficiaryService;
+import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import zw.co.innbucks.core.dto.enums.Currency;
+
+import java.time.LocalDateTime;
+
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getBeneficiaryApprovalRequiredEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getBeneficiaryRejectedEmailNotification;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+
+@Slf4j
+@Service
+@Transactional
+public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> implements BeneficiaryService {
+
+	final BeneficiaryRepository  repository;
+	final UserService            userService;
+	final ActionService          actionService;
+	final ServiceConfig          serviceConfig;
+	final ParticipantService     participantService;
+	final AuthProfileService     authProfileService;
+	final NotificationService    notificationService;
+	final AuthorizationService   authorizationService;
+	final TransactionService     transactionService;
+
+	public BeneficiaryServiceImpl(BeneficiaryRepository repository, UserService userService,
+	                              ActionService actionService, ServiceConfig serviceConfig,
+	                              ParticipantService participantService, AuthProfileService authProfileService,
+	                              NotificationService notificationService, AuthorizationService authorizationService,
+	                              @Lazy TransactionService transactionService) {
+
+		this.repository = repository;
+		this.userService = userService;
+		this.actionService = actionService;
+		this.serviceConfig = serviceConfig;
+		this.participantService = participantService;
+		this.authProfileService = authProfileService;
+		this.notificationService = notificationService;
+		this.authorizationService = authorizationService;
+		this.transactionService = transactionService;
+	}
+
+	@Override
+	@SneakyThrows
+	public ActionResponseDto create(Beneficiary beneficiary) {
+
+		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
+			throw new ValidationException("You do not have permission to create beneficiaries");
+		}
+
+		var participant = participantService.get(WebUtil.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Invalid participant"));
+
+		// Check beneficiary limit
+		long activeCount = repository.countByClientIdAndStatusIn(
+				WebUtil.getParticipantId(),
+				List.of(BeneficiaryStatus.ACTIVE, BeneficiaryStatus.INITIATED, BeneficiaryStatus.PARTIALLY_APPROVED));
+
+		if (activeCount >= serviceConfig.getMaxBeneficiariesPerClient()) {
+			throw new ValidationException(String.format(
+					"Maximum number of beneficiaries (%d) reached. Please archive unused beneficiaries.",
+					serviceConfig.getMaxBeneficiariesPerClient()));
+		}
+
+		validateBeneficiaryFields(beneficiary);
+		beneficiary = post(beneficiary);
+
+		// Initiate approval workflow
+		var queuedAction = QueuedAction.builder()
+				.action(Action.ADD_BENEFICIARY)
+				.status(ActionStatus.PENDING)
+				.createdBy(WebUtil.getUserId())
+				.clientId(participant.getId())
+				.resourceId(beneficiary.getId())
+				.build();
+
+		var actionResponse = authorizationService.initiateAction(queuedAction);
+
+		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+
+			if (AuthType.SIMPLE == participant.getAuthType()) {
+				// SIMPLE auth: immediately trigger 2FA approval
+				return authorizationService.initiateActionApproval(queuedAction);
+			} else {
+				// BASIC/EXTENDED: notify approvers and wait
+				beneficiary.setResponseCode("003");
+				beneficiary.setResponseDescription("Request initiated and is now pending authorization");
+				put(beneficiary);
+
+				notifyApprovers(beneficiary, participant.getName(), queuedAction.getId());
+
+				return ActionResponseDto.builder()
+						.resourceId(beneficiary.getId())
+						.responseCode(beneficiary.getResponseCode())
+						.twoFactorAuthEnabled(actionResponse.isTwoFactorAuthEnabled())
+						.responseDescription("Your beneficiary has been successfully initiated and is now pending " +
+								"authorization from another user.")
+						.build();
+			}
+		} else {
+			beneficiary.setStatus(BeneficiaryStatus.REJECTED);
+			beneficiary.setResponseCode(actionResponse.getResponseCode());
+			beneficiary.setResponseDescription(actionResponse.getResponseDescription());
+			put(beneficiary);
+			return actionResponse;
+		}
+	}
+
+	@Override
+	@SneakyThrows
+	public ActionResponseDto createFromTransaction(Beneficiary beneficiary) {
+
+		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
+			throw new ValidationException("You do not have permission to create beneficiaries");
+		}
+
+		var participant = participantService.get(WebUtil.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Invalid participant"));
+
+		// Check beneficiary limit
+		long activeCount = repository.countByClientIdAndStatusIn(
+				WebUtil.getParticipantId(),
+				List.of(BeneficiaryStatus.ACTIVE, BeneficiaryStatus.INITIATED, BeneficiaryStatus.PARTIALLY_APPROVED));
+
+		if (activeCount >= serviceConfig.getMaxBeneficiariesPerClient()) {
+			log.warn("Beneficiary limit reached for client {}, skipping save-as-beneficiary", WebUtil.getParticipantId());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Maximum number of beneficiaries reached")
+					.build();
+		}
+
+		enrichRtgsBankDetails(beneficiary);
+		beneficiary = post(beneficiary);
+
+		// Initiate approval workflow
+		var queuedAction = QueuedAction.builder()
+				.action(Action.ADD_BENEFICIARY)
+				.status(ActionStatus.PENDING)
+				.createdBy(WebUtil.getUserId())
+				.clientId(participant.getId())
+				.resourceId(beneficiary.getId())
+				.build();
+
+		var actionResponse = authorizationService.initiateAction(queuedAction);
+
+		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+			// NEVER trigger immediate 2FA - always wait for separate approval
+			beneficiary.setResponseCode("003");
+			beneficiary.setResponseDescription("Beneficiary saved from transfer and pending authorization");
+			put(beneficiary);
+
+			notifyApprovers(beneficiary, participant.getName(), queuedAction.getId());
+
+			return ActionResponseDto.builder()
+					.resourceId(beneficiary.getId())
+					.responseCode("003")
+					.responseDescription("Beneficiary saved and pending approval")
+					.build();
+		} else {
+			beneficiary.setStatus(BeneficiaryStatus.REJECTED);
+			beneficiary.setResponseCode(actionResponse.getResponseCode());
+			beneficiary.setResponseDescription(actionResponse.getResponseDescription());
+			put(beneficiary);
+			return actionResponse;
+		}
+	}
+
+	@Override
+	@SneakyThrows
+	public Beneficiary processApproval(ActionApprovalRequest request) {
+
+		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION))) {
+			throw new ValidationException("You do not have permission to approve beneficiaries");
+		}
+
+		QueuedAction queuedAction;
+		if (request.getStatus() == ApprovalStatus.REJECTED) {
+			queuedAction = actionService.getActionByResource(
+							request.getResourceId(), WebUtil.getParticipantId())
+					.orElseThrow(() -> new ValidationException("Approval action not found"));
+		} else {
+			queuedAction = actionService.getAndValidateAction(
+					request.getActionId(), WebUtil.getParticipantId());
+		}
+
+		String beneficiaryId = request.getStatus() == ApprovalStatus.REJECTED
+				? request.getResourceId() : queuedAction.getResourceId();
+
+		Beneficiary beneficiary = repository.findFirstByIdAndClientId(
+						beneficiaryId, WebUtil.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Beneficiary not found"));
+
+		if (beneficiary.getStatus() != BeneficiaryStatus.INITIATED &&
+				beneficiary.getStatus() != BeneficiaryStatus.PARTIALLY_APPROVED) {
+			throw new ValidationException("Beneficiary is no longer eligible for approval");
+		}
+
+		var authResponse = authorizationService.authorizeAction(request, queuedAction);
+
+		if ("00".equals(authResponse.getResponseCode())) {
+			// Fully approved
+			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			approvedBy.addAll(beneficiary.getApprovedBy());
+			beneficiary.setApprovedBy(approvedBy);
+			beneficiary.setStatus(BeneficiaryStatus.ACTIVE);
+			beneficiary.setResponseCode(authResponse.getResponseCode());
+			beneficiary.setResponseDescription(authResponse.getResponseDescription());
+			put(beneficiary);
+		} else if ("01".equals(authResponse.getResponseCode())) {
+			// Partially approved (EXTENDED auth)
+			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			approvedBy.addAll(beneficiary.getApprovedBy());
+			beneficiary.setApprovedBy(approvedBy);
+			beneficiary.setStatus(BeneficiaryStatus.PARTIALLY_APPROVED);
+			beneficiary.setResponseCode(authResponse.getResponseCode());
+			beneficiary.setResponseDescription(authResponse.getResponseDescription());
+			put(beneficiary);
+		} else if ("02".equals(authResponse.getResponseCode())) {
+			// Rejected
+			List<String> rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			rejectedBy.addAll(beneficiary.getRejectedBy());
+			beneficiary.setRejectedBy(rejectedBy);
+			beneficiary.setRejectedReason(request.getMessage());
+			beneficiary.setStatus(BeneficiaryStatus.REJECTED);
+			beneficiary.setResponseCode(authResponse.getResponseCode());
+			beneficiary.setResponseDescription(authResponse.getResponseDescription());
+			put(beneficiary);
+
+			// Notify initiator of rejection
+			var initiatorOptional = userService.get(beneficiary.getInitiatedBy());
+			if (initiatorOptional.isPresent()) {
+				var notificationContent = getBeneficiaryRejectedEmailNotification(beneficiary);
+				var subject = String.format("Your Beneficiary Has Been Rejected | %s",
+						WebUtil.getParticipantName());
+				notificationService.sendEmail(
+						new String[]{initiatorOptional.get().getEmail()},
+						subject, notificationContent, true);
+			}
+		} else {
+			// Error response (e.g. already approved, unauthorized) — do not persist to entity
+			throw new ValidationException(authResponse.getResponseDescription());
+		}
+
+		return beneficiary;
+	}
+
+	@Override
+	@SneakyThrows
+	public void cancel(String beneficiaryId) {
+
+		Beneficiary beneficiary = repository.findFirstByIdAndClientId(
+						beneficiaryId, WebUtil.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Beneficiary not found"));
+
+		if (beneficiary.getStatus() != BeneficiaryStatus.INITIATED &&
+				beneficiary.getStatus() != BeneficiaryStatus.PARTIALLY_APPROVED) {
+			throw new ValidationException("The beneficiary is no longer eligible for cancellation");
+		}
+
+		if (!beneficiary.getInitiatedBy().equals(WebUtil.getUserId())) {
+			throw new ValidationException("Only the initiator can cancel this beneficiary");
+		}
+
+		beneficiary.setStatus(BeneficiaryStatus.CANCELLED);
+		beneficiary.setResponseCode("02");
+		beneficiary.setResponseDescription("Request cancelled by initiator");
+		put(beneficiary);
+
+		//invalidate queued action to prevent stale approvals
+		actionService.getActionByResource(beneficiaryId, WebUtil.getParticipantId())
+				.ifPresent(action -> {
+					action.setStatus(ActionStatus.CANCELLED);
+					actionService.put(action);
+				});
+	}
+
+	@Override
+	@SneakyThrows
+	public void archive(String beneficiaryId) {
+
+		Beneficiary beneficiary = repository.findFirstByIdAndClientId(
+						beneficiaryId, WebUtil.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Beneficiary not found"));
+
+		var allowedStatuses = List.of(BeneficiaryStatus.ACTIVE, BeneficiaryStatus.REJECTED, BeneficiaryStatus.CANCELLED);
+		if (!allowedStatuses.contains(beneficiary.getStatus())) {
+			throw new ValidationException("Beneficiary cannot be deleted in its current state");
+		}
+
+		if (beneficiary.getStatus() == BeneficiaryStatus.ACTIVE) {
+			long pendingCount = transactionService.countPendingByBeneficiary(
+					beneficiary.getClientId(), beneficiaryId);
+
+			if (pendingCount > 0) {
+				throw new ValidationException(
+						String.format("Cannot delete beneficiary with %d pending transaction(s)", pendingCount));
+			}
+		}
+
+		beneficiary.setDeleted(LocalDateTime.now());
+		put(beneficiary);
+	}
+
+	@Override
+	public void updateUsage(String beneficiaryId) {
+
+		get(beneficiaryId).ifPresent(beneficiary -> {
+			beneficiary.setLastUsed(LocalDateTime.now());
+			beneficiary.setUsageCount(beneficiary.getUsageCount() + 1);
+			put(beneficiary);
+		});
+	}
+
+	@Override
+	public List<Beneficiary> getClientBeneficiaries(String clientId) {
+		return repository.findAllByClientIdOrderByCreatedDesc(clientId);
+	}
+
+	@Override
+	public List<Beneficiary> getActiveBeneficiaries(String clientId) {
+		return repository.findAllByClientIdAndStatusOrderByNameAsc(clientId, BeneficiaryStatus.ACTIVE);
+	}
+
+	@Override
+	public List<Beneficiary> getActiveBeneficiariesByType(String clientId, BeneficiaryType type) {
+		return repository.findAllByClientIdAndStatusAndTypeOrderByNameAsc(
+				clientId, BeneficiaryStatus.ACTIVE, type);
+	}
+
+	@Override
+	public Optional<Beneficiary> getClientBeneficiary(String clientId, String beneficiaryId) {
+		return repository.findFirstByIdAndClientId(beneficiaryId, clientId);
+	}
+
+	@Override
+	public Page<Beneficiary> getClientBeneficiariesPaged(String clientId, Pageable pageable) {
+		return repository.findAllByClientId(clientId, pageable);
+	}
+
+	@Override
+	public Page<Beneficiary> searchClientBeneficiaries(String clientId, String search, Pageable pageable) {
+		return repository.searchClientBeneficiaries(clientId, search, pageable);
+	}
+
+	@SneakyThrows
+	private void validateBeneficiaryFields(Beneficiary beneficiary) {
+
+		// Validate INTERNAL accounts via account inquiry
+		if (beneficiary.getType() == BeneficiaryType.INTERNAL_TRANSFER) {
+			var currency = beneficiary.getCurrency() != null
+				? beneficiary.getCurrency() : Currency.USD;
+		var accountDetails = transactionService.getAccountDetails(
+				beneficiary.getAccountNumber(), Optional.of(currency));
+			if (accountDetails == null || !"000".equals(accountDetails.getResponseCode())) {
+				throw new ValidationException("Invalid account number");
+			}
+			if (!StringUtils.hasText(beneficiary.getAccountName())) {
+				var name = String.join(" ",
+						StringUtils.hasText(accountDetails.getFirstName()) ? accountDetails.getFirstName() : "",
+						StringUtils.hasText(accountDetails.getLastName()) ? accountDetails.getLastName() : "").trim();
+				beneficiary.setAccountName(StringUtils.hasText(name) ? name : accountDetails.getAccountNumber());
+			}
+		}
+
+		// Validate RTGS required fields
+		if (beneficiary.getType() == BeneficiaryType.RTGS_TRANSFER) {
+			if (!StringUtils.hasText(beneficiary.getBankId())) {
+				throw new ValidationException("Bank is required for RTGS beneficiary");
+			}
+			if (!StringUtils.hasText(beneficiary.getAccountName())) {
+				throw new ValidationException("Account name is required for RTGS beneficiary");
+			}
+		}
+	}
+
+	private void enrichRtgsBankDetails(Beneficiary beneficiary) {
+		if (beneficiary.getType() == BeneficiaryType.RTGS_TRANSFER
+				&& StringUtils.hasText(beneficiary.getBankId())) {
+			var banks = authProfileService.getBanksByTranType(Optional.empty());
+			if (banks != null) {
+				banks.stream()
+						.filter(bank -> bank.getBin().equals(beneficiary.getBankId()))
+						.findFirst()
+						.ifPresent(bank -> {
+							beneficiary.setBankName(bank.getName());
+							beneficiary.setSwiftCode(bank.getSwiftCode());
+						});
+			}
+		}
+	}
+
+	private void notifyApprovers(Beneficiary beneficiary, String participantName, String actionId) {
+
+		var approvers = userService.getClientUsersByPermission(
+				beneficiary.getClientId(), SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+		if (!CollectionUtils.isEmpty(approvers)) {
+			var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
+			var notificationContent = getBeneficiaryApprovalRequiredEmailNotification(
+					beneficiary, participantName);
+			var subject = String.format("Beneficiary Approval Needed | %s [%s]",
+					WebUtil.getParticipantName(),
+					org.apache.commons.lang3.StringUtils.substring(actionId, 0, 4));
+			notificationService.sendEmail(approverEmails, subject, notificationContent, true);
+		}
+	}
+
+	@Override
+	public JpaCrudRepository<Beneficiary> getRepository() {
+		return repository;
+	}
+}

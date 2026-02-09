@@ -140,6 +140,100 @@ if (participant.getAuthType() != AuthType.SIMPLE) {
     processTransaction(transaction);  // Direct processing for SIMPLE auth
 }
 ```
+
+### Frontend Conventions (Paved Path)
+
+**Reference files:** Copy patterns from `transaction-details.html` / `transaction-details.js` for detail pages, `transactions.html` / `transactions.js` for list pages.
+
+#### Visibility — ALWAYS use helpers, NEVER direct jQuery
+```javascript
+// CORRECT — use helper.js functions
+toggleElementVisibility('elementId');           // hide (default)
+toggleElementVisibility('elementId', true);     // show
+toggleElementsVisibility(['id1', 'id2']);       // hide multiple
+toggleElementsVisibility(['id1', 'id2'], true); // show multiple
+isElementVisible('elementId');                  // returns boolean
+
+// WRONG — NEVER use direct class manipulation for d-none
+$('#element').addClass('d-none');
+$('#element').removeClass('d-none');
+```
+
+#### Date Formatting — single standard
+```javascript
+// ALWAYS this format, everywhere
+moment(data).format("DD MMM YYYY HH:mm")   // → "06 Feb 2026 14:30"
+
+// NEVER these
+moment(data).format("MMM DD, YYYY HH:mm")  // American format
+moment(data).format("YYYY-MM-DD")           // ISO format in UI
+```
+
+#### Action Button Styles
+```html
+<!-- Approve/positive actions -->
+<button class="btn btn-soft-success">Approve</button>
+
+<!-- Reject/cancel/destructive actions -->
+<button class="btn btn-soft-danger">Reject</button>
+
+<!-- Warning/archive actions -->
+<button class="btn btn-soft-warning">Archive</button>
+
+<!-- NEVER solid or outline for action buttons -->
+<!-- btn-success, btn-danger, btn-outline-warning are WRONG -->
+```
+
+#### Status Labels — always humanize enums
+```javascript
+// ALWAYS replace underscores before rendering
+var label = data.replace('_', ' ');  // "PARTIALLY_APPROVED" → "PARTIALLY APPROVED"
+
+// NEVER render raw enum values in badges
+```
+
+#### After-Action Feedback — toast before navigate
+```javascript
+// CORRECT — user sees feedback before page changes
+displayToaster('Request processed', 'Action completed', 'success');
+reloadPage();  // helper with built-in delay
+
+// For navigation away from current page
+displayToaster('Request processed', 'Item archived', 'success');
+setTimeout(function () {
+    window.location.href = '/target-page';
+}, 2000);
+
+// WRONG — immediate navigation, user never sees toast
+location.reload();
+window.location.href = '/page';
+```
+
+#### AJAX Patterns
+```javascript
+// POST/PUT always specify content type
+contentType: 'application/json; charset=utf-8',
+
+// Error handling — always use helper
+error: function (xhr) {
+    const message = getSafeErrorMessage(xhr, 'Default error message');
+    displayToaster('Request failed', message, 'error');
+}
+
+// Null checks — use codebase helpers
+if (!isNullOrUndefined(response)) { ... }
+if (isSuccessfulResponse(response)) { ... }
+```
+
+#### Form Submit State — always disable both buttons
+```javascript
+disableFormSubmit(true, submitBtn);
+disableFormSubmit(true, cancelBtn);
+// ... ajax call ...
+// In success/error/complete: re-enable both
+disableFormSubmit(false, submitBtn);
+disableFormSubmit(false, cancelBtn);
+```
 </paved_path>
 
 <patterns>
@@ -233,6 +327,12 @@ if (transaction == null) {
 - **EXTENDED** auth = dual approvers (Maker-Verifier-Approver)
 - **Bulk Debit** - Batch transactions debit from single source account
 
+### Beneficiary Rules
+- **`create()`** triggers immediate 2FA for SIMPLE auth (standalone creation from Beneficiaries page)
+- **`createFromTransaction()`** NEVER triggers immediate 2FA (avoids conflict with transaction's own 2FA flow)
+- **Immutable** - Beneficiaries cannot be edited after creation; archive and create new
+- **Limit** - Configurable per client via `serviceConfig.maxBeneficiariesPerClient` (default: 30)
+
 ### Known Issues (see docs/guides/potential-issues.md)
 - **Clear text token logging** - 2FA tokens logged if `serviceConfig.logClearToken = true`
 - **Username enumeration** - Login error reveals if username exists
@@ -266,6 +366,7 @@ if (transaction == null) {
 4. Add scheduled job if batch processing required
 5. Create view templates in `templates/client/transactions/`
 6. Add controller endpoints (view + API)
+7. **UI compliance check** — verify against Frontend Conventions (paved path)
 
 ### Adding a New Approval Action
 1. Add enum value to `Action` in `domain/enums/Action.java`
@@ -273,6 +374,7 @@ if (transaction == null) {
 3. Implement service with `AuthorizationService.createQueuedAction()` call
 4. Add callback method for approval completion
 5. Create approval view in appropriate role folder
+6. **UI compliance check** — verify against Frontend Conventions (paved path)
 
 ### Adding a New Scheduled Job
 1. Create method in `jobs/TransactionProcessor.java` or new job class
@@ -294,6 +396,20 @@ if (transaction == null) {
 4. Update UI form in `templates/client/service-requests.html` if additional fields needed
 5. Configure notification recipients in config server
 6. Document in `docs/flows/service-request-flow.md`
+
+### Adding Any Feature with UI (Checklist)
+Every feature that touches templates or JS MUST pass this before QA handoff:
+
+| Check | Rule |
+|-------|------|
+| **Visibility** | All show/hide uses `toggleElementVisibility()` / `toggleElementsVisibility()` — zero direct `.addClass('d-none')` |
+| **Dates** | All `moment().format()` calls use `"DD MMM YYYY HH:mm"` |
+| **Buttons** | Action buttons use `btn-soft-*` family (`btn-soft-success`, `btn-soft-danger`, `btn-soft-warning`) |
+| **Status labels** | All enum badge text calls `.replace('_', ' ')` before rendering |
+| **After-action** | All success paths call `displayToaster()` before `reloadPage()` or `setTimeout` redirect |
+| **Error handling** | All AJAX errors use `getSafeErrorMessage(xhr, default)` + `displayToaster()` |
+| **Form submit** | Both submit and cancel buttons disabled during AJAX via `disableFormSubmit()` |
+| **Reference file** | New JS was modeled from an existing canonical file (e.g. `transaction-details.js`), not written from scratch |
 </workflow>
 
 ## DOCUMENTATION
@@ -329,6 +445,7 @@ Comprehensive documentation available in `docs/`:
 - **[Approval Workflow](docs/flows/approval-workflow.md)** - Multi-level approvals
 - **[Batch Payment Flow](docs/flows/batch-payment-flow.md)** - CSV upload processing
 - **[Update Users](docs/plans/UPDATE_USERS.md)** - Back office user details update feature
+- **[Beneficiaries](docs/plans/ADD_BENEFICIARIES.md)** - Saved beneficiary management feature
 
 ## QA COMMANDS
 

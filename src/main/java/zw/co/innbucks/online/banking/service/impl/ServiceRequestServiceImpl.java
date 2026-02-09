@@ -240,6 +240,14 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 		serviceRequest.setStatus(TranStatus.CANCELLED);
 		serviceRequest.setResponseCode("02");
 		serviceRequest.setResponseDescription("Request cancelled by initiator");
+
+		//invalidate queued action to prevent stale approvals
+		actionService.getActionByResource(requestId, WebUtil.getParticipantId())
+				.ifPresent(action -> {
+					action.setStatus(ActionStatus.CANCELLED);
+					actionService.put(action);
+				});
+
 		return put(serviceRequest);
 	}
 
@@ -278,6 +286,15 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 		}
 
 		var serviceRequest = requestOptional.get();
+
+		if (serviceRequest.getStatus() != TranStatus.INITIATED &&
+				serviceRequest.getStatus() != TranStatus.PARTIALLY_APPROVED) {
+			log.warn("Attempted approval on service request {} in non-approvable status {}", serviceRequest.getId(), serviceRequest.getStatus());
+			return ServiceRequest.builder()
+					.responseCode("06")
+					.responseDescription("Service request is no longer eligible for approval")
+					.build();
+		}
 
 		//authorize request
 		var authResponse = authorizationService.authorizeAction(request, queuedAction);

@@ -8,8 +8,11 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
 import zw.co.innbucks.core.model.BankTranType;
+import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
+import zw.co.innbucks.online.banking.domain.mapper.BeneficiaryMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
+import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -28,6 +31,8 @@ public class ClientTransferController {
 	protected final ClientAccountService accountService;
 	protected final ParticipantService   participantService;
 	protected final AuthProfileService   authProfileService;
+	protected final BeneficiaryService   beneficiaryService;
+	protected final BeneficiaryMapper    beneficiaryMapper;
 
 	@GetMapping(value = "internal")
 	public ModelAndView getInternalTransfer() {
@@ -77,6 +82,17 @@ public class ClientTransferController {
 		modelView.addObject("authType", participant.getAuthType());
 		var accounts = accountService.getClientAccounts(participant.getId(), true);
 		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
+
+		// Load saved beneficiaries for INTERNAL and RTGS transfers
+		if ("Internal".equals(transferType) || "RTGS".equals(transferType)) {
+			BeneficiaryType beneficiaryType = "RTGS".equals(transferType)
+					? BeneficiaryType.RTGS_TRANSFER : BeneficiaryType.INTERNAL_TRANSFER;
+			var savedBeneficiaries = beneficiaryService.getActiveBeneficiariesByType(
+					participant.getId(), beneficiaryType);
+			modelView.addObject("savedBeneficiaries",
+					beneficiaryMapper.mapFromDomainList(savedBeneficiaries));
+		}
+
 		return modelView;
 	}
 }

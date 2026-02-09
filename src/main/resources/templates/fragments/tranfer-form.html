@@ -1,4 +1,4 @@
-<div class="card-body" th:fragment="tranferForm(transferType, accounts)">
+<div class="card-body" th:fragment="tranferForm(transferType, accounts, savedBeneficiaries)">
   <div class="row mb-4">
     <label for="tranSourceAccount"
            class="col-sm-3 offset-sm-1 col-form-label form-label">
@@ -16,6 +16,64 @@
         </select>
         <span class="invalid-feedback">Please select an account</span>
       </div>
+    </div>
+  </div>
+  <!-- Beneficiary Search Panel -->
+  <div th:if="${savedBeneficiaries != null and !savedBeneficiaries.isEmpty()}">
+    <!-- Search State -->
+    <div class="row mb-4" id="beneficiarySearchDiv">
+      <label class="col-sm-3 offset-sm-1 col-form-label form-label">
+        Saved Beneficiary
+      </label>
+      <div class="col-sm-6">
+        <div class="input-group input-group-merge mb-2">
+          <div class="input-group-prepend input-group-text">
+            <i class="bi-search"></i>
+          </div>
+          <input type="text" class="form-control" id="beneficiarySearchInput"
+                 th:placeholder="${transferType eq 'RTGS' ? 'Search by name, account or bank...' : 'Search by name or account...'}"
+                 autocomplete="off">
+        </div>
+        <div id="beneficiaryResultsList" class="list-group list-group-flush"
+             style="max-height: 280px; overflow-y: auto;">
+        </div>
+        <div id="beneficiaryNoResultsDiv" class="text-center text-muted py-3 d-none">
+          <i class="bi-search me-1"></i>No beneficiaries match your search
+        </div>
+        <div class="text-end mt-2">
+          <a href="javascript:;" id="beneficiaryManualEntryLink" class="link-sm text-primary">
+            Or enter details manually
+          </a>
+        </div>
+      </div>
+    </div>
+    <!-- Chip State (shown after selection) -->
+    <div class="row mb-4 d-none" id="beneficiaryChipDiv">
+      <label class="col-sm-3 offset-sm-1 col-form-label form-label">
+        Saved Beneficiary
+      </label>
+      <div class="col-sm-6">
+        <div class="list-group-item list-group-item-light d-flex align-items-center rounded">
+          <span class="avatar avatar-sm avatar-soft-primary avatar-circle me-3"
+                id="chipInitials">AB</span>
+          <div class="flex-grow-1">
+            <h5 class="mb-0" id="chipName"></h5>
+            <small class="text-muted" id="chipDetails"></small>
+          </div>
+          <button type="button" class="btn btn-white btn-sm ms-2" id="beneficiaryChangeBtn">
+            Change
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- Back to saved beneficiaries (shown in manual mode only) -->
+  <div class="row mb-4 d-none" id="beneficiaryBackToSearchDiv"
+       th:if="${savedBeneficiaries != null and !savedBeneficiaries.isEmpty()}">
+    <div class="col-sm-6 offset-sm-4">
+      <a href="javascript:;" id="beneficiaryBackToSearchLink" class="link-sm text-primary">
+        <i class="bi-people me-1"></i>Use a saved beneficiary
+      </a>
     </div>
   </div>
   <div class="row mb-4" th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
@@ -80,21 +138,6 @@
     </div>
   </div>
   <div class="row mb-4">
-    <label for="tranNarration"
-           class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Narration
-    </label>
-    <div class="col-sm-6">
-      <div class="js-form-message">
-        <input type="text" class="form-control" name="tranNarration"
-               id="tranNarration" required data-msg="Please enter a narration"
-               placeholder="Narration of the transfer"
-               aria-label="Narration of the transfer">
-        <span class="invalid-feedback">Please enter a narration</span>
-      </div>
-    </div>
-  </div>
-  <div class="row mb-4">
     <label for="tranAmount"
            class="col-sm-3 offset-sm-1 col-form-label form-label">
       Amount
@@ -106,6 +149,21 @@
                pattern="^\d+(\.\d{1,2})?$"
                required aria-label="Amount to transfer">
         <span class="invalid-feedback">Please enter a valid amount (for example 123.45)</span>
+      </div>
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label for="tranNarration"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Narration
+    </label>
+    <div class="col-sm-6">
+      <div class="js-form-message">
+        <input type="text" class="form-control" name="tranNarration"
+               id="tranNarration" required data-msg="Please enter a narration"
+               placeholder="Narration of the transfer"
+               aria-label="Narration of the transfer">
+        <span class="invalid-feedback">Please enter a narration</span>
       </div>
     </div>
   </div>
@@ -152,6 +210,32 @@
     </label>
     <div class="col-sm-6">
         <input class="form-check-input is-valid" id="includeBeneficiaryDetailsSwitch" type="checkbox">
+    </div>
+  </div>
+  <div class="row mb-4 form-check form-switch" id="saveAsBeneficiaryDiv"
+       th:if="${transferType eq 'RTGS' or transferType eq 'Internal'}">
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="saveAsBeneficiarySwitch">
+        Save as beneficiary
+        <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+         title="Save details for future transfers. The beneficiary will require approval before it can be used."></i>
+    </label>
+    <div class="col-sm-6">
+        <input class="form-check-input is-valid" id="saveAsBeneficiarySwitch" type="checkbox">
+    </div>
+  </div>
+  <div class="row mb-4 d-none" id="beneficiaryAliasDiv">
+    <label for="beneficiaryAliasInput"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+        Beneficiary Name
+    </label>
+    <div class="col-sm-6">
+      <div class="js-form-message">
+        <input type="text" class="form-control" id="beneficiaryAliasInput"
+               maxlength="100"
+               placeholder="e.g. Supplier ABC, John's Account"
+               aria-label="Beneficiary name">
+        <span class="invalid-feedback">Please enter a name for this beneficiary</span>
+      </div>
     </div>
   </div>
 </div>

@@ -1,6 +1,10 @@
 let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput, viewTransactionBtn,
     transferFinishBtn, tranConfirmationSwitch, destinationBankInput, beneficiaryNameInput;
 let imttWaiverSwitch, imttWaiverReasonInput, imttWaiverReasonDiv, includeBeneficiaryDetailsSwitch;
+let beneficiaryIdHiddenInput, saveAsBeneficiarySwitch, beneficiaryAliasInput;
+let beneficiarySearchInput, beneficiaryResultsList, beneficiarySearchDiv, beneficiaryChipDiv;
+let chipInitials, chipName, chipDetails, beneficiaryChangeBtn, beneficiaryManualEntryLink, beneficiaryNoResultsDiv;
+let beneficiaryBackToSearchDiv, beneficiaryBackToSearchLink;
 let sourceAccountSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan, verificationCodeSpan;
 let destinationBankSpan, destinationBranchSpan, beneficiaryNameSpan, imttWaiverReasonSpan, imttWaiverReasonSpanDiv;
 let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput;
@@ -40,6 +44,21 @@ const setup = {
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
         beneficiaryNameHiddenInput = $('#beneficiaryNameHiddenInput');
         beneficiaryAccountHiddenInput = $('#beneficiaryAccountHiddenInput');
+        beneficiarySearchInput = $('#beneficiarySearchInput');
+        beneficiaryResultsList = $('#beneficiaryResultsList');
+        beneficiarySearchDiv = $('#beneficiarySearchDiv');
+        beneficiaryChipDiv = $('#beneficiaryChipDiv');
+        chipInitials = $('#chipInitials');
+        chipName = $('#chipName');
+        chipDetails = $('#chipDetails');
+        beneficiaryChangeBtn = $('#beneficiaryChangeBtn');
+        beneficiaryManualEntryLink = $('#beneficiaryManualEntryLink');
+        beneficiaryNoResultsDiv = $('#beneficiaryNoResultsDiv');
+        beneficiaryBackToSearchDiv = $('#beneficiaryBackToSearchDiv');
+        beneficiaryBackToSearchLink = $('#beneficiaryBackToSearchLink');
+        beneficiaryIdHiddenInput = $('#beneficiaryIdHiddenInput');
+        saveAsBeneficiarySwitch = $('#saveAsBeneficiarySwitch');
+        beneficiaryAliasInput = $('#beneficiaryAliasInput');
         twoStepCodeInput1 = $('#twoStepCodeInput1');
         authCodeInput = $('#authCodeInput');
         authSpinnerText = $('#authSpinnerText');
@@ -103,6 +122,22 @@ const setup = {
                 toggleElementVisibility('imttWaiverReasonDiv', false);
             }
         });
+
+        if (beneficiarySearchInput.length) {
+            beneficiaryPicker.init();
+        }
+
+        if (saveAsBeneficiarySwitch.length) {
+            saveAsBeneficiarySwitch.on('change', function () {
+                if (this.checked) {
+                    toggleElementVisibility('beneficiaryAliasDiv', true);
+                    beneficiaryAliasInput.attr('required', true);
+                } else {
+                    toggleElementVisibility('beneficiaryAliasDiv', false);
+                    beneficiaryAliasInput.attr('required', false);
+                }
+            });
+        }
     },
     onClickEvents: () => {
         $(document).on('click', '.resentTokenBtn', function () {
@@ -354,12 +389,18 @@ const helper = {
             narration: tranNarrationInput.val(),
             sourceAccountId: selectedAccount.id,
             beneficiaryAccount: destinationAccountInput.val(),
-            beneficiaryDetailsOnStatement: includeBeneficiaryDetailsSwitch.is(':checked')
+            beneficiaryDetailsOnStatement: includeBeneficiaryDetailsSwitch.is(':checked'),
+            beneficiaryId: beneficiaryIdHiddenInput.length ? (beneficiaryIdHiddenInput.val() || null) : null
         };
 
         if (imttWaiverSwitch.is(':checked')) {
             commonProperties.imttWaived = true;
             commonProperties.imttWaiverReason = imttWaiverReasonInput.find('option:selected').text();
+        }
+
+        if (saveAsBeneficiarySwitch.length && saveAsBeneficiarySwitch.is(':checked')) {
+            commonProperties.saveAsBeneficiary = true;
+            commonProperties.beneficiaryAlias = beneficiaryAliasInput.val();
         }
 
         if ('Internal' === transferType &&
@@ -414,6 +455,401 @@ const helper = {
     },
     resetAuthInputTextBox: () => {
         $('.code-input').val('');
+    }
+}
+
+const beneficiaryPicker = {
+    _lastQuery: '',
+    _currencyFilter: null,
+    _highlightedIndex: -1,
+    _showAll: false,
+
+    init: function () {
+        // Sort by lastUsed descending (nulls last)
+        savedBeneficiaries.sort(function (a, b) {
+            if (!a.lastUsed && !b.lastUsed) return 0;
+            if (!a.lastUsed) return 1;
+            if (!b.lastUsed) return -1;
+            return new Date(b.lastUsed) - new Date(a.lastUsed);
+        });
+
+        // Hide save-as-beneficiary — only shown in manual entry mode
+        toggleElementVisibility('saveAsBeneficiaryDiv', false);
+
+        // Render initial top 5
+        beneficiaryPicker.renderResults(savedBeneficiaries);
+
+        // Search keyup with debounce
+        beneficiarySearchInput.on('input', debounce(function () {
+            beneficiaryPicker._lastQuery = $(this).val();
+            beneficiaryPicker._showAll = false;
+            var results = beneficiaryPicker.search(beneficiaryPicker._lastQuery);
+            beneficiaryPicker.renderResults(results);
+        }, 250));
+
+        // Keyboard navigation for search results
+        beneficiarySearchInput.on('keydown', function (e) {
+            var items = beneficiaryResultsList.find('.list-group-item-action:not(#beneficiaryShowAllLink)');
+            if (items.length === 0) return;
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                beneficiaryPicker._highlightedIndex = Math.min(beneficiaryPicker._highlightedIndex + 1, items.length - 1);
+                beneficiaryPicker.highlightItem(items);
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                beneficiaryPicker._highlightedIndex = Math.max(beneficiaryPicker._highlightedIndex - 1, -1);
+                beneficiaryPicker.highlightItem(items);
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (beneficiaryPicker._highlightedIndex >= 0) {
+                    var id = $(items[beneficiaryPicker._highlightedIndex]).data('id');
+                    var beneficiary = savedBeneficiaries.find(function (b) { return b.id === id; });
+                    if (beneficiary) {
+                        beneficiaryPicker.select(beneficiary);
+                    }
+                }
+            }
+        });
+
+        // Delegated click on result items
+        beneficiaryResultsList.on('click', '.list-group-item-action', function () {
+            var id = $(this).data('id');
+            var beneficiary = savedBeneficiaries.find(function (b) { return b.id === id; });
+            if (beneficiary) {
+                beneficiaryPicker.select(beneficiary);
+            }
+        });
+
+        // Show all results link
+        beneficiaryResultsList.on('click', '#beneficiaryShowAllLink', function () {
+            beneficiaryPicker._showAll = true;
+            var results = beneficiaryPicker.search(beneficiaryPicker._lastQuery);
+            beneficiaryPicker.renderResults(results);
+        });
+
+        // Change button
+        beneficiaryChangeBtn.on('click', function () {
+            beneficiaryPicker.deselect();
+        });
+
+        // Manual entry link
+        beneficiaryManualEntryLink.on('click', function () {
+            beneficiaryPicker.enterManually();
+        });
+
+        // Back to search from manual mode
+        beneficiaryBackToSearchLink.on('click', function () {
+            beneficiaryPicker.backToSearch();
+        });
+
+        // Filter beneficiaries when source account changes
+        var sourceTS = sourceAccountInput[0] ? sourceAccountInput[0].tomselect : null;
+        if (sourceTS) {
+            sourceTS.on('change', function (value) {
+                if (value) {
+                    var account = helper.getSelectedAccount(value);
+                    beneficiaryPicker._currencyFilter = account ? account.currency : null;
+                } else {
+                    beneficiaryPicker._currencyFilter = null;
+                }
+                // Re-render if in search mode
+                if (isElementVisible('beneficiarySearchDiv')) {
+                    beneficiaryPicker._showAll = false;
+                    var results = beneficiaryPicker.search(beneficiaryPicker._lastQuery);
+                    beneficiaryPicker.renderResults(results);
+                }
+            });
+        }
+
+        // Deep-link: check URL for ?beneficiaryId=
+        var urlParams = new URLSearchParams(window.location.search);
+        var deepLinkId = urlParams.get('beneficiaryId');
+        if (deepLinkId) {
+            var beneficiary = savedBeneficiaries.find(function (b) { return b.id === deepLinkId; });
+            if (beneficiary) {
+                beneficiaryPicker.select(beneficiary);
+            }
+        }
+    },
+
+    search: function (query) {
+        var list = savedBeneficiaries;
+
+        // Filter by source account currency if selected
+        if (beneficiaryPicker._currencyFilter) {
+            list = list.filter(function (b) {
+                return !b.currency || b.currency === beneficiaryPicker._currencyFilter;
+            });
+        }
+
+        if (!query || query.trim() === '') {
+            return list;
+        }
+        var q = query.toLowerCase();
+        return list.filter(function (b) {
+            return (b.name && b.name.toLowerCase().indexOf(q) !== -1) ||
+                   (b.accountNumber && b.accountNumber.toLowerCase().indexOf(q) !== -1) ||
+                   (b.bankName && b.bankName.toLowerCase().indexOf(q) !== -1) ||
+                   (b.accountName && b.accountName.toLowerCase().indexOf(q) !== -1);
+        });
+    },
+
+    renderResults: function (results) {
+        beneficiaryResultsList.empty();
+        beneficiaryPicker._highlightedIndex = -1;
+
+        if (results.length === 0) {
+            // Show context-appropriate message
+            if (beneficiaryPicker._currencyFilter && beneficiaryPicker._lastQuery) {
+                beneficiaryNoResultsDiv.html('<i class="bi-search me-1"></i>No ' + beneficiaryPicker._currencyFilter + ' beneficiaries match your search');
+                manageElementClass(beneficiaryNoResultsDiv, 'text-muted');
+                manageElementClass(beneficiaryNoResultsDiv, 'text-danger');
+                manageElementClass(beneficiaryNoResultsDiv, 'text-warning', true);
+            } else if (beneficiaryPicker._currencyFilter) {
+                beneficiaryNoResultsDiv.html('<i class="bi-exclamation-triangle me-1"></i>No saved beneficiaries for ' + beneficiaryPicker._currencyFilter + ' accounts');
+                manageElementClass(beneficiaryNoResultsDiv, 'text-muted');
+                manageElementClass(beneficiaryNoResultsDiv, 'text-warning');
+                manageElementClass(beneficiaryNoResultsDiv, 'text-danger', true);
+            } else {
+                beneficiaryNoResultsDiv.html('<i class="bi-search me-1"></i>No beneficiaries match your search');
+                manageElementClass(beneficiaryNoResultsDiv, 'text-warning');
+                manageElementClass(beneficiaryNoResultsDiv, 'text-danger');
+                manageElementClass(beneficiaryNoResultsDiv, 'text-muted', true);
+            }
+            toggleElementVisibility('beneficiaryNoResultsDiv', true);
+            return;
+        }
+
+        toggleElementVisibility('beneficiaryNoResultsDiv', false);
+
+        var displayLimit = beneficiaryPicker._showAll ? results.length : 5;
+        var visible = results.slice(0, displayLimit);
+
+        visible.forEach(function (b) {
+            var initials = beneficiaryPicker.getInitials(b.name);
+            var detailParts = [];
+            if (b.accountName) detailParts.push(b.accountName);
+            detailParts.push(b.accountNumber);
+            if (b.currency) detailParts.push(b.currency);
+            if (b.bankName) detailParts.push(b.bankName);
+            var detailLine = detailParts.join(' \u00b7 ');
+
+            var item = $(
+                '<a href="javascript:;" class="list-group-item list-group-item-action d-flex align-items-center" data-id="' + b.id + '">' +
+                    '<span class="avatar avatar-sm avatar-soft-primary avatar-circle me-3">' +
+                        '<span class="avatar-initials">' + initials + '</span>' +
+                    '</span>' +
+                    '<div class="flex-grow-1">' +
+                        '<h5 class="mb-0 text-inherit">' + b.name + '</h5>' +
+                        '<small class="text-muted">' + detailLine + '</small>' +
+                    '</div>' +
+                '</a>'
+            );
+            beneficiaryResultsList.append(item);
+        });
+
+        // Show "show all" link if more results available
+        if (!beneficiaryPicker._showAll && results.length > 5) {
+            var showAllLink = $('<a href="javascript:;" class="list-group-item list-group-item-action text-center py-2" id="beneficiaryShowAllLink">' +
+                '<small class="text-primary"><i class="bi-chevron-down me-1"></i>Show all ' + results.length + ' results</small>' +
+            '</a>');
+            beneficiaryResultsList.append(showAllLink);
+        }
+
+    },
+
+    select: function (beneficiary) {
+        // Set hidden input
+        beneficiaryIdHiddenInput.val(beneficiary.id);
+
+        // Auto-fill form fields and lock them
+        destinationAccountInput.val(beneficiary.accountNumber);
+        destinationAccountInput.prop('readonly', true);
+
+        if (transferType === 'RTGS') {
+            if (beneficiary.bankId && destinationBankInput.length) {
+                var tomSelectInstance = destinationBankInput[0].tomselect;
+                if (tomSelectInstance) {
+                    tomSelectInstance.setValue(beneficiary.bankId);
+                    tomSelectInstance.lock();
+                }
+            }
+            if (beneficiary.accountName) {
+                beneficiaryNameInput.val(beneficiary.accountName);
+                beneficiaryNameInput.prop('readonly', true);
+            }
+        }
+
+        // Hide save-as-beneficiary and back-to-search
+        toggleElementVisibility('saveAsBeneficiaryDiv', false);
+        saveAsBeneficiarySwitch.prop('checked', false);
+        beneficiaryAliasInput.attr('required', false);
+        toggleElementVisibility('beneficiaryAliasDiv', false);
+        toggleElementVisibility('beneficiaryBackToSearchDiv', false);
+
+        // Update chip
+        var initials = beneficiaryPicker.getInitials(beneficiary.name);
+        chipInitials.html('<span class="avatar-initials">' + initials + '</span>');
+        chipName.text(beneficiary.name);
+
+        var chipParts = [];
+        if (beneficiary.accountName) chipParts.push(beneficiary.accountName);
+        chipParts.push(beneficiary.accountNumber);
+        if (beneficiary.currency) chipParts.push(beneficiary.currency);
+        if (beneficiary.bankName) chipParts.push(beneficiary.bankName);
+        chipDetails.text(chipParts.join(' \u00b7 '));
+
+        // Filter source accounts to matching currency
+        if (beneficiary.currency) {
+            beneficiaryPicker.filterSourceAccounts(beneficiary.currency);
+        }
+
+        // Switch to chip state
+        toggleElementVisibility('beneficiarySearchDiv', false);
+        toggleElementVisibility('beneficiaryChipDiv', true);
+    },
+
+    deselect: function () {
+        // Clear hidden input and unlock auto-filled fields
+        beneficiaryIdHiddenInput.val('');
+        destinationAccountInput.val('');
+        destinationAccountInput.prop('readonly', false);
+
+        if (transferType === 'RTGS') {
+            if (destinationBankInput.length) {
+                var tomSelectInstance = destinationBankInput[0].tomselect;
+                if (tomSelectInstance) {
+                    tomSelectInstance.unlock();
+                    tomSelectInstance.clear();
+                }
+            }
+            beneficiaryNameInput.val('');
+            beneficiaryNameInput.prop('readonly', false);
+        }
+
+        // Restore all source account options
+        beneficiaryPicker.restoreSourceAccounts();
+
+        // Switch back to search state (save-as-beneficiary stays hidden until manual entry)
+        toggleElementVisibility('beneficiaryChipDiv', false);
+        toggleElementVisibility('beneficiarySearchDiv', true);
+
+        // Re-render with last query
+        beneficiaryPicker._showAll = false;
+        var results = beneficiaryPicker.search(beneficiaryPicker._lastQuery);
+        beneficiaryPicker.renderResults(results);
+        beneficiarySearchInput.val(beneficiaryPicker._lastQuery).focus();
+    },
+
+    enterManually: function () {
+        // Clear any selection
+        beneficiaryIdHiddenInput.val('');
+
+        // Restore all source account options
+        beneficiaryPicker.restoreSourceAccounts();
+
+        // Hide the entire picker, show manual mode controls
+        toggleElementVisibility('beneficiarySearchDiv', false);
+        toggleElementVisibility('beneficiaryChipDiv', false);
+        toggleElementVisibility('saveAsBeneficiaryDiv', true);
+        toggleElementVisibility('beneficiaryBackToSearchDiv', true);
+    },
+
+    backToSearch: function () {
+        // Clear manual entry fields
+        destinationAccountInput.val('');
+        if (transferType === 'RTGS') {
+            beneficiaryNameInput.val('');
+            if (destinationBankInput.length) {
+                var tomSelectInstance = destinationBankInput[0].tomselect;
+                if (tomSelectInstance) {
+                    tomSelectInstance.clear();
+                }
+            }
+        }
+
+        // Hide manual mode controls
+        toggleElementVisibility('saveAsBeneficiaryDiv', false);
+        saveAsBeneficiarySwitch.prop('checked', false);
+        beneficiaryAliasInput.attr('required', false);
+        toggleElementVisibility('beneficiaryAliasDiv', false);
+        toggleElementVisibility('beneficiaryBackToSearchDiv', false);
+
+        // Show search panel
+        toggleElementVisibility('beneficiarySearchDiv', true);
+
+        // Re-render and focus
+        beneficiaryPicker._showAll = false;
+        var results = beneficiaryPicker.search(beneficiaryPicker._lastQuery);
+        beneficiaryPicker.renderResults(results);
+        beneficiarySearchInput.val(beneficiaryPicker._lastQuery).focus();
+    },
+
+    filterSourceAccounts: function (currency) {
+        var tomSelect = sourceAccountInput[0] ? sourceAccountInput[0].tomselect : null;
+        if (!tomSelect) return;
+
+        var currentVal = tomSelect.getValue();
+        tomSelect.clear(true);
+        tomSelect.clearOptions();
+
+        accounts.forEach(function (account) {
+            if (account.currency === currency) {
+                tomSelect.addOption({ value: account.id, text: account.mask + ' - ' + account.currency });
+            }
+        });
+        tomSelect.refreshOptions(false);
+
+        // Re-select if previous selection still matches
+        if (currentVal) {
+            var stillValid = accounts.find(function (a) { return a.id === currentVal && a.currency === currency; });
+            if (stillValid) {
+                tomSelect.setValue(currentVal, true);
+            }
+        }
+    },
+
+    restoreSourceAccounts: function () {
+        var tomSelect = sourceAccountInput[0] ? sourceAccountInput[0].tomselect : null;
+        if (!tomSelect) return;
+
+        var currentVal = tomSelect.getValue();
+        tomSelect.clear(true);
+        tomSelect.clearOptions();
+
+        accounts.forEach(function (account) {
+            tomSelect.addOption({ value: account.id, text: account.mask + ' - ' + account.currency });
+        });
+        tomSelect.refreshOptions(false);
+
+        if (currentVal) {
+            tomSelect.setValue(currentVal, true);
+        }
+    },
+
+    getInitials: function (name) {
+        if (!name) return '?';
+        var words = name.trim().split(/\s+/);
+        if (words.length >= 2) {
+            return (words[0].charAt(0) + words[1].charAt(0)).toUpperCase();
+        }
+        return name.substring(0, 2).toUpperCase();
+    },
+
+    highlightItem: function (items) {
+        items.removeClass('active');
+        if (beneficiaryPicker._highlightedIndex >= 0 && beneficiaryPicker._highlightedIndex < items.length) {
+            var target = $(items[beneficiaryPicker._highlightedIndex]);
+            target.addClass('active');
+            // Scroll highlighted item into view within results container
+            var container = beneficiaryResultsList[0];
+            var el = target[0];
+            if (el.offsetTop + el.offsetHeight > container.scrollTop + container.clientHeight) {
+                container.scrollTop = el.offsetTop + el.offsetHeight - container.clientHeight;
+            } else if (el.offsetTop < container.scrollTop) {
+                container.scrollTop = el.offsetTop;
+            }
+        }
     }
 }
 

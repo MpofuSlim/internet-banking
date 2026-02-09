@@ -79,7 +79,7 @@
                                     <!-- Body -->
                                     <div
                                             th:replace="~{fragments/tranfer-form ::
-                                            tranferForm(${transferType}, ${accounts})}">
+                                            tranferForm(${transferType}, ${accounts}, ${savedBeneficiaries})}">
                                     </div>
                                     <!-- Body -->
                                 </div>
@@ -416,6 +416,7 @@
                     <input id="beneficiaryNameHiddenInput" type="hidden">
                     <input id="beneficiaryMsisdnHiddenInput" type="hidden">
                     <input id="beneficiaryAccountHiddenInput" type="hidden">
+                    <input id="beneficiaryIdHiddenInput" type="hidden">
                 </div>
             </form>
             <!-- End Step Form -->
@@ -480,6 +481,7 @@
         transferType = /*[[${transferType}]]*/ 'NONE';
         accounts = /*[[${accounts}]]*/ 'default';
         clientId = /*[[${clientId}]]*/ 'default';
+        savedBeneficiaries = /*[[${savedBeneficiaries}]]*/ [];
         /*]]>*/
     </script>
 
