@@ -539,11 +539,18 @@ public class TransactionProcessor {
 			return;
 		}
 
+		var ccRecipients = serviceConfig.getRtgsReviewNotificationCcRecipients();
+
 		String subject = String.format("RTGS Transaction Pending Review - %s", transaction.getReference());
 		String body = getRtgsReviewNotificationEmailBody(transaction, customerName);
 
 		try {
-			notificationService.sendEmail(recipients.toArray(new String[0]), subject, body, true);
+			if (CollectionUtils.isEmpty(ccRecipients)) {
+				notificationService.sendEmail(recipients.toArray(new String[0]), subject, body, true);
+			} else {
+				notificationService.sendEmail(recipients.toArray(new String[0]),
+						ccRecipients.toArray(new String[0]), subject, body, true);
+			}
 			log.debug("Review notification email sent for transaction {}", transaction.getReference());
 		} catch (Exception e) {
 			log.error("Failed to send review notification email for transaction {}: {}",
