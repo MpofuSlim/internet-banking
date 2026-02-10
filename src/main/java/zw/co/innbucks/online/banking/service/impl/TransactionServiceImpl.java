@@ -588,8 +588,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	public void postBatchTransactions(Batch batch, String sourceAccountType, BatchService batchService) {
 
-		// Resolve source account name once (for non-backoffice participants)
-		String sourceAccountName = resolveSourceAccountName(batch.getClientId());
+		// Use batch sourceAccountName (set by back office frontend), fall back to participant name for clients
+		String sourceAccountName = StringUtils.hasText(batch.getSourceAccountName())
+				? batch.getSourceAccountName()
+				: resolveSourceAccountName(batch.getClientId());
 
 		if (BatchType.INTERNAL_TRANSFER == batch.getType()) {
 			var batchEntries = batch.getInternalTransferEntries();
@@ -1032,7 +1034,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 	/**
 	 * Resolves source account name from participant.
-	 * Returns null for BACK_OFFICE participants (they set it manually).
+	 * Returns null for BACK_OFFICE participants (they provide it via batch upload).
 	 */
 	private String resolveSourceAccountName(String clientId) {
 		return participantService.get(clientId)

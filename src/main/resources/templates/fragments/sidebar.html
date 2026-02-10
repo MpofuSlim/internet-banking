@@ -147,7 +147,7 @@
                 <span class="nav-link-title">Batch Payments</span>
               </a>
             </div>
-            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR')">
+            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
               <a class="nav-link" th:href="@{/back-office/transactions/rtgs}" data-placement="left"
                  th:classappend="${#strings.contains(servletPath, '/back-office/transactions/rtgs') ? 'active':''}">
                 <i class="bi bi-bank nav-icon"></i>

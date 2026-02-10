@@ -164,8 +164,9 @@ public class ClientBatchApiController {
 	                                              @RequestParam(value = "addBeneficiaryDetailsOnStatement") String addBeneficiaryDetailsOnStatement,
 	                                              @RequestParam(value = "batchEntryValidationMode") BatchEntryValidationMode batchEntryValidationMode) {
 
-		var response = service.processBatchUpload(batchFile, batchReference, batchSourceAccountId, batchType,
-				batchImttWaiverReason, debitMode, batchEntryValidationMode, addBeneficiaryDetailsOnStatement, Optional.empty());
+		var response = service.processBatchUpload(batchFile, batchReference, batchSourceAccountId, null,
+				batchType, batchImttWaiverReason, debitMode, batchEntryValidationMode,
+				addBeneficiaryDetailsOnStatement, Optional.empty());
 		return ResponseEntity.ok(response);
 	}
 

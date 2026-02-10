@@ -98,6 +98,7 @@ const setup = {
                 formData.append("batchFile", csvFileInput.prop('files')[0]);
                 formData.append("batchReference", batchReferenceInput.val());
                 formData.append("batchSourceAccount", sourceAccountInput.val());
+                formData.append("sourceAccountName", accountNameDisplay.val());
                 formData.append("currency", currencyHidden.val());
                 formData.append("batchType", batchTypeInput.val());
                 formData.append("batchImttWaiverReason", batchImttWaiverReasonInput.val());
@@ -203,10 +204,7 @@ const events = {
             type: "GET",
             success: function (response) {
                 if (isSuccessfulResponse(response)) {
-                    // Populate account details (matching rtgs-transfer pattern)
-                    let accountName = response.firstName && response.lastName
-                        ? response.firstName + ' ' + response.lastName
-                        : (response.accountName || response.name || 'N/A');
+                    let accountName = response.firstName + ' ' + response.lastName;
                     sourceAccountDisplay.val(accountNumber + ' (' + response.currency + ')');
                     accountNameDisplay.val(accountName);
                     currencyHidden.val(response.currency);

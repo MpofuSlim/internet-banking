@@ -65,6 +65,7 @@ public class Batch extends AbstractEntity {
 	@Transient
 	private List<RtgsCsvLine>        rtgsTransferEntries;
 	private String                   sourceAccount;
+	private String                   sourceAccountName;
 	@Column(nullable = false)
 	private boolean                  imttWaived                    = false;
 	@Column(nullable = false)

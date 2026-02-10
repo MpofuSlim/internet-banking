@@ -83,12 +83,13 @@ public class BackOfficeBatchApiController {
 			@RequestParam("batchImttWaiverReason") String batchImttWaiverReason,
 			@RequestParam("debitMode") DebitMode debitMode,
 			@RequestParam("batchSourceAccount") String batchSourceAccount,
+			@RequestParam("sourceAccountName") String sourceAccountName,
 			@RequestParam("currency") Currency currency,
 			@RequestParam("addBeneficiaryDetailsOnStatement") String addBeneficiaryDetailsOnStatement,
 			@RequestParam("batchEntryValidationMode") BatchEntryValidationMode batchEntryValidationMode) {
 
 		var response = batchService.processBatchUpload(batchFile, batchReference, batchSourceAccount,
-				batchType, batchImttWaiverReason, debitMode, batchEntryValidationMode,
+				sourceAccountName, batchType, batchImttWaiverReason, debitMode, batchEntryValidationMode,
 				addBeneficiaryDetailsOnStatement, Optional.of(currency));
 		return ResponseEntity.ok(response);
 	}

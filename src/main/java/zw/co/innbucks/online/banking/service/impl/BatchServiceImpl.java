@@ -216,8 +216,9 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 	@Override
 	public ActionResponseDto processBatchUpload(MultipartFile batchFile, String batchReference,
-	                                            String batchSourceAccountId, BatchType batchType,
-	                                            String batchImttWaiverReason, DebitMode debitMode,
+	                                            String batchSourceAccountId, String sourceAccountName,
+	                                            BatchType batchType, String batchImttWaiverReason,
+	                                            DebitMode debitMode,
 	                                            BatchEntryValidationMode batchEntryValidationMode,
 	                                            String addBeneficiaryDetailsOnStatement,
 	                                            Optional<Currency> currency) {
@@ -294,6 +295,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 				.clientId(WebUtil.getParticipantId())
 				.currency(batchCurrency)
 				.sourceAccount(sourceAccountNumber)
+				.sourceAccountName(sourceAccountName)
 				.beneficiaryDetailsOnStatement("true".equalsIgnoreCase(addBeneficiaryDetailsOnStatement))
 				.build();
 
