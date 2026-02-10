@@ -83,16 +83,7 @@ const setup = {
             {
                 data: 'status',
                 render: function (data) {
-                    var statusMap = {
-                        'INITIATED': 'bg-soft-primary text-primary',
-                        'PARTIALLY_APPROVED': 'bg-soft-info text-info',
-                        'ACTIVE': 'bg-soft-success text-success',
-                        'REJECTED': 'bg-soft-danger text-danger',
-                        'CANCELLED': 'bg-soft-secondary text-secondary'
-                    };
-                    var badgeClass = statusMap[data] || 'bg-soft-secondary text-secondary';
-                    var label = data.replaceAll('_', ' ');
-                    return '<span class="badge ' + badgeClass + '">' + label + '</span>';
+                    return getBeneficiaryStatusBadge(data);
                 }
             },
             {
@@ -334,9 +325,10 @@ function submitCreateBeneficiary() {
 }
 
 function submitApprovalToken() {
+    var token = null;
     // Only validate token if OTP content is visible (2FA enabled)
     if (isElementVisible('createOtpContentDiv')) {
-        var token = createAuthCodeInput.val();
+        token = createAuthCodeInput.val();
         if (!token || token.trim().length < 6) {
             createAuthInputText.text('Enter complete verification code');
             toggleElementVisibility('createAuthInputTextDiv', true);
@@ -491,76 +483,6 @@ function resetCreateModal() {
     }
 }
 
-/**
- * OTP event handler for the create modal's 6-digit inputs.
- * Mirrors initializeOtpEvents() from helper.js but targets #create-otp-input
- * to avoid conflicts with other OTP containers on different pages.
- */
 function initializeCreateOtpEvents() {
-    const inputs = document.querySelectorAll("#create-otp-input input");
-    for (let i = 0; i < inputs.length; i++) {
-        const input = inputs[i];
-
-        input.addEventListener("input", function () {
-            if (input.value.length === 1 && i + 1 < inputs.length) {
-                inputs[i + 1].focus();
-            }
-
-            if (input.value.length > 1) {
-                if (isNaN(input.value)) {
-                    input.value = "";
-                    updateCreateOtpInput();
-                    return;
-                }
-
-                const chars = input.value.split('');
-                for (let pos = 0; pos < chars.length; pos++) {
-                    if (pos + i >= inputs.length) break;
-                    inputs[pos + i].value = chars[pos];
-                }
-
-                let focus_index = Math.min(inputs.length - 1, i + chars.length);
-                inputs[focus_index].focus();
-            }
-            updateCreateOtpInput();
-        });
-
-        input.addEventListener("keydown", function (e) {
-            if (e.keyCode === 8 && input.value === '' && i !== 0) {
-                for (let pos = i; pos < inputs.length - 1; pos++) {
-                    inputs[pos].value = inputs[pos + 1].value;
-                }
-                inputs[i - 1].value = '';
-                inputs[i - 1].focus();
-                updateCreateOtpInput();
-                return;
-            }
-
-            if (e.keyCode === 46 && i !== inputs.length - 1) {
-                for (let pos = i; pos < inputs.length - 1; pos++) {
-                    inputs[pos].value = inputs[pos + 1].value;
-                }
-                inputs[inputs.length - 1].value = '';
-                updateCreateOtpInput();
-            }
-        });
-    }
-
-    function updateCreateOtpInput() {
-        var codeInput = document.querySelector("#createAuthCodeInput");
-        if (codeInput) {
-            codeInput.value = Array.from(inputs).reduce(function (otp, input) {
-                otp += (input.value.length) ? input.value : ' ';
-                return otp;
-            }, "");
-        }
-
-        var hasValue = Array.from(inputs).some(function (input) {
-            return input.value.length > 0;
-        });
-        var helperText = document.getElementById("createAuthInputText");
-        if (hasValue && helperText) {
-            helperText.textContent = "";
-        }
-    }
+    initializeOtpEvents('#create-otp-input', '#createAuthCodeInput', 'createAuthInputText');
 }

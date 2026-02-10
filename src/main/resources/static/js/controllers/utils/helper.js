@@ -169,6 +169,21 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
             </span>`;
 }
 
+const beneficiaryStatusMap = {
+    'INITIATED': 'bg-soft-primary text-primary',
+    'PARTIALLY_APPROVED': 'bg-soft-info text-info',
+    'ACTIVE': 'bg-soft-success text-success',
+    'REJECTED': 'bg-soft-danger text-danger',
+    'CANCELLED': 'bg-soft-secondary text-secondary'
+};
+
+function getBeneficiaryStatusBadge(status) {
+    if (!status) return '<span class="badge bg-soft-secondary text-secondary">- - -</span>';
+    var badgeClass = beneficiaryStatusMap[status] || 'bg-soft-secondary text-secondary';
+    var label = $('<span>').text(status.replaceAll('_', ' ')).html();
+    return '<span class="badge ' + badgeClass + '">' + label + '</span>';
+}
+
 function getDisplayText(text) {
 
     return !isNullOrUndefined(text) ? text.replace(/_/g, ' ') : '- - -';
@@ -610,8 +625,11 @@ function areInputsValid(inputArray) {
     });
 }
 
-function initializeOtpEvents() {
-    const inputs = document.querySelectorAll("#otp-input input");
+function initializeOtpEvents(containerSelector, hiddenInputSelector, helperTextId) {
+    containerSelector = containerSelector || '#otp-input';
+    hiddenInputSelector = hiddenInputSelector || 'input[name=authCodeInput]';
+    helperTextId = helperTextId || 'authInputText';
+    const inputs = document.querySelectorAll(containerSelector + " input");
     for (let i = 0; i < inputs.length; i++) {
         const input = inputs[i];
 
@@ -702,15 +720,18 @@ function initializeOtpEvents() {
 
     function updateInput() {
 
-        document.querySelector("input[name=authCodeInput]").value = Array.from(inputs).reduce(
-            function (otp, input) {
-                otp += (input.value.length) ? input.value : ' ';
-                return otp;
-            }, "");
+        var codeInput = document.querySelector(hiddenInputSelector);
+        if (codeInput) {
+            codeInput.value = Array.from(inputs).reduce(
+                function (otp, input) {
+                    otp += (input.value.length) ? input.value : ' ';
+                    return otp;
+                }, "");
+        }
 
         const hasValue = Array.from(inputs).some(input => input.value.length > 0);
 
-        const authInputTextSpan = document.getElementById("authInputText");
+        const authInputTextSpan = document.getElementById(helperTextId);
 
         if (hasValue && authInputTextSpan) {
             authInputTextSpan.textContent = "";

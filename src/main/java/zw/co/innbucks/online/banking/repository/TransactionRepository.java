@@ -28,11 +28,11 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	Page<Transaction> findAllByClientIdAndBatchIdIsNull(String clientId, Pageable pageable);
 
 	@Query("SELECT t FROM Transaction t WHERE t.clientId = :clientId AND t.batchId IS NULL AND (" +
-			"LOWER(t.reference) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-			"LOWER(t.narration) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-			"LOWER(t.beneficiaryAccount) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-			"LOWER(t.beneficiaryName) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-			"LOWER(t.beneficiaryBankName) LIKE LOWER(CONCAT('%', :search, '%')))")
+			"LOWER(t.reference) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
+			"LOWER(t.narration) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
+			"LOWER(t.beneficiaryAccount) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
+			"LOWER(t.beneficiaryName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
+			"LOWER(t.beneficiaryBankName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\')")
 	Page<Transaction> searchClientTransactions(@Param("clientId") String clientId,
 	                                           @Param("search") String search,
 	                                           Pageable pageable);

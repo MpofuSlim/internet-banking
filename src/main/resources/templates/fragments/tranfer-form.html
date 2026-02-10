@@ -20,8 +20,8 @@
   </div>
   <!-- Beneficiary Search Panel -->
   <div th:if="${savedBeneficiaries != null and !savedBeneficiaries.isEmpty()}">
-    <!-- Search State -->
-    <div class="row mb-4" id="beneficiarySearchDiv">
+    <!-- Search State (hidden by default — user clicks "Use a saved beneficiary" to reveal) -->
+    <div class="row mb-4 d-none" id="beneficiarySearchDiv">
       <label class="col-sm-3 offset-sm-1 col-form-label form-label">
         Saved Beneficiary
       </label>
@@ -67,8 +67,8 @@
       </div>
     </div>
   </div>
-  <!-- Back to saved beneficiaries (shown in manual mode only) -->
-  <div class="row mb-4 d-none" id="beneficiaryBackToSearchDiv"
+  <!-- Use a saved beneficiary link (visible by default) -->
+  <div class="row mb-4" id="beneficiaryBackToSearchDiv"
        th:if="${savedBeneficiaries != null and !savedBeneficiaries.isEmpty()}">
     <div class="col-sm-6 offset-sm-4">
       <a href="javascript:;" id="beneficiaryBackToSearchLink" class="link-sm text-primary">
@@ -210,32 +210,6 @@
     </label>
     <div class="col-sm-6">
         <input class="form-check-input is-valid" id="includeBeneficiaryDetailsSwitch" type="checkbox">
-    </div>
-  </div>
-  <div class="row mb-4 form-check form-switch" id="saveAsBeneficiaryDiv"
-       th:if="${transferType eq 'RTGS' or transferType eq 'Internal'}">
-    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="saveAsBeneficiarySwitch">
-        Save as beneficiary
-        <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
-         title="Save details for future transfers. The beneficiary will require approval before it can be used."></i>
-    </label>
-    <div class="col-sm-6">
-        <input class="form-check-input is-valid" id="saveAsBeneficiarySwitch" type="checkbox">
-    </div>
-  </div>
-  <div class="row mb-4 d-none" id="beneficiaryAliasDiv">
-    <label for="beneficiaryAliasInput"
-           class="col-sm-3 offset-sm-1 col-form-label form-label">
-        Beneficiary Name
-    </label>
-    <div class="col-sm-6">
-      <div class="js-form-message">
-        <input type="text" class="form-control" id="beneficiaryAliasInput"
-               maxlength="100"
-               placeholder="e.g. Supplier ABC, John's Account"
-               aria-label="Beneficiary name">
-        <span class="invalid-feedback">Please enter a name for this beneficiary</span>
-      </div>
     </div>
   </div>
 </div>

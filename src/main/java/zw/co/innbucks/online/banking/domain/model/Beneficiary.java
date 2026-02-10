@@ -34,7 +34,9 @@ import java.util.List;
 				@Index(name = "idx_beneficiary_status", columnList = "status"),
 				@Index(name = "idx_beneficiary_type", columnList = "type"),
 				@Index(name = "idx_beneficiary_created", columnList = "created"),
-				@Index(name = "idx_beneficiary_deleted", columnList = "deleted")
+				@Index(name = "idx_beneficiary_deleted", columnList = "deleted"),
+				@Index(name = "idx_beneficiary_client_status", columnList = "clientId, status"),
+				@Index(name = "idx_beneficiary_client_status_type", columnList = "clientId, status, type")
 		})
 @Where(clause = "deleted is null")
 public class Beneficiary extends AbstractEntity {

@@ -23,6 +23,7 @@ import zw.co.innbucks.online.banking.domain.enums.BeneficiaryStatus;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.Beneficiary;
+import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.BeneficiaryRepository;
@@ -50,6 +51,9 @@ import java.util.Optional;
 @Service
 @Transactional
 public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> implements BeneficiaryService {
+
+	private static final List<BeneficiaryStatus> NON_TERMINAL_STATUSES = List.of(
+			BeneficiaryStatus.ACTIVE, BeneficiaryStatus.INITIATED, BeneficiaryStatus.PARTIALLY_APPROVED);
 
 	final BeneficiaryRepository  repository;
 	final UserService            userService;
@@ -82,25 +86,10 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	@SneakyThrows
 	public ActionResponseDto create(Beneficiary beneficiary) {
 
-		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
-			throw new ValidationException("You do not have permission to create beneficiaries");
-		}
-
-		var participant = participantService.get(WebUtil.getParticipantId())
-				.orElseThrow(() -> new ValidationException("Invalid participant"));
-
-		// Check beneficiary limit
-		long activeCount = repository.countByClientIdAndStatusIn(
-				WebUtil.getParticipantId(),
-				List.of(BeneficiaryStatus.ACTIVE, BeneficiaryStatus.INITIATED, BeneficiaryStatus.PARTIALLY_APPROVED));
-
-		if (activeCount >= serviceConfig.getMaxBeneficiariesPerClient()) {
-			throw new ValidationException(String.format(
-					"Maximum number of beneficiaries (%d) reached. Please archive unused beneficiaries.",
-					serviceConfig.getMaxBeneficiariesPerClient()));
-		}
+		var participant = validateAndGetParticipant(beneficiary);
 
 		validateBeneficiaryFields(beneficiary);
+		enrichRtgsBankDetails(beneficiary);
 		beneficiary = post(beneficiary);
 
 		// Initiate approval workflow
@@ -148,25 +137,11 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	@SneakyThrows
 	public ActionResponseDto createFromTransaction(Beneficiary beneficiary) {
 
-		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
-			throw new ValidationException("You do not have permission to create beneficiaries");
-		}
+		var violation = validateForTransactionSave(beneficiary);
+		if (violation.isPresent()) return violation.get();
 
 		var participant = participantService.get(WebUtil.getParticipantId())
 				.orElseThrow(() -> new ValidationException("Invalid participant"));
-
-		// Check beneficiary limit
-		long activeCount = repository.countByClientIdAndStatusIn(
-				WebUtil.getParticipantId(),
-				List.of(BeneficiaryStatus.ACTIVE, BeneficiaryStatus.INITIATED, BeneficiaryStatus.PARTIALLY_APPROVED));
-
-		if (activeCount >= serviceConfig.getMaxBeneficiariesPerClient()) {
-			log.warn("Beneficiary limit reached for client {}, skipping save-as-beneficiary", WebUtil.getParticipantId());
-			return ActionResponseDto.builder()
-					.responseCode("06")
-					.responseDescription("Maximum number of beneficiaries reached")
-					.build();
-		}
 
 		enrichRtgsBankDetails(beneficiary);
 		beneficiary = post(beneficiary);
@@ -343,11 +318,12 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	@Override
 	public void updateUsage(String beneficiaryId) {
 
-		get(beneficiaryId).ifPresent(beneficiary -> {
-			beneficiary.setLastUsed(LocalDateTime.now());
-			beneficiary.setUsageCount(beneficiary.getUsageCount() + 1);
-			put(beneficiary);
-		});
+		repository.findFirstByIdAndClientId(beneficiaryId, WebUtil.getParticipantId())
+				.ifPresent(beneficiary -> {
+					beneficiary.setLastUsed(LocalDateTime.now());
+					beneficiary.setUsageCount(beneficiary.getUsageCount() + 1);
+					put(beneficiary);
+				});
 	}
 
 	@Override
@@ -378,7 +354,74 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 
 	@Override
 	public Page<Beneficiary> searchClientBeneficiaries(String clientId, String search, Pageable pageable) {
-		return repository.searchClientBeneficiaries(clientId, search, pageable);
+		return repository.searchClientBeneficiaries(clientId, escapeLikeWildcards(search), pageable);
+	}
+
+	private String escapeLikeWildcards(String input) {
+		return input.replace("\\", "\\\\")
+				.replace("%", "\\%")
+				.replace("_", "\\_");
+	}
+
+	/**
+	 * Shared validation for direct beneficiary creation (throws on violation).
+	 * Checks permission, participant, limit, and duplicate.
+	 */
+	@SneakyThrows
+	private Participant validateAndGetParticipant(Beneficiary beneficiary) {
+
+		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
+			throw new ValidationException("You do not have permission to create beneficiaries");
+		}
+
+		var participant = participantService.get(WebUtil.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Invalid participant"));
+
+		long activeCount = repository.countByClientIdAndStatusIn(WebUtil.getParticipantId(), NON_TERMINAL_STATUSES);
+		if (activeCount >= serviceConfig.getMaxBeneficiariesPerClient()) {
+			throw new ValidationException(String.format(
+					"Maximum number of beneficiaries (%d) reached. Please archive unused beneficiaries.",
+					serviceConfig.getMaxBeneficiariesPerClient()));
+		}
+
+		if (repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
+				WebUtil.getParticipantId(), beneficiary.getAccountNumber(), beneficiary.getType(), NON_TERMINAL_STATUSES)) {
+			throw new ValidationException("A beneficiary with this account number and type already exists");
+		}
+
+		return participant;
+	}
+
+	/**
+	 * Soft validation for save-from-transaction path (returns response DTO on violation instead of throwing).
+	 * Returns empty if validation passes.
+	 */
+	@SneakyThrows
+	private Optional<ActionResponseDto> validateForTransactionSave(Beneficiary beneficiary) {
+
+		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
+			throw new ValidationException("You do not have permission to create beneficiaries");
+		}
+
+		long activeCount = repository.countByClientIdAndStatusIn(WebUtil.getParticipantId(), NON_TERMINAL_STATUSES);
+		if (activeCount >= serviceConfig.getMaxBeneficiariesPerClient()) {
+			log.warn("Beneficiary limit reached for client {}, skipping save-as-beneficiary", WebUtil.getParticipantId());
+			return Optional.of(ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Maximum number of beneficiaries reached")
+					.build());
+		}
+
+		if (repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
+				WebUtil.getParticipantId(), beneficiary.getAccountNumber(), beneficiary.getType(), NON_TERMINAL_STATUSES)) {
+			log.info("Duplicate beneficiary skipped for client {}, account {}", WebUtil.getParticipantId(), beneficiary.getAccountNumber());
+			return Optional.of(ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Beneficiary already exists for this account")
+					.build());
+		}
+
+		return Optional.empty();
 	}
 
 	@SneakyThrows

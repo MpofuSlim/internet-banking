@@ -11,8 +11,10 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
+import zw.co.innbucks.online.banking.domain.mapper.BeneficiaryMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
+import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
 import zw.co.innbucks.online.banking.service.impl.UserService;
@@ -26,8 +28,10 @@ public class BackOfficeClientController {
 	protected final     ParticipantService participantService;
 	protected final     PermissionService  permissionService;
 	protected final     UserService        userService;
+	protected final     BeneficiaryService beneficiaryService;
 	protected final     ParticipantMapper  participantMapper;
 	protected final     UserMapper         userMapper;
+	protected final     BeneficiaryMapper  beneficiaryMapper;
 	public static final String             NUMBER_OF_CORPORATES_TAG = "numberOfCorporates";
 	public static final String             NUMBER_OF_INDIVIDUALS_TAG = "numberOfIndividuals";
 
@@ -78,6 +82,24 @@ public class BackOfficeClientController {
 
 		var modelView = new ModelAndView("backoffice/client/corporate-beneficiaries");
 		mapClient(corporateId, modelView);
+		return modelView;
+	}
+
+	@GetMapping(value = "corporates/{corporateId}/beneficiaries/{beneficiaryId}")
+	public ModelAndView getCorporateBeneficiary(@PathVariable String corporateId,
+	                                            @PathVariable String beneficiaryId,
+	                                            RedirectAttributes redirectAttributes) {
+
+		var modelView = new ModelAndView("backoffice/client/corporate-beneficiary-details");
+		mapClient(corporateId, modelView);
+
+		var beneficiaryOptional = beneficiaryService.getClientBeneficiary(corporateId, beneficiaryId);
+		if (beneficiaryOptional.isEmpty()) {
+			redirectAttributes.addFlashAttribute("error", "Beneficiary not found");
+			return new ModelAndView("redirect:/back-office/clients/corporates/" + corporateId + "/beneficiaries");
+		}
+
+		modelView.addObject("beneficiary", beneficiaryMapper.mapFromDomain(beneficiaryOptional.get()));
 		return modelView;
 	}
 

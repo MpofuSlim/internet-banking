@@ -89,6 +89,7 @@ public class ClientBeneficiaryApiController {
 			@RequestParam("length") int length,
 			@RequestParam(value = "search", required = false) String search) {
 
+		length = Math.min(Math.max(length, 1), 100);
 		int page = start / length;
 		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "created");
 

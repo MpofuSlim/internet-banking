@@ -96,7 +96,9 @@ const setup = {
                 toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter', 'imttWaiverReasonDiv', 'imttWaiverReasonSpanDiv']);
                 toggleElementsVisibility(['transferFinishBtn', 'tranDeferAuthBtn', 'transferAuthorizeBtn', 'transferAuthorizeDiv']);
                 toggleElementVisibility('authProcessingDisplayDiv', true);
-                toggleElementsVisibility(['tranAlertDiv', 'tranSummaryContinueBtn', 'tranConfirmationSwitchDiv']);
+                toggleElementsVisibility(['tranAlertDiv', 'tranSummaryContinueBtn', 'tranConfirmationSwitchDiv', 'saveAsBeneficiaryDiv', 'beneficiaryAliasDiv']);
+                saveAsBeneficiarySwitch.prop('checked', false);
+                beneficiaryAliasInput.val('').attr('required', false);
                 toggleElementVisibility('authSpinnerDiv', true);
                 manageElementClass(authSpinnerText, 'text-primary', true);
                 manageElementClass(authSpinnerText, 'text-danger');
@@ -116,11 +118,7 @@ const setup = {
         });
 
         imttWaiverSwitch.on('change', function () {
-            if (this.checked) {
-                toggleElementVisibility('imttWaiverReasonDiv', true);
-            } else {
-                toggleElementVisibility('imttWaiverReasonDiv', false);
-            }
+            toggleElementVisibility('imttWaiverReasonDiv', this.checked);
         });
 
         if (beneficiarySearchInput.length) {
@@ -365,6 +363,11 @@ const helper = {
             toggleElementVisibility('imttWaiverReasonSpanDiv', true);
         }
 
+        // Show save-as-beneficiary only in manual entry mode (no saved beneficiary selected)
+        if (saveAsBeneficiarySwitch.length && (!beneficiaryIdHiddenInput.length || !beneficiaryIdHiddenInput.val())) {
+            toggleElementVisibility('saveAsBeneficiaryDiv', true);
+        }
+
     },
     scrollToTop: (el = '.js-step-form') => {
         el = document.querySelector(el)
@@ -472,12 +475,6 @@ const beneficiaryPicker = {
             if (!b.lastUsed) return -1;
             return new Date(b.lastUsed) - new Date(a.lastUsed);
         });
-
-        // Hide save-as-beneficiary — only shown in manual entry mode
-        toggleElementVisibility('saveAsBeneficiaryDiv', false);
-
-        // Render initial top 5
-        beneficiaryPicker.renderResults(savedBeneficiaries);
 
         // Search keyup with debounce
         beneficiarySearchInput.on('input', debounce(function () {
@@ -601,17 +598,23 @@ const beneficiaryPicker = {
         if (results.length === 0) {
             // Show context-appropriate message
             if (beneficiaryPicker._currencyFilter && beneficiaryPicker._lastQuery) {
-                beneficiaryNoResultsDiv.html('<i class="bi-search me-1"></i>No ' + beneficiaryPicker._currencyFilter + ' beneficiaries match your search');
+                beneficiaryNoResultsDiv.empty()
+                    .append($('<i>').addClass('bi-search me-1'))
+                    .append(document.createTextNode('No ' + beneficiaryPicker._currencyFilter + ' beneficiaries match your search'));
                 manageElementClass(beneficiaryNoResultsDiv, 'text-muted');
                 manageElementClass(beneficiaryNoResultsDiv, 'text-danger');
                 manageElementClass(beneficiaryNoResultsDiv, 'text-warning', true);
             } else if (beneficiaryPicker._currencyFilter) {
-                beneficiaryNoResultsDiv.html('<i class="bi-exclamation-triangle me-1"></i>No saved beneficiaries for ' + beneficiaryPicker._currencyFilter + ' accounts');
+                beneficiaryNoResultsDiv.empty()
+                    .append($('<i>').addClass('bi-exclamation-triangle me-1'))
+                    .append(document.createTextNode('No saved beneficiaries for ' + beneficiaryPicker._currencyFilter + ' accounts'));
                 manageElementClass(beneficiaryNoResultsDiv, 'text-muted');
                 manageElementClass(beneficiaryNoResultsDiv, 'text-warning');
                 manageElementClass(beneficiaryNoResultsDiv, 'text-danger', true);
             } else {
-                beneficiaryNoResultsDiv.html('<i class="bi-search me-1"></i>No beneficiaries match your search');
+                beneficiaryNoResultsDiv.empty()
+                    .append($('<i>').addClass('bi-search me-1'))
+                    .append(document.createTextNode('No beneficiaries match your search'));
                 manageElementClass(beneficiaryNoResultsDiv, 'text-warning');
                 manageElementClass(beneficiaryNoResultsDiv, 'text-danger');
                 manageElementClass(beneficiaryNoResultsDiv, 'text-muted', true);
@@ -634,17 +637,13 @@ const beneficiaryPicker = {
             if (b.bankName) detailParts.push(b.bankName);
             var detailLine = detailParts.join(' \u00b7 ');
 
-            var item = $(
-                '<a href="javascript:;" class="list-group-item list-group-item-action d-flex align-items-center" data-id="' + b.id + '">' +
-                    '<span class="avatar avatar-sm avatar-soft-primary avatar-circle me-3">' +
-                        '<span class="avatar-initials">' + initials + '</span>' +
-                    '</span>' +
-                    '<div class="flex-grow-1">' +
-                        '<h5 class="mb-0 text-inherit">' + b.name + '</h5>' +
-                        '<small class="text-muted">' + detailLine + '</small>' +
-                    '</div>' +
-                '</a>'
-            );
+            var item = $('<a href="javascript:;">').addClass('list-group-item list-group-item-action d-flex align-items-center').attr('data-id', b.id);
+            var avatar = $('<span>').addClass('avatar avatar-sm avatar-soft-primary avatar-circle me-3')
+                .append($('<span>').addClass('avatar-initials').text(initials));
+            var content = $('<div>').addClass('flex-grow-1')
+                .append($('<h5>').addClass('mb-0 text-inherit').text(b.name))
+                .append($('<small>').addClass('text-muted').text(detailLine));
+            item.append(avatar).append(content);
             beneficiaryResultsList.append(item);
         });
 
@@ -680,16 +679,12 @@ const beneficiaryPicker = {
             }
         }
 
-        // Hide save-as-beneficiary and back-to-search
-        toggleElementVisibility('saveAsBeneficiaryDiv', false);
-        saveAsBeneficiarySwitch.prop('checked', false);
-        beneficiaryAliasInput.attr('required', false);
-        toggleElementVisibility('beneficiaryAliasDiv', false);
+        // Hide back-to-search
         toggleElementVisibility('beneficiaryBackToSearchDiv', false);
 
         // Update chip
         var initials = beneficiaryPicker.getInitials(beneficiary.name);
-        chipInitials.html('<span class="avatar-initials">' + initials + '</span>');
+        chipInitials.empty().append($('<span>').addClass('avatar-initials').text(initials));
         chipName.text(beneficiary.name);
 
         var chipParts = [];
@@ -730,15 +725,9 @@ const beneficiaryPicker = {
         // Restore all source account options
         beneficiaryPicker.restoreSourceAccounts();
 
-        // Switch back to search state (save-as-beneficiary stays hidden until manual entry)
+        // Switch back to manual mode with "Use a saved beneficiary" link
         toggleElementVisibility('beneficiaryChipDiv', false);
-        toggleElementVisibility('beneficiarySearchDiv', true);
-
-        // Re-render with last query
-        beneficiaryPicker._showAll = false;
-        var results = beneficiaryPicker.search(beneficiaryPicker._lastQuery);
-        beneficiaryPicker.renderResults(results);
-        beneficiarySearchInput.val(beneficiaryPicker._lastQuery).focus();
+        toggleElementVisibility('beneficiaryBackToSearchDiv', true);
     },
 
     enterManually: function () {
@@ -751,34 +740,15 @@ const beneficiaryPicker = {
         // Hide the entire picker, show manual mode controls
         toggleElementVisibility('beneficiarySearchDiv', false);
         toggleElementVisibility('beneficiaryChipDiv', false);
-        toggleElementVisibility('saveAsBeneficiaryDiv', true);
         toggleElementVisibility('beneficiaryBackToSearchDiv', true);
     },
 
     backToSearch: function () {
-        // Clear manual entry fields
-        destinationAccountInput.val('');
-        if (transferType === 'RTGS') {
-            beneficiaryNameInput.val('');
-            if (destinationBankInput.length) {
-                var tomSelectInstance = destinationBankInput[0].tomselect;
-                if (tomSelectInstance) {
-                    tomSelectInstance.clear();
-                }
-            }
-        }
-
-        // Hide manual mode controls
-        toggleElementVisibility('saveAsBeneficiaryDiv', false);
-        saveAsBeneficiarySwitch.prop('checked', false);
-        beneficiaryAliasInput.attr('required', false);
-        toggleElementVisibility('beneficiaryAliasDiv', false);
+        // Hide link, show search panel
         toggleElementVisibility('beneficiaryBackToSearchDiv', false);
-
-        // Show search panel
         toggleElementVisibility('beneficiarySearchDiv', true);
 
-        // Re-render and focus
+        // Render results and focus
         beneficiaryPicker._showAll = false;
         var results = beneficiaryPicker.search(beneficiaryPicker._lastQuery);
         beneficiaryPicker.renderResults(results);
@@ -786,6 +756,14 @@ const beneficiaryPicker = {
     },
 
     filterSourceAccounts: function (currency) {
+        beneficiaryPicker._rebuildSourceOptions(currency);
+    },
+
+    restoreSourceAccounts: function () {
+        beneficiaryPicker._rebuildSourceOptions(null);
+    },
+
+    _rebuildSourceOptions: function (currency) {
         var tomSelect = sourceAccountInput[0] ? sourceAccountInput[0].tomselect : null;
         if (!tomSelect) return;
 
@@ -794,36 +772,17 @@ const beneficiaryPicker = {
         tomSelect.clearOptions();
 
         accounts.forEach(function (account) {
-            if (account.currency === currency) {
+            if (!currency || account.currency === currency) {
                 tomSelect.addOption({ value: account.id, text: account.mask + ' - ' + account.currency });
             }
         });
         tomSelect.refreshOptions(false);
 
-        // Re-select if previous selection still matches
         if (currentVal) {
-            var stillValid = accounts.find(function (a) { return a.id === currentVal && a.currency === currency; });
+            var stillValid = accounts.find(function (a) { return a.id === currentVal && (!currency || a.currency === currency); });
             if (stillValid) {
                 tomSelect.setValue(currentVal, true);
             }
-        }
-    },
-
-    restoreSourceAccounts: function () {
-        var tomSelect = sourceAccountInput[0] ? sourceAccountInput[0].tomselect : null;
-        if (!tomSelect) return;
-
-        var currentVal = tomSelect.getValue();
-        tomSelect.clear(true);
-        tomSelect.clearOptions();
-
-        accounts.forEach(function (account) {
-            tomSelect.addOption({ value: account.id, text: account.mask + ' - ' + account.currency });
-        });
-        tomSelect.refreshOptions(false);
-
-        if (currentVal) {
-            tomSelect.setValue(currentVal, true);
         }
     },
 

@@ -944,7 +944,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 	@Override
 	public Page<Transaction> searchClientTransactions(String clientId, String search, Pageable pageable) {
-
+		search = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
 		return repository.searchClientTransactions(clientId, search, pageable);
 	}
 

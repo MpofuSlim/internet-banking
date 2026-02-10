@@ -188,6 +188,29 @@
                                                         </div>
                                                     </li>
                                                 </ul>
+                                                <div class="d-none mb-4" id="saveAsBeneficiaryDiv"
+                                                     th:if="${transferType eq 'RTGS' or transferType eq 'Internal'}">
+                                                    <div class="form-check form-switch mb-2">
+                                                        <input class="form-check-input" id="saveAsBeneficiarySwitch"
+                                                               type="checkbox">
+                                                        <label class="form-check-label" for="saveAsBeneficiarySwitch">
+                                                            Save as beneficiary
+                                                        </label>
+                                                    </div>
+                                                    <div class="d-none" id="beneficiaryAliasDiv">
+                                                        <div class="mb-2">
+                                                            <input type="text" class="form-control form-control-sm"
+                                                                   id="beneficiaryAliasInput"
+                                                                   maxlength="100"
+                                                                   placeholder="Beneficiary name e.g. Supplier ABC">
+                                                            <span class="invalid-feedback">Please enter a name for this beneficiary</span>
+                                                        </div>
+                                                        <small class="text-info">
+                                                            <i class="bi-info-circle me-1"></i>A new beneficiary will be created and existing approval requirements apply
+                                                        </small>
+                                                    </div>
+                                                </div>
+
                                                 <div class="js-form-message form-check form-switch mb-4 d-none"
                                                      id="tranConfirmationSwitchDiv">
                                                     <label class="form-check-valid" for="tranConfirmationSwitch">

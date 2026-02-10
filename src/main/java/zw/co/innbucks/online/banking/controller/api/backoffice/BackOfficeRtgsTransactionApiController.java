@@ -67,6 +67,7 @@ public class BackOfficeRtgsTransactionApiController {
 			@RequestParam(value = "toDate", required = false)
 			@DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
 
+		length = Math.min(Math.max(length, 1), 100);
 		int page = start / length;
 		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "processed");
 

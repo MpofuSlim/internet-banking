@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title th:text="${client.name}">Beneficiary Details</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+
+        <div th:replace="~{fragments/corporate-client :: corporateClient (activeClientPage='beneficiaries')}"></div>
+
+        <!-- Page Header -->
+        <div class="page-header transactions-background mb-3">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h1 class="page-header-title fw-normal text-white m-lg-8">Beneficiary Details</h1>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <div class="row justify-content-lg-center">
+            <div class="col-lg-10">
+                <div class="row">
+                    <div class="col-md-8 mb-3 mb-lg-0">
+                        <div class="card mb-lg-5">
+                            <div class="card-header card-header-content-between">
+                                <div class="d-sm-flex align-items-sm-center">
+                                    <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                                          th:if="${beneficiary.status.name() eq 'INITIATED'}">
+                                        <span class="legend-indicator bg-primary"></span>PENDING APPROVAL
+                                    </span>
+                                    <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                                          th:if="${beneficiary.status.name() eq 'PARTIALLY_APPROVED'}">
+                                        <span class="legend-indicator bg-info"></span>PARTIALLY APPROVED
+                                    </span>
+                                    <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
+                                          th:if="${beneficiary.status.name() eq 'ACTIVE'}">
+                                        <span class="legend-indicator bg-success"></span>ACTIVE
+                                    </span>
+                                    <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                                          th:if="${beneficiary.status.name() eq 'REJECTED'}">
+                                        <span class="legend-indicator bg-danger"></span>REJECTED
+                                    </span>
+                                    <span class="badge bg-soft-secondary text-secondary ms-2 ms-sm-3"
+                                          th:if="${beneficiary.status.name() eq 'CANCELLED'}">
+                                        <span class="legend-indicator bg-secondary"></span>CANCELLED
+                                    </span>
+                                    <span class="ms-2 ms-sm-3">
+                                        <i class="bi-calendar-week"></i>
+                                        <span th:text="${#temporals.format(beneficiary.created, 'dd MMM yyyy HH:mm')}">
+                                            03 May 2024 17:48
+                                        </span>
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="card-body">
+                                <ul class="list-group list-group-flush list-group-no-gutters">
+                                    <li class="list-group-item text-dark">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span>Beneficiary Type</span>
+                                            <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(beneficiary.type.name())}">-</span>
+                                        </div>
+                                    </li>
+                                    <li class="list-group-item text-dark">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span>Beneficiary Name</span>
+                                            <span th:text="${beneficiary.name}">-</span>
+                                        </div>
+                                    </li>
+                                    <li class="list-group-item text-dark"
+                                        th:if="${beneficiary.type.name() eq 'RTGS_TRANSFER'}">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span>Beneficiary Bank</span>
+                                            <span th:text="${beneficiary.bankName}">-</span>
+                                        </div>
+                                    </li>
+                                    <li class="list-group-item text-dark">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span>Account Name</span>
+                                            <span th:text="${beneficiary.accountName}">-</span>
+                                        </div>
+                                    </li>
+                                    <li class="list-group-item text-dark">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span>Account Number</span>
+                                            <span th:text="${beneficiary.accountNumber}">-</span>
+                                        </div>
+                                    </li>
+                                    <li class="list-group-item text-dark"
+                                        th:if="${beneficiary.currency != null}">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span>Account Currency</span>
+                                            <span th:text="${beneficiary.currency}">-</span>
+                                        </div>
+                                    </li>
+                                    <li class="list-group-item text-dark">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span>Initiated By</span>
+                                            <span th:text="${beneficiary.initiatorName}">-</span>
+                                        </div>
+                                    </li>
+                                    <li class="list-group-item text-dark"
+                                        th:if="${beneficiary.approvedBy != null and !beneficiary.approvedBy.isEmpty()}">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span>Approved By</span>
+                                            <span>
+                                                <div class="flex-grow-1 ms-3"
+                                                     th:each="user : ${beneficiary.approvedBy}">
+                                                    <span class="card-title text-inherit">
+                                                        <span th:text="${user}"></span>
+                                                        <i class="bi-patch-check-fill text-success"
+                                                           data-bs-toggle="tooltip"
+                                                           data-bs-placement="top"
+                                                           aria-label="Approved"
+                                                           data-bs-original-title="Approved"></i>
+                                                    </span>
+                                                </div>
+                                            </span>
+                                        </div>
+                                    </li>
+                                    <li class="list-group-item text-dark"
+                                        th:if="${beneficiary.rejectedBy != null and !beneficiary.rejectedBy.isEmpty()}">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span>Rejected By</span>
+                                            <span>
+                                                <div class="flex-grow-1 ms-3"
+                                                     th:each="user : ${beneficiary.rejectedBy}">
+                                                    <span class="card-title text-inherit">
+                                                        <span th:text="${user}"></span>
+                                                        <i class="bi-patch-check-fill text-danger"
+                                                           data-bs-toggle="tooltip"
+                                                           data-bs-placement="top"
+                                                           aria-label="Rejected"
+                                                           data-bs-original-title="Rejected"></i>
+                                                    </span>
+                                                </div>
+                                            </span>
+                                        </div>
+                                    </li>
+                                    <li class="list-group-item text-dark"
+                                        th:if="${beneficiary.rejectedReason != null}">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span>Rejection Reason</span>
+                                            <span th:text="${beneficiary.rejectedReason}">-</span>
+                                        </div>
+                                    </li>
+                                    <li class="list-group-item text-dark"
+                                        th:if="${beneficiary.lastUsed != null}">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span>Last Used</span>
+                                            <span th:text="${#temporals.format(beneficiary.lastUsed, 'dd MMM yyyy HH:mm')}">-</span>
+                                        </div>
+                                    </li>
+                                    <li class="list-group-item text-dark"
+                                        th:if="${beneficiary.responseDescription != null and beneficiary.status.name() ne 'ACTIVE'}">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span>Response</span>
+                                            <span th:text="${beneficiary.responseDescription}">-</span>
+                                        </div>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sidebar -->
+                    <div class="col-md-4">
+                        <div id="stickyBlockStartPoint">
+                            <div class="js-sticky-block"
+                                 data-hs-sticky-block-options='{
+                                     "parentSelector": "#stickyBlockStartPoint",
+                                     "breakpoint": "lg",
+                                     "startPoint": "#stickyBlockStartPoint",
+                                     "endPoint": "#stickyBlockEndPoint",
+                                     "stickyOffsetTop": 20
+                                 }'>
+                                <div class="d-grid gap-2 gap-sm-3 mb-3">
+                                    <a class="btn btn-soft-primary"
+                                       th:href="@{/back-office/clients/corporates/{id}/beneficiaries(id=${client.id})}">
+                                        <i class="bi bi-arrow-left me-1"></i>Back to Beneficiaries
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="stickyBlockEndPoint"></div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
+    <script>
+        (function () {
+            new HSStickyBlock('.js-sticky-block', {
+                targetSelector: document.getElementById('header').classList.contains('navbar-fixed') ? '#header' : null
+            });
+        })();
+    </script>
+</section>
+</body>
+</html>

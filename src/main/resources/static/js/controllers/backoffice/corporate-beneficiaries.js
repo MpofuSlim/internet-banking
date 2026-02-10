@@ -18,56 +18,38 @@ const events = {
                             "totalQty": "#datatableWithPaginationInfoTotalQty"
                         },
                         columns: [
-                            {"data": "name"},
-                            {"data": "accountNumber"},
                             {
-                                "data": "currency",
+                                data: 'created',
+                                render: function (data) {
+                                    return data ? moment(data).format('DD MMM YYYY HH:mm') : '-';
+                                }
+                            },
+                            {data: 'name'},
+                            {data: 'accountNumber'},
+                            {
+                                data: 'currency',
                                 render: function (data) {
                                     return data ? data : '-';
                                 }
                             },
-                            {"data": "accountName"},
                             {
-                                "data": "bankName",
+                                data: 'type',
                                 render: function (data) {
-                                    return data ? data : '-';
+                                    return toTitleCase(data.replaceAll('_', ' '));
                                 }
                             },
                             {
-                                "data": "type",
-                                fnCreatedCell: function (nTd, sData) {
-                                    var badgeClass = sData === 'INTERNAL_TRANSFER' ? 'bg-soft-info text-info' : 'bg-soft-warning text-warning';
-                                    var label = sData.replaceAll('_', ' ');
-                                    $(nTd).html('<span class="badge ' + badgeClass + '">' + label + '</span>');
+                                data: 'status',
+                                render: function (data) {
+                                    return getBeneficiaryStatusBadge(data);
                                 }
                             },
                             {
-                                "data": "status",
-                                fnCreatedCell: function (nTd, sData) {
-                                    var statusMap = {
-                                        'INITIATED': 'bg-soft-primary text-primary',
-                                        'PARTIALLY_APPROVED': 'bg-soft-info text-info',
-                                        'ACTIVE': 'bg-soft-success text-success',
-                                        'REJECTED': 'bg-soft-danger text-danger',
-                                        'CANCELLED': 'bg-soft-secondary text-secondary'
-                                    };
-                                    var badgeClass = statusMap[sData] || 'bg-soft-secondary text-secondary';
-                                    var label = sData.replaceAll('_', ' ');
-                                    $(nTd).html('<span class="badge ' + badgeClass + '">' + label + '</span>');
-                                }
-                            },
-                            {
-                                "data": "created",
-                                render: function (data, type) {
-                                    if (type === "sort" || type === "type") return data;
-                                    return data ? moment(data).format("DD MMM YYYY HH:mm") : '-';
-                                }
-                            },
-                            {
-                                "data": "lastUsed",
-                                render: function (data, type) {
-                                    if (type === "sort" || type === "type") return data;
-                                    return data ? moment(data).format("DD MMM YYYY HH:mm") : 'Never';
+                                data: 'id',
+                                orderable: false,
+                                render: function (data) {
+                                    return '<a href="/back-office/clients/corporates/' + clientId + '/beneficiaries/' + data +
+                                        '" class="btn btn-sm btn-white"><i class="bi bi-eye me-1"></i>View</a>';
                                 }
                             }
                         ]

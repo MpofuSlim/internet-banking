@@ -26,11 +26,14 @@ public interface BeneficiaryRepository extends JpaCrudRepository<Beneficiary> {
 
 	long countByClientIdAndStatusIn(String clientId, List<BeneficiaryStatus> statuses);
 
+	boolean existsByClientIdAndAccountNumberAndTypeAndStatusIn(
+			String clientId, String accountNumber, BeneficiaryType type, List<BeneficiaryStatus> statuses);
+
 	@Query("SELECT b FROM Beneficiary b WHERE b.clientId = :clientId AND (" +
-			"LOWER(b.name) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-			"LOWER(b.accountNumber) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-			"LOWER(b.accountName) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-			"LOWER(b.bankName) LIKE LOWER(CONCAT('%', :search, '%')))")
+			"LOWER(b.name) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
+			"LOWER(b.accountNumber) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
+			"LOWER(b.accountName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
+			"LOWER(b.bankName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\')")
 	Page<Beneficiary> searchClientBeneficiaries(
 			@Param("clientId") String clientId,
 			@Param("search") String search,
