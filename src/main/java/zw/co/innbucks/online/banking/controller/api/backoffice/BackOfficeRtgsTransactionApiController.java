@@ -157,11 +157,11 @@ public class BackOfficeRtgsTransactionApiController {
 
 		var stream = backOfficeRtgsService.generateRtgsCsvReport(fromDateTime, toDateTime);
 		var file = new InputStreamResource(stream);
-		var filename = String.format("RTGS-Transactions-%s-to-%s.csv", fromDate, toDate);
+		var filename = String.format("RTGS-Transactions-%s-to-%s.zip", fromDate, toDate);
 
 		return ok()
 				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
-				.contentType(MediaType.parseMediaType("text/csv"))
+				.contentType(MediaType.parseMediaType("application/zip"))
 				.body(file);
 	}
 }
