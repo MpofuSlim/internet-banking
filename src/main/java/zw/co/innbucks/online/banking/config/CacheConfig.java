@@ -18,7 +18,9 @@ public class CacheConfig {
 	@Bean
 	public Config hazelCastConfig() {
 
-		return new ClasspathYamlConfig("hazelcast.yaml");
+		var config = new ClasspathYamlConfig("hazelcast.yaml");
+		config.setClassLoader(Thread.currentThread().getContextClassLoader());
+		return config;
 	}
 
 	@Component
