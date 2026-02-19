@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title th:text="${#authentication?.principal?.participantName + ' - Submit Invoice'}">Submit Invoice</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <!-- Page Header -->
+    <div class="page-header transactions-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8">Submit Invoice for Discounting</h1>
+            </div>
+        </div>
+    </div>
+    <!-- End Page Header -->
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-8">
+            <!-- Step Form -->
+            <form class="js-step-form js-validate" data-hs-step-form-options='{
+                      "progressSelector": "#invoiceStepFormProgress",
+                      "stepsSelector": "#invoiceStepFormContent",
+                      "endSelector": "#invoiceAuthorizeBtn",
+                      "isValidate": true
+                    }' id="invoiceForm">
+                <div class="w-md-75 mx-md-auto">
+                    <!-- Step -->
+                    <ul class="js-step-progress step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
+                        id="invoiceStepFormProgress">
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                 "targetSelector": "#invoiceDetailsStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">1</span>
+                                <div class="step-content">
+                                    <span class="step-title">Invoice Details</span>
+                                </div>
+                            </a>
+                        </li>
+
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#invoiceSummaryStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">2</span>
+                                <div class="step-content">
+                                    <span class="step-title">Review &amp; Submit</span>
+                                </div>
+                            </a>
+                        </li>
+
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#invoiceAuthorizationStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">3</span>
+                                <div class="step-content">
+                                    <span class="step-title">Authorization</span>
+                                </div>
+                            </a>
+                        </li>
+                    </ul>
+                    <!-- End Step -->
+                </div>
+
+                <!-- Content Step Form -->
+                <div class="row">
+                    <div class="col">
+                        <div id="invoiceStepFormContent">
+                            <!-- Step 1: Invoice Details -->
+                            <div class="active" id="invoiceDetailsStep">
+                                <div class="card mb-3 mb-lg-5">
+                                    <!-- Header -->
+                                    <div class="card-header">
+                                        <h4 class="card-header-title">Invoice Details</h4>
+                                    </div>
+                                    <!-- End Header -->
+
+                                    <!-- Body -->
+                                    <div class="card-body">
+                                        <div class="row mb-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="invoiceNumberInput">Invoice Number <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control" id="invoiceNumberInput"
+                                                       placeholder="e.g. INV-2026-001" required maxlength="50"
+                                                       aria-label="Invoice Number">
+                                                <span class="invalid-feedback">Please enter an invoice number</span>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="amountInput">Amount <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control" id="amountInput"
+                                                       placeholder="e.g. 50000.00" required
+                                                       pattern="^\d+(\.\d{1,2})?$" aria-label="Amount">
+                                                <span class="invalid-feedback">Please enter a valid amount (e.g. 50000.00)</span>
+                                            </div>
+                                        </div>
+                                        <div class="row mb-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="settlementAccountInput">Settlement Account <span class="text-danger">*</span></label>
+                                                <div class="tom-select-custom">
+                                                    <select class="js-select form-select" id="settlementAccountInput" required
+                                                            data-hs-tom-select-options='{"placeholder": "Select settlement account..."}'>
+                                                        <option value="">Select settlement account...</option>
+                                                        <option th:each="account : ${accounts}"
+                                                                th:value="${account.accountNumber}"
+                                                                th:data-currency="${account.currency}"
+                                                                th:text="${account.mask} + ' - ' + ${account.currency}">
+                                                        </option>
+                                                    </select>
+                                                    <span class="invalid-feedback">Please select a settlement account</span>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="currencyDisplay">Currency</label>
+                                                <input type="text" class="form-control" id="currencyDisplay" readonly
+                                                       placeholder="Select a settlement account first">
+                                                <input type="hidden" id="currencyInput">
+                                            </div>
+                                        </div>
+                                        <div class="row mb-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="issueDateInput">Issue Date <span class="text-danger">*</span></label>
+                                                <input type="date" class="form-control" id="issueDateInput" required
+                                                       aria-label="Issue Date">
+                                                <span class="invalid-feedback">Please select an issue date</span>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="dueDateInput">Due Date <span class="text-danger">*</span></label>
+                                                <input type="date" class="form-control" id="dueDateInput" required
+                                                       aria-label="Due Date">
+                                                <span class="invalid-feedback">Please select a due date</span>
+                                            </div>
+                                        </div>
+
+                                        <hr class="my-4">
+                                        <h5 class="mb-3">Anchor (Debtor)</h5>
+                                        <div class="row mb-3">
+                                            <div class="col-12">
+                                                <label class="form-label" for="anchorInput">Select Anchor <span class="text-danger">*</span></label>
+                                                <div class="tom-select-custom">
+                                                    <select class="js-select form-select" id="anchorInput" required
+                                                            data-hs-tom-select-options='{"placeholder": "Search for an anchor company..."}'>
+                                                        <option value="">Search for an anchor company...</option>
+                                                    </select>
+                                                    <span class="invalid-feedback">Please select an anchor</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-none" id="anchorDetailsDiv">
+                                            <div class="alert alert-soft-info" role="alert">
+                                                <div class="d-flex">
+                                                    <div class="flex-shrink-0">
+                                                        <i class="bi-building"></i>
+                                                    </div>
+                                                    <div class="flex-grow-1 ms-2">
+                                                        <h6 class="alert-heading mb-1" id="anchorNameDisplay"></h6>
+                                                        <small id="anchorRegDisplay"></small><br>
+                                                        <small id="anchorAddressDisplay"></small><br>
+                                                        <small id="anchorEmailDisplay"></small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <hr class="my-4">
+                                        <h5 class="mb-3">Issuer (Supplier) Details</h5>
+                                        <div class="row mb-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="issuerNameInput">Company Name <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control" id="issuerNameInput"
+                                                       required maxlength="100" aria-label="Company Name"
+                                                       th:value="${participant?.name}">
+                                                <span class="invalid-feedback">Please enter the issuer company name</span>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="issuerRegInput">Registration Number</label>
+                                                <input type="text" class="form-control" id="issuerRegInput"
+                                                       maxlength="50" aria-label="Registration Number">
+                                            </div>
+                                        </div>
+                                        <div class="row mb-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="issuerEmailInput">Contact Email</label>
+                                                <input type="email" class="form-control" id="issuerEmailInput"
+                                                       maxlength="100" aria-label="Contact Email"
+                                                       th:value="${participant?.email}">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="issuerPhoneInput">Contact Phone</label>
+                                                <input type="tel" class="form-control" id="issuerPhoneInput"
+                                                       maxlength="20" aria-label="Contact Phone">
+                                            </div>
+                                        </div>
+                                        <div class="row mb-3">
+                                            <div class="col-12">
+                                                <label class="form-label" for="issuerAddressInput">Address</label>
+                                                <textarea class="form-control" id="issuerAddressInput"
+                                                          rows="2" maxlength="250" aria-label="Address"></textarea>
+                                            </div>
+                                        </div>
+
+                                        <hr class="my-4">
+                                        <h5 class="mb-3">Additional Information</h5>
+                                        <div class="row mb-3">
+                                            <div class="col-12">
+                                                <label class="form-label" for="narrationInput">Narration</label>
+                                                <textarea class="form-control" id="narrationInput"
+                                                          rows="2" maxlength="250" aria-label="Narration"
+                                                          placeholder="Optional notes or description"></textarea>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- End Body -->
+                                </div>
+                                <!-- End Card -->
+
+                                <!-- Footer -->
+                                <div class="d-flex align-items-center">
+                                    <a class="btn btn-ghost-secondary" th:href="@{/invoice-discounting}">
+                                        <i class="bi-chevron-left"></i> Cancel
+                                    </a>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary" data-hs-step-form-next-options='{
+                          "targetSelector": "#invoiceSummaryStep"
+                        }'
+                                                type="button">
+                                            Continue <i class="bi-chevron-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <!-- End Footer -->
+                            </div>
+
+                            <!-- Step 2: Summary & Review -->
+                            <div id="invoiceSummaryStep" style="display: none;">
+                                <div class="card mb-3 mb-lg-5">
+                                    <!-- Header -->
+                                    <div class="card-header">
+                                        <h4 class="card-header-title">Review Invoice</h4>
+                                    </div>
+                                    <!-- End Header -->
+
+                                    <!-- Body -->
+                                    <div class="card-body">
+                                        <div class="row">
+                                            <div class="col-sm-10 offset-sm-1">
+                                                <ul class="list-group mb-4">
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Invoice Number</span>
+                                                            <span id="summaryInvoiceNumber"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item list-group-item-light text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <strong>Amount</strong>
+                                                            <strong>
+                                                                <span id="summaryCurrency"></span>
+                                                                <span id="summaryAmount"></span>
+                                                            </strong>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Settlement Account</span>
+                                                            <span id="summarySettlementAccount"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Issue Date</span>
+                                                            <span id="summaryIssueDate"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Due Date</span>
+                                                            <span id="summaryDueDate"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Anchor (Debtor)</span>
+                                                            <span id="summaryAnchorName"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Issuer (Supplier)</span>
+                                                            <span id="summaryIssuerName"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark d-none" id="summaryNarrationRow">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Narration</span>
+                                                            <span id="summaryNarration"></span>
+                                                        </div>
+                                                    </li>
+                                                </ul>
+
+                                                <!-- Indicative Pricing -->
+                                                <div class="alert alert-soft-info mb-4" id="indicativePricingDiv">
+                                                    <h6 class="alert-heading"><i class="bi-calculator me-1"></i>Indicative Pricing</h6>
+                                                    <ul class="list-unstyled mb-1">
+                                                        <li class="d-flex justify-content-between">
+                                                            <span>Tenor</span>
+                                                            <span id="pricingTenor"></span>
+                                                        </li>
+                                                        <li class="d-flex justify-content-between">
+                                                            <span>Discount Rate</span>
+                                                            <span id="pricingDiscountRate"></span>
+                                                        </li>
+                                                        <li class="d-flex justify-content-between">
+                                                            <span>Est. Discount</span>
+                                                            <span id="pricingDiscountAmount"></span>
+                                                        </li>
+                                                        <li class="d-flex justify-content-between">
+                                                            <span>Est. Fee</span>
+                                                            <span id="pricingFeeAmount"></span>
+                                                        </li>
+                                                        <li class="d-flex justify-content-between fw-semibold border-top pt-1 mt-1">
+                                                            <span>Est. Net Amount</span>
+                                                            <span id="pricingNetAmount"></span>
+                                                        </li>
+                                                    </ul>
+                                                    <small class="text-muted fst-italic">Rates are indicative and subject to final approval</small>
+                                                </div>
+
+                                                <div class="js-form-message form-check form-switch mb-4"
+                                                     id="confirmationSwitchDiv">
+                                                    <label class="form-check-valid" for="confirmationSwitch">
+                                                        I have checked and can confirm that the invoice
+                                                        details are correct
+                                                    </label>
+                                                    <input class="form-check-input is-valid" id="confirmationSwitch"
+                                                           required type="checkbox">
+                                                    <span class="invalid-feedback">
+                                                        Please confirm that the invoice details are correct
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- End Body -->
+                                </div>
+                                <!-- End Card -->
+                                <!-- Footer -->
+                                <div class="d-flex align-items-center">
+                                    <button class="btn btn-ghost-secondary" data-hs-step-form-prev-options='{
+                                                "targetSelector": "#invoiceDetailsStep"}'
+                                            type="button">
+                                        <i class="bi-chevron-left"></i> Return to Invoice Details
+                                    </button>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary" data-hs-step-form-next-options='{
+                                                  "targetSelector": "#invoiceAuthorizationStep"}'
+                                                id="summaryContinueBtn"
+                                                type="button">
+                                            Continue <i class="bi-chevron-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <!-- End Footer -->
+                            </div>
+
+                            <!-- Step 3: Authorization -->
+                            <div id="invoiceAuthorizationStep" style="display: none;">
+                                <div class="mx-auto" style="max-width: 35rem;">
+                                    <!-- Card -->
+                                    <div class="card card-lg mb-5">
+                                        <div class="card-body text-center">
+                                            <div class="mb-4" id="authImageDiv">
+                                                <img alt=""
+                                                     class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="default"
+                                                     src="/svg/illustrations/oc-unlock.svg">
+                                                <img alt=""
+                                                     class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="dark"
+                                                     src="/svg/illustrations-light/oc-unlock.svg">
+                                            </div>
+                                            <div class="mb-5">
+                                                <h1 class="display-5" id="authHeader">Processing Request</h1>
+                                                <div id="authProcessingDisplayDiv">
+                                                    <div class="d-flex justify-content-center" id="authSpinnerDiv">
+                                                        <div class="spinner-border text-primary" role="status"
+                                                             style="width: 3rem; height: 3rem;">
+                                                            <span class="visually-hidden">Loading...</span>
+                                                        </div>
+                                                    </div>
+                                                    <h3 class="mt-2 text-primary" id="authSpinnerText"></h3>
+                                                </div>
+
+                                                <div class="d-none" id="authReferenceDisplayDiv">
+                                                    <p class="mb-0">We sent a verification code to your
+                                                        <span id="deliveryChannelSpan">email</span>
+                                                        with reference <span class="h4" id="verificationCodeSpan"></span>
+                                                    </p>
+                                                    <p>Enter the code below</p>
+                                                </div>
+                                                <div class="d-none" id="noAuthDisplayDiv">
+                                                    <p class="mb-0">
+                                                        Almost there! Tap Authorize to submit your invoice
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div class="d-none" id="authInputDisplayDiv">
+                                                <div class="row gx-2 gx-sm-3" id="otp-input">
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off" autofocus
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="twoStepCodeInput1"
+                                                                   max="9" min="0" name="code1"
+                                                                   pattern="\d*" required spellcheck="false"
+                                                                   step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off"
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="twoStepCodeInput2"
+                                                                   max="9" min="0" name="code2" pattern="\d*"
+                                                                   required spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off"
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="twoStepCodeInput3"
+                                                                   max="9" min="0" name="code3" pattern="\d*"
+                                                                   required spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off"
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="twoStepCodeInput4"
+                                                                   max="9" min="0" name="code4" pattern="\d*"
+                                                                   required spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off"
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="twoStepCodeInput5"
+                                                                   max="9" min="0" name="code5" pattern="\d*"
+                                                                   required spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off"
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="twoStepCodeInput6"
+                                                                   max="9" min="0" name="code6" pattern="\d*"
+                                                                   required spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <input id="authCodeInput" name="authCodeInput" type="hidden">
+                                                <div class="text-center">
+                                                    <h5>Haven't received it?</h5>
+                                                    <div class="row gx-3">
+                                                        <div class="col-sm mb-2 mb-sm-0">
+                                                            <div class="d-grid">
+                                                                <button class="btn btn-sm btn-ghost-primary resendTokenBtn"
+                                                                        type="button">
+                                                                    Resend a new code
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                        <div class="col-sm">
+                                                            <div class="d-grid">
+                                                                <button class="btn btn-sm btn-ghost-primary resendTokenAlternateChannelBtn"
+                                                                        type="button">
+                                                                    Receive the code another way
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Footer -->
+                                    <div class="d-flex align-items-center d-none" id="invoiceFinishFooter">
+                                        <a class="btn btn-soft-primary mx-auto d-none" id="viewInvoiceBtn">
+                                            View Invoice Details
+                                        </a>
+                                        <button class="btn btn-soft-info d-none" id="deferAuthBtn" type="button">
+                                            <i class="bi-skip-forward"></i> Authorize Later
+                                        </button>
+                                        <div class="ms-auto d-none" id="invoiceAuthorizeDiv">
+                                            <button class="btn btn-primary d-none" id="invoiceAuthorizeBtn"
+                                                    type="button">
+                                                <i class="bi-cursor-fill me-1"></i> Authorize
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <!-- End Footer -->
+                                </div>
+                            </div>
+                        </div>
+                        <!-- End Col -->
+                    </div>
+                    <!-- End Step Form -->
+                    <input id="actionIdHiddenInput" type="hidden">
+                    <input id="invoiceIdHiddenInput" type="hidden">
+                    <input id="tokenReferenceHiddenInput" type="hidden">
+                </div>
+            </form>
+            <!-- End Step Form -->
+            <div class="mx-auto" id="invoiceStepSuccessMessage" style="display: none; max-width: 40rem;">
+                <div class="card card-lg mb-5">
+                    <div class="card-body text-center">
+                        <div class="mb-5">
+                            <div id="invoiceProcessingDisplayDiv">
+                                <div class="d-flex justify-content-center">
+                                    <div class="spinner-border text-primary" role="status"
+                                         style="width: 10rem; height: 10rem;">
+                                        <span class="visually-hidden">Loading...</span>
+                                    </div>
+                                </div>
+                                <h1 class="display-5 mt-2 text-primary">
+                                    Processing invoice...
+                                </h1>
+                            </div>
+                            <div class="mb-4 d-none" id="invoiceResponseDisplayDiv">
+                                <div class="d-none" id="invoiceSuccessImageDiv">
+                                    <img alt=""
+                                         class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="default"
+                                         src="/svg/illustrations/oc-hi-five.svg">
+                                    <img alt=""
+                                         class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="dark"
+                                         src="/svg/illustrations-light/oc-hi-five.svg">
+                                </div>
+                                <div id="invoiceErrorImageDiv">
+                                    <img alt=""
+                                         class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="default"
+                                         src="/svg/illustrations/oc-error.svg">
+                                    <img alt=""
+                                         class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="dark"
+                                         src="/svg/illustrations-light/oc-error.svg">
+                                </div>
+                                <h3 id="invoiceResponseMessageHeader"></h3>
+                                <div class="mx-auto">
+                                    <a class="btn btn-soft-primary" id="viewInvoiceResultBtn">
+                                        View Invoice Details
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        var clientId = /*[[${clientId}]]*/ 'default';
+        var accounts = /*[[${accounts}]]*/ [];
+        var defaultDiscountRate = /*[[${defaultDiscountRate}]]*/ 12.0;
+        var defaultFeeRate = /*[[${defaultFeeRate}]]*/ 1.5;
+        /*]]>*/
+    </script>
+
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/hs-step-form/dist/hs-step-form.min.js}"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/js/controllers/client/invoice-form.js}"></script>
+</section>
+</body>
+</html>

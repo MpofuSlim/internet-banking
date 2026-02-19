@@ -548,6 +548,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.termsAcceptedDate(user.getTermsAcceptedDate())
 				.isTwoFactorAuthEnabled(user.isTwoFactorAuthEnabled())
 				.isAccountNonExpired(user.isActive())
+				.invoiceDiscountingEnabled(participantOptional.get().isInvoiceDiscountingEnabled())
 				.authorities(getAuthorities(user.getPermissions()))
 				.preferedTokenDeliveryChannel(preferredTokenDeliveryChannel)
 				.build();

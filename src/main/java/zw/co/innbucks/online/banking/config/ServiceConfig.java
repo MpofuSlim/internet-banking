@@ -4,6 +4,7 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Data
@@ -66,4 +67,11 @@ public class ServiceConfig {
 	// RTGS review notification recipients
 	private List<String> rtgsReviewNotificationRecipients   = List.of();
 	private List<String> rtgsReviewNotificationCcRecipients = List.of();
+
+	// Invoice discounting
+	private int          minTenorDays                                    = 7;
+	private List<String> invoiceReviewNotificationRecipients             = List.of();
+	private List<String> invoiceReviewNotificationCcRecipients           = List.of();
+	private BigDecimal defaultDiscountRate;
+	private BigDecimal defaultFeeRate;
 }

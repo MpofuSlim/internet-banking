@@ -1,0 +1,782 @@
+package zw.co.innbucks.online.banking.service.impl;
+
+import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+import zw.co.innbucks.core.exception.ResourceNotFoundException;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
+import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.model.Anchor;
+import zw.co.innbucks.online.banking.domain.model.Invoice;
+import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.User;
+import zw.co.innbucks.online.banking.repository.InvoiceRepository;
+import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AnchorService;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
+import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+
+@Slf4j
+@Service
+@Transactional
+@RequiredArgsConstructor
+public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoice>
+		implements InvoiceDiscountingService {
+
+	private static final List<InvoiceStatus> TERMINAL_STATUSES = List.of(
+			InvoiceStatus.REJECTED, InvoiceStatus.CANCELLED, InvoiceStatus.COMPLETED, InvoiceStatus.ERROR);
+
+	protected final InvoiceRepository    repository;
+	protected final ServiceConfig        serviceConfig;
+	protected final UserService          userService;
+	protected final ActionService        actionService;
+	protected final AnchorService        anchorService;
+	protected final ClientAccountService accountService;
+	protected final ParticipantService   participantService;
+	protected final NotificationService  notificationService;
+	protected final AuthorizationService authorizationService;
+
+	@Override
+	public JpaCrudRepository<Invoice> getRepository() {
+		return repository;
+	}
+
+	@Override
+	public ActionResponseDto initiate(Invoice invoice) {
+
+		// validate client
+		var participantOptional = participantService.get(invoice.getClientId());
+
+		if (participantOptional.isEmpty()) {
+			log.warn("Failed to locate linked client with clientId: {}, requestedBy: {}",
+					invoice.getClientId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked client")
+					.build();
+		}
+
+		var participant = participantOptional.get();
+
+		// validate invoice discounting is enabled for this client
+		if (!participant.isInvoiceDiscountingEnabled()) {
+			log.warn("Invoice discounting not enabled for clientId: {}, requestedBy: {}",
+					participant.getId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Invoice discounting is not enabled for your organisation")
+					.build();
+		}
+
+		// validate anchor exists and is active
+		var anchorOptional = anchorService.get(invoice.getAnchorId());
+
+		if (anchorOptional.isEmpty()) {
+			log.warn("Failed to locate anchor with id: {}, requestedBy: {}",
+					invoice.getAnchorId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate selected anchor")
+					.build();
+		}
+
+		var anchor = anchorOptional.get();
+
+		if (anchor.getStatus() != zw.co.innbucks.online.banking.domain.enums.AnchorStatus.ACTIVE) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Selected anchor is not active")
+					.build();
+		}
+
+		// self-anchoring prevention
+		if (invoice.getClientId().equals(anchor.getParticipantId())) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("You cannot submit an invoice where your organisation is the debtor")
+					.build();
+		}
+
+		// validate settlement account
+		var settlementOptional = accountService.getClientAccount(
+				WebUtil.getParticipantId(), invoice.getSettlementAccount());
+
+		if (settlementOptional.isEmpty()) {
+			log.warn("Failed to locate settlement account: {} for clientId: {}, requestedBy: {}",
+					invoice.getSettlementAccount(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked settlement account")
+					.build();
+		}
+
+		var settlementAccount = settlementOptional.get();
+
+		// validate settlement account currency matches invoice currency
+		if (settlementAccount.getCurrency() != invoice.getCurrency()) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Settlement account currency does not match invoice currency")
+					.build();
+		}
+
+		// validate amount
+		if (invoice.getAmount() == null || invoice.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Amount must be greater than zero")
+					.build();
+		}
+
+		// validate dates
+		if (invoice.getIssueDate() == null || invoice.getDueDate() == null) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Issue date and due date are required")
+					.build();
+		}
+
+		if (!invoice.getDueDate().isAfter(invoice.getIssueDate())) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Due date must be after issue date")
+					.build();
+		}
+
+		var minDueDate = LocalDate.now().plusDays(serviceConfig.getMinTenorDays());
+		if (invoice.getDueDate().isBefore(minDueDate)) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription(String.format("Due date must be at least %d days from today",
+							serviceConfig.getMinTenorDays()))
+					.build();
+		}
+
+		// duplicate check
+		if (repository.existsByInvoiceNumberAndAnchorIdAndClientId(
+				invoice.getInvoiceNumber(), invoice.getAnchorId(), invoice.getClientId())) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("An invoice with this number has already been submitted against this anchor")
+					.build();
+		}
+
+		// facility limit check
+		if (participant.getDiscountingFacilityLimit() != null) {
+			var outstanding = repository.sumOutstandingAmountByClientId(
+					invoice.getClientId(), TERMINAL_STATUSES);
+			var projectedTotal = outstanding.add(invoice.getAmount());
+			if (projectedTotal.compareTo(participant.getDiscountingFacilityLimit()) > 0) {
+				return ActionResponseDto.builder()
+						.responseCode("06")
+						.responseDescription("Facility limit exceeded. Outstanding invoices plus this amount exceed your approved limit")
+						.build();
+			}
+		}
+
+		// denormalize issuer details from participant (prevents client-side spoofing)
+		invoice.setIssuerName(participant.getName());
+		invoice.setIssuerContactEmail(participant.getEmail());
+
+		// denormalize anchor details onto invoice
+		denormalizeAnchor(invoice, anchor);
+
+		// set settlement account number
+		invoice.setSettlementAccount(settlementAccount.getAccountNumber());
+
+		// save invoice
+		invoice = this.post(invoice);
+
+		// create queued action for client approval workflow
+		var queuedAction = QueuedAction.builder()
+				.resourceId(invoice.getId())
+				.status(ActionStatus.PENDING)
+				.createdBy(WebUtil.getUserId())
+				.action(Action.INVOICE_DISCOUNTING)
+				.clientId(invoice.getClientId())
+				.build();
+
+		var actionResponse = authorizationService.initiateAction(queuedAction);
+
+		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+			invoice.setStatus(InvoiceStatus.ERROR);
+			invoice.setResponseCode(actionResponse.getResponseCode());
+			invoice.setResponseDescription(actionResponse.getResponseDescription());
+			put(invoice);
+			return actionResponse;
+		}
+
+		// notify approvers
+		var approvers = userService.getClientUsersByPermission(participant.getId(),
+				SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+		if (!approvers.isEmpty()) {
+			var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
+			var subject = String.format("Invoice Discounting Approval Needed | %s [%s]",
+					WebUtil.getParticipantName(), invoice.getReference());
+			var content = getApprovalRequiredEmailBody(invoice, participant.getName());
+			notificationService.sendEmail(approverEmails, subject, content, true);
+		}
+
+		// set response details
+		invoice.setResponseCode("003");
+		invoice.setResponseDescription("Invoice submitted and is now pending authorization");
+		put(invoice);
+
+		return ActionResponseDto.builder()
+				.responseCode("00")
+				.responseDescription("Invoice has been submitted and is pending approval")
+				.resourceId(invoice.getId())
+				.build();
+	}
+
+	@Override
+	@SneakyThrows
+	public ActionResponseDto initiateApproval(String invoiceId) {
+
+		var invoiceOptional = repository.findFirstByIdAndClientId(invoiceId, WebUtil.getParticipantId());
+
+		if (invoiceOptional.isEmpty()) {
+			log.warn("Failed to locate invoice with id: {} for clientId: {}, requestedBy: {}",
+					invoiceId, WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked invoice")
+					.build();
+		}
+
+		var invoice = invoiceOptional.get();
+
+		// validate status is eligible for approval
+		if (InvoiceStatus.INITIATED != invoice.getStatus()
+				&& InvoiceStatus.PARTIALLY_APPROVED != invoice.getStatus()) {
+			throw new ValidationException("The invoice is no longer eligible for approval");
+		}
+
+		var queuedActionOptional = actionService.getActionByResource(
+				invoice.getId(), WebUtil.getParticipantId());
+
+		if (queuedActionOptional.isEmpty()) {
+			log.warn("Failed to locate linked action for invoiceId: {} linked to clientId: {}, requestedBy: {}",
+					invoice.getId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked approval action")
+					.build();
+		}
+
+		return authorizationService.initiateActionApproval(queuedActionOptional.get());
+	}
+
+	@Override
+	public Invoice processClientApproval(ActionApprovalRequest request) {
+
+		// verify queued action exists
+		Optional<QueuedAction> queuedActionOptional;
+
+		if (ApprovalStatus.APPROVED == request.getStatus()) {
+			queuedActionOptional = actionService.get(request.getActionId());
+		} else {
+			queuedActionOptional = actionService.getActionByResource(
+					request.getResourceId(), WebUtil.getParticipantId());
+		}
+
+		if (queuedActionOptional.isEmpty()) {
+			log.warn("Failed to locate linked action for resourceId: {} linked to clientId: {}, requestedBy: {}",
+					request.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return Invoice.builder()
+					.responseCode("04")
+					.responseDescription("Failed to locate linked invoice")
+					.build();
+		}
+
+		var queuedAction = queuedActionOptional.get();
+		var invoiceOptional = get(queuedAction.getResourceId());
+
+		if (invoiceOptional.isEmpty()) {
+			log.warn("Failed to locate invoice with id: {} for clientId: {}, requestedBy: {}",
+					queuedAction.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return Invoice.builder()
+					.responseCode("06")
+					.responseDescription("Failed to locate linked invoice")
+					.build();
+		}
+
+		var invoice = invoiceOptional.get();
+
+		// verify invoice belongs to current client
+		if (!invoice.getClientId().equals(WebUtil.getParticipantId())) {
+			log.warn("Client {} attempted to approve invoice {} belonging to client {}",
+					WebUtil.getParticipantId(), invoice.getId(), invoice.getClientId());
+			return Invoice.builder()
+					.responseCode("03")
+					.responseDescription("Unauthorized access to invoice")
+					.build();
+		}
+
+		if (invoice.getStatus() != InvoiceStatus.INITIATED
+				&& invoice.getStatus() != InvoiceStatus.PARTIALLY_APPROVED) {
+			log.warn("Attempted approval on invoice {} in non-approvable status {}",
+					invoice.getId(), invoice.getStatus());
+			return Invoice.builder()
+					.responseCode("06")
+					.responseDescription("Invoice is no longer eligible for approval")
+					.build();
+		}
+
+		// authorize action
+		var authResponse = authorizationService.authorizeAction(request, queuedAction);
+
+		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
+			// fully approved by client
+			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			approvedBy.addAll(invoice.getApprovedBy());
+			invoice.setApprovedBy(approvedBy);
+			invoice.setStatus(InvoiceStatus.APPROVED);
+			invoice.setResponseCode("00");
+			invoice.setResponseDescription("Invoice approved and pending back office review");
+			put(invoice);
+
+			// send BO review notification email
+			sendBoReviewNotification(invoice);
+
+			return invoice;
+
+		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
+			// partially approved (EXTENDED auth: first approver done)
+			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			approvedBy.addAll(invoice.getApprovedBy());
+			invoice.setApprovedBy(approvedBy);
+			invoice.setStatus(InvoiceStatus.PARTIALLY_APPROVED);
+			invoice.setResponseCode("01");
+			invoice.setResponseDescription("Invoice partially approved and pending final authorization");
+			this.put(invoice);
+			return invoice;
+
+		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
+			// rejected
+			var rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
+			rejectedBy.addAll(invoice.getRejectedBy());
+			invoice.setRejectedBy(rejectedBy);
+			invoice.setStatus(InvoiceStatus.REJECTED);
+			invoice.setRejectedReason(request.getMessage());
+			invoice.setResponseCode(authResponse.getResponseCode());
+			invoice.setResponseDescription(authResponse.getResponseDescription());
+			this.put(invoice);
+
+			// notify initiator of rejection
+			notifyInitiatorOfRejection(invoice);
+		}
+
+		return invoice;
+	}
+
+	@Override
+	@SneakyThrows
+	public Invoice cancel(String invoiceId) {
+
+		var invoice = getAndValidateInvoice(WebUtil.getParticipantId(), invoiceId);
+
+		// validate status can be cancelled
+		if (InvoiceStatus.INITIATED != invoice.getStatus()
+				&& InvoiceStatus.PARTIALLY_APPROVED != invoice.getStatus()) {
+			throw new ValidationException("The invoice is no longer eligible for cancellation");
+		}
+
+		invoice.setStatus(InvoiceStatus.CANCELLED);
+		invoice.setResponseCode("02");
+		invoice.setResponseDescription("Invoice cancelled by initiator");
+
+		// invalidate queued action
+		actionService.getActionByResource(invoiceId, WebUtil.getParticipantId())
+				.ifPresent(action -> {
+					action.setStatus(ActionStatus.CANCELLED);
+					actionService.put(action);
+				});
+
+		return put(invoice);
+	}
+
+	@Override
+	public List<Invoice> getClientInvoices(String clientId) {
+		return repository.findAllByClientIdOrderByCreatedDesc(clientId);
+	}
+
+	@Override
+	public Page<Invoice> getClientInvoices(String clientId, String search, Pageable pageable) {
+		if (StringUtils.hasText(search)) {
+			return repository.searchByClientId(clientId, search, pageable);
+		}
+		return repository.findAllByClientId(clientId, pageable);
+	}
+
+	// --- Back Office ---
+
+	@Override
+	public List<Invoice> getAllInvoices() {
+		return repository.findAllByOrderByCreatedDesc();
+	}
+
+	@Override
+	public List<Invoice> getInvoicesByStatus(InvoiceStatus status) {
+		return repository.findAllByStatusOrderByCreatedDesc(status);
+	}
+
+	@Override
+	public Page<Invoice> getAllInvoices(String search, Pageable pageable) {
+		if (StringUtils.hasText(search)) {
+			return repository.searchAll(search, pageable);
+		}
+		return repository.findAllBy(pageable);
+	}
+
+	@Override
+	public Page<Invoice> getInvoicesByStatus(InvoiceStatus status, String search, Pageable pageable) {
+		if (StringUtils.hasText(search)) {
+			return repository.searchByStatus(status, search, pageable);
+		}
+		return repository.findAllByStatus(status, pageable);
+	}
+
+	@Override
+	@SneakyThrows
+	public Invoice boReview(String invoiceId, InvoiceBoReviewRequest request) {
+
+		var invoice = get(invoiceId)
+				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
+
+		if (invoice.getStatus() != InvoiceStatus.APPROVED) {
+			throw new ValidationException("Invoice is not eligible for review. Current status: " + invoice.getStatus());
+		}
+
+		if (request.getApprovedAmount().compareTo(invoice.getAmount()) > 0) {
+			throw new ValidationException("Approved amount cannot exceed the original invoice amount");
+		}
+
+		// require adjustment reason when amount differs
+		if (request.getApprovedAmount().compareTo(invoice.getAmount()) != 0
+				&& !StringUtils.hasText(request.getAdjustmentReason())) {
+			throw new ValidationException(
+					"Adjustment reason is required when the approved amount differs from the original amount");
+		}
+
+		invoice.setApprovedAmount(request.getApprovedAmount());
+		invoice.setAdjustmentReason(request.getAdjustmentReason());
+		invoice.setAnchorVerified(request.isAnchorVerified());
+		invoice.setBoReviewedBy(WebUtil.getUserId());
+		invoice.setBoReviewedByName(WebUtil.getUserFullName());
+		invoice.setStatus(InvoiceStatus.PENDING_BO_APPROVAL);
+
+		log.info("Invoice {} reviewed by {} — approvedAmount: {}, anchorVerified: {}",
+				invoice.getReference(), WebUtil.getUserFullName(),
+				request.getApprovedAmount(), request.isAnchorVerified());
+
+		return put(invoice);
+	}
+
+	@Override
+	@SneakyThrows
+	public Invoice boApprove(String invoiceId) {
+
+		var invoice = get(invoiceId)
+				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
+
+		if (invoice.getStatus() != InvoiceStatus.PENDING_BO_APPROVAL) {
+			throw new ValidationException(
+					"Invoice is not eligible for approval. Current status: " + invoice.getStatus());
+		}
+
+		// enforce dual control: approver must differ from reviewer
+		if (WebUtil.getUserId().equals(invoice.getBoReviewedBy())) {
+			throw new ValidationException("The same user cannot both review and approve an invoice");
+		}
+
+		// re-validate facility limit at approval time (amount may have changed since initiation)
+		var amountToCheck = invoice.getApprovedAmount() != null ? invoice.getApprovedAmount() : invoice.getAmount();
+		var participantOptional = participantService.get(invoice.getClientId());
+
+		if (participantOptional.isPresent()) {
+			var participant = participantOptional.get();
+			if (participant.getDiscountingFacilityLimit() != null) {
+				var outstanding = repository.sumOutstandingAmountByClientId(
+						invoice.getClientId(), TERMINAL_STATUSES);
+				// exclude this invoice's own amount from outstanding (it's already counted)
+				var outstandingExcludingSelf = outstanding.subtract(invoice.getAmount());
+				var projectedTotal = outstandingExcludingSelf.add(amountToCheck);
+				if (projectedTotal.compareTo(participant.getDiscountingFacilityLimit()) > 0) {
+					throw new ValidationException(
+							"Facility limit exceeded. Outstanding invoices plus the approved amount exceed the client's approved limit");
+				}
+			}
+		}
+
+		invoice.setBoApprovedBy(WebUtil.getUserId());
+		invoice.setBoApprovedByName(WebUtil.getUserFullName());
+		invoice.setStatus(InvoiceStatus.BO_APPROVED);
+
+		log.info("Invoice {} BO-approved by {}", invoice.getReference(), WebUtil.getUserFullName());
+
+		// notify client of BO approval
+		notifyClientOfBoApproval(invoice);
+
+		return put(invoice);
+	}
+
+	@Override
+	@SneakyThrows
+	public Invoice boReject(String invoiceId, String reason) {
+
+		if (!StringUtils.hasText(reason)) {
+			throw new ValidationException("Rejection reason is required");
+		}
+
+		var invoice = get(invoiceId)
+				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
+
+		// can reject from APPROVED or PENDING_BO_APPROVAL
+		if (invoice.getStatus() != InvoiceStatus.APPROVED
+				&& invoice.getStatus() != InvoiceStatus.PENDING_BO_APPROVAL) {
+			throw new ValidationException(
+					"Invoice is not eligible for rejection. Current status: " + invoice.getStatus());
+		}
+
+		invoice.setBoRejectedBy(WebUtil.getUserId());
+		invoice.setBoRejectedByName(WebUtil.getUserFullName());
+		invoice.setBoRejectedReason(reason);
+		invoice.setStatus(InvoiceStatus.REJECTED);
+
+		log.info("Invoice {} BO-rejected by {} — reason: {}",
+				invoice.getReference(), WebUtil.getUserFullName(), reason);
+
+		// notify client of BO rejection
+		notifyClientOfBoRejection(invoice);
+
+		return put(invoice);
+	}
+
+	// --- Private helpers ---
+
+	@SneakyThrows
+	private Invoice getAndValidateInvoice(String clientId, String invoiceId) {
+
+		var invoiceOptional = repository.findFirstByIdAndClientId(invoiceId, clientId);
+
+		if (invoiceOptional.isEmpty()) {
+			log.warn("Failed to locate invoice with id: {} for clientId: {}, requestedBy: {}",
+					invoiceId, clientId, WebUtil.getUserFullName());
+			throw new ResourceNotFoundException("Failed to locate linked invoice");
+		}
+
+		return invoiceOptional.get();
+	}
+
+	private void denormalizeAnchor(Invoice invoice, Anchor anchor) {
+		invoice.setAnchorName(anchor.getName());
+		invoice.setAnchorRegistrationNumber(anchor.getRegistrationNumber());
+		invoice.setAnchorAddress(anchor.getAddress());
+		invoice.setAnchorContactEmail(anchor.getContactEmail());
+	}
+
+	private void sendBoReviewNotification(Invoice invoice) {
+
+		var recipients = serviceConfig.getInvoiceReviewNotificationRecipients();
+		var ccRecipients = serviceConfig.getInvoiceReviewNotificationCcRecipients();
+
+		if (recipients.isEmpty() && ccRecipients.isEmpty()) {
+			log.warn("No BO review notification recipients configured for invoice: {}", invoice.getReference());
+			return;
+		}
+
+		var subject = String.format("Invoice Discounting Pending Review - %s", invoice.getReference());
+		var content = getBoReviewNotificationEmailBody(invoice);
+
+		if (!recipients.isEmpty()) {
+			notificationService.sendEmail(
+					recipients.toArray(String[]::new),
+					ccRecipients.toArray(String[]::new),
+					subject,
+					content,
+					true
+			);
+		} else {
+			notificationService.sendEmail(
+					ccRecipients.toArray(String[]::new),
+					subject,
+					content,
+					true
+			);
+		}
+
+		log.info("Sent BO review notification for invoice: {} to {} recipients",
+				invoice.getReference(), recipients.size() + ccRecipients.size());
+	}
+
+	private void notifyClientOfBoApproval(Invoice invoice) {
+
+		var initiatorOptional = userService.get(invoice.getInitiatedBy());
+
+		if (initiatorOptional.isPresent()) {
+			var subject = String.format("Your Invoice Has Been Approved | %s",
+					invoice.getReference());
+			var content = getBoApprovalEmailBody(invoice);
+			notificationService.sendEmail(
+					new String[]{initiatorOptional.get().getEmail()}, subject, content, true);
+		}
+	}
+
+	private void notifyClientOfBoRejection(Invoice invoice) {
+
+		var initiatorOptional = userService.get(invoice.getInitiatedBy());
+
+		if (initiatorOptional.isPresent()) {
+			var subject = String.format("Your Invoice Has Been Rejected by Back Office | %s",
+					invoice.getReference());
+			var content = getBoRejectionEmailBody(invoice);
+			notificationService.sendEmail(
+					new String[]{initiatorOptional.get().getEmail()}, subject, content, true);
+		}
+	}
+
+	private void notifyInitiatorOfRejection(Invoice invoice) {
+
+		var initiatorOptional = userService.get(invoice.getInitiatedBy());
+
+		if (initiatorOptional.isPresent()) {
+			var subject = String.format("Your Invoice Has Been Rejected on Online Banking | %s [%s]",
+					WebUtil.getParticipantName(), invoice.getReference());
+			var content = getRejectedEmailBody(invoice);
+			notificationService.sendEmail(
+					new String[]{initiatorOptional.get().getEmail()}, subject, content, true);
+		}
+	}
+
+	// --- Email templates ---
+
+	private String getApprovalRequiredEmailBody(Invoice invoice, String customerName) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				"An invoice discounting request requires your approval. Please review the details below:" +
+				String.format("<h4>Customer: %s</h4>", customerName) +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Anchor (Debtor): %s</h4>", invoice.getAnchorName()) +
+				String.format("<h4>Due Date: %s</h4>", invoice.getDueDate()) +
+				"<br/><p>Please login to the online banking portal to approve or reject this request.</p>" +
+				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	private String getBoReviewNotificationEmailBody(Invoice invoice) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				"An invoice discounting request has been approved by the client and requires back office review:" +
+				String.format("<h4>Corporate: %s</h4>", invoice.getIssuerName()) +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Currency: %s</h4>", invoice.getCurrency()) +
+				String.format("<h4>Anchor (Debtor): %s</h4>", invoice.getAnchorName()) +
+				String.format("<h4>Due Date: %s</h4>", invoice.getDueDate()) +
+				"<br/><p>Please login to the back office portal to review this invoice.</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	private String getRejectedEmailBody(Invoice invoice) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				"Your invoice discounting request has been rejected. See details below:" +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Anchor (Debtor): %s</h4>", invoice.getAnchorName()) +
+				String.format("<h4>Reason for Rejection: %s</h4>",
+						StringUtils.hasText(invoice.getRejectedReason()) ? invoice.getRejectedReason() : "No reason provided") +
+				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	private String getBoApprovalEmailBody(Invoice invoice) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				"Your invoice discounting request has been approved by back office. See details below:" +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Original Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Approved Amount: %s</h4>", WebUtil.formatAmount(invoice.getApprovedAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Anchor (Debtor): %s</h4>", invoice.getAnchorName()) +
+				"<br/><p>The invoice will now proceed to the next stage of processing.</p>" +
+				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	private String getBoRejectionEmailBody(Invoice invoice) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				"Your invoice discounting request has been rejected by the back office. See details below:" +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Anchor (Debtor): %s</h4>", invoice.getAnchorName()) +
+				String.format("<h4>Reason for Rejection: %s</h4>",
+						StringUtils.hasText(invoice.getBoRejectedReason()) ? invoice.getBoRejectedReason() : "No reason provided") +
+				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+}
