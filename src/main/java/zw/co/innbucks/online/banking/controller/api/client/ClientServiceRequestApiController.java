@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -23,14 +24,20 @@ import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ServiceRequestDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.mapper.ServiceRequestMapper;
+import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.ServiceRequestService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.util.StringUtils;
+import zw.co.innbucks.core.dto.DataTableDto;
+
 import java.io.ByteArrayInputStream;
 import java.time.LocalDateTime;
-import java.util.List;
 
 import static org.springframework.http.ResponseEntity.ok;
 
@@ -106,11 +113,33 @@ public class ClientServiceRequestApiController {
 		return ResponseEntity.ok(response);
 	}
 
-	@GetMapping("all")
-	ResponseEntity<List<ServiceRequestDto>> getServiceRequests() {
+	@GetMapping("paginated")
+	ResponseEntity<DataTableDto<ServiceRequestDto>> getServiceRequestsPaginated(
+			@RequestParam("draw") int draw,
+			@RequestParam("start") int start,
+			@RequestParam("length") int length,
+			@RequestParam(value = "search", required = false) String search) {
 
-		var serviceRequests = service.getClientServiceRequests(WebUtil.getParticipantId());
-		return ResponseEntity.ok(mapper.mapFromDomainList(serviceRequests));
+		length = Math.min(Math.max(length, 1), 100);
+		int page = start / length;
+		var pageable = PageRequest.of(page, length, Sort.Direction.DESC, "updated");
+
+		Page<ServiceRequest> requestsPage;
+		if (StringUtils.hasText(search)) {
+			requestsPage = service.searchClientServiceRequests(WebUtil.getParticipantId(), search, pageable);
+		} else {
+			requestsPage = service.getClientServiceRequests(WebUtil.getParticipantId(), pageable);
+		}
+
+		var dataTable = DataTableDto.<ServiceRequestDto>builder()
+				.draw(draw)
+				.start(start)
+				.recordsTotal(requestsPage.getTotalElements())
+				.recordsFiltered(requestsPage.getTotalElements())
+				.data(mapper.mapFromDomainList(requestsPage.getContent()))
+				.build();
+
+		return ResponseEntity.ok(dataTable);
 	}
 
 	@GetMapping(value = "{requestId}/report")

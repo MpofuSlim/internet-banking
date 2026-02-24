@@ -108,7 +108,7 @@ public class ReportsProcessor {
 				var emailText = "Please find the attached report";
 				notificationService.sendEmail(serviceConfig.getPayrollReportRecipients().toArray(new String[0]),
 						serviceConfig.getPayrollReportCcRecipients().toArray(new String[0]),
-						subject, emailText, exportData, attachmentName);
+						new String[]{}, subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
 				log.error("Error generating report ", e);
@@ -171,7 +171,7 @@ public class ReportsProcessor {
 				var emailText = "Please find the attached report";
 				notificationService.sendEmail(serviceConfig.getTransactionsReportRecipients().toArray(new String[0]),
 						serviceConfig.getTransactionsReportCcRecipients().toArray(new String[0]),
-						subject, emailText, exportData, attachmentName);
+						new String[]{}, subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
 				log.error("Error generating report ", e);
@@ -220,7 +220,7 @@ public class ReportsProcessor {
 			var emailText = "Please find the attached report";
 			notificationService.sendEmail(serviceConfig.getRtgsReportRecipients().toArray(new String[0]),
 					serviceConfig.getRtgsReportCcRecipients().toArray(new String[0]),
-					subject, emailText, exportData, attachmentName);
+					new String[]{}, subject, emailText, exportData, attachmentName);
 
 		} catch (Exception e) {
 			log.error("Error generating report ", e);
@@ -292,6 +292,7 @@ public class ReportsProcessor {
 				var emailText = "Please find the attached report";
 				notificationService.sendEmail(serviceConfig.getPrivateBankingActivityReportRecipients().toArray(new String[0]),
 						serviceConfig.getPrivateBankingActivityReportCcRecipients().toArray(new String[0]),
+						new String[]{},
 						subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
@@ -342,6 +343,7 @@ public class ReportsProcessor {
 				var attachmentName = String.format("Transaction-Summary-%s.csv", monthYear);
 				var emailText = "Please find the attached monthly transaction summary report";
 				notificationService.sendEmail(serviceConfig.getTransactionSummaryReportRecipients().toArray(new String[0]),
+						new String[]{},
 						serviceConfig.getTransactionSummaryReportCcRecipients().toArray(new String[0]),
 						subject, emailText, exportData, attachmentName);
 

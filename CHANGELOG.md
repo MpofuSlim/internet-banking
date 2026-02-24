@@ -10,7 +10,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.0.6] - 2026-02-23
+
 ### Added
+- Service Requests for custodial account cash instructions
+  - Submit cash instruction requests from the Service Requests page
+  - Select a custodial account, fee account, amount, and add instructions
+  - Optionally add email addresses to be notified when the request is approved
+  - Requests go through your company's approval process (same as transfers)
+  - Approvers receive email notification when a new request needs attention
+  - Once fully approved, the request is submitted for processing with a confirmation email and PDF attachment
+  - Download a confirmation PDF from the request details page after approval
+  - Cancel your own pending requests at any time
+  - Search requests by narration or reference number
+  - Profiles without eligible accounts see a clear message explaining they cannot create requests
+
 - Save and reuse beneficiary details for future transfers
   - Create beneficiaries for internal (InnBucks) and external (RTGS) accounts
   - Choose a currency (USD or ZWG) when adding a beneficiary
@@ -47,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Disabled settings are ignored by the system (e.g., disabled thresholds won't apply)
 
 ### Fixed
+- Transfers and service requests now reject zero amounts
+  - Previously "0" or "0.00" could pass form validation
 - Error messages now display clearly when something goes wrong
   - No more confusing technical pages appearing in pop-ups
   - Helpful messages guide you on what to do next
@@ -258,7 +275,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.0.5...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.0.6...HEAD
+[1.0.6]: https://github.com/innbucks/online-banking/compare/v1.0.5...v1.0.6
 [1.0.5]: https://github.com/innbucks/online-banking/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/innbucks/online-banking/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/innbucks/online-banking/compare/v1.0.2...v1.0.3

@@ -1,5 +1,7 @@
 package zw.co.innbucks.online.banking.service.impl;
 
+import java.math.BigDecimal;
+
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
@@ -519,8 +521,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.build();
 	}
 
+	@SneakyThrows
 	private void validateTransaction(Transaction transaction) {
-		//todo validate transaction details and thresholds
+		if (transaction.getAmount() == null || transaction.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+			throw new ValidationException("Amount must be greater than 0");
+		}
 	}
 
 	@Override
@@ -1015,7 +1020,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					String attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
 					var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
 					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()},
-							new String[]{}, subject, notificationContent, attachmentData, attachmentName);
+							new String[]{}, new String[]{}, subject, notificationContent, attachmentData, attachmentName);
 				}
 			}
 

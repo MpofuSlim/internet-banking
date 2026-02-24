@@ -3,6 +3,8 @@ package zw.co.innbucks.online.banking.service.impl;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
@@ -123,10 +125,10 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 		var feeAccount = feeAccountOptional.get();
 
 		//validate amount
-		if (serviceRequest.getAmount() == null || serviceRequest.getAmount().compareTo(BigDecimal.ONE) <= 0) {
+		if (serviceRequest.getAmount() == null || serviceRequest.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("Amount must be greater than 1")
+					.responseDescription("Amount must be greater than 0")
 					.build();
 		}
 
@@ -329,23 +331,33 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 
 			var initiatorOptional = userService.get(serviceRequest.getInitiatedBy());
 
-			if (initiatorOptional.isPresent()) {
+			if (initiatorOptional.isPresent() && initiatorOptional.get().getEmail() != null) {
 				var notificationContent = getServiceRequestRejectedEmailNotification(serviceRequest);
 				var subject = String.format("Your Service Request Has Been Rejected on Online Banking | %s [%s]",
-						WebUtil.getParticipantName(), Util.getRandomText(5));
+						WebUtil.getParticipantName(), serviceRequest.getReference());
 				notificationService.sendEmail(new String[]{initiatorOptional.get().getEmail()}, subject,
 						notificationContent, true);
 			}
 
 		}
 
-		return serviceRequest;
+		return ServiceRequest.builder()
+				.responseCode(authResponse.getResponseCode())
+				.responseDescription(authResponse.getResponseDescription())
+				.build();
 	}
 
 	@Override
-	public List<ServiceRequest> getClientServiceRequests(String clientId) {
+	public Page<ServiceRequest> getClientServiceRequests(String clientId, Pageable pageable) {
 
-		return repository.findAllByClientIdOrderByUpdatedDesc(clientId);
+		return repository.findAllByClientId(clientId, pageable);
+	}
+
+	@Override
+	public Page<ServiceRequest> searchClientServiceRequests(String clientId, String search, Pageable pageable) {
+
+		search = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+		return repository.searchByClientId(clientId, search, pageable);
 	}
 
 	@SneakyThrows
@@ -397,12 +409,17 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 
 		//notify initiator
 		var initiatorOptional = userService.get(serviceRequest.getInitiatedBy());
-		initiatorOptional.ifPresent(user -> ccRecipients.add(user.getEmail()));
+		initiatorOptional.ifPresent(user -> {
+			if (user.getEmail() != null) {
+				ccRecipients.add(user.getEmail());
+			}
+		});
 
 		if (!recipients.isEmpty()) {
 			notificationService.sendEmail(
 					recipients.toArray(String[]::new),
 					ccRecipients.toArray(String[]::new),
+					new String[]{},
 					subject,
 					notificationContent,
 					attachmentData,
@@ -412,6 +429,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 			//if no primary recipients configured, send to cc recipients as primary
 			notificationService.sendEmail(
 					ccRecipients.toArray(String[]::new),
+					new String[]{},
 					new String[]{},
 					subject,
 					notificationContent,

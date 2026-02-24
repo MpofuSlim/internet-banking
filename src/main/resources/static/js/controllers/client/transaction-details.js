@@ -34,6 +34,7 @@ const setup = {
         $(document).on('click', '.resentTokenBtn', function () {
             authSpinnerText.text("Processing...");
             $('.code-input').val('');
+            approveTranForm.removeClass('was-validated');
             helper.resetAuthInputHelperText();
             manageElementClass(authSpinnerText, 'text-danger');
             manageElementClass(authSpinnerText, 'text-primary', true);
@@ -44,6 +45,7 @@ const setup = {
         $(document).on('click', '.resentTokenAlternateChannelBtn', function () {
             authSpinnerText.text("Processing...");
             $('.code-input').val('');
+            approveTranForm.removeClass('was-validated');
             helper.resetAuthInputHelperText();
             manageElementClass(authSpinnerText, 'text-danger');
             manageElementClass(authSpinnerText, 'text-primary', true);
@@ -95,6 +97,7 @@ const setup = {
         tranAuthorizationModal.on('hidden.bs.modal', function (e) {
             authInputText.text("");
             $('.code-input').val('');
+            approveTranForm.removeClass('was-validated');
             toggleElementVisibility('authInputTextDiv');
             toggleProperty('authorizeTranBtn', 'disabled', 'disabled', true);
             toggleElementVisibility('authProcessingDisplayDiv', true);

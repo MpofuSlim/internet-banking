@@ -110,7 +110,7 @@ const setup = {
         tranAmountInput.on('input', function () {
             let value = $(this).val();
             let regex = /^\d+(\.\d{0,2})?$/;
-            if (regex.test(value)) {
+            if (regex.test(value) && parseFloat(value) > 0) {
                 $(this).removeClass('is-invalid').addClass('is-valid');
             } else {
                 $(this).removeClass('is-valid').addClass('is-invalid');

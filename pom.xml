@@ -23,7 +23,7 @@
     <dependencies><dependency>
             <groupId>innbucks.co.zw</groupId>
             <artifactId>core</artifactId>
-            <version>1.2.7-SNAPSHOT</version>
+            <version>1.2.8-SNAPSHOT</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

@@ -24,6 +24,17 @@ const setup = {
         HSBsValidation.init('.js-validate');
         new HSCountCharacters('.js-count-characters')
     },
+    onAmountInput: () => {
+        amountInput.on('input', function () {
+            let value = $(this).val();
+            let regex = /^\d+(\.\d{0,2})?$/;
+            if (regex.test(value) && parseFloat(value) > 0) {
+                $(this).removeClass('is-invalid').addClass('is-valid');
+            } else {
+                $(this).removeClass('is-valid').addClass('is-invalid');
+            }
+        });
+    },
     onFormSubmit: () => {
         newServiceRequestForm.submit(function (event) {
             event.preventDefault();
@@ -38,6 +49,7 @@ const setup = {
     modalEvents: () => {
         newServiceRequestModal.on('hidden.bs.modal', function (e) {
             newServiceRequestForm.removeClass('was-validated');
+            amountInput.removeClass('is-valid is-invalid');
             requestInstructionsInput.val("");
             notificationRecipientsInput.val("");
             narrationInput.val("");
@@ -49,76 +61,54 @@ const setup = {
 
 const events = {
     loadTableData: () => {
-        $.ajax({
-            type: "GET",
-            url: "/api/client/service-request/all",
-            success: function (response) {
-                if (!isNullOrUndefined(response)) {
-                    const customOptions = {
-                        data: response,
-                        pagination: "datatablePagination",
-                        "columnDefs": [{
-                            "targets": [6],
-                            "orderable": false
-                        }],
-                        "info": {
-                            "totalQty": "#datatableWithPaginationInfoTotalQty"
-                        },
-                        columns: [
-                            {
-                                "data": "created",
-                                render: function (data, type, row) {
-                                    if (type === "sort" || type === "type") {
-                                        return data;
-                                    }
-                                    return moment(data).format("DD MMM YYYY HH:mm");
-                                }
-                            },
-                            {
-                                "data": "type",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(toTitleCase(oData.type));
-                                }
-                            },
-                            {
-                                "data": "narration",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    const narration = oData.narration || '-';
-                                    $(nTd).html(narration.length > 30 ? narration.substring(0, 30) + '...' : narration);
-                                }
-                            },
-                            {
-                                "data": "sourceAccount",
-                            },
-                            {
-                                "data": "reference"
-                            },
-                            {
-                                "data": "status",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(getTranDisplayBadge(oData.status, oData.status, '', true));
-                                }
-                            },
-                            {
-                                "data": "id",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html("<a class='btn btn-white btn-sm'" +
-                                        " href='/service-requests/" + oData.id + "'><i" +
-                                        " class='bi-eye'></i> View</a>");
-                                }
-                            }
-                        ]
-                    };
-                    const dataTableOptions = $.extend(true, {}, getDefaultDatatableOptions(), customOptions);
-                    HSCore.components.HSDatatables.init($('#clientTransactionDataTable'), dataTableOptions);
-                } else {
-                    HSCore.components.HSDatatables.init($('#clientTransactionDataTable'), {});
+        const columns = [
+            {
+                data: "created",
+                render: function (data) {
+                    return moment(data).format("DD MMM YYYY HH:mm");
                 }
             },
-            error: function (response) {
-                HSCore.components.HSDatatables.init($('#clientTransactionDataTable'), {});
+            {
+                data: "type",
+                render: function (data) {
+                    return toTitleCase(data);
+                }
+            },
+            {
+                data: "sourceAccount"
+            },
+            {
+                data: "narration",
+                render: function (data) {
+                    return truncateString(data || '-', 30);
+                }
+            },
+            {
+                data: "status",
+                render: function (data) {
+                    return helper.getStatusBadge(data);
+                }
+            },
+            {
+                data: "id",
+                render: function (data) {
+                    return "<a class='btn btn-white btn-sm' href='/service-requests/" + data + "'><i class='bi-eye'></i> View</a>";
+                }
             }
-        });
+        ];
+
+        initServerSideDataTable(
+            '#clientTransactionDataTable',
+            '/api/client/service-request/paginated',
+            columns,
+            {
+                ordering: false,
+                pagination: "datatablePagination",
+                info: {
+                    totalQty: "#datatableWithPaginationInfoTotalQty"
+                }
+            }
+        );
     },
     initiateServiceRequest: () => {
         let URL = '/api/client/service-request/initiate';
@@ -159,6 +149,43 @@ const events = {
 }
 
 const helper = {
+    getStatusBadge: (status) => {
+        let badgeColor, legendColor, displayText;
+        displayText = status.replaceAll('_', ' ');
+
+        switch (status) {
+            case 'COMPLETED':
+                displayText = 'SUBMITTED FOR PROCESSING';
+                legendColor = 'bg-success';
+                badgeColor = 'bg-soft-success text-success';
+                break;
+            case 'INITIATED':
+                legendColor = 'bg-primary';
+                badgeColor = 'bg-soft-primary text-primary';
+                break;
+            case 'PARTIALLY_APPROVED':
+                legendColor = 'bg-primary';
+                badgeColor = 'bg-soft-primary text-primary';
+                break;
+            case 'REJECTED':
+            case 'ERROR':
+                legendColor = 'bg-danger';
+                badgeColor = 'bg-soft-danger text-danger';
+                break;
+            case 'CANCELLED':
+                legendColor = 'bg-secondary';
+                badgeColor = 'bg-soft-secondary text-secondary';
+                break;
+            default:
+                legendColor = 'bg-dark';
+                badgeColor = 'bg-soft-primary text-dark';
+        }
+
+        return `<span class="badge ${badgeColor}">
+                <span class="legend-indicator ${legendColor}"></span>
+                ${displayText}
+                </span>`;
+    },
     getSelectedAccount(accountId) {
         return accounts.find(function (item) {
             return item.id === accountId;
@@ -185,6 +212,7 @@ const helper = {
 $(document).ready(function () {
     setup.bindUI();
     setup.modalEvents();
+    setup.onAmountInput();
     setup.onFormSubmit();
     setup.initializeComponents();
     initializeCsrf();

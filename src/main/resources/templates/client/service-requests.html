@@ -37,12 +37,19 @@
                                 <!-- End Search -->
                             </form>
                         </div>
-                        <div class="d-grid d-sm-flex gap-2">
-                            <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
-                               data-bs-target="#newServiceRequestModal"
-                               sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')">
+                        <div class="d-grid d-sm-flex gap-2"
+                             sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')">
+                            <a th:if="${!requestAccounts.isEmpty()}"
+                               class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
+                               data-bs-target="#newServiceRequestModal">
                                 <i class="bi bi-clipboard-plus me-2"></i>New Request
                             </a>
+                            <span th:if="${requestAccounts.isEmpty()}"
+                                  class="btn btn-sm btn-soft-secondary disabled"
+                                  data-bs-toggle="tooltip"
+                                  title="Profile not eligible for service requests at the moment">
+                                <i class="bi bi-clipboard-plus me-2"></i>New Request
+                            </span>
                         </div>
                     </div>
                     <!-- End Header -->
@@ -55,9 +62,8 @@
                             <tr>
                                 <th class="table-column-pe-0">Date</th>
                                 <th>Type</th>
-                                <th>Narration</th>
                                 <th>Source Acc</th>
-                                <th>Reference</th>
+                                <th>Narration</th>
                                 <th>Status</th>
                                 <th>Actions</th>
                             </tr>
@@ -82,11 +88,10 @@
                                             "searchInDropdown": false,
                                             "hideSearch": true
                                           }'>
-                                            <option value="10">10</option>
+                                            <option value="10" selected>10</option>
                                             <option value="25">25</option>
                                             <option value="50">50</option>
                                             <option value="100">100</option>
-                                            <option value="-1">All</option>
                                         </select>
                                     </div>
                                     <!-- End Select -->
@@ -179,11 +184,11 @@
                             <label class="form-label" for="amount">Amount</label>
                             <input type="text" class="form-control form-control-light" name="amount"
                                    id="amount" placeholder="Amount (e.g., 50000.00)" required
-                                   pattern="^\d+(\.\d{1,2})?$" aria-label="Amount"/>
+                                   pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$" aria-label="Amount"/>
                             <span class="form-text">
                                 The amount for this cash instruction (e.g., 50000.00)
                             </span>
-                            <span class="invalid-feedback">Please enter a valid amount (e.g., 50000.00)</span>
+                            <span class="invalid-feedback">Please enter a valid amount greater than 0 (e.g., 50000.00)</span>
                         </div>
                         <div class="mb-2">
                             <label class="form-label" for="narration">Narration</label>

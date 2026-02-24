@@ -482,7 +482,6 @@ public class FileUtils {
 		paragraph.add(new Phrase("Reference", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(Chunk.TABBING);
 		paragraph.add(new Phrase(String.format(":%s", request.getReference()), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
@@ -498,7 +497,6 @@ public class FileUtils {
 
 		if (StringUtils.hasText(request.getNarration())) {
 			paragraph.add(new Phrase("Summary", NORMAL_TEXT));
-			paragraph.add(Chunk.TABBING);
 			paragraph.add(Chunk.TABBING);
 			paragraph.add(Chunk.TABBING);
 			paragraph.add(new Phrase(String.format(":%s", request.getNarration()), NORMAL_TEXT));
@@ -520,10 +518,10 @@ public class FileUtils {
 		}
 
 		var dateFormatter = DateTimeFormatter.ofPattern("dd MMMM yyyy HH:mm");
-		paragraph.add(new Phrase("Initiated On", NORMAL_TEXT));
+		paragraph.add(new Phrase("Processed On", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(new Phrase(String.format(":%s", request.getCreated().format(dateFormatter)), NORMAL_TEXT));
+		paragraph.add(new Phrase(String.format(":%s", request.getUpdated().format(dateFormatter)), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(Chunk.NEWLINE);
 

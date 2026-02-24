@@ -247,8 +247,9 @@ public class ServiceUtils {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>Good day,<br/><br/>" +
-				"<p>A service request has been approved and is now being submitted for processing.</p>" +
-				"<p>Please find the service request confirmation details attached.</p>" +
+				String.format("<p>Please be advised that a %s service request has been approved and is ready for processing.</p>",
+						getDisplayText(String.valueOf(request.getType()))) +
+				"<p>Confirmation details are attached.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +

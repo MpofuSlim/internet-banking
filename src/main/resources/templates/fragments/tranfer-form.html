@@ -146,9 +146,9 @@
       <div class="js-form-message">
         <input type="text" class="form-control" name="tranAmount"
                id="tranAmount" placeholder="Amount to transfer (e.g 123.45)"
-               pattern="^\d+(\.\d{1,2})?$"
+               pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$"
                required aria-label="Amount to transfer">
-        <span class="invalid-feedback">Please enter a valid amount (for example 123.45)</span>
+        <span class="invalid-feedback">Please enter a valid amount greater than 0 (for example 123.45)</span>
       </div>
     </div>
   </div>

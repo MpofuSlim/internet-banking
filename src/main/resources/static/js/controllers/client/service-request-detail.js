@@ -1,24 +1,22 @@
-let authorizationModal, rejectRequestModal, confirmationDialog;
+let authorizationModal, rejectRequestModal;
 let approveRequestForm, rejectRequestForm;
-let initiateAuthorizationBtn, cancelBtn, rejectSubmitBtn, authorizeBtn, confirmBtn;
+let initiateAuthorizationBtn, rejectSubmitBtn, authorizeBtn;
 let rejectionMessageInput;
 let actionIdHiddenInput, tokenReferenceHiddenInput, authCodeInput;
 let authSpinnerDiv, authSpinnerText, authReferenceDisplayDiv, authInputDisplayDiv, authProcessingDisplayDiv;
 let noAuthDisplayDiv, authInputTextDiv, authInputText, responseDisplayDiv, processingDisplayDiv;
-let successImageDiv, errorImageDiv, responseMessageHeader, authFooter, deliveryChannelSpan, verificationCodeSpan;
+let successImageDiv, errorImageDiv, responseMessageHeader, authFooter, authHeader, deliveryChannelSpan, verificationCodeSpan;
+let twoStepCodeInput1;
 
 const setup = {
     bindUI: () => {
         authorizationModal = $('#authorizationModal');
         rejectRequestModal = $('#rejectRequestModal');
-        confirmationDialog = $('#confirmationDialog');
         approveRequestForm = $('#approveRequestForm');
         rejectRequestForm = $('#rejectRequestForm');
         initiateAuthorizationBtn = $('#initiateAuthorizationBtn');
-        cancelBtn = $('#cancelBtn');
         rejectSubmitBtn = $('#rejectSubmitBtn');
         authorizeBtn = $('#authorizeBtn');
-        confirmBtn = $('#confirmBtn');
         rejectionMessageInput = $('#rejectionMessageInput');
         actionIdHiddenInput = $('#actionIdHiddenInput');
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
@@ -37,62 +35,101 @@ const setup = {
         errorImageDiv = $('#errorImageDiv');
         responseMessageHeader = $('#responseMessageHeader');
         authFooter = $('#authFooter');
+        authHeader = $('#authHeader');
         deliveryChannelSpan = $('#deliveryChannelSpan');
         verificationCodeSpan = $('#verificationCodeSpan');
+        twoStepCodeInput1 = $('#twoStepCodeInput1');
     },
-    bindEvents: () => {
-        initiateAuthorizationBtn.click(function () {
+    initializeStickyBlock: () => {
+        new HSStickyBlock('.js-sticky-block', {
+            targetSelector: document.getElementById('header').classList.contains('navbar-fixed') ? '#header' : null
+        })
+    },
+    onClickEvents: () => {
+        $(document).on('click', '#cancelBtn', function () {
+            confirmationPrompt(events.cancelRequest, 'Cancel Request');
+        });
+
+        $(document).on('click', '.resendTokenBtn', function () {
+            authSpinnerText.text("Processing...");
+            $('.code-input').val('');
+            approveRequestForm.removeClass('was-validated');
+            helper.resetAuthInputHelperText();
+            manageElementClass(authSpinnerText, 'text-danger');
+            manageElementClass(authSpinnerText, 'text-primary', true);
+            toggleElementsVisibility(['authProcessingDisplayDiv', 'authSpinnerDiv'], true);
+            events.resendToken(false);
+        });
+
+        $(document).on('click', '.resendTokenAlternateChannelBtn', function () {
+            authSpinnerText.text("Processing...");
+            $('.code-input').val('');
+            approveRequestForm.removeClass('was-validated');
+            helper.resetAuthInputHelperText();
+            manageElementClass(authSpinnerText, 'text-danger');
+            manageElementClass(authSpinnerText, 'text-primary', true);
+            toggleElementsVisibility(['authProcessingDisplayDiv', 'authSpinnerDiv'], true);
+            events.resendToken(true);
+        });
+
+        $(document).on('click', '.downloadConfirmationBtn', function () {
+            events.downloadConfirmation();
+        });
+
+        $(document).on('click', '#initiateAuthorizationBtn', function () {
             events.initiateApproval();
+            authorizationModal.modal('show');
         });
-
-        cancelBtn.click(function () {
-            confirmationDialog.modal('show');
-        });
-
-        confirmBtn.click(function () {
-            events.cancelRequest();
+    },
+    onFormSubmit: () => {
+        approveRequestForm.submit(function (event) {
+            if (isElementVisible('authReferenceDisplayDiv') && isElementVisible('authInputDisplayDiv')) {
+                if (event.target.checkValidity()) {
+                    event.preventDefault();
+                    helper.resetAuthInputHelperText();
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+                    toggleElementVisibility('authProcessingDisplayDiv', true);
+                    events.approveRequest();
+                } else {
+                    authInputText.text("Enter complete verification code");
+                    toggleElementVisibility('authInputTextDiv', true);
+                }
+            } else {
+                toggleElementsVisibility(['noAuthDisplayDiv']);
+                toggleElementVisibility('authProcessingDisplayDiv', true);
+                events.approveRequest();
+            }
         });
 
         rejectRequestForm.submit(function (event) {
             event.preventDefault();
             if (event.target.checkValidity()) {
                 events.rejectRequest();
-            }
-        });
-
-        approveRequestForm.submit(function (event) {
-            event.preventDefault();
-            events.approveRequest();
-        });
-
-        $('.resendTokenBtn').click(function () {
-            events.resendToken(false);
-        });
-
-        $('.resendTokenAlternateChannelBtn').click(function () {
-            events.resendToken(true);
-        });
-
-        $('.downloadConfirmationBtn').click(function () {
-            events.downloadConfirmation();
-        });
-
-        // OTP input handling
-        $('.code-input').on('input', function () {
-            if (this.value.length >= 1) {
-                $(this).next().find('.code-input').focus();
-            }
-            helper.updateAuthCode();
-        });
-
-        $('.code-input').on('keydown', function (e) {
-            if (e.key === 'Backspace' && this.value.length === 0) {
-                $(this).parent().prev().find('.code-input').focus();
+            } else {
+                $(this).addClass('was-validated');
             }
         });
     },
+    modalEvents: () => {
+        authorizationModal.on('hidden.bs.modal', function () {
+            authInputText.text("");
+            $('.code-input').val('');
+            approveRequestForm.removeClass('was-validated');
+            toggleElementVisibility('authInputTextDiv');
+            toggleProperty('authorizeBtn', 'disabled', 'disabled', true);
+            toggleElementVisibility('authProcessingDisplayDiv', true);
+            toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+            toggleElementVisibility('authSpinnerDiv', true);
+            manageElementClass(authSpinnerText, 'text-primary', true);
+            manageElementClass(authSpinnerText, 'text-danger');
+            authSpinnerText.text("Processing...");
+        })
+    },
     initializeComponents: () => {
-        HSBsValidation.init('.js-validate');
+        HSBsValidation.init('.js-validate', {
+            onSubmit: data => {
+            }
+        });
     }
 };
 
@@ -108,190 +145,229 @@ const events = {
     },
 
     initiateApproval: () => {
-        authorizationModal.modal('show');
-        helper.resetAuthModal();
-        authSpinnerText.text('Initiating approval...');
+        const requestData = {requestId: requestId};
 
-        $.ajax({
-            url: '/api/client/service-request/initiate/approval',
-            type: 'POST',
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({requestId: requestId}),
-            success: function (response) {
-                if (isSuccessfulResponse(response)) {
-                    actionIdHiddenInput.val(response.actionId);
-                    tokenReferenceHiddenInput.val(response.reference);
-
-                    authProcessingDisplayDiv.addClass('d-none');
-                    authorizeBtn.prop('disabled', false);
-
-                    if (response.twoFactorAuthEnabled) {
+        if (!isNullOrUndefined(requestData)) {
+            $.ajax({
+                url: '/api/client/service-request/initiate/approval',
+                type: 'POST',
+                contentType: 'application/json; charset=utf-8',
+                data: JSON.stringify(requestData),
+                success: function (response) {
+                    if (isSuccessfulResponse(response)) {
                         verificationCodeSpan.text(response.reference);
-                        deliveryChannelSpan.text(response.deliveryChannel || 'email');
-                        authReferenceDisplayDiv.removeClass('d-none');
-                        authInputDisplayDiv.removeClass('d-none');
+                        actionIdHiddenInput.val(response.actionId);
+                        tokenReferenceHiddenInput.val(response.reference);
+                        deliveryChannelSpan.text(response.deliveryChannel);
+
+                        toggleElementVisibility('authProcessingDisplayDiv');
+                        toggleProperty('authorizeBtn', 'disabled');
+
+                        if (response.twoFactorAuthEnabled) {
+                            authHeader.text("2-Step Request Authorization");
+                            verificationCodeSpan.text(response.reference);
+                            deliveryChannelSpan.text(response.deliveryChannel);
+                            $('.resendTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                            $('.resendTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
+                            toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                            twoStepCodeInput1.focus();
+                        } else {
+                            authHeader.text("Request Authorization");
+                            toggleElementsVisibility(['noAuthDisplayDiv'], true);
+                        }
                     } else {
-                        noAuthDisplayDiv.removeClass('d-none');
+                        toggleElementVisibility('authSpinnerDiv');
+                        manageElementClass(authSpinnerText, 'text-primary');
+                        manageElementClass(authSpinnerText, 'text-danger', true);
+                        authSpinnerText.text(response.responseDescription);
                     }
-                } else {
-                    helper.showError(response.responseDescription || 'Failed to initiate approval');
+                },
+                error: function (xhr) {
+                    toggleElementVisibility('authSpinnerDiv');
+                    manageElementClass(authSpinnerText, 'text-primary');
+                    manageElementClass(authSpinnerText, 'text-danger', true);
+                    const message = getSafeErrorMessage(xhr, 'Failed to initiate approval.');
+                    authSpinnerText.text(message);
                 }
-            },
-            error: function (xhr) {
-                helper.showError(xhr.responseJSON?.message || 'Failed to initiate approval');
-            }
-        });
+            });
+        }
     },
 
     approveRequest: () => {
-        const authCode = authCodeInput.val();
-        authorizeBtn.prop('disabled', true);
-        authSpinnerDiv.removeClass('d-none');
-        authSpinnerText.text('Processing approval...');
-        authInputDisplayDiv.addClass('d-none');
-        authReferenceDisplayDiv.addClass('d-none');
-        noAuthDisplayDiv.addClass('d-none');
+        const approveData = {
+            reference: tokenReferenceHiddenInput.val(),
+            actionId: actionIdHiddenInput.val(),
+            token: authCodeInput.val()
+        };
 
-        $.ajax({
-            url: '/api/client/service-request/approve',
-            type: 'POST',
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({
-                resourceId: requestId,
-                actionId: actionIdHiddenInput.val(),
-                token: authCode,
-                reference: tokenReferenceHiddenInput.val()
-            }),
-            success: function (response) {
-                if (response.responseCode === '00') {
-                    helper.showSuccess('Service request has been approved successfully');
-                    setTimeout(function () {
-                        window.location.reload();
-                    }, 2000);
-                } else if (response.responseCode === '01') {
-                    helper.showSuccess(response.responseDescription || 'Request partially approved');
-                    setTimeout(function () {
-                        window.location.reload();
-                    }, 2000);
-                } else {
-                    helper.showError(response.responseDescription || 'Failed to approve request');
-                    authorizeBtn.prop('disabled', false);
+        if (!isNullOrUndefined(approveData)) {
+            $.ajax({
+                url: '/api/client/service-request/approve',
+                type: 'POST',
+                contentType: 'application/json; charset=utf-8',
+                data: JSON.stringify(approveData),
+                beforeSend: function () {
+                    toggleProperty('authorizeBtn', 'disabled', 'disabled', true);
+                },
+                success: function (response) {
+                    toggleElementVisibility('authorizeBtn');
+
+                    if (isSuccessfulResponse(response)) {
+                        responseMessageHeader.text("Request approved and submitted for processing");
+                        toggleElementsVisibility(['responseDisplayDiv', 'successImageDiv'], true);
+                        toggleElementsVisibility(['processingDisplayDiv', 'errorImageDiv']);
+                    } else if (isResponseCode(response, '01')) {
+                        responseMessageHeader.text(response.responseDescription || 'Request partially approved');
+                        toggleElementsVisibility(['responseDisplayDiv', 'successImageDiv'], true);
+                        toggleElementsVisibility(['processingDisplayDiv', 'errorImageDiv']);
+                    } else {
+                        responseMessageHeader.text(`Request failed: ${response.responseDescription}`);
+                        toggleElementVisibility('responseDisplayDiv', true);
+                        toggleElementVisibility('processingDisplayDiv');
+                    }
+
+                    reloadPage();
+                },
+                error: function (xhr) {
+                    helper.resetAuthInputTextBox();
+                    const message = getSafeErrorMessage(xhr, 'Request approval failed.');
+                    authInputText.text(message);
+                    manageElementClass(authInputText, 'text-danger', true);
+                    toggleProperty('authorizeBtn', 'disabled');
+                    toggleElementVisibility('authProcessingDisplayDiv');
+                    toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
                 }
-            },
-            error: function (xhr) {
-                helper.showError(xhr.responseJSON?.message || 'Failed to approve request');
-                authorizeBtn.prop('disabled', false);
-            }
-        });
+            });
+        }
     },
 
     rejectRequest: () => {
-        rejectSubmitBtn.prop('disabled', true);
+        const rejectData = {
+            requestId: requestId,
+            message: rejectionMessageInput.val()
+        };
 
-        $.ajax({
-            url: '/api/client/service-request/reject',
-            type: 'POST',
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({
-                requestId: requestId,
-                message: rejectionMessageInput.val()
-            }),
-            success: function (response) {
-                rejectRequestModal.modal('hide');
-                if (response.responseCode === '02' || response.status === 'REJECTED') {
-                    displayToaster('Request Rejected', 'Service request has been rejected', 'success');
-                    setTimeout(function () {
-                        window.location.reload();
-                    }, 1500);
-                } else {
-                    displayToaster('Error', response.responseDescription || 'Failed to reject request', 'error');
+        if (!isNullOrUndefined(rejectData)) {
+            $.ajax({
+                url: '/api/client/service-request/reject',
+                type: 'POST',
+                contentType: 'application/json; charset=utf-8',
+                data: JSON.stringify(rejectData),
+                beforeSend: function () {
+                    rejectSubmitBtn.prop('disabled', true);
+                    $('#rejectRequestModal').modal('hide');
+                    toggleElementVisibility('requestProcessingDiv', true);
+                    toggleElementVisibility('requestOptionsDiv');
+                },
+                success: function (response) {
+                    if (isResponseCode(response, '02')) {
+                        displayToaster('Request processed', response.responseDescription, 'success');
+                        reloadPage();
+                    } else {
+                        displayToaster('Request failed', response.responseDescription, 'error');
+                    }
+                },
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Failed to reject request.');
+                    displayToaster('Request failed', message, 'error');
+                },
+                complete: function () {
+                    toggleElementVisibility('requestProcessingDiv');
                 }
-            },
-            error: function (xhr) {
-                displayToaster('Error', xhr.responseJSON?.message || 'Failed to reject request', 'error');
-            },
-            complete: function () {
-                rejectSubmitBtn.prop('disabled', false);
-            }
-        });
+            });
+        }
     },
 
     cancelRequest: () => {
-        confirmBtn.prop('disabled', true);
+        const cancelData = {requestId: requestId};
 
-        $.ajax({
-            url: '/api/client/service-request/cancel',
-            type: 'POST',
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({requestId: requestId}),
-            success: function (response) {
-                confirmationDialog.modal('hide');
-                if (response.status === 'CANCELLED') {
-                    displayToaster('Request Cancelled', 'Service request has been cancelled', 'success');
-                    setTimeout(function () {
-                        window.location.reload();
-                    }, 1500);
-                } else {
-                    displayToaster('Error', response.responseDescription || 'Failed to cancel request', 'error');
+        if (!isNullOrUndefined(cancelData)) {
+            $.ajax({
+                url: '/api/client/service-request/cancel',
+                type: 'POST',
+                contentType: 'application/json; charset=utf-8',
+                data: JSON.stringify(cancelData),
+                beforeSend: function () {
+                    toggleElementVisibility('requestProcessingDiv', true);
+                    toggleElementVisibility('requestOptionsDiv');
+                },
+                success: function () {
+                    displayToaster('Request processed', 'Service request was successfully cancelled', 'success');
+                    reloadPage();
+                },
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Failed to cancel request.');
+                    displayToaster('Request failed', message, 'error');
+                },
+                complete: function () {
+                    toggleElementVisibility('requestProcessingDiv');
                 }
-            },
-            error: function (xhr) {
-                displayToaster('Error', xhr.responseJSON?.message || 'Failed to cancel request', 'error');
-            },
-            complete: function () {
-                confirmBtn.prop('disabled', false);
-            }
-        });
+            });
+        }
     },
 
     resendToken: (useAlternateChannel) => {
-        const url = useAlternateChannel
-            ? '/api/client/service-request/resendToken/alternateChannel'
-            : '/api/client/service-request/resendToken';
+        let url = '/api/client/service-request/resendToken';
+        if (useAlternateChannel) {
+            url = '/api/client/service-request/resendToken/alternateChannel';
+        }
 
-        $.ajax({
-            url: url,
-            type: 'POST',
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({
-                actionId: actionIdHiddenInput.val(),
-                tokenReference: tokenReferenceHiddenInput.val()
-            }),
-            success: function (response) {
-                if (isSuccessfulResponse(response)) {
-                    tokenReferenceHiddenInput.val(response.tokenReference);
-                    verificationCodeSpan.text(response.tokenReference);
-                    deliveryChannelSpan.text(response.deliveryChannel || 'email');
-                    displayToaster('Code Sent', 'A new verification code has been sent', 'success');
-                } else {
-                    displayToaster('Error', response.responseDescription || 'Failed to resend code', 'error');
+        const resendData = {
+            actionId: actionIdHiddenInput.val(),
+            reference: tokenReferenceHiddenInput.val()
+        };
+
+        if (!isNullOrUndefined(resendData)) {
+            $.ajax({
+                url: url,
+                type: 'POST',
+                contentType: 'application/json; charset=utf-8',
+                data: JSON.stringify(resendData),
+                beforeSend: function () {
+                    toggleElementVisibility('authProcessingDisplayDiv', true);
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+                    toggleProperty('authorizeBtn', 'disabled', 'disabled', true);
+                },
+                success: function (response) {
+                    if (isSuccessfulResponse(response)) {
+                        verificationCodeSpan.text(response.reference);
+                        actionIdHiddenInput.val(response.actionId);
+                        tokenReferenceHiddenInput.val(response.reference);
+                        deliveryChannelSpan.text(response.deliveryChannel);
+                        displayToaster('Request processed', response.responseDescription, 'success');
+
+                        if (useAlternateChannel) {
+                            $('.resendTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                            $('.resendTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
+                        }
+                    } else {
+                        displayToaster('Request failed', response.responseDescription, 'error');
+                    }
+                },
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Failed to resend code.');
+                    displayToaster('Request failed', message, 'error');
+                },
+                complete: function () {
+                    toggleProperty('authorizeBtn', 'disabled');
+                    toggleElementVisibility('authProcessingDisplayDiv');
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                    twoStepCodeInput1.focus();
                 }
-            },
-            error: function (xhr) {
-                displayToaster('Error', xhr.responseJSON?.message || 'Failed to resend code', 'error');
-            }
-        });
+            });
+        }
     }
 };
 
 const helper = {
-    resetAuthModal: () => {
-        authSpinnerDiv.removeClass('d-none');
-        authSpinnerText.text('');
-        authReferenceDisplayDiv.addClass('d-none');
-        authInputDisplayDiv.addClass('d-none');
-        noAuthDisplayDiv.addClass('d-none');
-        authInputTextDiv.addClass('d-none');
-        responseDisplayDiv.addClass('d-none');
-        processingDisplayDiv.removeClass('d-none');
-        successImageDiv.addClass('d-none');
-        errorImageDiv.removeClass('d-none');
-        authFooter.removeClass('d-none');
-        authorizeBtn.prop('disabled', true);
-        $('.code-input').val('');
-        authCodeInput.val('');
+    resetAuthInputHelperText: () => {
+        authInputText.text("");
+        authSpinnerText.text("");
+        toggleElementsVisibility(['authInputTextDiv', 'authSpinnerText']);
     },
-
+    resetAuthInputTextBox: () => {
+        $('.code-input').val('');
+    },
     updateAuthCode: () => {
         let code = '';
         $('.code-input').each(function () {
@@ -302,28 +378,16 @@ const helper = {
         if (code.length === 6) {
             authorizeBtn.prop('disabled', false);
         }
-    },
-
-    showSuccess: (message) => {
-        processingDisplayDiv.addClass('d-none');
-        responseDisplayDiv.removeClass('d-none');
-        successImageDiv.removeClass('d-none');
-        errorImageDiv.addClass('d-none');
-        responseMessageHeader.text(message);
-        authFooter.addClass('d-none');
-    },
-
-    showError: (message) => {
-        authSpinnerDiv.addClass('d-none');
-        authSpinnerText.removeClass('text-primary').addClass('text-danger');
-        authSpinnerText.text(message);
-        authSpinnerText.removeClass('d-none');
     }
 };
 
 $(document).ready(function () {
     setup.bindUI();
-    setup.bindEvents();
-    setup.initializeComponents();
     initializeCsrf();
+    setup.modalEvents();
+    setup.onFormSubmit();
+    initializeOtpEvents();
+    setup.onClickEvents();
+    setup.initializeComponents();
+    setup.initializeStickyBlock();
 });
