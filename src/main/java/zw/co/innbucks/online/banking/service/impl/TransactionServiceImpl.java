@@ -88,6 +88,7 @@ import java.util.Optional;
 
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVED;
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVER_REASON;
+import static zw.co.innbucks.core.util.AdditionalDataTags.SENDER_FULL_NAME;
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
 import static zw.co.innbucks.core.util.TransactionUtil.isWalletAccount;
 import static zw.co.innbucks.core.util.TransactionUtil.isWalletTransaction;
@@ -856,7 +857,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			// Add sender name (participant name) for reporting/support
 			participantService.get(persistedTransaction.getClientId())
-				.ifPresent(participant -> creditRequest.getAdditionalData().put("SENDER_NAME", participant.getName()));
+				.ifPresent(participant -> creditRequest.getAdditionalData().put(SENDER_FULL_NAME, participant.getName()));
 
 			creditRequest.setTransactionType(TransactionTypeDto.DEPOSIT);
 			creditRequest.setSourceAccount(serviceConfig.getBankToWalletSuspense());
