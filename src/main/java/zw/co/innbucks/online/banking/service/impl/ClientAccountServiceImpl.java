@@ -226,6 +226,12 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 	}
 
 	@Override
+	public boolean hasReadOnlyAccounts(String clientId) {
+
+		return repository.existsByParticipantIdAndReadOnlyAccountIsTrue(clientId);
+	}
+
+	@Override
 	public JpaCrudRepository<ClientAccount> getRepository() {
 
 		return repository;
