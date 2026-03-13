@@ -24,7 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Download a confirmation PDF from the request details page after approval
   - Cancel your own pending requests at any time
   - Search requests by narration or reference number
-  - Profiles without eligible accounts see a clear message explaining they cannot create requests
+  - The Service Requests menu option is only visible to profiles that have at least one custodial account
+  - Profiles without eligible accounts will not see the Service Requests option in the sidebar
 
 - Save and reuse beneficiary details for future transfers
   - Create beneficiaries for internal (InnBucks) and external (RTGS) accounts
