@@ -167,7 +167,7 @@ public class ClientBatchApiController {
 
 		var response = service.processBatchUpload(batchFile, batchReference, batchSourceAccountId, null,
 				batchType, batchImttWaiverReason, debitMode, batchEntryValidationMode,
-				addBeneficiaryDetailsOnStatement, Optional.empty());
+				addBeneficiaryDetailsOnStatement, Optional.empty(), false);
 		return ResponseEntity.ok(response);
 	}
 

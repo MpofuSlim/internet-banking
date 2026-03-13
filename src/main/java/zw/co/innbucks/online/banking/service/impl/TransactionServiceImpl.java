@@ -609,6 +609,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			partitionList.parallelStream().forEach(partition -> partition.parallelStream()
 					.filter(TransferCsvLive::isValidRequest)
 					.forEach(batchEntry -> {
+				String entrySourceAccount = batch.isMultiSourceAccount()
+						? batchEntry.getSourceAccount()
+						: batch.getSourceAccount();
+
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
 						.debitMode(batch.getDebitMode())
@@ -617,7 +621,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.clientId(batch.getClientId())
 						.currency(batch.getCurrency())
 						.status(tranStatus)
-						.sourceAccount(batch.getSourceAccount())
+						.sourceAccount(entrySourceAccount)
 						.sourceAccountName(sourceAccountName)
 						.imttWaived(batch.isImttWaived())
 						.imttWaiverReason(batch.getImttWaiverReason())
@@ -626,7 +630,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.extendedType(INTERNAL)
 						.build();
 
-				BeanUtils.copyProperties(batchEntry, transaction);
+				BeanUtils.copyProperties(batchEntry, transaction, "sourceAccount");
 				mapTransferType(transaction, sourceAccountType);
 				this.post(transaction);
 			}));
@@ -637,6 +641,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			partitionList.parallelStream().forEach(partition -> partition.parallelStream()
 					.filter(RtgsCsvLine::isValidRequest)
 					.forEach(batchEntry -> {
+				String entrySourceAccount = batch.isMultiSourceAccount()
+						? batchEntry.getSourceAccount()
+						: batch.getSourceAccount();
+
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
 						.debitMode(batch.getDebitMode())
@@ -646,7 +654,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.beneficiaryBankName(batchEntry.getBeneficiaryBank())
 						.currency(batch.getCurrency())
 						.status(TranStatus.INITIATED)
-						.sourceAccount(batch.getSourceAccount())
+						.sourceAccount(entrySourceAccount)
 						.sourceAccountName(sourceAccountName)
 						.imttWaived(batch.isImttWaived())
 						.imttWaiverReason(batch.getImttWaiverReason())
@@ -655,7 +663,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.extendedType(RTGS)
 						.build();
 
-				BeanUtils.copyProperties(batchEntry, transaction);
+				BeanUtils.copyProperties(batchEntry, transaction, "sourceAccount");
 				this.post(transaction);
 			}));
 		}

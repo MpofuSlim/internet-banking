@@ -34,7 +34,8 @@ public interface BatchService extends JpaCrudService<Batch> {
 	                                     DebitMode debitMode,
 	                                     BatchEntryValidationMode batchEntryValidationMode,
 	                                     String addBeneficiaryDetailsOnStatement,
-	                                     Optional<Currency> currency);
+	                                     Optional<Currency> currency,
+	                                     boolean multiSourceAccount);
 
 	List<Batch> getClientBatches(String clientId);
 

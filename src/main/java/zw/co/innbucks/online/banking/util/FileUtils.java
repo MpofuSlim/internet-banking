@@ -260,8 +260,10 @@ public class FileUtils {
 		paragraph.add(new Phrase("Source Account", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(new Phrase(String.format(":%s", Util.maskAccountNumber(batch.getSourceAccount(), '*')),
-				NORMAL_TEXT));
+		String sourceAccountDisplay = batch.isMultiSourceAccount()
+				? "Multiple Source Accounts"
+				: Util.maskAccountNumber(batch.getSourceAccount(), '*');
+		paragraph.add(new Phrase(String.format(":%s", sourceAccountDisplay), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
 		paragraph.add(new Phrase("Initiated On", NORMAL_TEXT));

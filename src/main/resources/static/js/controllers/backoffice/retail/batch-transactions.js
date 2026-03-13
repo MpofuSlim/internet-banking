@@ -129,70 +129,82 @@ const events = {
             url: `/api/back-office/batch/${batchId}/transactions`,
             success: function (response) {
                 if (!isNullOrUndefined(response)) {
+                    const columns = [
+                        {
+                            "data": "created",
+                            render: function (data, type, row) {
+                                if (type === "sort" || type === "type") {
+                                    return data;
+                                }
+                                return moment(data).format("DD MMM YYYY HH:mm");
+                            }
+                        },
+                        {
+                            "data": "type",
+                            fnCreatedCell: function (nTd, sData, oData) {
+                                $(nTd).html(toTitleCase(`${oData.extendedType} ${oData.type}`));
+                            }
+                        }
+                    ];
+
+                    if (isMultiSourceBatch) {
+                        columns.push({
+                            "data": "sourceAccount",
+                            render: function (data) { return data || 'N/A'; }
+                        });
+                    }
+
+                    columns.push(
+                        {
+                            "data": "beneficiaryAccount",
+                            fnCreatedCell: function (nTd, sData, oData) {
+                                let displayAccount = !isNullOrUndefined(oData.beneficiaryMsisdn) ? oData.beneficiaryMsisdn : oData.beneficiaryAccount
+                                if (!isNullOrUndefined(oData.beneficiaryName)) {
+                                    $(nTd).html(`${displayAccount} - ${truncateString(oData.beneficiaryName, 10)}`);
+                                } else {
+                                    $(nTd).html(displayAccount);
+                                }
+                            }
+                        },
+                        {
+                            "data": "amount",
+                            fnCreatedCell: function (nTd, sData, oData) {
+                                $(nTd).html(formatAmount(oData.amount, oData.currency));
+                            }
+                        },
+                        {
+                            "data": "narration",
+                            fnCreatedCell: function (nTd, sData, oData) {
+                                $(nTd).html(truncateString(oData.narration, 8));
+                            }
+                        },
+                        {
+                            "data": "status",
+                            fnCreatedCell: function (nTd, sData, oData) {
+                                $(nTd).html(getTranDisplayBadge(oData.status, oData.status, oData.responseCode));
+                            }
+                        },
+                        {
+                            "data": "id",
+                            fnCreatedCell: function (nTd, sData, oData) {
+                                $(nTd).html("<a class='btn btn-white btn-sm'" +
+                                    " href='/back-office/transactions/" + oData.id + "'><i" +
+                                    " class='bi-eye'></i> View</a>");
+                            }
+                        }
+                    );
+
                     const customOptions = {
                         data: response,
                         pagination: "datatablePagination",
                         "columnDefs": [{
-                            "targets": [6],
+                            "targets": [isMultiSourceBatch ? 7 : 6],
                             "orderable": false
                         }],
                         "info": {
                             "totalQty": "#datatableWithPaginationInfoTotalQty"
                         },
-                        columns: [
-                            {
-                                "data": "created",
-                                render: function (data, type, row) {
-                                    if (type === "sort" || type === "type") {
-                                        return data;
-                                    }
-                                    return moment(data).format("DD MMM YYYY HH:mm");
-                                }
-                            },
-                            {
-                                "data": "type",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(toTitleCase(`${oData.extendedType} ${oData.type}`));
-                                }
-                            },
-                            {
-                                "data": "beneficiaryAccount",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    let displayAccount = !isNullOrUndefined(oData.beneficiaryMsisdn) ? oData.beneficiaryMsisdn : oData.beneficiaryAccount
-                                    if (!isNullOrUndefined(oData.beneficiaryName)) {
-                                        $(nTd).html(`${displayAccount} - ${truncateString(oData.beneficiaryName, 10)}`);
-                                    } else {
-                                        $(nTd).html(displayAccount);
-                                    }
-                                }
-                            },
-                            {
-                                "data": "amount",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(formatAmount(oData.amount, oData.currency));
-                                }
-                            },
-                            {
-                                "data": "narration",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(truncateString(oData.narration, 8));
-                                }
-                            },
-                            {
-                                "data": "status",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(getTranDisplayBadge(oData.status, oData.status, oData.responseCode));
-                                }
-                            },
-                            {
-                                "data": "id",
-                                fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html("<a class='btn btn-white btn-sm'" +
-                                        " href='/back-office/transactions/" + oData.id + "'><i" +
-                                        " class='bi-eye'></i> View</a>");
-                                }
-                            }
-                        ]
+                        columns: columns
                     };
                     const dataTableOptions = $.extend(true, {}, getDefaultDatatableOptions(), customOptions);
                     HSCore.components.HSDatatables.init($('#batchTransactionDataTable'), dataTableOptions);

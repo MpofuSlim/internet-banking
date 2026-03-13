@@ -1,14 +1,17 @@
 /**
  * Back Office Batch Payments Controller
  * Handles batch payment upload with account validation via account inquiry.
+ * Supports single-source (default) and multi-source modes.
  */
 let batchUploadModal, batchUploadForm, accountVerificationSwitch, bulkDebitSwitch, includeBeneficiaryDetailsSwitch;
 let csvFileInput, sourceAccountInput, batchReferenceInput, batchTypeInput, batchImttWaiverReasonInput;
 let formResetBtn, formSubmitBtn, validateAccountBtn;
 let accountDetailsSection, batchFormFields, accountValidationSection;
 let sourceAccountDisplay, accountNameDisplay, currencyHidden;
+let multiSourceSwitch, multiSourceCurrencyDiv, multiSourceCurrency;
 let batchDataTableInstance;
 let isAccountValidated = false;
+let isMultiSourceMode = false;
 
 const setup = {
     bindUI: () => {
@@ -33,6 +36,11 @@ const setup = {
         sourceAccountDisplay = $('#sourceAccountDisplay');
         accountNameDisplay = $('#accountNameDisplay');
         currencyHidden = $('#currencyHidden');
+
+        // Multi-source elements
+        multiSourceSwitch = $('#multiSourceSwitch');
+        multiSourceCurrencyDiv = $('#multiSourceCurrencyDiv');
+        multiSourceCurrency = $('#multiSourceCurrency');
     },
     loadData: () => {
         events.loadTableData();
@@ -42,7 +50,7 @@ const setup = {
         HSBsValidation.init('.js-validate');
 
         batchTypeInput.on('change', function () {
-            if (batchTypeInput.val() === 'INTERNAL_TRANSFER') {
+            if (batchTypeInput.val() === 'INTERNAL_TRANSFER' && !isMultiSourceMode) {
                 toggleElementsVisibility(['accountVerificationSwitchDiv', 'bulkDebitSwitchDiv'], true);
             } else {
                 accountVerificationSwitch.prop('checked', false);
@@ -57,6 +65,47 @@ const setup = {
                 toggleElementVisibility('includeBeneficiaryDetailsSwitchDiv', false);
             } else {
                 toggleElementVisibility('includeBeneficiaryDetailsSwitchDiv', true);
+            }
+        });
+
+        // Multi-source toggle
+        multiSourceSwitch.on('change', function () {
+            isMultiSourceMode = this.checked;
+
+            if (isMultiSourceMode) {
+                // Hide account validation and details sections
+                toggleElementVisibility('accountValidationSection', false);
+                toggleElementVisibility('accountDetailsSection', false);
+                // Show currency dropdown
+                toggleElementVisibility('multiSourceCurrencyDiv', true);
+                // Show batch form fields and submit button immediately
+                batchFormFields.removeClass('d-none');
+                formSubmitBtn.removeClass('d-none');
+                // Hide bulk debit toggle (multi-source forces INDIVIDUAL)
+                bulkDebitSwitch.prop('checked', false);
+                toggleElementVisibility('bulkDebitSwitchDiv', false);
+                // Mark as validated (no account validation needed)
+                isAccountValidated = true;
+
+                // Initialize TomSelect on newly visible elements
+                HSCore.components.HSTomSelect.init('#batchType');
+                HSCore.components.HSTomSelect.init('#batchImttWaiverReason');
+                HSCore.components.HSTomSelect.init('#multiSourceCurrency');
+            } else {
+                // Restore single-source flow
+                toggleElementVisibility('accountValidationSection', true);
+                toggleElementVisibility('multiSourceCurrencyDiv', false);
+                // Hide form fields until account is validated
+                accountDetailsSection.addClass('d-none');
+                batchFormFields.addClass('d-none');
+                formSubmitBtn.addClass('d-none');
+                // Reset validation state
+                isAccountValidated = false;
+                // Reset fields
+                sourceAccountInput.val('');
+                sourceAccountDisplay.val('');
+                accountNameDisplay.val('');
+                currencyHidden.val('');
             }
         });
     },
@@ -88,8 +137,13 @@ const setup = {
                 return;
             }
 
+            if (isMultiSourceMode && !multiSourceCurrency.val()) {
+                displayToaster('Validation Error', 'Please select a currency for the batch', 'warning');
+                return;
+            }
+
             let batchEntryValidationMode = 'NO_VALIDATION';
-            if (batchTypeInput.val() === 'INTERNAL_TRANSFER') {
+            if (batchTypeInput.val() === 'INTERNAL_TRANSFER' && !isMultiSourceMode) {
                 batchEntryValidationMode = accountVerificationSwitch.is(':checked') ? 'PRE_APPROVAL' : 'POST_APPROVAL';
             }
 
@@ -97,14 +151,24 @@ const setup = {
                 const formData = new FormData(this);
                 formData.append("batchFile", csvFileInput.prop('files')[0]);
                 formData.append("batchReference", batchReferenceInput.val());
-                formData.append("batchSourceAccount", sourceAccountInput.val());
-                formData.append("sourceAccountName", accountNameDisplay.val());
-                formData.append("currency", currencyHidden.val());
                 formData.append("batchType", batchTypeInput.val());
                 formData.append("batchImttWaiverReason", batchImttWaiverReasonInput.val());
-                formData.append("debitMode", bulkDebitSwitch.is(':checked') ? 'BULK' : 'INDIVIDUAL');
                 formData.append("batchEntryValidationMode", batchEntryValidationMode);
                 formData.append("addBeneficiaryDetailsOnStatement", includeBeneficiaryDetailsSwitch.is(':checked') ? 'true' : 'false');
+                formData.append("multiSourceAccount", isMultiSourceMode ? 'true' : 'false');
+
+                if (isMultiSourceMode) {
+                    formData.append("batchSourceAccount", "");
+                    formData.append("sourceAccountName", "");
+                    formData.append("currency", multiSourceCurrency.val());
+                    formData.append("debitMode", "INDIVIDUAL");
+                } else {
+                    formData.append("batchSourceAccount", sourceAccountInput.val());
+                    formData.append("sourceAccountName", accountNameDisplay.val());
+                    formData.append("currency", currencyHidden.val());
+                    formData.append("debitMode", bulkDebitSwitch.is(':checked') ? 'BULK' : 'INDIVIDUAL');
+                }
+
                 events.uploadNewBatch(formData);
             }
         });
@@ -114,8 +178,13 @@ const setup = {
             // Reset form
             batchUploadForm[0].reset();
 
+            // Reset multi-source state
+            isMultiSourceMode = false;
+            multiSourceSwitch.prop('checked', false);
+            toggleElementVisibility('multiSourceCurrencyDiv', false);
+
             // Reset progressive disclosure state
-            accountValidationSection.removeClass('d-none');
+            toggleElementVisibility('accountValidationSection', true);
             accountDetailsSection.addClass('d-none');
             batchFormFields.addClass('d-none');
             formSubmitBtn.addClass('d-none');
@@ -156,7 +225,10 @@ const events = {
                 }
             },
             {
-                data: "sourceAccount"
+                data: "sourceAccount",
+                render: function (data, type, row) {
+                    return row.multiSourceAccount ? 'Multiple' : (data || 'N/A');
+                }
             },
             {
                 data: "reference"

@@ -67,6 +67,8 @@ public class Batch extends AbstractEntity {
 	private String                   sourceAccount;
 	private String                   sourceAccountName;
 	@Column(nullable = false)
+	private boolean                  multiSourceAccount            = false;
+	@Column(nullable = false)
 	private boolean                  imttWaived                    = false;
 	@Column(nullable = false)
 	private boolean                  beneficiaryDetailsOnStatement = false;

@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 @JsonPropertyOrder({"beneficiaryBank", "beneficiaryAccount", "beneficiaryName", "narration", "amount"})
 public class RtgsCsvLine {
 
+	private String     sourceAccount;
 	private String     beneficiaryBank;
 	private String     beneficiaryAccount;
 	private String     beneficiaryName;

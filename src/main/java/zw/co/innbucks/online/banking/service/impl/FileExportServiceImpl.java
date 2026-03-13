@@ -29,6 +29,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintWriter;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -180,22 +181,23 @@ public class FileExportServiceImpl implements FileExportService {
 		var batch = batchOptional.get();
 		var failedTransactions = transactionService.getClientBatchTransactions(clientId, batchId);
 
-		CSVFormat csvFormat;
-		if (BatchType.RTGS_TRANSFER == batch.getType()) {
-			csvFormat = CSVFormat.DEFAULT.builder()
-					.setHeader("beneficiary_bank", "beneficiary_account", "beneficiary_name", "narration", "amount",
-							"reference", "response_description", "processed_on")
-					.setRecordSeparator("\n")
-					.setSkipHeaderRecord(false)
-					.build();
+		boolean isMultiSource = batch.isMultiSourceAccount();
+		boolean isRtgs = BatchType.RTGS_TRANSFER == batch.getType();
+
+		var headers = new ArrayList<String>();
+		if (isMultiSource) headers.add("source_account");
+		if (isRtgs) {
+			headers.addAll(List.of("beneficiary_bank", "beneficiary_account", "beneficiary_name"));
 		} else {
-			csvFormat = CSVFormat.DEFAULT.builder()
-					.setHeader("beneficiary_account", "narration", "amount", "reference", "response_description",
-							"processed_on")
-					.setRecordSeparator("\n")
-					.setSkipHeaderRecord(false)
-					.build();
+			headers.add("beneficiary_account");
 		}
+		headers.addAll(List.of("narration", "amount", "reference", "response_description", "processed_on"));
+
+		var csvFormat = CSVFormat.DEFAULT.builder()
+				.setHeader(headers.toArray(String[]::new))
+				.setRecordSeparator("\n")
+				.setSkipHeaderRecord(false)
+				.build();
 
 		var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm");
 
@@ -203,17 +205,22 @@ public class FileExportServiceImpl implements FileExportService {
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out), csvFormat)) {
 
 			for (var transaction : failedTransactions) {
-				var processedDate = Objects.nonNull(transaction.getProcessed()) ?transaction.getProcessed().format(formatter) :transaction.getUpdated().format(formatter);
-				if (BatchType.RTGS_TRANSFER == batch.getType()) {
-					csvPrinter.printRecord(transaction.getBeneficiaryBankName(), transaction.getBeneficiaryAccount(),
-							transaction.getBeneficiaryName(), transaction.getNarration(), transaction.getAmount(),
-							transaction.getReference(), transaction.getResponseDescription(), processedDate);
+				var processedDate = Objects.nonNull(transaction.getProcessed())
+						? transaction.getProcessed().format(formatter)
+						: transaction.getUpdated().format(formatter);
+
+				var row = new ArrayList<>();
+				if (isMultiSource) row.add(transaction.getSourceAccount());
+				if (isRtgs) {
+					row.addAll(List.of(transaction.getBeneficiaryBankName(), transaction.getBeneficiaryAccount(),
+							transaction.getBeneficiaryName()));
 				} else {
-					csvPrinter.printRecord(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn()) ?
-									transaction.getBeneficiaryMsisdn() : transaction.getBeneficiaryAccount(),
-							transaction.getNarration(), transaction.getAmount(),
-							transaction.getReference(), transaction.getResponseDescription(), processedDate);
+					row.add(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn())
+							? transaction.getBeneficiaryMsisdn() : transaction.getBeneficiaryAccount());
 				}
+				row.addAll(List.of(transaction.getNarration(), transaction.getAmount(),
+						transaction.getReference(), transaction.getResponseDescription(), processedDate));
+				csvPrinter.printRecord(row);
 			}
 
 			csvPrinter.flush();
@@ -234,34 +241,39 @@ public class FileExportServiceImpl implements FileExportService {
 
 		var batch = batchOptional.get();
 		var failedTransactions = transactionService.getClientFailedBatchTransactions(clientId, batchId);
+		boolean isMultiSource = batch.isMultiSourceAccount();
+		boolean isRtgs = BatchType.RTGS_TRANSFER == batch.getType();
 
-		CSVFormat csvFormat;
-		if (BatchType.RTGS_TRANSFER == batch.getType()) {
-			csvFormat = CSVFormat.DEFAULT.builder()
-					.setHeader("beneficiary_bank", "beneficiary_account", "beneficiary_name", "narration", "amount")
-					.setRecordSeparator("\n")
-					.setSkipHeaderRecord(false)
-					.build();
+		var headers = new ArrayList<String>();
+		if (isMultiSource) headers.add("source_account");
+		if (isRtgs) {
+			headers.addAll(List.of("beneficiary_bank", "beneficiary_account", "beneficiary_name"));
 		} else {
-			csvFormat = CSVFormat.DEFAULT.builder()
-					.setHeader("beneficiary_account", "narration", "amount")
-					.setRecordSeparator("\n")
-					.setSkipHeaderRecord(false)
-					.build();
+			headers.add("beneficiary_account");
 		}
+		headers.addAll(List.of("narration", "amount"));
+
+		var csvFormat = CSVFormat.DEFAULT.builder()
+				.setHeader(headers.toArray(String[]::new))
+				.setRecordSeparator("\n")
+				.setSkipHeaderRecord(false)
+				.build();
 
 		try (var out = new ByteArrayOutputStream();
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out), csvFormat)) {
 
 			for (var transaction : failedTransactions) {
-				if (BatchType.RTGS_TRANSFER == batch.getType()) {
-					csvPrinter.printRecord(transaction.getBeneficiaryBankName(), transaction.getBeneficiaryAccount(),
-							transaction.getBeneficiaryName(), transaction.getNarration(), transaction.getAmount());
+				var row = new ArrayList<>();
+				if (isMultiSource) row.add(transaction.getSourceAccount());
+				if (isRtgs) {
+					row.addAll(List.of(transaction.getBeneficiaryBankName(), transaction.getBeneficiaryAccount(),
+							transaction.getBeneficiaryName()));
 				} else {
-					csvPrinter.printRecord(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn()) ?
-									transaction.getBeneficiaryMsisdn() : transaction.getBeneficiaryAccount(),
-							transaction.getNarration(), transaction.getAmount());
+					row.add(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn())
+							? transaction.getBeneficiaryMsisdn() : transaction.getBeneficiaryAccount());
 				}
+				row.addAll(List.of(transaction.getNarration(), transaction.getAmount()));
+				csvPrinter.printRecord(row);
 			}
 
 			csvPrinter.flush();

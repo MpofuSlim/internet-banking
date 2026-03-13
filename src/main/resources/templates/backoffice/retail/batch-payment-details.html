@@ -65,7 +65,12 @@
                         </span>
                 </div>
                 <span class="text-cap mb-2 text-body"
+                      th:if="${!batch.isMultiSourceAccount()}"
                       th:text="${'Source Account: ' + batch.sourceAccount + ' - ' + batch.currency}">Account
+                </span>
+                <span class="text-cap mb-2 text-body"
+                      th:if="${batch.isMultiSourceAccount()}"
+                      th:text="${'Multiple Source Accounts - ' + batch.currency}">Multiple Source Accounts
                 </span>
                 <span class="text-cap mb-2 text-body" th:if="${batch.isImttWaived()}"
                       th:text="${'IMT Tax Waiver Reason: ' + batch.imttWaiverReason}">IMT Tax Waiver Reason
@@ -257,6 +262,7 @@
                             <tr>
                                 <th class="table-column-pe-0">Date</th>
                                 <th>Type</th>
+                                <th th:if="${batch.isMultiSourceAccount()}">Source Acc</th>
                                 <th>Beneficiary</th>
                                 <th>Amount</th>
                                 <th>Narration</th>
@@ -572,6 +578,7 @@
     <script th:inline="javascript">
         /*<![CDATA[*/
         batchId = /*[[${batch.id}]]*/ 'default';
+        isMultiSourceBatch = /*[[${batch.isMultiSourceAccount()}]]*/ false;
         /*]]>*/
     </script>
 

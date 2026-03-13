@@ -40,6 +40,7 @@ public class ServiceConfig {
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = true;
 	private int          maxBeneficiariesPerClient          = 30;
+	private List<String> multiSourceBatchCurrencies         = List.of("USD", "ZWG");
 
 	// SECURITY: IP address resolution configuration
 	// Set to true if application is behind CloudFlare (trusts CF-Connecting-IP header)

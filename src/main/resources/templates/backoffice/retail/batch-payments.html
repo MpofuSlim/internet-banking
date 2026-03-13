@@ -129,6 +129,31 @@
                     </div>
                     <!-- Body -->
                     <div class="modal-body">
+                        <!-- Multi-Source Toggle -->
+                        <div class="form-check form-switch mb-3" id="multiSourceSwitchDiv">
+                            <label class="form-check-label" for="multiSourceSwitch">
+                                Use multiple source accounts
+                            </label>
+                            <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                               title="When enabled, each row in the CSV specifies its own source account. The CSV must include a source_account column."></i>
+                            <input class="form-check-input" id="multiSourceSwitch" type="checkbox">
+                        </div>
+
+                        <!-- Currency Dropdown (shown in multi-source mode) -->
+                        <div id="multiSourceCurrencyDiv" class="mb-3 d-none">
+                            <label class="form-label" for="multiSourceCurrency">Batch Currency</label>
+                            <div class="tom-select-custom">
+                                <select class="form-select" id="multiSourceCurrency"
+                                        data-hs-tom-select-options='{"placeholder": "Select currency..."}'>
+                                    <option value="">Select currency...</option>
+                                    <option th:each="currency : ${currencies}"
+                                            th:value="${currency}"
+                                            th:text="${currency}">
+                                    </option>
+                                </select>
+                            </div>
+                        </div>
+
                         <!-- Account Validation Section -->
                         <div id="accountValidationSection">
                             <div class="mb-3">
@@ -355,6 +380,14 @@
                                                 <li class="list-checked-item">
                                                     <a th:href="@{~/samples/rtgsTransferBatchPaymentSample.csv}"
                                                        class="text-info">RTGS Transfer</a>
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    <a th:href="@{~/samples/internalTransferMultiSourceBatchPaymentSample.csv}"
+                                                       class="text-info">Internal Transfer (Multi-Source)</a>
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    <a th:href="@{~/samples/rtgsTransferMultiSourceBatchPaymentSample.csv}"
+                                                       class="text-info">RTGS Transfer (Multi-Source)</a>
                                                 </li>
                                                 <li class="list-checked-item">
                                                     <a th:href="@{~/samples/rtgsBanks.csv}"

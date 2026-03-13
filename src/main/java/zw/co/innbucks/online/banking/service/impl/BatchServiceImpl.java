@@ -16,7 +16,9 @@ import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLine;
+import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLineMultiSource;
 import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
+import zw.co.innbucks.online.banking.domain.dto.TransferCsvLiveMultiSource;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
@@ -221,7 +223,8 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	                                            DebitMode debitMode,
 	                                            BatchEntryValidationMode batchEntryValidationMode,
 	                                            String addBeneficiaryDetailsOnStatement,
-	                                            Optional<Currency> currency) {
+	                                            Optional<Currency> currency,
+	                                            boolean multiSourceAccount) {
 
 		if (batchFile.isEmpty()) {
 			return ActionResponseDto.builder()
@@ -272,20 +275,25 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			accountType = account.getAccountType();
 		} else {
 			// Back office flow: account number and currency passed directly
-			// Currency comes from account inquiry (trusted source)
 			if (currency.isEmpty()) {
 				return ActionResponseDto.builder()
 						.responseCode("06")
 						.responseDescription("Currency is required for back office batch upload")
 						.build();
 			}
-			sourceAccountNumber = batchSourceAccountId;
+			sourceAccountNumber = multiSourceAccount ? null : batchSourceAccountId;
 			batchCurrency = currency.get();
+		}
+
+		// Multi-source forces INDIVIDUAL debit mode
+		if (multiSourceAccount) {
+			debitMode = DebitMode.INDIVIDUAL;
 		}
 
 		var batch = Batch.builder()
 				.type(batchType)
 				.debitMode(debitMode)
+				.multiSourceAccount(multiSourceAccount)
 				.fileName(batchFile.getOriginalFilename())
 				.entryValidationMode(batchEntryValidationMode)
 				.reference(batchReference)
@@ -306,12 +314,22 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 		try {
 
-			if (BatchType.INTERNAL_TRANSFER == batchType) {
-				var internalEntries = Util.readCsv(TransferCsvLive.class, batchFile.getInputStream(), true);
-				batch.setInternalTransferEntries(internalEntries);
+			if (multiSourceAccount) {
+				if (BatchType.INTERNAL_TRANSFER == batchType) {
+					var entries = Util.readCsv(TransferCsvLiveMultiSource.class, batchFile.getInputStream(), true);
+					batch.setInternalTransferEntries(new ArrayList<>(entries));
+				} else {
+					var entries = Util.readCsv(RtgsCsvLineMultiSource.class, batchFile.getInputStream(), true);
+					batch.setRtgsTransferEntries(new ArrayList<>(entries));
+				}
 			} else {
-				var rtgsEntries = Util.readCsv(RtgsCsvLine.class, batchFile.getInputStream(), true);
-				batch.setRtgsTransferEntries(rtgsEntries);
+				if (BatchType.INTERNAL_TRANSFER == batchType) {
+					var internalEntries = Util.readCsv(TransferCsvLive.class, batchFile.getInputStream(), true);
+					batch.setInternalTransferEntries(internalEntries);
+				} else {
+					var rtgsEntries = Util.readCsv(RtgsCsvLine.class, batchFile.getInputStream(), true);
+					batch.setRtgsTransferEntries(rtgsEntries);
+				}
 			}
 
 		} catch (IOException e) {
