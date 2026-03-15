@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Beneficiary filters updated for easier searching on both client and back office pages
 
 ### Fixed
+- Payment confirmation emails now reach everyone involved in the transaction
+  - The person who initiated the payment receives the confirmation with proof of payment attached
+  - Approvers are copied on the email so they have a record too
+  - Previously only the final approver received the confirmation
 - Improved system stability with cache configuration updates
 
 

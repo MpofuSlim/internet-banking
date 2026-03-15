@@ -1024,16 +1024,37 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 				}
 
-				//only notify non batch transactions
+				//only notify non batch transactions — isolated so notification
+				//failures never affect the transaction status
 				if (!StringUtils.hasText(transaction.getBatchId())) {
-					var notificationContent = getTranEmailNotification();
-					var subject = String.format(
-							"Online Banking Payment Confirmation - Reference: %s | %s",
-							tranResponse.getReference(), WebUtil.getParticipantName());
-					String attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
-					var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
-					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()},
-							new String[]{}, new String[]{}, subject, notificationContent, attachmentData, attachmentName);
+					try {
+						var subject = String.format(
+								"Online Banking Payment Confirmation - Reference: %s | %s",
+								tranResponse.getReference(), WebUtil.getParticipantName());
+						var attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
+						var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
+						var notificationContent = getTranEmailNotification(transaction.getInitiatorName());
+
+						// Send confirmation to initiator (TO) and CC all approvers who participated
+						var initiator = userService.get(transaction.getInitiatedBy());
+						var toEmail = initiator.map(User::getEmail)
+								.orElse(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail());
+
+						// Collect approver emails from queued action events (verifiers + final approver)
+						var ccEmails = new java.util.LinkedHashSet<String>();
+						ccEmails.add(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail());
+						actionService.getActionByResource(transaction.getId(), transaction.getClientId())
+								.ifPresent(action -> action.getActionEvents().forEach(event ->
+										userService.get(event.getCreatedBy())
+												.ifPresent(approver -> ccEmails.add(approver.getEmail()))));
+						ccEmails.remove(toEmail);
+
+						notificationService.sendEmail(new String[]{toEmail},
+								ccEmails.toArray(new String[0]), new String[]{},
+								subject, notificationContent, attachmentData, attachmentName);
+					} catch (Exception e) {
+						log.error("Failed to send payment confirmation for transaction {}", transaction.getId(), e);
+					}
 				}
 			}
 

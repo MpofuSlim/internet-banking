@@ -170,11 +170,11 @@ public class ServiceUtils {
 		return emailBuilder.toString();
 	}
 
-	public static String getTranEmailNotification() {
+	public static String getTranEmailNotification(String recipientName) {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
 				"font-family:Verdana'>" +
-				String.format("Hello %s,<br/><br/>", WebUtil.getUserFullName()) +
+				String.format("Hello %s,<br/><br/>", recipientName) +
 				"<p>Thank you for your payment. <br/>Please find the payment confirmation details attached.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
