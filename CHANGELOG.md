@@ -11,6 +11,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 
+## [1.0.7] - 2026-03-15
+
+### Added
+- Back office can now upload batch payments with multiple source accounts
+  - Toggle "Use multiple source accounts" when uploading a batch file
+  - Each row in the CSV specifies its own source account
+  - Source accounts are validated before processing begins
+  - Download sample CSV templates for both internal and RTGS multi-source formats
+  - View the source account for each transaction in the batch details table
+  - Reports include source account details for multi-source batches
+  - Failed payment extracts include source accounts so they can be re-uploaded
+  - Single source account batches continue to work exactly as before
+
+### Changed
+- Service Requests menu now only appears for profiles with eligible custodial accounts
+  - Profiles without custodial accounts no longer see the menu option
+- Bank-to-wallet transfers now include the sender's name for easier identification
+- RTGS bank list now loads faster thanks to improved caching
+- Beneficiary filters updated for easier searching on both client and back office pages
+
+### Fixed
+- Improved system stability with cache configuration updates
+
+
 ## [1.0.6] - 2026-02-23
 
 ### Added
@@ -276,7 +300,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.0.6...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.0.7...HEAD
+[1.0.7]: https://github.com/innbucks/online-banking/compare/v1.0.6...v1.0.7
 [1.0.6]: https://github.com/innbucks/online-banking/compare/v1.0.5...v1.0.6
 [1.0.5]: https://github.com/innbucks/online-banking/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/innbucks/online-banking/compare/v1.0.3...v1.0.4
