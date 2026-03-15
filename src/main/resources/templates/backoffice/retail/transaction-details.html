@@ -32,7 +32,8 @@
                             <span class="legend-indicator bg-primary"></span>AUTH APPROVAL PENDING
                         </span>
                         <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
-                                      th:if="${transaction.status.name() eq 'COMPLETED'}">
+                                      th:if="${transaction.status.name() eq 'COMPLETED'
+                                      and transaction.approvedBy != null and !transaction.approvedBy.isEmpty()}">
                             <span class="legend-indicator bg-info"></span>AUTH APPROVED
                         </span>
                         <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
@@ -77,13 +78,15 @@
                                                     <span th:text="${transaction.sourceAccount}"></span>
                                                 </div>
                                             </li>
-                                            <li class="list-group-item text-dark">
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.sourceAccountName != null and !transaction.sourceAccountName.isEmpty()}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Source Account Name</span>
                                                     <span th:text="${transaction.sourceAccountName}"></span>
                                                 </div>
                                             </li>
-                                            <li class="list-group-item text-dark">
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.extendedType.name() eq 'RTGS' or transaction.extendedType.name() eq 'ZIPIT'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Beneficiary Bank</span>
                                                     <span th:text="${transaction.beneficiaryBankName}"></span>

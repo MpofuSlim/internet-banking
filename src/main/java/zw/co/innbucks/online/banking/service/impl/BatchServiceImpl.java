@@ -336,7 +336,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			log.error("Error processing batch upload", e);
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("Upload failed, please check the file content and try again.")
+					.responseDescription("The uploaded file format is not recognized. Please download the correct template from 'How it works' and try again.")
 					.build();
 		}
 
@@ -345,6 +345,23 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("No batch transaction in uploaded file!")
+					.build();
+		}
+
+		// Validate that at least one entry has all required fields before creating the batch.
+		// Without this, the async postBatchTransactions filters out all invalid rows,
+		// leaving an empty batch that appears successful to the user.
+		boolean hasValidEntries;
+		if (BatchType.INTERNAL_TRANSFER == batchType) {
+			hasValidEntries = batch.getInternalTransferEntries().stream().anyMatch(TransferCsvLive::isValidRequest);
+		} else {
+			hasValidEntries = batch.getRtgsTransferEntries().stream().anyMatch(RtgsCsvLine::isValidRequest);
+		}
+
+		if (!hasValidEntries) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("The uploaded file format is not recognized. Please download the correct template from 'How it works' and try again.")
 					.build();
 		}
 

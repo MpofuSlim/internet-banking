@@ -599,12 +599,16 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				? batch.getSourceAccountName()
 				: resolveSourceAccountName(batch.getClientId());
 
+		// Multi-source always requires PENDING_VERIFICATION to resolve source account names.
+		// PRE_APPROVAL also requires PENDING_VERIFICATION for beneficiary verification.
+		boolean needsVerification = batch.isMultiSourceAccount()
+				|| BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode();
+
 		if (BatchType.INTERNAL_TRANSFER == batch.getType()) {
 			var batchEntries = batch.getInternalTransferEntries();
 			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
 
-			var tranStatus = BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode() ?
-					TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
+			var tranStatus = needsVerification ? TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
 
 			partitionList.parallelStream().forEach(partition -> partition.parallelStream()
 					.filter(TransferCsvLive::isValidRequest)
@@ -622,7 +626,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.currency(batch.getCurrency())
 						.status(tranStatus)
 						.sourceAccount(entrySourceAccount)
-						.sourceAccountName(sourceAccountName)
+						.sourceAccountName(batch.isMultiSourceAccount() ? null : sourceAccountName)
 						.imttWaived(batch.isImttWaived())
 						.imttWaiverReason(batch.getImttWaiverReason())
 						.beneficiaryDetailsOnStatement(batch.isBeneficiaryDetailsOnStatement())
@@ -637,6 +641,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		} else if (BatchType.RTGS_TRANSFER == batch.getType()) {
 			var batchEntries = batch.getRtgsTransferEntries();
 			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
+
+			var tranStatus = needsVerification ? TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
 
 			partitionList.parallelStream().forEach(partition -> partition.parallelStream()
 					.filter(RtgsCsvLine::isValidRequest)
@@ -653,9 +659,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.initiatorName(batch.getInitiatorName())
 						.beneficiaryBankName(batchEntry.getBeneficiaryBank())
 						.currency(batch.getCurrency())
-						.status(TranStatus.INITIATED)
+						.status(tranStatus)
 						.sourceAccount(entrySourceAccount)
-						.sourceAccountName(sourceAccountName)
+						.sourceAccountName(batch.isMultiSourceAccount() ? null : sourceAccountName)
 						.imttWaived(batch.isImttWaived())
 						.imttWaiverReason(batch.getImttWaiverReason())
 						.beneficiaryDetailsOnStatement(batch.isBeneficiaryDetailsOnStatement())
@@ -668,9 +674,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			}));
 		}
 
-		var batchStatus = BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode() ?
-				TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
-		batch.setStatus(batchStatus);
+		batch.setStatus(needsVerification ? TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED);
 		batchService.put(batch);
 
 	}

@@ -50,8 +50,12 @@ const setup = {
         HSBsValidation.init('.js-validate');
 
         batchTypeInput.on('change', function () {
-            if (batchTypeInput.val() === 'INTERNAL_TRANSFER' && !isMultiSourceMode) {
-                toggleElementsVisibility(['accountVerificationSwitchDiv', 'bulkDebitSwitchDiv'], true);
+            if (batchTypeInput.val() === 'INTERNAL_TRANSFER') {
+                toggleElementVisibility('accountVerificationSwitchDiv', true);
+                // Bulk debit only available in single-source mode
+                if (!isMultiSourceMode) {
+                    toggleElementVisibility('bulkDebitSwitchDiv', true);
+                }
             } else {
                 accountVerificationSwitch.prop('checked', false);
                 bulkDebitSwitch.prop('checked', false);
@@ -84,13 +88,16 @@ const setup = {
                 // Hide bulk debit toggle (multi-source forces INDIVIDUAL)
                 bulkDebitSwitch.prop('checked', false);
                 toggleElementVisibility('bulkDebitSwitchDiv', false);
+                // Show account verification if batch type is already INTERNAL_TRANSFER
+                if (batchTypeInput.val() === 'INTERNAL_TRANSFER') {
+                    toggleElementVisibility('accountVerificationSwitchDiv', true);
+                }
                 // Mark as validated (no account validation needed)
                 isAccountValidated = true;
-
-                // Initialize TomSelect on newly visible elements
-                HSCore.components.HSTomSelect.init('#batchType');
-                HSCore.components.HSTomSelect.init('#batchImttWaiverReason');
-                HSCore.components.HSTomSelect.init('#multiSourceCurrency');
+                // Remove required from hidden source account field so checkValidity() passes
+                sourceAccountInput.prop('required', false);
+                // Currency select is required in multi-source mode
+                multiSourceCurrency.prop('required', true);
             } else {
                 // Restore single-source flow
                 toggleElementVisibility('accountValidationSection', true);
@@ -101,6 +108,9 @@ const setup = {
                 formSubmitBtn.addClass('d-none');
                 // Reset validation state
                 isAccountValidated = false;
+                // Restore required on source account field
+                sourceAccountInput.prop('required', true);
+                multiSourceCurrency.prop('required', false);
                 // Reset fields
                 sourceAccountInput.val('');
                 sourceAccountDisplay.val('');
@@ -137,13 +147,8 @@ const setup = {
                 return;
             }
 
-            if (isMultiSourceMode && !multiSourceCurrency.val()) {
-                displayToaster('Validation Error', 'Please select a currency for the batch', 'warning');
-                return;
-            }
-
             let batchEntryValidationMode = 'NO_VALIDATION';
-            if (batchTypeInput.val() === 'INTERNAL_TRANSFER' && !isMultiSourceMode) {
+            if (batchTypeInput.val() === 'INTERNAL_TRANSFER') {
                 batchEntryValidationMode = accountVerificationSwitch.is(':checked') ? 'PRE_APPROVAL' : 'POST_APPROVAL';
             }
 
@@ -175,8 +180,17 @@ const setup = {
     },
     modalEvents: () => {
         batchUploadModal.on('hidden.bs.modal', function (e) {
-            // Reset form
+            // Reset form and clear validation state
             batchUploadForm[0].reset();
+            batchUploadForm.removeClass('was-validated');
+
+            // Reset TomSelect instances to sync with native form reset
+            var batchTypeTS = batchTypeInput[0]?.tomselect;
+            if (batchTypeTS) batchTypeTS.clear(true);
+            var imttTS = batchImttWaiverReasonInput[0]?.tomselect;
+            if (imttTS) imttTS.setValue('None', true);
+            var currencyTS = multiSourceCurrency[0]?.tomselect;
+            if (currencyTS) currencyTS.clear(true);
 
             // Reset multi-source state
             isMultiSourceMode = false;
@@ -195,12 +209,15 @@ const setup = {
             validateAccountBtn.prop('disabled', false);
 
             // Clear display fields
+            sourceAccountInput.val('');
             sourceAccountDisplay.val('');
             accountNameDisplay.val('');
             currencyHidden.val('');
 
             // Reset validation state
             isAccountValidated = false;
+            sourceAccountInput.prop('required', true);
+            multiSourceCurrency.prop('required', false);
 
             // Reset switches visibility
             toggleElementsVisibility(['accountVerificationSwitchDiv', 'bulkDebitSwitchDiv'], false);
@@ -289,10 +306,6 @@ const events = {
 
                     // Set validation state
                     isAccountValidated = true;
-
-                    // Initialize TomSelect on newly visible elements
-                    HSCore.components.HSTomSelect.init('#batchType');
-                    HSCore.components.HSTomSelect.init('#batchImttWaiverReason');
 
                     displayToaster('Account Validated', 'Account details retrieved successfully', 'success');
                 } else {

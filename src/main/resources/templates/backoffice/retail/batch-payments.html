@@ -139,21 +139,6 @@
                             <input class="form-check-input" id="multiSourceSwitch" type="checkbox">
                         </div>
 
-                        <!-- Currency Dropdown (shown in multi-source mode) -->
-                        <div id="multiSourceCurrencyDiv" class="mb-3 d-none">
-                            <label class="form-label" for="multiSourceCurrency">Batch Currency</label>
-                            <div class="tom-select-custom">
-                                <select class="form-select" id="multiSourceCurrency"
-                                        data-hs-tom-select-options='{"placeholder": "Select currency..."}'>
-                                    <option value="">Select currency...</option>
-                                    <option th:each="currency : ${currencies}"
-                                            th:value="${currency}"
-                                            th:text="${currency}">
-                                    </option>
-                                </select>
-                            </div>
-                        </div>
-
                         <!-- Account Validation Section -->
                         <div id="accountValidationSection">
                             <div class="mb-3">
@@ -204,6 +189,21 @@
                                         </option>
                                     </select>
                                     <span class="invalid-feedback">Please select batch type</span>
+                                </div>
+                            </div>
+                            <!-- Currency Dropdown (shown in multi-source mode) -->
+                            <div id="multiSourceCurrencyDiv" class="mb-3 d-none">
+                                <label class="form-label" for="multiSourceCurrency">Batch Currency</label>
+                                <div class="tom-select-custom">
+                                    <select class="js-select form-select" id="multiSourceCurrency"
+                                            data-hs-tom-select-options='{"placeholder": "Select currency..."}'>
+                                        <option value="">Select currency...</option>
+                                        <option th:each="currency : ${currencies}"
+                                                th:value="${currency}"
+                                                th:text="${currency}">
+                                        </option>
+                                    </select>
+                                    <span class="invalid-feedback">Please select a currency</span>
                                 </div>
                             </div>
                             <div class="mb-3">
@@ -295,7 +295,7 @@
     <!-- batch information modal -->
     <div class="modal fade" id="batchPaymentInfoModal" tabindex="-1" aria-labelledby="batchPaymentInfoModalLabel"
          role="dialog" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
+        <div class="modal-dialog modal-dialog-centered modal-fullscreen-lg-down modal-xl" role="document">
             <div class="modal-content">
                 <!-- Header -->
                 <div class="modal-header">
@@ -311,28 +311,30 @@
                             <!-- Card -->
                             <div class="card card-lg h-100 zi-1">
                                 <div class="card-header text-center">
-                                    <h4 class="card-title text-dark">1. Choose Your Batch Type</h4>
+                                    <h4 class="card-title text-dark">1. Choose Your Source Mode</h4>
                                 </div>
                                 <div class="card-body pt-2 pb-2">
-                                    <p>We support different batch payment types depending on your needs</p>
+                                    <p>Decide how source accounts will be assigned to payments</p>
                                     <ul class="list-unstyled">
                                         <li>
-                                            <div class="card-title h-5 text-dark">Internal Transfers</div>
+                                            <div class="card-title h-5 text-dark">Single Source Account</div>
                                             <ul class="list-checked list-checked-soft-bg-primary mb-0">
-                                                <li class="list-checked-item">Transfer funds between accounts or
-                                                    wallets within InnBucks
+                                                <li class="list-checked-item">All payments are debited from one
+                                                    account you enter during upload
                                                 </li>
-                                                <li class="list-checked-item">Instant settlement for all successful
-                                                    batch transactions
+                                                <li class="list-checked-item">CSV does not include a source account
+                                                    column
                                                 </li>
                                             </ul>
                                         </li>
-                                        <li>
-                                            <div class="card-title h-5 mt-3 text-dark">RTGS Transfers</div>
+                                        <li class="mt-3">
+                                            <div class="card-title h-5 text-dark">Multiple Source Accounts</div>
                                             <ul class="list-checked list-checked-soft-bg-primary mb-0">
-                                                <li class="list-checked-item">Send funds to accounts at other banks</li>
-                                                <li class="list-checked-item">Settles at most T+1 business day
-                                                    (depending on recipient bank)
+                                                <li class="list-checked-item">Each row in the CSV specifies its
+                                                    own source account
+                                                </li>
+                                                <li class="list-checked-item">Toggle "Use multiple source accounts"
+                                                    when uploading
                                                 </li>
                                             </ul>
                                         </li>
@@ -347,31 +349,13 @@
                             <!-- Card -->
                             <div class="card card-lg h-100 zi-1">
                                 <div class="card-header text-center">
-                                    <h4 class="card-title text-dark">2. Prepare Your Payment File</h4>
+                                    <h4 class="card-title text-dark">2. Download the Correct Template</h4>
                                 </div>
-                                <div class="card-body pt-3 pb-2">
-                                    <p>All batch files must be in CSV format</p>
+                                <div class="card-body pt-2 pb-2">
+                                    <p>Use the template that matches your source mode and batch type</p>
                                     <ul class="list-unstyled">
                                         <li>
-                                            <div class="card-title h-5 text-dark">File Format Requirements</div>
-                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
-                                                <li class="list-checked-item">
-                                                    Column headers must match our template (see samples below)
-                                                </li>
-                                                <li class="list-checked-item">
-                                                    Commas (,) separate values (no other delimiters)
-                                                </li>
-                                                <li class="list-checked-item">
-                                                    No special characters in amount fields (e.g., 1000.00 is
-                                                    allowed instead of $1,000)
-                                                </li>
-                                                <li class="list-checked-item">
-                                                    Only valid line items will be processed
-                                                </li>
-                                            </ul>
-                                        </li>
-                                        <li>
-                                            <div class="card-title h-5 mt-3 text-dark">Download Sample Files</div>
+                                            <div class="card-title h-5 text-dark">Single Source</div>
                                             <ul class="list-checked list-checked-soft-bg-primary mb-0">
                                                 <li class="list-checked-item">
                                                     <a th:href="@{~/samples/internalTransferBatchPaymentSample.csv}"
@@ -381,6 +365,11 @@
                                                     <a th:href="@{~/samples/rtgsTransferBatchPaymentSample.csv}"
                                                        class="text-info">RTGS Transfer</a>
                                                 </li>
+                                            </ul>
+                                        </li>
+                                        <li class="mt-3">
+                                            <div class="card-title h-5 text-dark">Multiple Sources</div>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
                                                 <li class="list-checked-item">
                                                     <a th:href="@{~/samples/internalTransferMultiSourceBatchPaymentSample.csv}"
                                                        class="text-info">Internal Transfer (Multi-Source)</a>
@@ -389,6 +378,10 @@
                                                     <a th:href="@{~/samples/rtgsTransferMultiSourceBatchPaymentSample.csv}"
                                                        class="text-info">RTGS Transfer (Multi-Source)</a>
                                                 </li>
+                                            </ul>
+                                        </li>
+                                        <li class="mt-3">
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
                                                 <li class="list-checked-item">
                                                     <a th:href="@{~/samples/rtgsBanks.csv}"
                                                        class="text-info">RTGS Banks</a>
@@ -406,25 +399,56 @@
                             <!-- Card -->
                             <div class="card card-lg h-100 zi-1">
                                 <div class="card-header text-center">
-                                    <h4 class="card-title text-dark">3. Upload, Authorize & Process</h4>
+                                    <h4 class="card-title text-dark">3. Prepare Your Payment File</h4>
                                 </div>
+                                <div class="card-body pt-2 pb-2">
+                                    <p>Fill in the template from Step 2 with your payment details</p>
+                                    <ul class="list-unstyled">
+                                        <li>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+                                                <li class="list-checked-item">
+                                                    Do not change the column headers
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    Enter amounts as plain numbers (e.g., 1000.00 not $1,000)
+                                                </li>
+                                            </ul>
+                                        </li>
+                                        <li>
+                                            <div class="card-title h-5 mt-3 text-dark">Batch Types</div>
+                                            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+                                                <li class="list-checked-item">
+                                                    <strong>Internal Transfer</strong> — within InnBucks (instant)
+                                                </li>
+                                                <li class="list-checked-item">
+                                                    <strong>RTGS Transfer</strong> — to other banks (settles T+1)
+                                                </li>
+                                            </ul>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                            <!-- End Card -->
+                        </div>
+                        <!-- End Col -->
 
+                        <div class="col-md">
+                            <!-- Card -->
+                            <div class="card card-lg h-100 zi-1">
+                                <div class="card-header text-center">
+                                    <h4 class="card-title text-dark">4. Upload, Authorize & Process</h4>
+                                </div>
                                 <div class="card-body pt-2 pb-2">
                                     <p>Once you are happy with the file</p>
                                     <ul class="list-unstyled">
                                         <li>
                                             <ul class="list-checked list-checked-soft-bg-primary mb-0">
-                                                <li class="list-checked-item">Go to Batch Payments → Upload New Batch
-                                                </li>
-                                                <li class="list-checked-item">Enter and validate source account</li>
-                                                <li class="list-checked-item">Select batch type</li>
-                                                <li class="list-checked-item">Enter your batch reference</li>
-                                                <li class="list-checked-item">Select IMTT waiver if it applies</li>
-                                                <li class="list-checked-item">Upload your CSV file
+                                                <li class="list-checked-item">Click Upload New Batch</li>
+                                                <li class="list-checked-item">Fill in the form and upload your CSV</li>
                                                 <li class="list-checked-item">Review and submit batch payment</li>
                                                 <li class="list-checked-item">Cancel or reject individual transactions
-                                                as needed</li>
-                                                <li class="list-checked-item">Supervisor approves batch payment for processing</li>
+                                                    as needed</li>
+                                                <li class="list-checked-item">Supervisor approves for processing</li>
                                             </ul>
                                         </li>
                                     </ul>

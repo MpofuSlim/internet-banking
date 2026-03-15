@@ -18,6 +18,7 @@ import zw.co.innbucks.core.rest.client.TrustlinkClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
@@ -25,6 +26,7 @@ import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.SafType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
@@ -42,6 +44,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -97,6 +100,14 @@ public class TransactionProcessor {
 
 		transactions.parallelStream().forEach(transaction -> {
 			try {
+				// Resolve source account name if still missing (multi-source batches)
+				if (!StringUtils.hasText(transaction.getSourceAccountName())
+						&& StringUtils.hasText(transaction.getSourceAccount())) {
+					if (!isSourceAccountValid(transaction)) {
+						return;
+					}
+				}
+
 				//if internal, do account inquiry first, if fails do not process further
 				if (TranType.TRANSFER == transaction.getType() &&
 						(ExtendedType.INTERNAL == transaction.getExtendedType() ||
@@ -131,10 +142,10 @@ public class TransactionProcessor {
 			initialDelayString = "2000")
 	public void processPendingVerificationBatchTransactions() {
 
-		//get batch transactions still pending processing
+		//get batch transactions still pending processing (includes RTGS for multi-source verification)
 		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit(),
 				Arrays.asList(PENDING_VERIFICATION), Arrays.asList(INTERNAL, BANK_TO_WALLET,
-						WALLET_TO_BANK));
+						WALLET_TO_BANK, RTGS));
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Processing account verification of {} pending batch transaction(s)", transactions.size());
@@ -142,15 +153,40 @@ public class TransactionProcessor {
 			log.debug("No pending batch transactions found for account verification");
 		}
 
+		// Cache batch lookups to avoid repeated DB queries for transactions in the same batch
+		Map<String, Batch> batchCache = new ConcurrentHashMap<>();
+
 		transactions.parallelStream().forEach(transaction -> {
 			try {
-				if (isBeneficiaryAccountValid(transaction)) {
+				// Resolve source account name for multi-source batches
+				boolean sourceValid = true;
+				if (!StringUtils.hasText(transaction.getSourceAccountName())
+						&& StringUtils.hasText(transaction.getSourceAccount())) {
+					sourceValid = isSourceAccountValid(transaction);
+				}
+
+				if (!sourceValid) {
+					return;
+				}
+
+				// Conditionally verify beneficiary based on batch's entry validation mode
+				var batch = batchCache.computeIfAbsent(transaction.getBatchId(),
+						id -> batchService.get(id).orElseThrow());
+
+				boolean needsBeneficiaryVerification =
+						BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode();
+
+				if (needsBeneficiaryVerification) {
+					if (isBeneficiaryAccountValid(transaction)) {
+						transaction.setStatus(TranStatus.INITIATED);
+					}
+				} else {
 					transaction.setStatus(TranStatus.INITIATED);
 				}
 			} catch (Exception e) {
 				transaction.setStatus(TranStatus.ERROR);
 				transaction.setResponseCode("96");
-				transaction.setResponseDescription("An error occurred while verifying beneficiary details");
+				transaction.setResponseDescription("An error occurred while verifying account details");
 				log.error("Error processing account verification for batch transaction {}", transaction.getBatchId(),
 						e);
 			} finally {
@@ -585,6 +621,41 @@ public class TransactionProcessor {
 
 	}
 
+	/**
+	 * Resolves source account name via account inquiry for multi-source batch transactions.
+	 * Sets sourceAccountName on success. Marks transaction as failed on error.
+	 */
+	private boolean isSourceAccountValid(Transaction transaction) {
+
+		var accountResponse = transactionService.getAccountDetails(
+				transaction.getSourceAccount(), Optional.ofNullable(transaction.getCurrency()));
+
+		if (!Objects.isNull(accountResponse)
+				&& !Objects.isNull(accountResponse.getResponseCode())
+				&& accountResponse.getResponseCode().equalsIgnoreCase("000")) {
+
+			transaction.setSourceAccountName(String.format("%s %s",
+					accountResponse.getFirstName(), accountResponse.getLastName()));
+			return true;
+		} else {
+			if (!Objects.isNull(accountResponse)
+					&& StringUtils.hasText(accountResponse.getResponseDescription())) {
+				transaction.setResponseCode(accountResponse.getResponseCode());
+				transaction.setResponseDescription("Source account: " + accountResponse.getResponseDescription());
+			} else {
+				transaction.setResponseCode("004");
+				transaction.setResponseDescription("Source account: Account not found");
+			}
+		}
+
+		transaction.setStatus(TranStatus.COMPLETED);
+		transaction.setProcessed(LocalDateTime.now());
+		transaction.setReference(getReference(transaction));
+		transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
+
+		return false;
+	}
+
 	private boolean isBeneficiaryAccountValid(Transaction transaction) {
 
 		//1. process linked account lookup
@@ -608,16 +679,16 @@ public class TransactionProcessor {
 				return true;
 			} else {
 				transaction.setResponseCode("006");
-				transaction.setResponseDescription("Cross currency is not allowed");
+				transaction.setResponseDescription("Beneficiary account: Cross currency is not allowed");
 			}
 		} else {
 			if (!Objects.isNull(accountResponse)
 					&& StringUtils.hasText(accountResponse.getResponseDescription())) {
 				transaction.setResponseCode(accountResponse.getResponseCode());
-				transaction.setResponseDescription(accountResponse.getResponseDescription());
+				transaction.setResponseDescription("Beneficiary account: " + accountResponse.getResponseDescription());
 			} else {
 				transaction.setResponseCode("004");
-				transaction.setResponseDescription("Failed to lookup account details");
+				transaction.setResponseDescription("Beneficiary account: Account not found");
 			}
 		}
 

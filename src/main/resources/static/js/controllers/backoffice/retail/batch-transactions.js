@@ -150,7 +150,13 @@ const events = {
                     if (isMultiSourceBatch) {
                         columns.push({
                             "data": "sourceAccount",
-                            render: function (data) { return data || 'N/A'; }
+                            fnCreatedCell: function (nTd, sData, oData) {
+                                let display = oData.sourceAccount || 'N/A';
+                                if (!isNullOrUndefined(oData.sourceAccountName)) {
+                                    display += ` - ${truncateString(oData.sourceAccountName, 10)}`;
+                                }
+                                $(nTd).html(display);
+                            }
                         });
                     }
 
