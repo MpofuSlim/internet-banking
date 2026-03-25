@@ -4,6 +4,7 @@ const setup = {
             $('#termsModal').modal('show');
         }
         helper.updateAdvertImage();
+        helper.showRandomNotice();
     },
     onClickEvents: () => {
         $('#acceptTermsBtn').click(function () {
@@ -38,6 +39,12 @@ const events = {
 }
 
 const helper = {
+    showRandomNotice: () => {
+        const notices = document.querySelectorAll('.notice-item');
+        if (notices.length === 0) return;
+        const randomIndex = Math.floor(Math.random() * notices.length);
+        toggleElementVisibility(notices[randomIndex].id, true);
+    },
     updateAdvertImage: () => {
         const images = [
             {src: "pension-loans.jpg", alt: "Pension Loans", styled: true},

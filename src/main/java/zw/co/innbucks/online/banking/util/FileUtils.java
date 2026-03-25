@@ -173,7 +173,7 @@ public class FileUtils {
 		paragraph.add(new Phrase("Payment Type", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		var paymentType = TranType.UTILITY == transaction.getType() && "AIRTIME".equals(transaction.getProviderProduct())
+		var paymentType = TranType.UTILITY == transaction.getType() && ("Econet".equalsIgnoreCase(transaction.getProvider()) || "NetOne".equalsIgnoreCase(transaction.getProvider()))
 				? "Airtime Purchase"
 				: getDisplayText(String.format("%s %s", transaction.getExtendedType(), transaction.getType()));
 		paragraph.add(new Phrase(":" + paymentType, NORMAL_TEXT));
@@ -197,7 +197,7 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(Chunk.NEWLINE);
 
-		boolean isAirtime = TranType.UTILITY == transaction.getType() && "AIRTIME".equals(transaction.getProviderProduct());
+		boolean isAirtime = TranType.UTILITY == transaction.getType() && ("Econet".equalsIgnoreCase(transaction.getProvider()) || "NetOne".equalsIgnoreCase(transaction.getProvider()));
 
 		paragraph.add(new Phrase("Beneficiary Details", NORMAL_BOLD_TEXT));
 
