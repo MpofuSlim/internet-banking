@@ -560,8 +560,22 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var provider = MsisdnUtil.resolveProvider(normalizedMsisdn);
 		transaction.setBeneficiaryAccount(normalizedMsisdn);
 		transaction.setProvider(provider);
-		transaction.setNarration(String.format("%s purchase for %s",
-				org.apache.commons.lang3.StringUtils.capitalize(transaction.getProviderProduct().toLowerCase()), normalizedMsisdn));
+		transaction.setNarration(String.format("Airtime purchase for %s", normalizedMsisdn));
+
+		// Validate provider product for providers with fixed product catalogues
+		var products = serviceConfig.getAirtimeProducts().get(provider);
+		if (products != null && !products.isEmpty()) {
+			var selectedProduct = products.stream()
+					.filter(p -> p.getName().equals(transaction.getProviderProduct()))
+					.findFirst()
+					.orElseThrow(() -> new ValidationException("Invalid airtime product selected"));
+
+			// Ensure amount matches the selected product price (cents → dollars)
+			var expectedAmount = new BigDecimal(selectedProduct.getPrice()).movePointLeft(2);
+			if (expectedAmount.compareTo(transaction.getAmount()) != 0) {
+				throw new ValidationException("Amount does not match the selected product");
+			}
+		}
 	}
 
 	@Override

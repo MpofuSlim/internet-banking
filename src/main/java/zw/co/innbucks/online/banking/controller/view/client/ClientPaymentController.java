@@ -61,6 +61,7 @@ public class ClientPaymentController {
 				.filter(a -> a.getCurrency() != null && allowedCurrencies.contains(a.getCurrency()))
 				.toList();
 		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
+		modelView.addObject("airtimeProducts", serviceConfig.getAirtimeProducts());
 
 		return modelView;
 	}

@@ -5,6 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.List;
+import java.util.Map;
 
 @Data
 @Configuration
@@ -42,6 +43,17 @@ public class ServiceConfig {
 	private int          maxBeneficiariesPerClient          = 30;
 	private List<String> paymentAllowedCurrencies           = List.of("USD");
 	private List<String> multiSourceBatchCurrencies         = List.of("USD", "ZWG");
+
+	// Airtime provider products — keyed by provider name (e.g., "NetOne")
+	// Providers with products require the user to select from the list instead of entering a custom amount
+	private Map<String, List<AirtimeProduct>> airtimeProducts = Map.of();
+
+	@Data
+	public static class AirtimeProduct {
+		private String displayName;
+		private String name;
+		private int    price; // in cents
+	}
 
 	// SECURITY: IP address resolution configuration
 	// Set to true if application is behind CloudFlare (trusts CF-Connecting-IP header)

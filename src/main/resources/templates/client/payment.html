@@ -133,8 +133,8 @@
                                         </div>
                                         <!-- End Beneficiary Mobile Number -->
 
-                                        <!-- Amount -->
-                                        <div class="row mb-4">
+                                        <!-- Amount (free-text for Econet) -->
+                                        <div class="row mb-4" id="paymentAmountDiv">
                                             <label for="paymentAmount"
                                                    class="col-sm-3 offset-sm-1 col-form-label form-label">
                                                 Amount
@@ -152,6 +152,32 @@
                                             </div>
                                         </div>
                                         <!-- End Amount -->
+
+                                        <!-- Amount Selection (for providers with fixed products) -->
+                                        <div class="row mb-4 d-none" id="productSelectionDiv">
+                                            <label for="productSelect"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Amount
+                                            </label>
+                                            <div class="col-sm-6 tom-select-custom">
+                                                <div class="js-form-message">
+                                                    <select class="js-select form-select" id="productSelect"
+                                                            data-hs-tom-select-options='{"placeholder": "Choose an amount..."}'>
+                                                        <option value="">Choose an amount...</option>
+                                                        <th:block th:each="entry : ${airtimeProducts}">
+                                                            <th:block th:each="product : ${entry.value}">
+                                                                <option th:value="${product.name}"
+                                                                        th:text="${product.displayName}"
+                                                                        th:attr="data-provider=${entry.key},data-price=${product.price}">
+                                                                </option>
+                                                            </th:block>
+                                                        </th:block>
+                                                    </select>
+                                                    <span class="invalid-feedback">Please select a product</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <!-- End Product Selection -->
                                     </div>
                                     <!-- End Body -->
                                 </div>

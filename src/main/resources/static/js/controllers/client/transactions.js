@@ -21,7 +21,7 @@ const events = {
             {
                 data: "type",
                 render: function (data, type, row) {
-                    if (data === 'UTILITY' && row.providerProduct === 'AIRTIME') {
+                    if (data === 'UTILITY' && (row.provider === 'Econet' || row.provider === 'NetOne')) {
                         return 'Airtime Purchase';
                     }
                     return toTitleCase(`${row.extendedType} ${data}`);

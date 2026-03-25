@@ -6,6 +6,7 @@ let twoStepCodeInput1, authCodeInput;
 let authSpinnerText, paymentResponseMessageHeader, paymentReferenceHeader;
 let authHeader, deliveryChannelSpan;
 let buyForSelfSwitch, paymentAuthorizeBtn, paymentSummaryContinueBtn;
+let productSelect;
 
 const setup = {
     bindUI: () => {
@@ -36,6 +37,7 @@ const setup = {
         buyForSelfSwitch = $('#buyForSelfSwitch');
         paymentAuthorizeBtn = $('#paymentAuthorizeBtn');
         paymentSummaryContinueBtn = $('#paymentSummaryContinueBtn');
+        productSelect = $('#productSelect');
     },
     initializeComponents: () => {
         HSBsDropdown.init();
@@ -99,6 +101,7 @@ const setup = {
                 msisdnInput.val('').attr('readonly', false).removeClass('is-valid');
                 toggleElementVisibility('providerBadge');
                 toggleElementVisibility('msisdnHelperText', true);
+                helper.toggleAmountMode(null);
                 msisdnInput.focus();
             }
         });
@@ -266,12 +269,15 @@ const helper = {
         const selectedAccount = helper.getSelectedAccount(sourceAccountInput.val());
         const normalizedMsisdn = helper.normalizeMsisdn(msisdnInput.val());
         const provider = helper.resolveProvider(normalizedMsisdn);
+        const selectedProduct = helper.getSelectedProduct();
 
         providerSpan.text(provider || 'Unknown');
         msisdnSpan.text(normalizedMsisdn);
         sourceAccountSpan.text(selectedAccount ? selectedAccount.mask : '');
         currencySpan.text(selectedAccount ? selectedAccount.currency : '');
-        amountSpan.text(formatAmount(paymentAmountInput.val()));
+        amountSpan.text(selectedProduct
+            ? formatAmount((selectedProduct.price / 100).toFixed(2))
+            : formatAmount(paymentAmountInput.val()));
     },
     scrollToTop: (el = '.js-step-form') => {
         el = document.querySelector(el);
@@ -288,14 +294,15 @@ const helper = {
     },
     getPaymentRequest: () => {
         const selectedAccount = helper.getSelectedAccount(sourceAccountInput.val());
+        const selectedProduct = helper.getSelectedProduct();
 
         return {
             type: 'UTILITY',
             extendedType: 'PAYMENT',
             currency: selectedAccount ? selectedAccount.currency : null,
-            providerProduct: 'AIRTIME',
+            providerProduct: selectedProduct ? selectedProduct.name : 'AIRTIME',
             beneficiaryAccount: helper.normalizeMsisdn(msisdnInput.val()),
-            amount: paymentAmountInput.val(),
+            amount: selectedProduct ? (selectedProduct.price / 100).toFixed(2) : paymentAmountInput.val(),
             sourceAccountId: selectedAccount ? selectedAccount.id : null
         };
     },
@@ -308,6 +315,10 @@ const helper = {
         };
     },
     isPaymentReady: () => {
+        const selectedProduct = helper.getSelectedProduct();
+        if (selectedProduct) {
+            return areInputsValid([sourceAccountInput, msisdnInput, productSelect, paymentConfirmationSwitch]);
+        }
         return areInputsValid([sourceAccountInput, msisdnInput, paymentAmountInput, paymentConfirmationSwitch]);
     },
     normalizeMsisdn: (msisdn) => {
@@ -353,13 +364,54 @@ const helper = {
             }
             toggleElementVisibility('providerBadge', true);
             msisdnInput.removeClass('is-invalid').addClass('is-valid');
+            helper.toggleAmountMode(provider);
         } else if (rawValue.length > 0) {
             toggleElementVisibility('providerBadge');
             msisdnInput.removeClass('is-valid').addClass('is-invalid');
+            helper.toggleAmountMode(null);
         } else {
             toggleElementVisibility('providerBadge');
             msisdnInput.removeClass('is-invalid is-valid');
+            helper.toggleAmountMode(null);
         }
+    },
+    hasProductsForProvider: (provider) => {
+        return productSelect.find('option[data-provider="' + provider + '"]').length > 0;
+    },
+    toggleAmountMode: (provider) => {
+        if (provider && helper.hasProductsForProvider(provider)) {
+            // Provider has fixed products — show dropdown, hide free-text amount
+            toggleElementVisibility('paymentAmountDiv');
+            toggleElementVisibility('productSelectionDiv', true);
+            paymentAmountInput.removeAttr('required');
+            productSelect.attr('required', 'required');
+
+            // Reset TomSelect value
+            var instance = productSelect[0].tomselect;
+            if (instance) instance.setValue('', true);
+        } else {
+            // Free-text amount mode
+            toggleElementVisibility('paymentAmountDiv', true);
+            toggleElementVisibility('productSelectionDiv');
+            paymentAmountInput.attr('required', 'required');
+            productSelect.removeAttr('required');
+
+            var instance = productSelect[0].tomselect;
+            if (instance) instance.setValue('', true);
+        }
+    },
+    getSelectedProduct: () => {
+        const selectedName = productSelect.val();
+        if (!selectedName) return null;
+
+        const selectedOption = productSelect.find('option[value="' + selectedName + '"]');
+        if (selectedOption.length === 0) return null;
+
+        return {
+            name: selectedName,
+            displayName: selectedOption.text(),
+            price: parseInt(selectedOption.data('price'))
+        };
     }
 }
 
