@@ -24,6 +24,7 @@ import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
+import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.io.IOException;
@@ -172,8 +173,10 @@ public class FileUtils {
 		paragraph.add(new Phrase("Payment Type", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(new Phrase(":" + getDisplayText(String.format("%s %s",
-				transaction.getExtendedType(), transaction.getType())), NORMAL_TEXT));
+		var paymentType = TranType.UTILITY == transaction.getType() && "AIRTIME".equals(transaction.getProviderProduct())
+				? "Airtime Purchase"
+				: getDisplayText(String.format("%s %s", transaction.getExtendedType(), transaction.getType()));
+		paragraph.add(new Phrase(":" + paymentType, NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
 		paragraph.add(new Phrase("Payment Reference", NORMAL_TEXT));
@@ -194,6 +197,8 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(Chunk.NEWLINE);
 
+		boolean isAirtime = TranType.UTILITY == transaction.getType() && "AIRTIME".equals(transaction.getProviderProduct());
+
 		paragraph.add(new Phrase("Beneficiary Details", NORMAL_BOLD_TEXT));
 
 		if (StringUtils.hasText(transaction.getBeneficiaryBankName())){
@@ -204,6 +209,14 @@ public class FileUtils {
 			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryBankName()), NORMAL_TEXT));
 		}
 
+		if (isAirtime && StringUtils.hasText(transaction.getProvider())) {
+			paragraph.add(Chunk.NEWLINE);
+			paragraph.add(new Phrase("Mobile Network", NORMAL_TEXT));
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(new Phrase(String.format(":%s", transaction.getProvider()), NORMAL_TEXT));
+		}
+
 		if (StringUtils.hasText(transaction.getBeneficiaryName())){
 			paragraph.add(Chunk.NEWLINE);
 			paragraph.add(new Phrase("Beneficiary Name", NORMAL_TEXT));
@@ -212,7 +225,8 @@ public class FileUtils {
 		}
 
 		paragraph.add(Chunk.NEWLINE);
-		paragraph.add(new Phrase("Beneficiary Account", NORMAL_TEXT));
+		paragraph.add(new Phrase(isAirtime ? "Mobile Number" : "Beneficiary Account", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
 
 		if (StringUtils.hasText(transaction.getBeneficiaryMsisdn())) {

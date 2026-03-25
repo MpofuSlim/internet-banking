@@ -32,6 +32,7 @@ import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
+import zw.co.innbucks.core.rest.client.UtilityAggregatorClient;
 import zw.co.innbucks.core.rest.client.VeenguClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
@@ -60,6 +61,7 @@ import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.util.MsisdnUtil;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
@@ -125,8 +127,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final FileExportService     fileExportService;
 	protected final ParticipantService    participantService;
 	protected final NotificationService   notificationService;
-	protected final AuthorizationService  authorizationService;
-	protected final BeneficiaryService    beneficiaryService;
+	protected final AuthorizationService      authorizationService;
+	protected final BeneficiaryService        beneficiaryService;
+	protected final UtilityAggregatorClient   utilityAggregatorClient;
 
 	@Override
 	@SneakyThrows
@@ -253,6 +256,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
 			mapTransferType(transaction, accountType);
+		}
+
+		if (TranType.UTILITY == transaction.getType()) {
+			enrichUtilityTransaction(transaction);
 		}
 
 		// Set sourceAccountName for non-backoffice participants (backoffice sets it manually)
@@ -522,11 +529,39 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.build();
 	}
 
+	private static final BigDecimal PAYMENT_MIN_AMOUNT = new BigDecimal("0.50");
+	private static final BigDecimal PAYMENT_MAX_AMOUNT = new BigDecimal("500");
+
 	@SneakyThrows
 	private void validateTransaction(Transaction transaction) {
 		if (transaction.getAmount() == null || transaction.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
 			throw new ValidationException("Amount must be greater than 0");
 		}
+
+		if (ExtendedType.PAYMENT == transaction.getExtendedType()) {
+			if (transaction.getAmount().compareTo(PAYMENT_MIN_AMOUNT) < 0) {
+				throw new ValidationException("Minimum payment amount is $0.50");
+			}
+			if (transaction.getAmount().compareTo(PAYMENT_MAX_AMOUNT) > 0) {
+				throw new ValidationException("Maximum payment amount is $500.00");
+			}
+		}
+	}
+
+	@SneakyThrows
+	private void enrichUtilityTransaction(Transaction transaction) {
+
+		var normalizedMsisdn = MsisdnUtil.normalize(transaction.getBeneficiaryAccount());
+
+		if (!MsisdnUtil.isValid(normalizedMsisdn)) {
+			throw new ValidationException("Invalid phone number. Supported: Econet (077/078) and NetOne (071)");
+		}
+
+		var provider = MsisdnUtil.resolveProvider(normalizedMsisdn);
+		transaction.setBeneficiaryAccount(normalizedMsisdn);
+		transaction.setProvider(provider);
+		transaction.setNarration(String.format("%s purchase for %s",
+				org.apache.commons.lang3.StringUtils.capitalize(transaction.getProviderProduct().toLowerCase()), normalizedMsisdn));
 	}
 
 	@Override
@@ -814,6 +849,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					return processWalletToBank(tranRequest, persistedTransOptional);
 				}
 			}
+			case UTILITY -> {
+				return utilityAggregatorClient.postTransaction(tranRequest);
+			}
 		}
 
 		return bankClient.postTransaction(tranRequest);
@@ -1003,6 +1041,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			if (transaction.isBeneficiaryDetailsOnStatement()) {
 				tranRequest.setNarration(String.format("%s - %s", transaction.getNarration(), transaction.getBeneficiaryName()));
+			}
+
+			if (TranType.UTILITY == transaction.getType()) {
+				tranRequest.setMsisdn(transaction.getBeneficiaryAccount());
+				tranRequest.setDestinationAccount(transaction.getBeneficiaryAccount());
+				tranRequest.setProvider(transaction.getProvider());
+				tranRequest.setProviderProduct(transaction.getProviderProduct());
+				tranRequest.setPreApproved(false);
+				tranRequest.setSourceComponent("api-gateway");
 			}
 
 			var tranResponse = processRequest(tranRequest, Optional.of(transaction));

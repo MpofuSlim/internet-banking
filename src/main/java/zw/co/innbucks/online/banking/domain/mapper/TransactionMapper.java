@@ -27,7 +27,8 @@ public abstract class TransactionMapper extends BaseMapper<TransactionDto, Trans
 	AuthProfileService authProfileService;
 
 	@AfterMapping
-	public void afterMap(@MappingTarget Transaction transaction) {
+	public void
+	afterMap(@MappingTarget Transaction transaction) {
 
 		if (!StringUtils.hasText(transaction.getId())) {
 			transaction.setStatus(TranStatus.PENDING);

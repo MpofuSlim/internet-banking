@@ -98,6 +98,8 @@ public class Transaction extends AbstractEntity {
 	private boolean              saveAsBeneficiary;
 	@Transient
 	private String               beneficiaryAlias;
+	private String               provider;
+	private String               providerProduct;
 	private String               responseCode;
 	private String               debitResponseCode;
 	private String               creditResponseCode;

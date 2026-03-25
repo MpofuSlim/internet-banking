@@ -21,13 +21,17 @@ const events = {
             {
                 data: "type",
                 render: function (data, type, row) {
+                    if (data === 'UTILITY' && row.providerProduct === 'AIRTIME') {
+                        return 'Airtime Purchase';
+                    }
                     return toTitleCase(`${row.extendedType} ${data}`);
                 }
             },
             {
                 data: "beneficiaryName",
                 fnCreatedCell: function (nTd, sData, oData) {
-                    $(nTd).html(truncateString(oData.beneficiaryName, 15));
+                    var name = oData.type === 'UTILITY' ? oData.provider : oData.beneficiaryName;
+                    $(nTd).html(truncateString(name, 15));
                 }
             },
             {

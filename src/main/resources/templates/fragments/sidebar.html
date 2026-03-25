@@ -64,6 +64,13 @@
                    th:href="@{/transfer/internal}">Internal Transfer</a>
               </div>
             </div>
+            <div class="nav-item" sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')">
+              <a class="nav-link" th:href="@{/payment/airtime}" data-placement="left"
+                 th:classappend="${#strings.contains(servletPath, '/payment/') ? 'active':''}">
+                <i class="bi bi-phone nav-icon"></i>
+                <span class="nav-link-title">Buy Airtime</span>
+              </a>
+            </div>
             <div class="nav-item">
               <a class="nav-link" th:href="@{/transactions}" data-placement="left"
                  th:classappend="${servletPath == '/transactions' ? 'active':''}">
