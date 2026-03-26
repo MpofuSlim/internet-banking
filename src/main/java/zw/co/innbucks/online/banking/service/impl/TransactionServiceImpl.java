@@ -1073,9 +1073,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setUpstreamReference(tranResponse.getUpstreamReference());
 			transaction.setResponseCode(tranResponse.getResponseCode());
 			transaction.setResponseDescription(tranResponse.getResponseDescription());
-			transaction.setProcessed(LocalDateTime.now());
-			put(transaction);
-
 
 			if (isSuccessful(tranResponse)) {
 
