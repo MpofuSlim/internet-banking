@@ -62,15 +62,15 @@ public class ServiceConfig {
 	private boolean      behindReverseProxy                 = true;
 
 	// Report email subscriptions
-	private List<String> payrollReportRecipients                  = List.of("bjerahuni@innbucks.co.zw");
+	private List<String> payrollReportRecipients                  = List.of();
 	private List<String> payrollReportCcRecipients                = List.of();
-	private List<String> transactionsReportRecipients             = List.of("reconciliations@innbucks.co.zw");
+	private List<String> transactionsReportRecipients             = List.of();
 	private List<String> transactionsReportCcRecipients           = List.of();
-	private List<String> rtgsReportRecipients                     = List.of("rtgs@innbucks.co.zw");
+	private List<String> rtgsReportRecipients                     = List.of();
 	private List<String> rtgsReportCcRecipients                   = List.of();
-	private List<String> privateBankingActivityReportRecipients   = List.of("nmandingaisa@innbucks.co.zw", "tchikutirwe@innbucks.co.zw");
+	private List<String> privateBankingActivityReportRecipients   = List.of();
 	private List<String> privateBankingActivityReportCcRecipients = List.of();
-	private List<String> transactionSummaryReportRecipients       = List.of("operations@innbucks.co.zw");
+	private List<String> transactionSummaryReportRecipients       = List.of();
 	private List<String> transactionSummaryReportCcRecipients     = List.of();
 
 	// Service request notification recipients
