@@ -11,9 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 
-## [1.0.7] - 2026-03-15
+## [1.0.7] - 2026-03-26
 
 ### Added
+- Buy airtime directly from your bank account
+  - Purchase Econet and NetOne airtime from the Payments page
+  - Buy for yourself or send to any mobile number
+  - Choose from available airtime bundles
+- Home page now shows helpful tips and feature announcements
+  - A new notice is displayed each time you visit the home page
+  - Stay informed about the latest features available to you
 - Back office can now upload batch payments with multiple source accounts
   - Toggle "Use multiple source accounts" when uploading a batch file
   - Each row in the CSV specifies its own source account
