@@ -2,9 +2,9 @@ package zw.co.innbucks.online.banking.service.impl;
 
 import java.math.BigDecimal;
 
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
 import org.springframework.beans.BeanUtils;
@@ -579,6 +579,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getTransactions(TranType type, ExtendedType extendedType, LocalDateTime startDateTime,
 	                                         LocalDateTime endDateTime) {
 
@@ -587,6 +588,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getPayrollTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
 
 		return repository.findAllByTypeAndResponseCodeAndProcessedBetweenAndImttWaiverReason(TranType.TRANSFER, "000"
@@ -594,24 +596,28 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getProcessedTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
 
 		return repository.findAllByStatusAndProcessedBetween(TranStatus.COMPLETED, startDateTime, endDateTime);
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<OnlineBankingActivity> getOnlineBankingActivity(String accountType) {
 
 		return repository.getOnlineBankingActivity(accountType);
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getClientBatchTransactions(String clientId, String batchId) {
 
 		return repository.findAllByClientIdAndBatchIdOrderByCreatedDesc(clientId, batchId);
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getClientFailedBatchTransactions(String clientId, String batchId) {
 
 		return repository.findAllByClientIdAndBatchIdAndResponseCodeNotOrderByCreatedDesc(clientId, batchId,
@@ -619,6 +625,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getPendingBatchTransactions(int limit, List<TranStatus> statuses,
 	                                                     List<ExtendedType> types) {
 
@@ -627,6 +634,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getPendingSwiftTransactions(int limit) {
 
 		return repository.findAllByTypeAndExtendedTypeAndStatusAndResponseCodeAndNotificationStatus(
@@ -635,6 +643,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public BatchTransactionSummary getBatchTransactionSummary(String clientId, String batchId) {
 
 		return repository.getBatchTransactionSummary(clientId, batchId);
@@ -655,13 +664,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		if (BatchType.INTERNAL_TRANSFER == batch.getType()) {
 			var batchEntries = batch.getInternalTransferEntries();
-			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
-
 			var tranStatus = needsVerification ? TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
 
-			partitionList.parallelStream().forEach(partition -> partition.parallelStream()
+			var transactions = batchEntries.stream()
 					.filter(TransferCsvLive::isValidRequest)
-					.forEach(batchEntry -> {
+					.map(batchEntry -> {
 				String entrySourceAccount = batch.isMultiSourceAccount()
 						? batchEntry.getSourceAccount()
 						: batch.getSourceAccount();
@@ -685,17 +692,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 				BeanUtils.copyProperties(batchEntry, transaction, "sourceAccount");
 				mapTransferType(transaction, sourceAccountType);
-				this.post(transaction);
-			}));
+				return transaction;
+			}).toList();
+
+			saveBatchTransactions(transactions);
+
 		} else if (BatchType.RTGS_TRANSFER == batch.getType()) {
 			var batchEntries = batch.getRtgsTransferEntries();
-			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
-
 			var tranStatus = needsVerification ? TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
 
-			partitionList.parallelStream().forEach(partition -> partition.parallelStream()
+			var transactions = batchEntries.stream()
 					.filter(RtgsCsvLine::isValidRequest)
-					.forEach(batchEntry -> {
+					.map(batchEntry -> {
 				String entrySourceAccount = batch.isMultiSourceAccount()
 						? batchEntry.getSourceAccount()
 						: batch.getSourceAccount();
@@ -719,8 +727,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.build();
 
 				BeanUtils.copyProperties(batchEntry, transaction, "sourceAccount");
-				this.post(transaction);
-			}));
+				return transaction;
+			}).toList();
+
+			saveBatchTransactions(transactions);
 		}
 
 		batch.setStatus(needsVerification ? TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED);
@@ -728,7 +738,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 	}
 
+	/**
+	 * Saves batch transactions in chunks using saveAll for JDBC batching efficiency.
+	 * Partitions to avoid excessively large persistence contexts.
+	 */
+	private void saveBatchTransactions(List<Transaction> transactions) {
+
+		var partitions = ListUtils.partition(transactions, serviceConfig.getPartitionSize());
+		for (var partition : partitions) {
+			repository.saveAll(partition);
+		}
+		repository.flush();
+	}
+
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getFailedTransactions(LocalDateTime createdAfter) {
 
 		DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -737,6 +761,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<TransactionSummary> getTransactionSummary(LocalDateTime startDate, LocalDateTime endDate) {
 		return repository.getTransactionSummary(startDate, endDate);
 	}
@@ -1001,24 +1026,28 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getClientTransactions(String clientId) {
 
 		return repository.findAllByClientIdAndBatchIdIsNullOrderByCreatedDesc(clientId);
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public Page<Transaction> getClientTransactions(String clientId, Pageable pageable) {
 
 		return repository.findAllByClientIdAndBatchIdIsNull(clientId, pageable);
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public Page<Transaction> searchClientTransactions(String clientId, String search, Pageable pageable) {
 		search = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
 		return repository.searchClientTransactions(clientId, search, pageable);
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public Optional<Transaction> getClientTransaction(String clientId, String transactionId) {
 
 		return repository.findFirstByIdAndClientId(transactionId, clientId);
@@ -1063,7 +1092,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				tranRequest.setProvider(transaction.getProvider());
 				tranRequest.setProviderProduct(transaction.getProviderProduct());
 				tranRequest.setPreApproved(false);
-				tranRequest.setSourceComponent("api-gateway");
 			}
 
 			var tranResponse = processRequest(tranRequest, Optional.of(transaction));
@@ -1144,6 +1172,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public long countPendingByBeneficiary(String clientId, String beneficiaryId) {
 		return repository.countPendingByBeneficiary(clientId, beneficiaryId);
 	}

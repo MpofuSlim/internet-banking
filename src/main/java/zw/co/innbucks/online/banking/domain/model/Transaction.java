@@ -128,6 +128,6 @@ public class Transaction extends AbstractEntity {
 	private String               imttWaiverReason;
 	@Column(nullable = false)
 	private boolean              beneficiaryDetailsOnStatement = false;
-	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.EAGER)
+	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<SafTransaction> safTransactions;
 }

@@ -21,3 +21,5 @@ hazelcast:
       time-to-live-seconds: 1920
     account-inquiry:
       time-to-live-seconds: 300
+    eligiblePermissions:
+      time-to-live-seconds: 3600

@@ -329,9 +329,9 @@ public class TransactionProcessor {
 
 		failedTransactions.parallelStream().forEach(transaction -> {
 
-			if (CollectionUtils.isEmpty(transaction.getSafTransactions())) {
-				transaction.setSafTransactions(new ArrayList<>());
-			}
+			// Initialize safTransactions list — query guarantees no SAF entries exist yet,
+			// so we avoid accessing the lazy collection and just set a fresh list
+			transaction.setSafTransactions(new ArrayList<>());
 
 			try {
 				//filter responses that need only credit reversal
