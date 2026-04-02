@@ -121,6 +121,64 @@ public class ReportsProcessor {
 		log.info("Daily Payroll report extract generation has completed");
 	}
 
+	@Scheduled(cron = "0 0 7 1 * *")
+	public void monthlyPayrollReportExtract() {
+
+		log.info("Monthly Payroll report extract generation has started");
+
+		try {
+			var previousMonth = YearMonth.now().minusMonths(1);
+			var startDateTime = previousMonth.atDay(1).atStartOfDay();
+			var endDateTime = previousMonth.atEndOfMonth().atTime(LocalTime.MAX);
+			var monthYear = previousMonth.format(DateTimeFormatter.ofPattern("MMMM-yyyy"));
+
+			var transactions = transactionService.getPayrollTransactions(startDateTime, endDateTime);
+			try (var out = new ByteArrayOutputStream();
+			     var csvPrinter = new CSVPrinter(new PrintWriter(out),
+					     CSVFormat.DEFAULT.builder().setHeader(PayrollReportCsvHeader.class).build())) {
+
+				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
+				transactions.stream()
+						.sorted(Comparator.comparing(Transaction::getProcessed))
+						.forEach(tran -> {
+							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ? tran.getBeneficiaryBankName() : "InnBucks";
+
+							try {
+								csvPrinter.printRecord(
+										tran.getProcessed().format(formatter),
+										StringUtils.defaultString(tran.getSourceAccountName(), ""),
+										tran.getExtendedType(),
+										tran.getCurrency(),
+										tran.getAmount(),
+										beneficiaryBank,
+										tran.getBeneficiaryAccount(),
+										tran.getReference()
+								);
+							} catch (IOException e) {
+								log.error("Error generating monthly payroll report ", e);
+							}
+						});
+
+				csvPrinter.flush();
+				var exportData = new ByteArrayInputStream(out.toByteArray());
+				var subject = String.format("Online Banking Monthly Payroll Transactions - %s", monthYear);
+				var attachmentName = String.format("Payroll-Monthly-%s-Transactions-Extract.csv", monthYear);
+				var emailText = "Please find the attached monthly payroll report";
+				notificationService.sendEmail(serviceConfig.getPayrollReportRecipients().toArray(new String[0]),
+						serviceConfig.getPayrollReportCcRecipients().toArray(new String[0]),
+						new String[]{}, subject, emailText, exportData, attachmentName);
+
+			} catch (Exception e) {
+				log.error("Error generating monthly payroll report ", e);
+			}
+
+		} catch (Exception e) {
+			log.error("Error processing monthly payroll report ", e);
+		}
+
+		log.info("Monthly Payroll report extract generation has completed");
+	}
+
 	@Scheduled(cron = "0 30 6 * * *")
 	public void dailyTransactionsExtract() {
 
