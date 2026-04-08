@@ -56,14 +56,6 @@ public class BackOfficeTransactionApiController {
 	protected final AuthorizationService authorizationService;
 	protected final FileExportService    fileExportService;
 
-	//todo paginate this endpoint
-	@GetMapping("all")
-	ResponseEntity<List<TransactionDto>> getClientTransactions() {
-
-		var transactions = transactionService.getClientTransactions(WebUtil.getParticipantId());
-		return ResponseEntity.ok(mapper.mapFromDomainList(transactions));
-	}
-
 	@GetMapping("paginated")
 	ResponseEntity<DataTableDto<TransactionDto>> getClientTransactionsPaginated(
 			@RequestParam("draw") int draw,
