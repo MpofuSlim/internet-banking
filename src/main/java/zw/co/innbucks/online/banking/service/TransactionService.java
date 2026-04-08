@@ -52,8 +52,6 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	TransactionDto processRequest(TransactionDto transactionDto, Optional<Transaction> persistedTransOptional);
 
-	List<Transaction> getClientTransactions(String clientId);
-
 	Page<Transaction> getClientTransactions(String clientId, Pageable pageable);
 
 	Page<Transaction> searchClientTransactions(String clientId, String search, Pageable pageable);

@@ -23,8 +23,6 @@ import java.util.Optional;
 
 public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
-	List<Transaction> findAllByClientIdAndBatchIdIsNullOrderByCreatedDesc(String clientId);
-
 	Page<Transaction> findAllByClientIdAndBatchIdIsNull(String clientId, Pageable pageable);
 
 	@Query("SELECT t FROM Transaction t WHERE t.clientId = :clientId AND t.batchId IS NULL AND (" +
