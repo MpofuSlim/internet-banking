@@ -1027,13 +1027,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 	@Override
 	@Transactional(readOnly = true)
-	public List<Transaction> getClientTransactions(String clientId) {
-
-		return repository.findAllByClientIdAndBatchIdIsNullOrderByCreatedDesc(clientId);
-	}
-
-	@Override
-	@Transactional(readOnly = true)
 	public Page<Transaction> getClientTransactions(String clientId, Pageable pageable) {
 
 		return repository.findAllByClientIdAndBatchIdIsNull(clientId, pageable);
