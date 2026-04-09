@@ -25,7 +25,3 @@ hazelcast:
       time-to-live-seconds: 3600
     utility-inquiry:
       time-to-live-seconds: 300
-    eligiblePermissions:
-      time-to-live-seconds: 3600
-    eligiblePermissions:
-      time-to-live-seconds: 3600
