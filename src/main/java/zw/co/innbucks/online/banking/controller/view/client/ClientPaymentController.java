@@ -10,6 +10,7 @@ import org.springframework.web.servlet.ModelAndView;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
+import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -24,15 +25,85 @@ import java.util.stream.Collectors;
 @Secured("ROLE_CLIENT_INITIATE_TRANSACTION")
 public class ClientPaymentController {
 
-	protected final ClientAccountMapper  accountMapper;
-	protected final ClientAccountService accountService;
-	protected final ParticipantService   participantService;
-	protected final ServiceConfig        serviceConfig;
+	protected final ClientAccountMapper     accountMapper;
+	protected final ClientAccountService    accountService;
+	protected final ClientAccountRepository accountRepository;
+	protected final ParticipantService      participantService;
+	protected final ServiceConfig           serviceConfig;
 
 	@GetMapping(value = "airtime")
 	public ModelAndView getAirtime() {
 
 		return getModelView("Airtime");
+	}
+
+	@GetMapping(value = "zimra/domestic")
+	public ModelAndView getZimraDomestic() {
+
+		var modelView = getUtilityPaymentModelView();
+		modelView.addObject("paymentTitle", "ZIMRA Domestic Tax");
+		modelView.addObject("provider", "ZIMRA");
+		modelView.addObject("providerProduct", "DOMESTIC_TAX");
+		modelView.addObject("identifierLabel", "TIN Number");
+		modelView.addObject("identifierPlaceholder", "e.g. 1001129313");
+		modelView.addObject("identifierHelperText", "Tax Identification Number assigned by ZIMRA");
+		modelView.addObject("amountLocked", false);
+
+		var participant = participantService.get(WebUtil.getParticipantId()).orElse(null);
+		if (participant == null) return new ModelAndView("redirect:/accounts/");
+
+		modelView.addObject("identifierValue", participant.getTin());
+		modelView.addObject("identifierReadonly", participant.getTin() != null);
+
+		// Only ZIMRA-registered accounts
+		var accounts = accountRepository.findAllByParticipantIdAndZimraTaxAccountTrue(participant.getId())
+				.stream()
+				.filter(a -> !"WALLET".equalsIgnoreCase(a.getAccountType()))
+				.toList();
+		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
+
+		return modelView;
+	}
+
+	@GetMapping(value = "zimra/customs")
+	public ModelAndView getZimraCustoms() {
+
+		var modelView = getUtilityPaymentModelView();
+		modelView.addObject("paymentTitle", "ZIMRA Customs Duty");
+		modelView.addObject("provider", "ZIMRA");
+		modelView.addObject("providerProduct", "CUSTOMS_DUTY");
+		modelView.addObject("identifierLabel", "Assessment Number");
+		modelView.addObject("identifierPlaceholder", "e.g. C237-ZWBB-2026");
+		modelView.addObject("identifierHelperText", "Customs assessment number from ZIMRA");
+		modelView.addObject("amountLocked", true);
+		modelView.addObject("identifierValue", null);
+		modelView.addObject("identifierReadonly", false);
+
+		var participant = participantService.get(WebUtil.getParticipantId()).orElse(null);
+		if (participant == null) return new ModelAndView("redirect:/accounts/");
+
+		// Any account can pay customs (excluding read-only)
+		var accounts = accountService.getClientAccounts(participant.getId(), true)
+				.stream()
+				.filter(a -> !a.isReadOnlyAccount())
+				.toList();
+		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
+
+		return modelView;
+	}
+
+	private ModelAndView getUtilityPaymentModelView() {
+
+		var modelView = new ModelAndView("client/utility-payment");
+
+		var participantOptional = participantService.get(WebUtil.getParticipantId());
+		if (participantOptional.isEmpty()) return modelView;
+
+		var participant = participantOptional.get();
+		modelView.addObject("clientId", participant.getId());
+		modelView.addObject("authType", participant.getAuthType());
+
+		return modelView;
 	}
 
 	private ModelAndView getModelView(String paymentType) {

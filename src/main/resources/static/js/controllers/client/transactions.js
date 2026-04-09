@@ -24,6 +24,9 @@ const events = {
                     if (data === 'UTILITY' && (row.provider === 'Econet' || row.provider === 'NetOne')) {
                         return 'Airtime Purchase';
                     }
+                    if (data === 'UTILITY' && row.provider === 'ZIMRA') {
+                        return row.providerProduct === 'DOMESTIC_TAX' ? 'ZIMRA Domestic Tax' : 'ZIMRA Customs Duty';
+                    }
                     return toTitleCase(`${row.extendedType} ${data}`);
                 }
             },

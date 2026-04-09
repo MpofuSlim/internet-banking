@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title th:text="${paymentTitle}">Utility Payment</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <!-- Page Header -->
+    <div class="page-header transfer-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8" th:text="${paymentTitle}">Utility Payment</h1>
+            </div>
+        </div>
+    </div>
+    <!-- End Page Header -->
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-8">
+
+            <!-- No accounts empty state -->
+            <div th:if="${#lists.isEmpty(accounts)}" class="card">
+                <div class="card-body text-center py-5">
+                    <img class="avatar avatar-xl mb-3" src="/svg/illustrations/oc-browse.svg"
+                         data-hs-theme-appearance="default" alt="">
+                    <img class="avatar avatar-xl mb-3" src="/svg/illustrations-light/oc-browse.svg"
+                         data-hs-theme-appearance="dark" alt="">
+                    <p class="mb-1">No eligible accounts available</p>
+                    <p class="text-muted small">Contact your bank to register accounts for this payment type</p>
+                </div>
+            </div>
+
+            <!-- Step Form — only if accounts exist -->
+            <div th:if="${!#lists.isEmpty(accounts)}">
+            <form class="js-step-form js-validate" data-hs-step-form-options='{
+                      "progressSelector": "#utilityStepFormProgress",
+                      "stepsSelector": "#utilityStepFormContent",
+                      "endSelector": "#paymentAuthorizeBtn",
+                      "isValidate": true
+                    }' id="utilityPaymentForm" novalidate>
+                <div class="w-md-75 mx-md-auto">
+                    <ul class="js-step-progress step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
+                        id="utilityStepFormProgress">
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                 "targetSelector": "#paymentDetailsStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">1</span>
+                                <div class="step-content">
+                                    <span class="step-title">Payment details</span>
+                                </div>
+                            </a>
+                        </li>
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#paymentConfirmationStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">2</span>
+                                <div class="step-content">
+                                    <span class="step-title">Payment summary</span>
+                                </div>
+                            </a>
+                        </li>
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#paymentAuthorizationStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">3</span>
+                                <div class="step-content">
+                                    <span class="step-title">Authorization</span>
+                                </div>
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- Content Step Form -->
+                <div class="row">
+                    <div class="col-md-10 offset-md-1">
+                        <div id="utilityStepFormContent">
+
+                            <!-- Step 1: Payment Details -->
+                            <div class="active" id="paymentDetailsStep">
+                                <div class="card mb-3 mb-lg-5">
+                                    <div class="card-header">
+                                        <h4 class="card-header-title"
+                                            th:text="${amountLocked ? identifierLabel + ' Lookup' : paymentTitle}">Payment</h4>
+                                    </div>
+                                    <div class="card-body">
+                                        <!-- Free-amount: Source Account first -->
+                                        <div class="row mb-4" id="sourceAccountDiv" th:if="${!amountLocked}">
+                                            <label for="sourceAccountInput"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Source Account
+                                            </label>
+                                            <div class="col-sm-6 tom-select-custom">
+                                                <div class="js-form-message">
+                                                    <select class="js-select form-select" id="sourceAccountInput" required
+                                                            data-hs-tom-select-options='{"placeholder": "Select an account..."}'>
+                                                        <option value="">Select an account...</option>
+                                                        <th:block th:each="account : ${accounts}">
+                                                            <option th:value="${account.id}"
+                                                                    th:data-currency="${account.currency}"
+                                                                    th:data-account-number="${account.accountNumber}"
+                                                                    th:text="${account.mask} + ' - ' + ${account.currency}">
+                                                            </option>
+                                                        </th:block>
+                                                    </select>
+                                                    <span class="invalid-feedback">Please select an account</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Identifier (TIN / Assessment Number / Meter Number etc.) -->
+                                        <div class="row mb-4">
+                                            <label for="identifierInput"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label"
+                                                   th:text="${identifierLabel}">Identifier</label>
+                                            <div class="col-sm-6">
+                                                <div class="js-form-message">
+                                                    <input type="text" class="form-control" id="identifierInput"
+                                                           th:placeholder="${identifierPlaceholder}"
+                                                           th:value="${identifierValue}"
+                                                           th:readonly="${identifierReadonly}"
+                                                           required aria-label="Identifier">
+                                                    <span class="invalid-feedback"
+                                                          th:text="'Please enter ' + ${identifierLabel}"></span>
+                                                    <small class="form-text" th:text="${identifierHelperText}"></small>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Free-amount only -->
+                                        <div class="row mb-4" id="amountDiv" th:if="${!amountLocked}">
+                                            <label for="amountInput"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Amount
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <div class="js-form-message">
+                                                    <input type="text" class="form-control" id="amountInput"
+                                                           placeholder="Amount (e.g 100.00)"
+                                                           pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$"
+                                                           required aria-label="Amount">
+                                                    <span class="invalid-feedback">Please enter a valid amount</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Fixed-amount: Processing spinner (shown during inquiry) -->
+                                <div class="d-none" id="inquiryProcessingDiv" th:if="${amountLocked}">
+                                    <div class="card mb-3 mb-lg-5">
+                                        <div class="card-body text-center py-4">
+                                            <div class="d-flex justify-content-center mb-3">
+                                                <div class="spinner-border text-primary" role="status"
+                                                     style="width: 3rem; height: 3rem;">
+                                                    <span class="visually-hidden">Loading...</span>
+                                                </div>
+                                            </div>
+                                            <h5 class="text-primary" th:text="'Looking up ' + ${identifierLabel?.toLowerCase()} + '...'">Looking up...</h5>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Fixed-amount: Inquiry error card -->
+                                <div class="d-none" id="inquiryErrorDiv" th:if="${amountLocked}">
+                                    <div class="card mb-3 mb-lg-5">
+                                        <div class="card-header card-header-content-between">
+                                            <div class="d-sm-flex align-items-sm-center">
+                                                <span class="badge bg-soft-danger text-danger">
+                                                    <span class="legend-indicator bg-danger"></span>FAILED
+                                                </span>
+                                                <span class="ms-2 ms-sm-3">
+                                                    <i class="bi-calendar-week"></i>
+                                                    <span id="inquiryErrorTimestamp"></span>
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <div class="card-body">
+                                            <ul class="list-group">
+                                                <li class="list-group-item text-dark">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span th:text="${identifierLabel}">Identifier</span>
+                                                        <span class="fw-semibold" id="inquiryErrorIdentifier"></span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark d-none" id="inquiryErrorReferenceRow">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Reference</span>
+                                                        <span id="inquiryErrorReference"></span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Response Description</span>
+                                                        <span id="inquiryErrorMessage"></span>
+                                                    </div>
+                                                </li>
+                                            </ul>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Footer -->
+                                <div class="d-flex align-items-center" id="step1Footer">
+                                    <a class="btn btn-ghost-secondary" th:href="@{/transactions}">
+                                        <i class="bi-chevron-left"></i> Cancel
+                                    </a>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary" id="step1ContinueBtn"
+                                                data-hs-step-form-next-options='{
+                                                    "targetSelector": "#paymentConfirmationStep"}'
+                                                type="button">
+                                            <span th:text="${amountLocked ? 'Look Up' : 'Continue'}">Continue</span>
+                                            <i th:classappend="${amountLocked ? 'bi-search ms-1' : 'bi-chevron-right'}"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Step 2: Payment Summary -->
+                            <div id="paymentConfirmationStep" style="display: none;">
+                                <div class="card mb-3 mb-lg-5">
+                                    <div class="card-header">
+                                        <h4 class="card-header-title">Payment Summary</h4>
+                                    </div>
+                                    <div class="card-body">
+                                        <div class="row">
+                                            <div class="col-sm-10 offset-sm-1">
+                                                <!-- Fixed-amount: Source Account at top (filtered by inquiry currency) -->
+                                                <div class="row mb-4" th:if="${amountLocked}">
+                                                    <label for="fixedSourceAccountInput"
+                                                           class="col-sm-4 col-form-label form-label">
+                                                        Source Account
+                                                    </label>
+                                                    <div class="col-sm-8 tom-select-custom">
+                                                        <div class="js-form-message">
+                                                            <select class="form-select" id="fixedSourceAccountInput" required>
+                                                                <option value="">Select an account...</option>
+                                                                <th:block th:each="account : ${accounts}">
+                                                                    <option th:value="${account.id}"
+                                                                            th:data-currency="${account.currency}"
+                                                                            th:data-account-number="${account.accountNumber}"
+                                                                            th:text="${account.mask} + ' - ' + ${account.currency}">
+                                                                    </option>
+                                                                </th:block>
+                                                            </select>
+                                                            <span class="invalid-feedback">Please select an account</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <ul class="list-group mb-4">
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Payment Type</span>
+                                                            <span th:text="${paymentTitle}"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark" th:if="${!amountLocked}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Source Account</span>
+                                                            <span id="summarySourceAccount"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span th:text="${identifierLabel}">Identifier</span>
+                                                            <span id="summaryIdentifier"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Taxpayer Name</span>
+                                                            <span id="summaryTaxpayerName"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item list-group-item-light text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <strong>Amount</strong>
+                                                            <strong>
+                                                                <span id="summaryCurrency"></span>
+                                                                <span id="summaryAmount"></span>
+                                                            </strong>
+                                                        </div>
+                                                    </li>
+                                                </ul>
+
+                                                <div class="js-form-message form-check form-switch mb-4">
+                                                    <label class="form-check-valid" for="confirmationSwitch">
+                                                        I have checked and can confirm that the payment details are correct
+                                                    </label>
+                                                    <input class="form-check-input is-valid" id="confirmationSwitch"
+                                                           required type="checkbox">
+                                                    <span class="invalid-feedback">
+                                                        Please confirm that the payment details are correct
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="d-flex align-items-center">
+                                    <button class="btn btn-ghost-secondary" data-hs-step-form-prev-options='{
+                                                "targetSelector": "#paymentDetailsStep"}'
+                                            type="button">
+                                        <i class="bi-chevron-left"></i> Return to Payment Details
+                                    </button>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary" data-hs-step-form-next-options='{
+                                                  "targetSelector": "#paymentAuthorizationStep"}'
+                                                id="summaryContinueBtn"
+                                                type="button">
+                                            Continue <i class="bi-chevron-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Step 3: Authorization (identical to payment.html) -->
+                            <div id="paymentAuthorizationStep" style="display: none;">
+                                <div class="mx-auto" style="max-width: 35rem;">
+                                    <div class="card card-lg mb-5">
+                                        <div class="card-body text-center">
+                                            <div class="mb-4" id="paymentAuthImageDiv">
+                                                <img alt="" class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="default"
+                                                     src="/svg/illustrations/oc-unlock.svg">
+                                                <img alt="" class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="dark"
+                                                     src="/svg/illustrations-light/oc-unlock.svg">
+                                            </div>
+                                            <div class="mb-4 d-none" id="paymentInitiatedImageDiv">
+                                                <img alt="" class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="default"
+                                                     src="/svg/illustrations/oc-hi-five.svg">
+                                                <img alt="" class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="dark"
+                                                     src="/svg/illustrations-light/oc-hi-five.svg">
+                                            </div>
+                                            <div class="mb-5">
+                                                <h1 class="display-5" id="authHeader">Processing Request</h1>
+                                                <div id="authProcessingDisplayDiv">
+                                                    <div class="d-flex justify-content-center" id="authSpinnerDiv">
+                                                        <div class="spinner-border text-primary" role="status"
+                                                             style="width: 3rem; height: 3rem;">
+                                                            <span class="visually-hidden">Loading...</span>
+                                                        </div>
+                                                    </div>
+                                                    <h3 class="mt-2 text-primary" id="authSpinnerText"></h3>
+                                                </div>
+                                                <div class="d-none" id="authReferenceDisplayDiv">
+                                                    <p class="mb-0">We sent a verification code to your
+                                                        <span id="deliveryChannelSpan">email</span>
+                                                        with reference <span class="h4" id="verificationCodeSpan"></span>
+                                                    </p>
+                                                    <p>Enter the code below</p>
+                                                </div>
+                                                <div class="d-none" id="noAuthDisplayDiv">
+                                                    <p class="mb-0">
+                                                        Almost there! Tap Authorize to process your payment
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div class="d-none" id="authInputDisplayDiv">
+                                                <div class="row gx-2 gx-sm-3" id="otp-input">
+                                                    <div class="col" th:each="i : ${#numbers.sequence(1, 6)}">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off"
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   th:id="'twoStepCodeInput' + ${i}"
+                                                                   max="9" min="0" th:name="'code' + ${i}"
+                                                                   pattern="\d*" placeholder=""
+                                                                   required spellcheck="false"
+                                                                   step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <input id="authCodeInput" name="authCodeInput" type="hidden">
+                                                <div class="text-center">
+                                                    <h5>Haven't received it?</h5>
+                                                    <div class="row gx-3">
+                                                        <div class="col-sm mb-2 mb-sm-0">
+                                                            <div class="d-grid">
+                                                                <button class="btn btn-sm btn-ghost-primary resentTokenBtn"
+                                                                        type="button">
+                                                                    Resend a new code
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                        <div class="col-sm">
+                                                            <div class="d-grid">
+                                                                <button class="btn btn-sm btn-ghost-primary resentTokenAlternateChannelBtn"
+                                                                        type="button">
+                                                                    Receive the code another way
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex align-items-center d-none" id="paymentFinishFooter">
+                                        <a class="btn btn-soft-primary mx-auto d-none" id="paymentFinishBtn">
+                                            View Transaction Details
+                                        </a>
+                                        <button class="btn btn-soft-info paymentDeferAuthBtn d-none" id="paymentDeferAuthBtn"
+                                                type="button">
+                                            <i class="bi-skip-forward"></i> Authorize Later
+                                        </button>
+                                        <div class="ms-auto d-none" id="paymentAuthorizeDiv">
+                                            <button class="btn btn-primary d-none" id="paymentAuthorizeBtn"
+                                                    type="button">
+                                                <i class="bi-cursor-fill me-1"></i> Authorize
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+                <input id="actionIdHiddenInput" type="hidden">
+                <input id="tranIdHiddenInput" type="hidden">
+                <input id="tokenReferenceHiddenInput" type="hidden">
+            </form>
+
+            <!-- Final Processing Result (outside step form) -->
+            <div class="mx-auto" id="paymentStepSuccessMessage" style="display: none; max-width: 40rem;">
+                <div class="card card-lg mb-5">
+                    <div class="card-body text-center">
+                        <div class="mb-5">
+                            <div id="paymentProcessingDisplayDiv">
+                                <div class="d-flex justify-content-center">
+                                    <div class="spinner-border text-primary" role="status"
+                                         style="width: 10rem; height: 10rem;">
+                                        <span class="visually-hidden">Loading...</span>
+                                    </div>
+                                </div>
+                                <h1 class="display-5 mt-2 text-primary">Processing payment...</h1>
+                            </div>
+                            <div class="mb-4 d-none" id="paymentResponseDisplayDiv">
+                                <div class="d-none" id="paymentSuccessImageDiv">
+                                    <img alt="" class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="default" src="/svg/illustrations/oc-hi-five.svg">
+                                    <img alt="" class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-hi-five.svg">
+                                </div>
+                                <div id="paymentErrorImageDiv">
+                                    <img alt="" class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="default" src="/svg/illustrations/oc-error.svg">
+                                    <img alt="" class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-error.svg">
+                                </div>
+                                <h3 id="paymentResponseMessageHeader"></h3>
+                                <h3 class="d-none" id="paymentReferenceHeader"></h3>
+                                <div class="mx-auto">
+                                    <a class="btn btn-soft-primary" id="viewTransactionBtn">View Transaction Details</a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        var paymentConfig = {
+            paymentTitle: /*[[${paymentTitle}]]*/ '',
+            provider: /*[[${provider}]]*/ '',
+            providerProduct: /*[[${providerProduct}]]*/ '',
+            identifierLabel: /*[[${identifierLabel}]]*/ '',
+            amountLocked: /*[[${amountLocked}]]*/ false,
+            clientId: /*[[${clientId}]]*/ '',
+            authType: /*[[${authType}]]*/ ''
+        };
+        var accounts = /*[[${accounts}]]*/ [];
+        /*]]>*/
+    </script>
+    <script th:src="@{/vendor/hs-step-form/dist/hs-step-form.min.js}"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/js/controllers/client/utility-payment.js}"></script>
+</section>
+</body>
+</html>

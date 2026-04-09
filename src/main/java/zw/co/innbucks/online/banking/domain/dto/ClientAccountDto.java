@@ -44,4 +44,5 @@ public class ClientAccountDto extends BaseDto {
 	private LocalDate     accountOpenedDate;
 	private String        responseCode;
 	private String        responseDescription;
+	private boolean       zimraTaxAccount;
 }

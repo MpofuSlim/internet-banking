@@ -21,4 +21,6 @@ public interface ClientAccountRepository extends JpaCrudRepository<ClientAccount
 	long countAllByParticipantId(String participantId);
 
 	boolean existsByParticipantIdAndReadOnlyAccountIsTrue(String participantId);
+
+	List<ClientAccount> findAllByParticipantIdAndZimraTaxAccountTrue(String participantId);
 }

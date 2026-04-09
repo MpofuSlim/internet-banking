@@ -538,7 +538,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			throw new ValidationException("Amount must be greater than 0");
 		}
 
-		if (ExtendedType.PAYMENT == transaction.getExtendedType()) {
+		if (ExtendedType.PAYMENT == transaction.getExtendedType()
+				&& TranType.UTILITY == transaction.getType()
+				&& !"ZIMRA".equalsIgnoreCase(transaction.getProvider())) {
 			if (transaction.getAmount().compareTo(PAYMENT_MIN_AMOUNT) < 0) {
 				throw new ValidationException("Minimum payment amount is $0.50");
 			}
@@ -551,6 +553,27 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@SneakyThrows
 	private void enrichUtilityTransaction(Transaction transaction) {
 
+		// ZIMRA and other non-airtime providers: provider is set from the frontend
+		if (StringUtils.hasText(transaction.getProvider())
+				&& !"Econet".equalsIgnoreCase(transaction.getProvider())
+				&& !"NetOne".equalsIgnoreCase(transaction.getProvider())) {
+
+			if (!StringUtils.hasText(transaction.getBeneficiaryAccount())) {
+				throw new ValidationException("Beneficiary account is required");
+			}
+
+			var product = transaction.getProviderProduct();
+			if ("DOMESTIC_TAX".equalsIgnoreCase(product)) {
+				transaction.setNarration(String.format("ZIMRA Domestic Tax Payment - TIN %s", transaction.getBeneficiaryAccount()));
+			} else if ("CUSTOMS_DUTY".equalsIgnoreCase(product)) {
+				transaction.setNarration(String.format("ZIMRA Customs Payment - %s", transaction.getBeneficiaryAccount()));
+			} else {
+				transaction.setNarration(String.format("%s Payment - %s", transaction.getProvider(), transaction.getBeneficiaryAccount()));
+			}
+			return;
+		}
+
+		// Airtime flow
 		var normalizedMsisdn = MsisdnUtil.normalize(transaction.getBeneficiaryAccount());
 
 		if (!MsisdnUtil.isValid(normalizedMsisdn)) {
@@ -1094,9 +1117,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setUpstreamReference(tranResponse.getUpstreamReference());
 			transaction.setResponseCode(tranResponse.getResponseCode());
 			transaction.setResponseDescription(tranResponse.getResponseDescription());
-			transaction.setProcessed(LocalDateTime.now());
-			put(transaction);
-
 
 			if (isSuccessful(tranResponse)) {
 

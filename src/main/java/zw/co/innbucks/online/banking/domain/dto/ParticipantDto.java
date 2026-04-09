@@ -33,4 +33,6 @@ public class ParticipantDto extends BaseDto {
 	private AuthType        authType;
 	private boolean         twoFactorAuthEnabled;
 	private boolean         rtgsStpEnabled;
+	private String          tin;
+	private String          taxpayerName;
 }

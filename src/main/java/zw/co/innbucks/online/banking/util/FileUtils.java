@@ -173,9 +173,15 @@ public class FileUtils {
 		paragraph.add(new Phrase("Payment Type", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		var paymentType = TranType.UTILITY == transaction.getType() && ("Econet".equalsIgnoreCase(transaction.getProvider()) || "NetOne".equalsIgnoreCase(transaction.getProvider()))
-				? "Airtime Purchase"
-				: getDisplayText(String.format("%s %s", transaction.getExtendedType(), transaction.getType()));
+		String paymentType;
+		if (TranType.UTILITY == transaction.getType() && "ZIMRA".equalsIgnoreCase(transaction.getProvider())) {
+			paymentType = "DOMESTIC_TAX".equalsIgnoreCase(transaction.getProviderProduct())
+					? "ZIMRA Domestic Tax" : "ZIMRA Customs Duty";
+		} else if (TranType.UTILITY == transaction.getType() && ("Econet".equalsIgnoreCase(transaction.getProvider()) || "NetOne".equalsIgnoreCase(transaction.getProvider()))) {
+			paymentType = "Airtime Purchase";
+		} else {
+			paymentType = getDisplayText(String.format("%s %s", transaction.getExtendedType(), transaction.getType()));
+		}
 		paragraph.add(new Phrase(":" + paymentType, NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
@@ -183,6 +189,13 @@ public class FileUtils {
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(new Phrase(String.format(":%s", transaction.getReference()), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
+
+		if (TranType.UTILITY == transaction.getType() && StringUtils.hasText(transaction.getUpstreamReference())) {
+			paragraph.add(new Phrase("Provider Reference", NORMAL_TEXT));
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(new Phrase(String.format(":%s", transaction.getUpstreamReference()), NORMAL_TEXT));
+			paragraph.add(Chunk.NEWLINE);
+		}
 
 		paragraph.add(new Phrase("Payment Narration", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
@@ -198,6 +211,7 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 
 		boolean isAirtime = TranType.UTILITY == transaction.getType() && ("Econet".equalsIgnoreCase(transaction.getProvider()) || "NetOne".equalsIgnoreCase(transaction.getProvider()));
+		boolean isZimra = TranType.UTILITY == transaction.getType() && "ZIMRA".equalsIgnoreCase(transaction.getProvider());
 
 		paragraph.add(new Phrase("Beneficiary Details", NORMAL_BOLD_TEXT));
 
@@ -219,15 +233,33 @@ public class FileUtils {
 
 		if (StringUtils.hasText(transaction.getBeneficiaryName())){
 			paragraph.add(Chunk.NEWLINE);
-			paragraph.add(new Phrase("Beneficiary Name", NORMAL_TEXT));
+			paragraph.add(new Phrase(isZimra ? "Taxpayer Name" : "Beneficiary Name", NORMAL_TEXT));
+			paragraph.add(Chunk.TABBING);
 			paragraph.add(Chunk.TABBING);
 			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryName()), NORMAL_TEXT));
 		}
 
 		paragraph.add(Chunk.NEWLINE);
-		paragraph.add(new Phrase(isAirtime ? "Mobile Number" : "Beneficiary Account", NORMAL_TEXT));
-		paragraph.add(Chunk.TABBING);
-		paragraph.add(Chunk.TABBING);
+		String beneficiaryLabel;
+		if (isZimra) {
+			beneficiaryLabel = "DOMESTIC_TAX".equalsIgnoreCase(transaction.getProviderProduct()) ? "TIN" : "Assessment Number";
+		} else if (isAirtime) {
+			beneficiaryLabel = "Mobile Number";
+		} else {
+			beneficiaryLabel = "Beneficiary Account";
+		}
+		paragraph.add(new Phrase(beneficiaryLabel, NORMAL_TEXT));
+		// Short labels (TIN, Mobile Number) need more tabs; long labels (Assessment Number, Beneficiary Account) need fewer
+		if (beneficiaryLabel.length() <= 6) {
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+		} else if (beneficiaryLabel.length() <= 14) {
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+		} else {
+			paragraph.add(Chunk.TABBING);
+		}
 
 		if (StringUtils.hasText(transaction.getBeneficiaryMsisdn())) {
 			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryMsisdn()), NORMAL_TEXT));

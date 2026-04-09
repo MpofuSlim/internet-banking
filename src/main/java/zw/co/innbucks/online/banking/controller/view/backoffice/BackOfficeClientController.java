@@ -12,9 +12,12 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.mapper.BeneficiaryMapper;
+import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
+import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
+import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
 import zw.co.innbucks.online.banking.service.impl.UserService;
@@ -32,6 +35,9 @@ public class BackOfficeClientController {
 	protected final     ParticipantMapper  participantMapper;
 	protected final     UserMapper         userMapper;
 	protected final     BeneficiaryMapper  beneficiaryMapper;
+	protected final     ClientAccountService    clientAccountService;
+	protected final     ClientAccountMapper     clientAccountMapper;
+	protected final     ClientAccountRepository clientAccountRepository;
 	public static final String             NUMBER_OF_CORPORATES_TAG = "numberOfCorporates";
 	public static final String             NUMBER_OF_INDIVIDUALS_TAG = "numberOfIndividuals";
 
@@ -108,6 +114,27 @@ public class BackOfficeClientController {
 
 		var modelView = new ModelAndView("backoffice/client/corporate-details");
 		mapClient(corporateId, modelView);
+		return modelView;
+	}
+
+	@GetMapping(value = "corporates/{corporateId}/zimra")
+	public ModelAndView getCorporateZimra(@PathVariable String corporateId) {
+
+		var modelView = new ModelAndView("backoffice/client/corporate-zimra");
+		mapClient(corporateId, modelView);
+
+		// All non-wallet, non-read-only accounts for registration dropdown
+		var allAccounts = clientAccountService.getClientAccounts(corporateId, false)
+				.stream()
+				.filter(a -> !"WALLET".equalsIgnoreCase(a.getAccountType()))
+				.filter(a -> !a.isReadOnlyAccount())
+				.toList();
+		modelView.addObject("accounts", clientAccountMapper.mapFromDomainList(allAccounts));
+
+		// ZIMRA-registered accounts for display
+		var registeredAccounts = clientAccountRepository.findAllByParticipantIdAndZimraTaxAccountTrue(corporateId);
+		modelView.addObject("registeredAccounts", clientAccountMapper.mapFromDomainList(registeredAccounts));
+
 		return modelView;
 	}
 

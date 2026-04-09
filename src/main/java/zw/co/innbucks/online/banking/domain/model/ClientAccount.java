@@ -1,6 +1,7 @@
 package zw.co.innbucks.online.banking.domain.model;
 
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -48,5 +49,7 @@ public class ClientAccount extends AbstractEntity {
 	private String   branchId;
 	private String   branchName;
 	private String   participantId;
+	@Column(nullable = false)
+	private boolean  zimraTaxAccount;
 
 }

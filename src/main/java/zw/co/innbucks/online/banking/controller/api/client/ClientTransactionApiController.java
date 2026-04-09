@@ -113,13 +113,6 @@ public class ClientTransactionApiController {
 		return ResponseEntity.ok(response);
 	}
 
-	@GetMapping("all")
-	ResponseEntity<List<TransactionDto>> getClientTransactions() {
-
-		var transactions = transactionService.getClientTransactions(WebUtil.getParticipantId());
-		return ResponseEntity.ok(mapper.mapFromDomainList(transactions));
-	}
-
 	@GetMapping("paginated")
 	ResponseEntity<DataTableDto<TransactionDto>> getClientTransactionsPaginated(
 			@RequestParam("draw") int draw,
