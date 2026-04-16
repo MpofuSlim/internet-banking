@@ -251,6 +251,15 @@ public class TransactionProcessor {
 
 		var futures = pendingBatches.stream().map(batch -> CompletableFuture.runAsync(() -> {
 			try {
+				// Self-heal orphaned children when an earlier syncBatchApproval was lost.
+				// Why: syncBatchApproval is @Async and can silently fail, leaving children in
+				// INITIATED / PENDING_BULK_DEBIT while the batch sits AUTH_APPROVED / BULK_DEBIT_APPROVED.
+				// The underlying update queries filter on source status, so this is a no-op
+				// when children are already in sync.
+				if (AUTH_APPROVED == batch.getStatus() || BULK_DEBIT_APPROVED == batch.getStatus()) {
+					transactionService.syncBatchApproval(batch);
+				}
+
 				//check if there is still pending transactions
 				var batchTranSummary = transactionService.getBatchTransactionSummary(batch.getClientId(),
 						batch.getId());

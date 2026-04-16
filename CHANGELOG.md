@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Approved batch payments now recover automatically if processing stalls
+  - Previously, a rare background sync issue could leave an approved batch showing "Pending" while the individual payments never moved forward
+  - The system now re-checks approved batches on each cycle and nudges any stalled payments back into the processing queue
+  - Applies to both bulk debit batches and individual-debit batches
+  - No action required from initiators or approvers — stuck batches heal within seconds
+
 
 ## [1.0.7] - 2026-03-26
 
