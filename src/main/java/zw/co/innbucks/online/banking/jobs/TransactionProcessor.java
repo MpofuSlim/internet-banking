@@ -1,6 +1,8 @@
 package zw.co.innbucks.online.banking.jobs;
 
-import lombok.AllArgsConstructor;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.annotation.Schedules;
@@ -12,6 +14,7 @@ import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
 import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
+import zw.co.innbucks.core.dto.profile.BankDto;
 import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
@@ -44,7 +47,10 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -69,7 +75,7 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.mapSafResponse;
 
 @Slf4j
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class TransactionProcessor {
 
 	protected final BatchService          batchService;
@@ -82,6 +88,24 @@ public class TransactionProcessor {
 	protected final ParticipantService    participantService;
 	protected final BackOfficeRtgsService backOfficeRtgsService;
 	protected final NotificationService   notificationService;
+
+	private ExecutorService batchExecutor;
+
+	@PostConstruct
+	void initExecutor() {
+		var counter = new java.util.concurrent.atomic.AtomicInteger();
+		batchExecutor = Executors.newFixedThreadPool(serviceConfig.getBatchProcessorThreads(),
+				r -> {
+					var t = new Thread(r, "batch-processor-" + counter.incrementAndGet());
+					t.setDaemon(true);
+					return t;
+				});
+	}
+
+	@PreDestroy
+	void shutdownExecutor() {
+		batchExecutor.shutdown();
+	}
 
 	@Scheduled(fixedDelayString = "${app.job.schedule.pending-batch-transactions:3000}",
 			initialDelayString = "4500")
@@ -98,7 +122,11 @@ public class TransactionProcessor {
 			log.debug("No pending batch transactions found for processing");
 		}
 
-		transactions.parallelStream().forEach(transaction -> {
+		// Fetch RTGS bank list once per cycle to avoid repeated cache lookups per transaction
+		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
+
+		var futures = transactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
+			boolean processed = false;
 			try {
 				// Resolve source account name if still missing (multi-source batches)
 				if (!StringUtils.hasText(transaction.getSourceAccountName())
@@ -116,11 +144,13 @@ public class TransactionProcessor {
 
 					if (isBeneficiaryAccountValid(transaction)) {
 						transactionService.processApprovedTransaction(transaction);
+						processed = true;
 					}
 				} else {
 					//process transaction
-					if (isBeneficiaryBankValid(transaction)) {
+					if (isBeneficiaryBankValid(transaction, rtgsBanks)) {
 						transactionService.processApprovedTransaction(transaction);
+						processed = true;
 					}
 				}
 			} catch (Exception e) {
@@ -129,9 +159,15 @@ public class TransactionProcessor {
 				transaction.setResponseDescription("Unexpected error occurred processing request");
 				log.error("Error processing batch transaction {}", transaction.getBatchId(), e);
 			} finally {
-				transactionService.updateTransactionAsync(transaction);
+				// processApprovedTransaction already saves — only save here for
+				// validation failures and unexpected errors
+				if (!processed) {
+					transactionService.updateTransactionAsync(transaction);
+				}
 			}
-		});
+		}, batchExecutor)).toList();
+
+		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Pending batch transactions poller has completed");
@@ -156,7 +192,7 @@ public class TransactionProcessor {
 		// Cache batch lookups to avoid repeated DB queries for transactions in the same batch
 		Map<String, Batch> batchCache = new ConcurrentHashMap<>();
 
-		transactions.parallelStream().forEach(transaction -> {
+		var futures = transactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
 			try {
 				// Resolve source account name for multi-source batches
 				boolean sourceValid = true;
@@ -192,7 +228,9 @@ public class TransactionProcessor {
 			} finally {
 				transactionService.updateTransactionAsync(transaction);
 			}
-		});
+		}, batchExecutor)).toList();
+
+		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Batch transactions account verification poller has completed");
@@ -211,7 +249,7 @@ public class TransactionProcessor {
 			log.debug("No scheduled batches found for reporting");
 		}
 
-		pendingBatches.parallelStream().forEach(batch -> {
+		var futures = pendingBatches.stream().map(batch -> CompletableFuture.runAsync(() -> {
 			try {
 				//check if there is still pending transactions
 				var batchTranSummary = transactionService.getBatchTransactionSummary(batch.getClientId(),
@@ -239,7 +277,9 @@ public class TransactionProcessor {
 			} finally {
 				batchService.put(batch);
 			}
-		});
+		}, batchExecutor)).toList();
+
+		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 
 		if (!CollectionUtils.isEmpty(pendingBatches)) {
 			log.info("Batch reporter poller has completed");
@@ -259,7 +299,7 @@ public class TransactionProcessor {
 		}
 
 		//process bulk debit
-		pendingBatches.parallelStream().forEach(batch -> {
+		var futures = pendingBatches.stream().map(batch -> CompletableFuture.runAsync(() -> {
 			try {
 				var batchSummary = transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId());
 				var tranRequest = TransactionDto.builder()
@@ -303,7 +343,9 @@ public class TransactionProcessor {
 				batchService.put(batch);
 				transactionService.syncBatchApproval(batch);
 			}
-		});
+		}, batchExecutor)).toList();
+
+		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 	}
 
 	//todo add job for stale batches
@@ -327,10 +369,10 @@ public class TransactionProcessor {
 			log.debug("No failed transactions found for processing");
 		}
 
-		failedTransactions.parallelStream().forEach(transaction -> {
+		var futures = failedTransactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
 
-			// Initialize safTransactions list — query guarantees no SAF entries exist yet,
-			// so we avoid accessing the lazy collection and just set a fresh list
+			// Failed transactions query guarantees no SAF records exist (LEFT JOIN ... WHERE st.id IS NULL)
+			// Initialize directly to avoid lazy-loading an empty collection
 			transaction.setSafTransactions(new ArrayList<>());
 
 			try {
@@ -358,8 +400,9 @@ public class TransactionProcessor {
 			} finally {
 				transactionService.updateTransactionAsync(transaction);
 			}
-		});
+		}, batchExecutor)).toList();
 
+		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 
 		if (!CollectionUtils.isEmpty(failedTransactions)) {
 			log.info("Failed transactions poller has completed");
@@ -483,7 +526,7 @@ public class TransactionProcessor {
 			log.debug("No pending swift transactions found for processing");
 		}
 
-		transactions.parallelStream().forEach(transaction -> {
+		var futures = transactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
 			try {
 				var participantOptional = participantService.get(transaction.getClientId());
 
@@ -536,7 +579,9 @@ public class TransactionProcessor {
 			} finally {
 				transactionService.updateTransactionAsync(transaction);
 			}
-		});
+		}, batchExecutor)).toList();
+
+		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 	}
 
 	/**
@@ -594,12 +639,9 @@ public class TransactionProcessor {
 		}
 	}
 
-	private boolean isBeneficiaryBankValid(Transaction transaction) {
+	private boolean isBeneficiaryBankValid(Transaction transaction, List<BankDto> rtgsBanks) {
 
-		//1. get all banks
-		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
-
-		//2. validate provided bank against the bank list
+		//validate provided bank against the bank list
 		var mappedBank = rtgsBanks.stream()
 				.filter(bankDto -> bankDto.getName().toLowerCase().contains(transaction.getBeneficiaryBankName().toLowerCase()))
 				.findFirst();
