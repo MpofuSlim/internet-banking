@@ -56,9 +56,7 @@ const events = {
         if (!regAccountsSelect) {
             regAccountsSelect = new TomSelect('#regAccountsSelect', {
                 placeholder: 'Select accounts to register with ZIMRA...',
-                plugins: ['remove_button'],
-                onItemAdd: function () { helpers.enforceOnePerCurrency(); },
-                onItemRemove: function () { helpers.enforceOnePerCurrency(); }
+                plugins: ['remove_button']
             });
         }
 
@@ -195,39 +193,6 @@ const events = {
                 toggleElementVisibility('regStep3Footer', true);
             }
         });
-    }
-};
-
-const helpers = {
-    enforceOnePerCurrency: () => {
-        if (!regAccountsSelect) return;
-
-        var selectedValues = regAccountsSelect.getValue();
-
-        // Get currencies of selected accounts from the original <option> data-currency attributes
-        var takenCurrencies = [];
-        selectedValues.forEach(function (id) {
-            var optionEl = document.querySelector('#regAccountsSelect option[value="' + id + '"]');
-            if (optionEl && optionEl.dataset.currency) {
-                takenCurrencies.push(optionEl.dataset.currency);
-            }
-        });
-
-        Object.keys(regAccountsSelect.options).forEach(function (key) {
-            var opt = regAccountsSelect.options[key];
-            var optionEl = document.querySelector('#regAccountsSelect option[value="' + key + '"]');
-            var currency = optionEl ? optionEl.dataset.currency || '' : '';
-            var isSelected = selectedValues.indexOf(key) !== -1;
-            var currencyTaken = takenCurrencies.indexOf(currency) !== -1;
-
-            if (currencyTaken && !isSelected) {
-                regAccountsSelect.updateOption(key, { value: key, text: opt.text, disabled: true });
-            } else {
-                regAccountsSelect.updateOption(key, { value: key, text: opt.text, disabled: false });
-            }
-        });
-
-        regAccountsSelect.refreshOptions(false);
     }
 };
 
