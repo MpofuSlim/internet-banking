@@ -378,13 +378,13 @@ app:
 **Method:** `processPendingSwiftMessages()`
 **Schedule:** Multiple cron schedules
 - Every 5 minutes between 9-11 AM, Monday to Friday
-- Exactly at 12:00 PM, Monday to Friday
+- Exactly at 12:10 PM, Monday to Friday (RTGS cut-off)
 
 **Cron Expression:**
 ```java
 @Schedules({
     @Scheduled(cron = "0 */5 9-11 ? * MON-FRI"),  // Every 5 min 9-11 AM
-    @Scheduled(cron = "0 0 12 ? * MON-FRI")       // Exactly at 12:00 PM
+    @Scheduled(cron = "0 10 12 ? * MON-FRI")      // RTGS cut-off at 12:10 PM
 })
 ```
 
@@ -480,18 +480,22 @@ public class ReportsProcessor {
 
 
 
-### 1. Weekday RTGS Report
+### 1. Weekday RTGS Reports
 
-**Method:** `weekDayRtgsReport()`
-**Schedule:** Cron `0 5 12 * * MON-FRI` (12:05 PM, Monday to Friday)
+**Methods:** `morningRtgsReport()`, `midMorningRtgsReport()`, `endOfDayRtgsReport()`
+**Schedules (Monday to Friday):**
+- `0 0 8 * * MON-FRI` — 08:00 AM
+- `0 0 10 * * MON-FRI` — 10:00 AM
+- `0 15 12 * * MON-FRI` — 12:15 PM (after the 12:10 PM Trustlink cut-off)
 
 **Purpose:**
-Generates daily RTGS transaction report and emails to RTGS team.
+Gives the RTGS team multiple intra-day snapshots so they can track float positions in advance of the 12:10 PM cut-off. Each run is **cumulative** — it reports every RTGS transaction processed since the previous weekday's 12:10 PM cut-off, up to the current snapshot time.
 
 **Process:**
-1. Calculate time range:
-   - Monday: Friday 12 PM to Monday 12 PM
-   - Other days: Yesterday 12 PM to Today 12 PM
+1. Calculate time range for this run (start is always the previous weekday's 12:10 PM; Monday rolls back to Friday 12:10 PM):
+   - 08:00 run: previous weekday 12:10 PM → today 08:00 AM
+   - 10:00 run: previous weekday 12:10 PM → today 10:00 AM
+   - 12:15 run: previous weekday 12:10 PM → today 12:10 PM (full picture post cut-off)
 2. Query RTGS transactions in time range
 3. Group by currency (USD, ZWG)
 4. Generate CSV report for each currency
@@ -678,9 +682,9 @@ Provides management with a high-level view of transaction volumes and values acr
 | **Failed Transactions (SAF)** | 30s | 30s | Create reversals |
 | **Pending Reversals** | 70s | 45s | Process reversals |
 | **Bulk Debit Reversals** | 15min | 10min | Process bulk reversals |
-| **SWIFT Messages** | 5min (9-11 AM) + 12 PM | N/A | Send SWIFT notifications |
+| **SWIFT Messages** | 5min (9-11 AM) + 12:10 PM | N/A | Send SWIFT notifications (12:10 PM is RTGS cut-off) |
 | **Token Cleanup** | Every 20min | N/A | Delete expired tokens |
-| **RTGS Report** | 12:05 PM weekdays | N/A | Daily RTGS report |
+| **RTGS Reports** | 08:00, 10:00, 12:15 PM weekdays | N/A | Cumulative intra-day RTGS reports since previous cut-off |
 | **Payroll Report** | 6:05 AM daily | N/A | Daily payroll report |
 | **Transactions Extract** | 6:30 AM daily | N/A | Daily reconciliation |
 | **Usage Report** | 6:45 AM Monday | N/A | Weekly usage report |
