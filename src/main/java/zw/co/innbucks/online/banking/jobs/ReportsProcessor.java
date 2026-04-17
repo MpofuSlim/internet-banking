@@ -47,21 +47,38 @@ public class ReportsProcessor {
 	private final TransactionService  transactionService;
 	private final ServiceConfig       serviceConfig;
 
-	@Scheduled(cron = "0 5 12 * * MON-FRI")
-	public void weekDayRtgsReport() {
+	// RTGS reports run on weekdays at 08:00, 10:00 and 12:15. Each run is cumulative
+	// from the previous weekday's 12:10 PM cut-off up to the run's own snapshot time,
+	// so the team sees a growing float position through the morning.
 
-		LocalDateTime startDateTime;
-		var endDateTime = LocalDateTime.now().with(LocalTime.of(12, 0));
+	@Scheduled(cron = "0 0 8 * * MON-FRI")
+	public void morningRtgsReport() {
 
-		if (endDateTime.getDayOfWeek() == DayOfWeek.MONDAY) {
-			// Set the start time to Friday at 12 PM
-			startDateTime = endDateTime.minus(3, ChronoUnit.DAYS).with(LocalTime.of(12, 0));
-		} else {
-			// Set the start time to 12 PM the previous day
-			startDateTime = endDateTime.minus(1, ChronoUnit.DAYS).with(LocalTime.of(12, 0));
-		}
+		var endDateTime = LocalDateTime.now().with(LocalTime.of(8, 0));
+		processReportExtract(previousWeekdayCutoff(endDateTime), endDateTime);
+	}
 
-		processReportExtract(startDateTime, endDateTime);
+	@Scheduled(cron = "0 0 10 * * MON-FRI")
+	public void midMorningRtgsReport() {
+
+		var endDateTime = LocalDateTime.now().with(LocalTime.of(10, 0));
+		processReportExtract(previousWeekdayCutoff(endDateTime), endDateTime);
+	}
+
+	@Scheduled(cron = "0 15 12 * * MON-FRI")
+	public void endOfDayRtgsReport() {
+
+		var endDateTime = LocalDateTime.now().with(LocalTime.of(12, 10));
+		processReportExtract(previousWeekdayCutoff(endDateTime), endDateTime);
+	}
+
+	/**
+	 * Returns the 12:10 PM cut-off of the previous weekday, used as the anchor for all
+	 * intra-day RTGS reports. Monday rolls back to Friday so the weekend gap is covered.
+	 */
+	private LocalDateTime previousWeekdayCutoff(LocalDateTime reference) {
+		var daysBack = reference.getDayOfWeek() == DayOfWeek.MONDAY ? 3 : 1;
+		return reference.minus(daysBack, ChronoUnit.DAYS).with(LocalTime.of(12, 10));
 	}
 
 	@Scheduled(cron = "0 0 6 * * *")

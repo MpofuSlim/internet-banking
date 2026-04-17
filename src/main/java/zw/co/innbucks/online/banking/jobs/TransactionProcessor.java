@@ -522,7 +522,7 @@ public class TransactionProcessor {
 
 	@Schedules({
 			@Scheduled(cron = "0 */5 9-11 ? * MON-FRI"),  // Every 5 min 9-11 AM
-			@Scheduled(cron = "0 0 12 ? * MON-FRI")       // Exactly at 12:00 PM
+			@Scheduled(cron = "0 10 12 ? * MON-FRI")      // RTGS cut-off at 12:10 PM
 	})
 	public void processPendingSwiftMessages() {
 

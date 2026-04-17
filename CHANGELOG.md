@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- RTGS cut-off time moved from 12:00 PM to 12:10 PM
+  - Above-limit transactions received close to cut-off now have extra time to be actioned before being sent to Trustlink
+- RTGS reports now sent three times on weekdays — at 8:00 AM, 10:00 AM, and 12:15 PM
+  - Each report shows every RTGS transaction processed since the previous weekday's 12:10 PM cut-off, up to the time the report is sent
+  - The 12:15 PM report is the full picture for the day, after the cut-off has passed
+  - Gives the RTGS team visibility on float positions through the morning instead of only after cut-off
+  - Recipient list is unchanged
+
 ### Fixed
 - Approved batch payments now recover automatically if processing stalls
   - Previously, a rare background sync issue could leave an approved batch showing "Pending" while the individual payments never moved forward
