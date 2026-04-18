@@ -1118,6 +1118,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			var tranResponse = processRequest(tranRequest, Optional.of(transaction));
 
 			transaction.setStatus(TranStatus.COMPLETED);
+			transaction.setProcessed(LocalDateTime.now());
 			transaction.setReference(tranRequest.getReference());
 			transaction.setUpstreamReference(tranResponse.getUpstreamReference());
 			transaction.setResponseCode(tranResponse.getResponseCode());
@@ -1139,7 +1140,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 								"Online Banking Payment Confirmation - Reference: %s | %s",
 								tranResponse.getReference(), WebUtil.getParticipantName());
 						var attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
-						var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
+						var attachmentData = fileExportService.generateTransactionConfirmation(transaction);
 						var notificationContent = getTranEmailNotification(transaction.getInitiatorName());
 
 						// Send confirmation to initiator (TO) and CC all approvers who participated
