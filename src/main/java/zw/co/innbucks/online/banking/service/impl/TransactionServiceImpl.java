@@ -551,20 +551,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			}
 		}
 
-		validateSourceAccountBranch(transaction.getSourceAccountBranch());
-	}
-
-	@SneakyThrows
-	private void validateSourceAccountBranch(String branchCode) {
-		if (!StringUtils.hasText(branchCode)) {
-			return;
-		}
-
-		var branches = systemSettingService.getAccountBranches();
-		var known = branches.stream().anyMatch(b -> branchCode.equals(b.getCode()));
-		if (!known) {
-			throw new ValidationException("Unknown source branch code: " + branchCode);
-		}
+		systemSettingService.validateAccountBranch(transaction.getSourceAccountBranch());
 	}
 
 	@SneakyThrows
@@ -1094,6 +1081,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					.currency(transaction.getCurrency())
 					.amount(TransactionUtil.getAmountInMinorCurrency(transaction.getAmount()))
 					.sourceAccount(transaction.getSourceAccount())
+					.sourceAccountBranch(transaction.getSourceAccountBranch())
 					.destinationAccount(transaction.getBeneficiaryAccount())
 					.messageType(MessageType.REQUEST)
 					.paymentType(PaymentTypeDto.ACCOUNT)

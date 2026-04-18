@@ -21,4 +21,6 @@ public interface SystemSettingService extends JpaCrudService<SystemSetting> {
 	List<RtgsStpThresholdDto> getRtgsStpThresholds();
 
 	List<AccountBranchDto> getAccountBranches();
+
+	void validateAccountBranch(String branchCode);
 }

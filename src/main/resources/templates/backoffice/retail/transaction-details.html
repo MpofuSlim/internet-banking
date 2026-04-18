@@ -83,17 +83,17 @@
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
+                                                th:if="${transaction.sourceAccountBranch != null and !transaction.sourceAccountBranch.isEmpty()}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Source Account Branch</span>
+                                                    <span th:text="${transaction.sourceAccountBranch}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
                                                 th:if="${transaction.sourceAccountName != null and !transaction.sourceAccountName.isEmpty()}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Source Account Name</span>
                                                     <span th:text="${transaction.sourceAccountName}"></span>
-                                                </div>
-                                            </li>
-                                            <li class="list-group-item text-dark"
-                                                th:if="${transaction.sourceAccountBranch != null and !transaction.sourceAccountBranch.isEmpty()}">
-                                                <div class="d-flex justify-content-between align-items-center">
-                                                    <span>Source Branch</span>
-                                                    <span th:text="${transaction.sourceAccountBranch}"></span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"

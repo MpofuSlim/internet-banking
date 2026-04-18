@@ -25,3 +25,5 @@ hazelcast:
       time-to-live-seconds: 3600
     utility-inquiry:
       time-to-live-seconds: 300
+    account-branches:
+      time-to-live-seconds: 3600

@@ -1,10 +1,14 @@
 package zw.co.innbucks.online.banking.service.impl;
 
 import jakarta.transaction.Transactional;
+import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.util.Util;
@@ -108,6 +112,7 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 	}
 
 	@Override
+	@Cacheable(value = "account-branches")
 	public List<AccountBranchDto> getAccountBranches() {
 
 		var settingOptional = repository.findByKey(BRANCH_CODES_KEY);
@@ -130,6 +135,20 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 		}
 
 		return branches;
+	}
+
+	@Override
+	@SneakyThrows
+	public void validateAccountBranch(String branchCode) {
+
+		if (!StringUtils.hasText(branchCode)) {
+			return;
+		}
+
+		var known = getAccountBranches().stream().anyMatch(b -> branchCode.equals(b.getCode()));
+		if (!known) {
+			throw new ValidationException("Unknown source branch code: " + branchCode);
+		}
 	}
 
 	private void validateJson(String value) {

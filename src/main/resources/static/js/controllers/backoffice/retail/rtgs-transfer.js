@@ -73,6 +73,7 @@ const setup = {
                 helper.scrollToTop();
             },
             onPrevStep: function () {
+                helper.resetSourceAccountState();
                 tranConfirmationSwitch.prop('checked', false);
                 imttWaiverSwitch.prop('checked', false);
                 toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter', 'imttWaiverReasonDiv', 'imttWaiverReasonSpanDiv']);
@@ -108,6 +109,7 @@ const setup = {
         sourceBranchToggle.on('change', function () {
             const show = this.checked;
             toggleElementVisibility('sourceBranchSelectDiv', show);
+            sourceBranchSelect.prop('required', show);
             if (!show) {
                 const ts = sourceBranchSelect[0]?.tomselect;
                 if (ts) ts.clear(true);
@@ -164,6 +166,7 @@ const events = {
     getAccountDetails: (accountNumber) => {
 
         if (!isNullOrUndefined(accountNumber)) {
+            helper.resetSourceAccountState();
             $.ajax({
                 type: "GET",
                 url: `/api/back-office/accounts/${accountNumber}/details`,
@@ -176,12 +179,15 @@ const events = {
                         sourceAccountReadOnlyInput.val(response.accountNumber + ' (' + response.currency + ')').trigger("change");
                         sourceAccountNameReadOnlyInput.val(accountName).trigger("change");
                         sourceAccountCurrencyHiddenInput.val(response.currency).trigger("change");
+                        helper.applyBranchToggleVisibility(response.branchId);
+                        toggleElementVisibility('tranAlertDiv', false);
                         toggleElementsVisibility(['transferDetailsDiv', 'transferDetailsStep', 'tranDetailsContinueBtn'], true);
                         toggleElementVisibility('accAuthProcessingDiv');
                     } else {
                         tranAlertHeader.text("Source account not found");
                         tranAlertText.text("We could not find the source account, please verify and try again.");
                         toggleElementVisibility('accAuthProcessingDiv');
+                        toggleElementVisibility('transferDetailsDiv', false);
                         toggleElementVisibility('tranAlertDiv', true);
                     }
                 },
@@ -231,6 +237,32 @@ const helper = {
             return sourceBranchSelect.val();
         }
         return null;
+    },
+    resetSourceAccountState: () => {
+        sourceAccountReadOnlyInput.val('');
+        sourceAccountNameReadOnlyInput.val('');
+        sourceAccountNameHiddenInput.val('');
+        sourceAccountCurrencyHiddenInput.val('');
+        sourceAccountNameSpan.text('');
+        sourceAccountSpan.text('');
+        helper.applyBranchToggleVisibility(null);
+        toggleElementVisibility('tranAlertDiv', false);
+        toggleElementVisibility('transferDetailsDiv', false);
+        toggleElementVisibility('accAuthProcessingDiv', true);
+    },
+    applyBranchToggleVisibility: (branchId) => {
+        if (!sourceBranchToggle || sourceBranchToggle.length === 0) return;
+        const hasBranch = !isNullOrUndefined(branchId) && String(branchId).trim().length > 0;
+        if (!hasBranch) {
+            toggleElementVisibility('sourceBranchSwitchDiv', true);
+        } else {
+            toggleElementVisibility('sourceBranchSwitchDiv', false);
+            sourceBranchToggle.prop('checked', false);
+            toggleElementVisibility('sourceBranchSelectDiv', false);
+            sourceBranchSelect.prop('required', false);
+            const ts = sourceBranchSelect[0]?.tomselect;
+            if (ts) ts.clear(true);
+        }
     },
     scrollToTop: (el = '.js-step-form') => {
         el = document.querySelector(el)

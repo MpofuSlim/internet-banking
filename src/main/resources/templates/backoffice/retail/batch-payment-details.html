@@ -75,7 +75,7 @@
                 </span>
                 <span class="text-cap mb-2 text-body"
                       th:if="${batch.sourceAccountBranch != null and !batch.sourceAccountBranch.isEmpty()}"
-                      th:text="${'Source Branch: ' + batch.sourceAccountBranch}">Source Branch
+                      th:text="${'Source Account Branch: ' + batch.sourceAccountBranch}">Source Account Branch
                 </span>
                 <span class="text-cap mb-2 text-body" th:if="${batch.isImttWaived()}"
                       th:text="${'IMT Tax Waiver Reason: ' + batch.imttWaiverReason}">IMT Tax Waiver Reason

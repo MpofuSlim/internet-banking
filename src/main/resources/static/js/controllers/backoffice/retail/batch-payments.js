@@ -42,8 +42,6 @@ const setup = {
         multiSourceSwitch = $('#multiSourceSwitch');
         multiSourceCurrencyDiv = $('#multiSourceCurrencyDiv');
         multiSourceCurrency = $('#multiSourceCurrency');
-
-        // Source branch elements (only present when BRANCH_CODES setting is configured)
         sourceBranchSwitchDiv = $('#sourceBranchSwitchDiv');
         sourceBranchToggle = $('#sourceBranchToggle');
         sourceBranchSelect = $('#sourceBranchSelect');
@@ -81,6 +79,7 @@ const setup = {
         sourceBranchToggle.on('change', function () {
             const show = this.checked;
             toggleElementVisibility('sourceBranchSelectDiv', show);
+            sourceBranchSelect.prop('required', show);
             if (!show) {
                 const ts = sourceBranchSelect[0]?.tomselect;
                 if (ts) ts.clear(true);
@@ -92,7 +91,7 @@ const setup = {
             isMultiSourceMode = this.checked;
 
             if (isMultiSourceMode) {
-                // Hide account validation and details sections (source branch input lives in accountDetailsSection)
+                // Hide account validation and details sections
                 toggleElementVisibility('accountValidationSection', false);
                 toggleElementVisibility('accountDetailsSection', false);
                 helper.resetSourceBranch();
@@ -259,9 +258,20 @@ const helper = {
     resetSourceBranch: () => {
         if (sourceBranchToggle) {
             sourceBranchToggle.prop('checked', false);
+            toggleElementVisibility('sourceBranchSwitchDiv', false);
             toggleElementVisibility('sourceBranchSelectDiv', false);
+            sourceBranchSelect.prop('required', false);
             const ts = sourceBranchSelect[0]?.tomselect;
             if (ts) ts.clear(true);
+        }
+    },
+    applyBranchToggleVisibility: (branchId) => {
+        if (!sourceBranchToggle || sourceBranchToggle.length === 0) return;
+        const hasBranch = !isNullOrUndefined(branchId) && String(branchId).trim().length > 0;
+        if (!hasBranch) {
+            toggleElementVisibility('sourceBranchSwitchDiv', true);
+        } else {
+            helper.resetSourceBranch();
         }
     }
 }
@@ -343,6 +353,8 @@ const events = {
                     accountDetailsSection.removeClass('d-none');
                     batchFormFields.removeClass('d-none');
                     formSubmitBtn.removeClass('d-none');
+
+                    helper.applyBranchToggleVisibility(response.branchId);
 
                     // Set validation state
                     isAccountValidated = true;

@@ -499,6 +499,7 @@ public class TransactionProcessor {
 						.currency(batch.getCurrency())
 						.amount(TransactionUtil.getAmountInMinorCurrency(totalAmount))
 						.destinationAccount(batch.getSourceAccount())
+						.sourceAccountBranch(batch.getSourceAccountBranch())
 						.messageType(MessageType.REQUEST)
 						.paymentType(PaymentTypeDto.ACCOUNT)
 						.reference(batch.getDebitReference())
