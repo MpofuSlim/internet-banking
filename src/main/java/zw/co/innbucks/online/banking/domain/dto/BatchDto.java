@@ -33,6 +33,7 @@ public class BatchDto extends BaseDto {
 	private String       reference;
 	private String       initiatedBy;
 	private String       sourceAccount;
+	private String       sourceAccountBranch;
 	private String       initiatorName;
 	private BigDecimal   totalAmount;
 	private BigDecimal   successfulAmount;

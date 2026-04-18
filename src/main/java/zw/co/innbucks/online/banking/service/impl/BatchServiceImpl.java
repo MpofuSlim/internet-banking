@@ -7,6 +7,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
@@ -34,6 +35,7 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 import zw.co.innbucks.core.dto.enums.Currency;
@@ -52,11 +54,12 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements BatchService {
 
-	protected final BatchRepository      repository;
-	protected final ActionService        actionService;
-	protected final ClientAccountService accountService;
-	protected final TransactionService   transactionService;
-	protected final AuthorizationService authorizationService;
+	protected final BatchRepository        repository;
+	protected final ActionService          actionService;
+	protected final ClientAccountService   accountService;
+	protected final TransactionService     transactionService;
+	protected final AuthorizationService   authorizationService;
+	protected final SystemSettingService   systemSettingService;
 
 	@Override
 	public JpaCrudRepository<Batch> getRepository() {
@@ -219,6 +222,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	@Override
 	public ActionResponseDto processBatchUpload(MultipartFile batchFile, String batchReference,
 	                                            String batchSourceAccountId, String sourceAccountName,
+	                                            String sourceAccountBranch,
 	                                            BatchType batchType, String batchImttWaiverReason,
 	                                            DebitMode debitMode,
 	                                            BatchEntryValidationMode batchEntryValidationMode,
@@ -290,6 +294,10 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			debitMode = DebitMode.INDIVIDUAL;
 		}
 
+		// Caller-provided source branch is only meaningful in single-source mode
+		var effectiveSourceAccountBranch = multiSourceAccount ? null : sourceAccountBranch;
+		validateSourceAccountBranch(effectiveSourceAccountBranch);
+
 		var batch = Batch.builder()
 				.type(batchType)
 				.debitMode(debitMode)
@@ -304,6 +312,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 				.currency(batchCurrency)
 				.sourceAccount(sourceAccountNumber)
 				.sourceAccountName(sourceAccountName)
+				.sourceAccountBranch(effectiveSourceAccountBranch)
 				.beneficiaryDetailsOnStatement("true".equalsIgnoreCase(addBeneficiaryDetailsOnStatement))
 				.build();
 
@@ -442,5 +451,19 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	public List<Transaction> getClientBatchTransactions(String clientId, String batchId) {
 
 		return transactionService.getClientBatchTransactions(clientId, batchId);
+	}
+
+	@SneakyThrows
+	private void validateSourceAccountBranch(String branchCode) {
+
+		if (!StringUtils.hasText(branchCode)) {
+			return;
+		}
+
+		var branches = systemSettingService.getAccountBranches();
+		var known = branches.stream().anyMatch(b -> branchCode.equals(b.getCode()));
+		if (!known) {
+			throw new ValidationException("Unknown source branch code: " + branchCode);
+		}
 	}
 }

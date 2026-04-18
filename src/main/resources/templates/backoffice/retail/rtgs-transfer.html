@@ -197,6 +197,34 @@
                                                     </div>
                                                 </div>
                                             </div>
+                                            <div th:if="${!accountBranches.isEmpty()}"
+                                                 class="row mb-4 form-check form-switch"
+                                                 id="sourceBranchSwitchDiv">
+                                                <label for="sourceBranchToggle"
+                                                       class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                    Specify Source Branch
+                                                </label>
+                                                <div class="col-sm-6">
+                                                    <input class="form-check-input is-valid"
+                                                           id="sourceBranchToggle" type="checkbox">
+                                                </div>
+                                            </div>
+                                            <div th:if="${!accountBranches.isEmpty()}"
+                                                 class="row mb-4 d-none" id="sourceBranchSelectDiv">
+                                                <label for="sourceBranchSelect"
+                                                       class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                    Source Branch
+                                                </label>
+                                                <div class="col-sm-6 tom-select-custom">
+                                                    <select class="js-select form-select" id="sourceBranchSelect"
+                                                            data-hs-tom-select-options='{"placeholder": "Select branch..."}'>
+                                                        <option value=""></option>
+                                                        <option th:each="b : ${accountBranches}"
+                                                                th:value="${b.code}"
+                                                                th:text="${b.code + ' — ' + b.name}"></option>
+                                                    </select>
+                                                </div>
+                                            </div>
                                             <div class="row mb-4">
                                                 <label for="transferDestinationBank"
                                                        class="col-sm-3 offset-sm-1 col-form-label form-label">
@@ -368,6 +396,13 @@
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Source Account Name</span>
                                                             <span id="sourceAccountNameSpan">- - -</span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark d-none"
+                                                        id="sourceBranchSummaryItem">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Source Branch</span>
+                                                            <span id="sourceBranchSpan"></span>
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark">

@@ -11,6 +11,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.mapper.BatchMapper;
 import zw.co.innbucks.online.banking.service.BatchService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -26,15 +27,17 @@ import static zw.co.innbucks.core.util.Util.copyNonNullProperties;
 @RequestMapping(path = "/back-office/batch-payments")
 public class BackOfficeBatchPaymentController {
 
-	protected final ServiceConfig      serviceConfig;
-	protected final BatchMapper        batchMapper;
-	protected final BatchService       batchService;
-	protected final TransactionService transactionService;
+	protected final ServiceConfig        serviceConfig;
+	protected final BatchMapper          batchMapper;
+	protected final BatchService         batchService;
+	protected final TransactionService   transactionService;
+	protected final SystemSettingService systemSettingService;
 
 	@GetMapping
 	public ModelAndView index() {
 		var modelView = new ModelAndView("backoffice/retail/batch-payments");
 		modelView.addObject("currencies", serviceConfig.getMultiSourceBatchCurrencies());
+		modelView.addObject("accountBranches", systemSettingService.getAccountBranches());
 		return modelView;
 	}
 

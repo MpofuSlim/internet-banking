@@ -166,6 +166,29 @@
                                 <label class="form-label">Source Account Name</label>
                                 <input type="text" class="form-control" id="accountNameDisplay" readonly>
                             </div>
+                            <div th:if="${!accountBranches.isEmpty()}"
+                                 class="js-form-message form-check form-switch mb-3"
+                                 id="sourceBranchSwitchDiv">
+                                <label class="form-check-valid" for="sourceBranchToggle">
+                                    Specify source branch
+                                </label>
+                                <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                                   title="Provide a source branch code when transacting from a general ledger or on behalf of a specific branch. Auto-derived from the account number when not set."></i>
+                                <input class="form-check-input is-valid" id="sourceBranchToggle" type="checkbox">
+                            </div>
+                            <div th:if="${!accountBranches.isEmpty()}"
+                                 class="mb-3 d-none" id="sourceBranchSelectDiv">
+                                <label class="form-label" for="sourceBranchSelect">Source Branch</label>
+                                <div class="tom-select-custom">
+                                    <select class="js-select form-select" id="sourceBranchSelect"
+                                            data-hs-tom-select-options='{"placeholder": "Select branch..."}'>
+                                        <option value=""></option>
+                                        <option th:each="b : ${accountBranches}"
+                                                th:value="${b.code}"
+                                                th:text="${b.code + ' — ' + b.name}"></option>
+                                    </select>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Hidden fields for form submission -->

@@ -73,6 +73,10 @@
                       th:if="${batch.isMultiSourceAccount()}"
                       th:text="${'Multiple Source Accounts - ' + batch.currency}">Multiple Source Accounts
                 </span>
+                <span class="text-cap mb-2 text-body"
+                      th:if="${batch.sourceAccountBranch != null and !batch.sourceAccountBranch.isEmpty()}"
+                      th:text="${'Source Branch: ' + batch.sourceAccountBranch}">Source Branch
+                </span>
                 <span class="text-cap mb-2 text-body" th:if="${batch.isImttWaived()}"
                       th:text="${'IMT Tax Waiver Reason: ' + batch.imttWaiverReason}">IMT Tax Waiver Reason
                 </span>

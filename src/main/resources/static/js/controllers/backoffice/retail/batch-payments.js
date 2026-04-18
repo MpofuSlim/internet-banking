@@ -9,6 +9,7 @@ let formResetBtn, formSubmitBtn, validateAccountBtn;
 let accountDetailsSection, batchFormFields, accountValidationSection;
 let sourceAccountDisplay, accountNameDisplay, currencyHidden;
 let multiSourceSwitch, multiSourceCurrencyDiv, multiSourceCurrency;
+let sourceBranchSwitchDiv, sourceBranchToggle, sourceBranchSelect;
 let batchDataTableInstance;
 let isAccountValidated = false;
 let isMultiSourceMode = false;
@@ -41,6 +42,11 @@ const setup = {
         multiSourceSwitch = $('#multiSourceSwitch');
         multiSourceCurrencyDiv = $('#multiSourceCurrencyDiv');
         multiSourceCurrency = $('#multiSourceCurrency');
+
+        // Source branch elements (only present when BRANCH_CODES setting is configured)
+        sourceBranchSwitchDiv = $('#sourceBranchSwitchDiv');
+        sourceBranchToggle = $('#sourceBranchToggle');
+        sourceBranchSelect = $('#sourceBranchSelect');
     },
     loadData: () => {
         events.loadTableData();
@@ -72,14 +78,24 @@ const setup = {
             }
         });
 
+        sourceBranchToggle.on('change', function () {
+            const show = this.checked;
+            toggleElementVisibility('sourceBranchSelectDiv', show);
+            if (!show) {
+                const ts = sourceBranchSelect[0]?.tomselect;
+                if (ts) ts.clear(true);
+            }
+        });
+
         // Multi-source toggle
         multiSourceSwitch.on('change', function () {
             isMultiSourceMode = this.checked;
 
             if (isMultiSourceMode) {
-                // Hide account validation and details sections
+                // Hide account validation and details sections (source branch input lives in accountDetailsSection)
                 toggleElementVisibility('accountValidationSection', false);
                 toggleElementVisibility('accountDetailsSection', false);
+                helper.resetSourceBranch();
                 // Show currency dropdown
                 toggleElementVisibility('multiSourceCurrencyDiv', true);
                 // Show batch form fields and submit button immediately
@@ -172,6 +188,11 @@ const setup = {
                     formData.append("sourceAccountName", accountNameDisplay.val());
                     formData.append("currency", currencyHidden.val());
                     formData.append("debitMode", bulkDebitSwitch.is(':checked') ? 'BULK' : 'INDIVIDUAL');
+
+                    const branchCode = helper.getSelectedSourceBranch();
+                    if (branchCode) {
+                        formData.append("sourceAccountBranch", branchCode);
+                    }
                 }
 
                 events.uploadNewBatch(formData);
@@ -222,7 +243,26 @@ const setup = {
             // Reset switches visibility
             toggleElementsVisibility(['accountVerificationSwitchDiv', 'bulkDebitSwitchDiv'], false);
             toggleElementVisibility('includeBeneficiaryDetailsSwitchDiv', true);
+
+            helper.resetSourceBranch();
         });
+    }
+}
+
+const helper = {
+    getSelectedSourceBranch: () => {
+        if (sourceBranchToggle && sourceBranchToggle.is(':checked') && sourceBranchSelect.val()) {
+            return sourceBranchSelect.val();
+        }
+        return null;
+    },
+    resetSourceBranch: () => {
+        if (sourceBranchToggle) {
+            sourceBranchToggle.prop('checked', false);
+            toggleElementVisibility('sourceBranchSelectDiv', false);
+            const ts = sourceBranchSelect[0]?.tomselect;
+            if (ts) ts.clear(true);
+        }
     }
 }
 

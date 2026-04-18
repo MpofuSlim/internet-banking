@@ -76,6 +76,7 @@ import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -130,6 +131,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final AuthorizationService      authorizationService;
 	protected final BeneficiaryService        beneficiaryService;
 	protected final UtilityAggregatorClient   utilityAggregatorClient;
+	protected final SystemSettingService      systemSettingService;
 
 	@Override
 	@SneakyThrows
@@ -547,6 +549,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			if (transaction.getAmount().compareTo(PAYMENT_MAX_AMOUNT) > 0) {
 				throw new ValidationException("Maximum payment amount is $500.00");
 			}
+		}
+
+		validateSourceAccountBranch(transaction.getSourceAccountBranch());
+	}
+
+	@SneakyThrows
+	private void validateSourceAccountBranch(String branchCode) {
+		if (!StringUtils.hasText(branchCode)) {
+			return;
+		}
+
+		var branches = systemSettingService.getAccountBranches();
+		var known = branches.stream().anyMatch(b -> branchCode.equals(b.getCode()));
+		if (!known) {
+			throw new ValidationException("Unknown source branch code: " + branchCode);
 		}
 	}
 

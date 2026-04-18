@@ -1,6 +1,7 @@
 let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput,
     transferFinishBtn, tranConfirmationSwitch, destinationBankInput, beneficiaryNameInput;
 let imttWaiverSwitch, imttWaiverReasonInput, imttWaiverReasonDiv;
+let sourceBranchToggle, sourceBranchSelect, sourceBranchSpan;
 let sourceAccountSpan, sourceAccountNameSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan;
 let destinationBankSpan, destinationBranchSpan, beneficiaryNameSpan, imttWaiverReasonSpan, imttWaiverReasonSpanDiv;
 let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput;
@@ -39,6 +40,9 @@ const setup = {
         sourceAccountCurrencyHiddenInput = $('#sourceAccountCurrencyHiddenInput');
         sourceAccountReadOnlyInput = $('#sourceAccountReadOnly');
         sourceAccountNameReadOnlyInput = $('#sourceAccountNameReadOnly');
+        sourceBranchToggle = $('#sourceBranchToggle');
+        sourceBranchSelect = $('#sourceBranchSelect');
+        sourceBranchSpan = $('#sourceBranchSpan');
         authSpinnerText = $('#authSpinnerText');
         tranResponseMessageHeader = $('#tranResponseMessageHeader');
         tranReferenceHeader = $('#tranReferenceHeader');
@@ -98,6 +102,15 @@ const setup = {
                 toggleElementVisibility('imttWaiverReasonDiv', true);
             } else {
                 toggleElementVisibility('imttWaiverReasonDiv', false);
+            }
+        });
+
+        sourceBranchToggle.on('change', function () {
+            const show = this.checked;
+            toggleElementVisibility('sourceBranchSelectDiv', show);
+            if (!show) {
+                const ts = sourceBranchSelect[0]?.tomselect;
+                if (ts) ts.clear(true);
             }
         });
     },
@@ -205,6 +218,19 @@ const helper = {
             toggleElementVisibility('imttWaiverReasonSpanDiv', true);
         }
 
+        const branchCode = helper.getSelectedSourceBranch();
+        if (branchCode) {
+            sourceBranchSpan.text(sourceBranchSelect.find('option:selected').text());
+            toggleElementVisibility('sourceBranchSummaryItem', true);
+        } else {
+            toggleElementVisibility('sourceBranchSummaryItem', false);
+        }
+    },
+    getSelectedSourceBranch: () => {
+        if (sourceBranchToggle && sourceBranchToggle.is(':checked') && sourceBranchSelect.val()) {
+            return sourceBranchSelect.val();
+        }
+        return null;
     },
     scrollToTop: (el = '.js-step-form') => {
         el = document.querySelector(el)
@@ -232,6 +258,11 @@ const helper = {
         if (imttWaiverSwitch.is(':checked')) {
             request.imttWaived = true;
             request.imttWaiverReason = imttWaiverReasonInput.find('option:selected').text();
+        }
+
+        const branchCode = helper.getSelectedSourceBranch();
+        if (branchCode) {
+            request.sourceAccountBranch = branchCode;
         }
 
         return request;

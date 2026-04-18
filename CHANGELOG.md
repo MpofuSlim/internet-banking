@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Back office can now specify the source branch for RTGS and batch payments
+  - A new toggle on the RTGS transfer form and the batch payments form lets the clerk choose the branch the transaction should be processed in
+  - Useful when transacting from a general ledger account on behalf of a specific branch
+  - The selected branch is shown on the transaction and batch details pages for approver review
+  - The list of available branches is managed in System Settings under the `BRANCH_CODES` setting
+
 ### Changed
 - RTGS cut-off time moved from 12:00 PM to 12:10 PM
   - Above-limit transactions received close to cut-off now have extra time to be actioned before being sent to Trustlink

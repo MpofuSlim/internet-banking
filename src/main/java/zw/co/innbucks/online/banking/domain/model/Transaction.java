@@ -85,6 +85,7 @@ public class Transaction extends AbstractEntity {
 	private String               sourceMsisdn;
 	private String               sourceAccount;
 	private String               sourceAccountName;
+	private String               sourceAccountBranch;
 	@Transient
 	private String               sourceAccountId;
 	private String               beneficiaryAccount;
