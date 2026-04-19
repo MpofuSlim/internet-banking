@@ -235,7 +235,11 @@ public class FileUtils {
 			paragraph.add(Chunk.NEWLINE);
 			paragraph.add(new Phrase(isZimra ? "Taxpayer Name" : "Beneficiary Name", NORMAL_TEXT));
 			paragraph.add(Chunk.TABBING);
-			paragraph.add(Chunk.TABBING);
+			// "Beneficiary Name" renders wider than "Beneficiary Bank" (m vs n), pushing 2 tabs past the value column;
+			// "Taxpayer Name" is shorter and still needs 2 tabs to reach the value column
+			if (isZimra) {
+				paragraph.add(Chunk.TABBING);
+			}
 			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryName()), NORMAL_TEXT));
 		}
 
