@@ -444,8 +444,85 @@ Comprehensive documentation available in `docs/`:
 - **[Transaction Flow](docs/flows/transaction-flow.md)** - Transaction lifecycle
 - **[Approval Workflow](docs/flows/approval-workflow.md)** - Multi-level approvals
 - **[Batch Payment Flow](docs/flows/batch-payment-flow.md)** - CSV upload processing
-- **[Update Users](docs/plans/UPDATE_USERS.md)** - Back office user details update feature
-- **[Beneficiaries](docs/plans/ADD_BENEFICIARIES.md)** - Saved beneficiary management feature
+- **[Update Users](docs/plans/update-users.md)** - Back office user details update feature
+- **[Beneficiaries](docs/plans/add-beneficiaries.md)** - Saved beneficiary management feature
+
+## TESTING
+
+Every new feature MUST ship with tests. See `docs/plans/add-unit-tests.md` for the full phased plan and aspirational targets (70% on `service/impl/`, 50% on `controller/`).
+
+### Test stack
+
+- **JUnit 5** runner, **AssertJ** assertions, **Mockito** (with `mockito-inline` for static mocking), **H2** for repository tests.
+- **MockMvc** (standalone setup) for controller tests — avoids full Spring context boot.
+- **@DataJpaTest** for repository tests — uses `src/test/resources/application.yaml` + `application-test.yaml` to disable config-server and eureka.
+- **JaCoCo** enforces coverage floors on `mvn verify` (see `pom.xml` `<rules>`).
+
+### Layout
+
+```
+src/test/java/zw/co/innbucks/online/banking/
+├── support/
+│   ├── TestFixtures.java         # builders for Transaction, Batch, Beneficiary, User, AuthenticatedUser
+│   └── MockSecurityContext.java  # setCurrentUser / setDefaultUser / clear
+├── util/                         # *UtilTest
+├── domain/enums/                 # invariant tests (terminal vs intermediate partitioning)
+├── service/impl/                 # @ExtendWith(MockitoExtension.class)
+├── repository/                   # @DataJpaTest
+├── controller/api/{client|backoffice|admin}/  # MockMvc standalone
+├── controller/view/{client|admin|backoffice}/ # MockMvc standalone
+└── jobs/                         # Mockito + ReflectionTestUtils for private methods
+```
+
+### Paved paths
+
+**Service tests** — `@ExtendWith(MockitoExtension.class)` + `@Mock` dependencies + `new ServiceImpl(...)`. When the service uses `AbstractJpaCrudService.put()`, remember `repository.findById()` must return the entity first:
+```java
+when(repository.saveAndFlush(any(Entity.class))).thenAnswer(i -> {
+    Entity e = i.getArgument(0);
+    if (e.getId() == null) e.setId("generated-id");  // simulate UUIDGenerator
+    return e;
+});
+when(repository.findById(anyString())).thenAnswer(i -> Optional.of(entity));
+```
+
+**Controller tests** — `MockMvcBuilders.standaloneSetup(controller).build()`. Validation 400s work out of the box (`@Valid` + bean-validation annotations on DTOs). For `ResourceNotFoundException` or other business exceptions, there is no global advice wired in standalone mode — assert on service invocation instead of HTTP status, or register the advice via `.setControllerAdvice(...)`.
+
+**Repository tests** — `@DataJpaTest` + `@ActiveProfiles("test")`. No further properties needed — the test `application.yaml` disables cloud config. Use `TestEntityManager#persistFlushFind` for setup and clear between tests if needed.
+
+**Auth context** — any code path that reads `WebUtil.getCurrentUser()` needs `MockSecurityContext.setDefaultUser()` in `@BeforeEach` and `MockSecurityContext.clear()` in `@AfterEach`. Override authorities per test for permission guards.
+
+**Enum invariants** — when TranStatus gains a new value, the TRANSITION/TERMINAL partitioning test in `TranStatusTest` will fail on purpose, forcing the author to decide which bucket the new state belongs to.
+
+### Coverage expectations
+
+| Area | Aspirational | Current floor (build fails below) |
+|------|-------------|----------------------------------|
+| Overall (`BUNDLE`) | — | **20%** |
+| `service/impl/` (PACKAGE) | 70% | **20%** |
+| `controller/api/client/` (PACKAGE) | 50% | **25%** |
+| `controller/api/admin/`, `/backoffice/` | 50% | *no floor yet — too many zero-coverage controllers* |
+
+Raise floors in `pom.xml` (never lower) as coverage grows. Each new test-covered controller package should gain its own rule.
+
+### Commands
+
+```bash
+# Test only (no coverage check)
+mvn test
+
+# Test + coverage check (fails if below floor)
+mvn verify
+
+# Single test class
+mvn test -Dtest=TransactionServiceImplTest
+
+# Single nested test
+mvn test -Dtest='TransactionServiceImplTest$Cancel#pendingTransactionCanBeCancelled'
+
+# HTML coverage report
+open target/site/jacoco/index.html
+```
 
 ## QA COMMANDS
 
