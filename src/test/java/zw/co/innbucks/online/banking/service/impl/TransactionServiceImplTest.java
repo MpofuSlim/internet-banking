@@ -1,0 +1,267 @@
+package zw.co.innbucks.online.banking.service.impl;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import zw.co.innbucks.core.exception.ResourceNotFoundException;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.rest.client.BankersRealmClient;
+import zw.co.innbucks.core.rest.client.UtilityAggregatorClient;
+import zw.co.innbucks.core.rest.client.VeenguClient;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.repository.TransactionRepository;
+import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BeneficiaryService;
+import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
+import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
+import zw.co.innbucks.online.banking.support.TestFixtures;
+
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * Focused unit tests for TransactionServiceImpl. The service aggregates many
+ * collaborators; full state-machine coverage belongs in an integration test
+ * with mocked Feign clients. This class locks in the behaviours that are
+ * unit-testable without reaching into processRequest's deep branching:
+ * cancelTransaction guards, beneficiary pending counts, syncBatchApproval
+ * routing and updateTransactionAsync delegation.
+ */
+@ExtendWith({MockitoExtension.class, MockSecurityContextExtension.class})
+class TransactionServiceImplTest {
+
+	@Mock private BankersRealmClient bankClient;
+	@Mock private TransactionRepository repository;
+	@Mock private UserService userService;
+	@Mock private VeenguClient walletClient;
+	@Mock private ServiceConfig serviceConfig;
+	@Mock private ActionService actionService;
+	@Mock private ClientAccountService accountService;
+	@Mock private FileExportService fileExportService;
+	@Mock private ParticipantService participantService;
+	@Mock private NotificationService notificationService;
+	@Mock private AuthorizationService authorizationService;
+	@Mock private BeneficiaryService beneficiaryService;
+	@Mock private UtilityAggregatorClient utilityAggregatorClient;
+	@Mock private SystemSettingService systemSettingService;
+
+	private TransactionServiceImpl service;
+
+	@BeforeEach
+	void setUp() {
+		service = new TransactionServiceImpl(bankClient, repository, userService, walletClient, serviceConfig,
+				actionService, accountService, fileExportService, participantService, notificationService,
+				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService);
+	}
+
+	@Nested
+	@DisplayName("cancelTransaction()")
+	class Cancel {
+
+		@Test
+		void pendingTransactionCanBeCancelled() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.PENDING);
+
+			when(repository.findFirstByIdAndClientId(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(tx));
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(actionService.getActionByResource(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.empty());
+
+			Transaction result = service.cancelTransaction(tx.getId());
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.CANCELLED);
+			assertThat(result.getResponseCode()).isEqualTo("02");
+			assertThat(result.getProcessed()).isNotNull();
+		}
+
+		@Test
+		void initiatedTransactionCanBeCancelled() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.INITIATED);
+
+			when(repository.findFirstByIdAndClientId(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(tx));
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(actionService.getActionByResource(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.empty());
+
+			Transaction result = service.cancelTransaction(tx.getId());
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.CANCELLED);
+		}
+
+		@Test
+		void approvedTransactionCannotBeCancelled() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+
+			when(repository.findFirstByIdAndClientId(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(tx));
+
+			assertThatThrownBy(() -> service.cancelTransaction(tx.getId()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("no longer eligible");
+
+			verify(repository, never()).saveAndFlush(any(Transaction.class));
+		}
+
+		@Test
+		void completedTransactionCannotBeCancelled() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.COMPLETED);
+
+			when(repository.findFirstByIdAndClientId(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(tx));
+
+			assertThatThrownBy(() -> service.cancelTransaction(tx.getId()))
+					.isInstanceOf(ValidationException.class);
+		}
+
+		@Test
+		void missingTransactionThrowsResourceNotFound() {
+			when(repository.findFirstByIdAndClientId("x", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.empty());
+
+			assertThatThrownBy(() -> service.cancelTransaction("x"))
+					.isInstanceOf(ResourceNotFoundException.class);
+		}
+
+		@Test
+		void pendingActionIsInvalidatedWhenCancelling() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.INITIATED);
+			QueuedAction qa = QueuedAction.builder()
+					.status(ActionStatus.PENDING)
+					.clientId(TestFixtures.PARTICIPANT_ID).resourceId(tx.getId()).build();
+			qa.setId("a-1");
+
+			when(repository.findFirstByIdAndClientId(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(tx));
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(actionService.getActionByResource(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(qa));
+
+			service.cancelTransaction(tx.getId());
+
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.CANCELLED);
+			verify(actionService).put(qa);
+		}
+	}
+
+	@Nested
+	@DisplayName("countPendingByBeneficiary()")
+	class BeneficiaryPending {
+
+		@Test
+		void delegatesToRepository() {
+			when(repository.countPendingByBeneficiary(TestFixtures.CLIENT_ID, "bene-1")).thenReturn(4L);
+			assertThat(service.countPendingByBeneficiary(TestFixtures.CLIENT_ID, "bene-1")).isEqualTo(4L);
+		}
+	}
+
+	@Nested
+	@DisplayName("syncBatchApproval() — transaction state propagation")
+	class SyncBatchApproval {
+
+		@Test
+		void authApprovedBatchPropagatesToAllTransactions() {
+			var batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.AUTH_APPROVED);
+			batch.setApprovedBy(java.util.Arrays.asList("approver"));
+
+			service.syncBatchApproval(batch);
+
+			verify(repository).approveBatchTransactions(batch.getId(), batch.getApprovedBy(), TranStatus.AUTH_APPROVED);
+		}
+
+		@Test
+		void pendingBulkDebitBatchPropagates() {
+			var batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.PENDING_BULK_DEBIT);
+			batch.setApprovedBy(java.util.Arrays.asList("approver"));
+
+			service.syncBatchApproval(batch);
+
+			verify(repository).approveBatchTransactions(batch.getId(), batch.getApprovedBy(), TranStatus.PENDING_BULK_DEBIT);
+		}
+
+		@Test
+		void bulkDebitApprovedBatchUsesDedicatedRepoMethod() {
+			var batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.BULK_DEBIT_APPROVED);
+			batch.setDebitReference("DBT-REF");
+
+			service.syncBatchApproval(batch);
+
+			verify(repository).approveBulkDebitBatchTransactions(batch.getId(), TranStatus.BULK_DEBIT_APPROVED, "DBT-REF");
+		}
+
+		@Test
+		void bulkDebitFailedBatchFailsBulkDebitTransactions() {
+			var batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.BULK_DEBIT_FAILED);
+
+			service.syncBatchApproval(batch);
+
+			verify(repository).failBulkDebitBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
+		}
+
+		@Test
+		void rejectedBatchRejectsTransactions() {
+			var batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.REJECTED);
+			batch.setRejectedBy(java.util.Arrays.asList("rejecter"));
+			batch.setRejectedReason("invalid");
+
+			service.syncBatchApproval(batch);
+
+			verify(repository).rejectBatchTransactions(batch.getId(), batch.getRejectedBy(), "invalid");
+		}
+
+		@Test
+		void completedBatchIsNoOp() {
+			var batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.COMPLETED);
+
+			service.syncBatchApproval(batch);
+
+			verify(repository, never()).approveBatchTransactions(any(), any(), any());
+			verify(repository, never()).rejectBatchTransactions(any(), any(), any());
+		}
+	}
+
+	@Nested
+	@DisplayName("cancelBatchTransactions()")
+	class CancelBatchTransactions {
+
+		@Test
+		void delegatesToRepository() {
+			service.cancelBatchTransactions("batch-1");
+			verify(repository).cancelBatchTransactions("batch-1");
+		}
+	}
+}

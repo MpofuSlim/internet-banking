@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: online-banking-test
+  profiles:
+    active: test
+  cloud:
+    config:
+      enabled: false
+      discovery:
+        enabled: false
+      import-check:
+        enabled: false
+      fail-fast: false
+    bootstrap:
+      enabled: false
+
+eureka:
+  client:
+    enabled: false
+    register-with-eureka: false
+    fetch-registry: false
