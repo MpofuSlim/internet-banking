@@ -32,9 +32,9 @@ public class ServiceConfig {
 	private String       tokenCleanerCronSchedule           = "0 0/20 * * * ?";
 	private String       batchAccountValidationCronSchedule = "0 0/2 * * * ?";
 	private String       walletToRtgsSuspense               = "2002256793030";
-	private String       walletToBankSuspense               = "2003726356628";
 	private String       bankToWalletSuspense               = "2005888155805";
 	private String       bankToWalletParticipantId          = "910730e8-8126-4f55-a6f4-1e3ba84faa8a";
+	private String       walletToBankParticipantId          = "910730e8-8126-4f55-a6f4-1e3ba84faa8a";
 	private List<String> reverseCreditResponseCodes;
 	private List<String> reverseDebitOnlyResponseCodes;
 	private List<String> reversalFinalResponseCodes;

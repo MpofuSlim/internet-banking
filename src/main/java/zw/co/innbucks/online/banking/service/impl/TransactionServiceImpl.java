@@ -1013,7 +1013,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			try {
 				var debitRequest = SerializationUtils.clone(transactionDto);
 				debitRequest.setTransactionType(TransactionTypeDto.PAYMENT);
-				debitRequest.setDestinationAccount(serviceConfig.getWalletToBankSuspense());
+				debitRequest.setParticipantId(serviceConfig.getWalletToBankParticipantId());
 				debitResponse = walletClient.postTransaction(debitRequest);
 			} catch (Exception e) {
 				log.error("Error processing Wallet To Bank", e);
