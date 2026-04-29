@@ -11,8 +11,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.BackOfficeRtgsService;
 import zw.co.innbucks.online.banking.service.BatchService;
@@ -20,7 +22,9 @@ import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SafTransactionService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.support.TestFixtures;
 
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -143,6 +147,50 @@ class TransactionProcessorTest {
 			verify(batchService).geBatchesByStatuses(Arrays.asList(
 					TranStatus.AUTH_APPROVED, TranStatus.PENDING_VERIFICATION,
 					TranStatus.BULK_DEBIT_APPROVED));
+		}
+
+		@Test
+		void selfHealsOrphanedChildrenForAuthApprovedBatch() {
+			Batch batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.AUTH_APPROVED);
+			when(batchService.geBatchesByStatuses(any())).thenReturn(List.of(batch));
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(emptySummary());
+
+			processor.processBatchReporter();
+
+			verify(transactionService).syncBatchApproval(batch);
+		}
+
+		@Test
+		void selfHealsOrphanedChildrenForBulkDebitApprovedBatch() {
+			Batch batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.BULK_DEBIT_APPROVED);
+			when(batchService.geBatchesByStatuses(any())).thenReturn(List.of(batch));
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(emptySummary());
+
+			processor.processBatchReporter();
+
+			verify(transactionService).syncBatchApproval(batch);
+		}
+
+		@Test
+		void skipsSelfHealForPendingVerificationBatch() {
+			Batch batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.PENDING_VERIFICATION);
+			when(batchService.geBatchesByStatuses(any())).thenReturn(List.of(batch));
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(emptySummary());
+
+			processor.processBatchReporter();
+
+			verify(transactionService, never()).syncBatchApproval(any());
+		}
+
+		private BatchTransactionSummary emptySummary() {
+			return new BatchTransactionSummary(0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO,
+					0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO, 0L);
 		}
 	}
 }

@@ -10,12 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.0.9] - 2026-04-22
+
 ### Added
 - Back office can now specify the source branch for RTGS and batch payments
   - A new toggle on the RTGS transfer form and the batch payments form lets the clerk choose the branch the transaction should be processed in
   - Useful when transacting from a general ledger account on behalf of a specific branch
   - The selected branch is shown on the transaction and batch details pages for approver review
   - The list of available branches is managed in System Settings under the `BRANCH_CODES` setting
+- Monthly payroll report now sent automatically on the 1st of each month
+  - Recipients receive a CSV extract of every payroll transaction from the previous month
+  - Sent at 7:00 AM to the existing payroll report distribution list
+  - Complements the existing daily payroll extract
 
 ### Changed
 - RTGS cut-off time moved from 12:00 PM to 12:10 PM
@@ -25,6 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The 12:15 PM report is the full picture for the day, after the cut-off has passed
   - Gives the RTGS team visibility on float positions through the morning instead of only after cut-off
   - Recipient list is unchanged
+- Batch payments now process noticeably faster
+  - Each batch cycle uses a dedicated pool of workers sized for throughput
+  - RTGS bank details are fetched once per cycle instead of once per payment
+  - Large batches complete sooner with less load on supporting services
+- ZIMRA registration in back office now supports multiple accounts of the same currency per client
+  - Previously only one account per currency could be registered
+- ZIMRA payment options on the client sidebar are temporarily hidden while end-to-end testing wraps up
+  - Back office ZIMRA registration and payment functions remain fully available
+  - Client-side Domestic Tax and Customs Duty options will return once testing is complete
 
 ### Fixed
 - Approved batch payments now recover automatically if processing stalls
@@ -32,6 +48,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The system now re-checks approved batches on each cycle and nudges any stalled payments back into the processing queue
   - Applies to both bulk debit batches and individual-debit batches
   - No action required from initiators or approvers — stuck batches heal within seconds
+- Payment confirmation emails now reliably include the confirmation PDF
+  - Fixed a rare error during report generation that could prevent the PDF from being attached
+  - Initiators and approvers receive the email with the attached confirmation every time a payment completes
+- Proof-of-payment PDFs now align the beneficiary name correctly
+  - Previously "Beneficiary Name" could appear slightly offset from the rows above and below it
+  - ZIMRA taxpayer proofs and standard beneficiary proofs both render in line
+- Wallet-to-bank transfers now route correctly to the receiving bank
+  - Uses the destination bank's identifier instead of a suspense account for the debit leg
 
 
 ## [1.0.7] - 2026-03-26

@@ -1012,7 +1012,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			//process wallet debit - 1st leg
 			try {
 				var debitRequest = SerializationUtils.clone(transactionDto);
-				debitRequest.setTransactionType(TransactionTypeDto.PAYMENT);
+				debitRequest.setTransactionType(TransactionTypeDto.WITHDRAWAL);
 				debitRequest.setParticipantId(serviceConfig.getWalletToBankParticipantId());
 				debitResponse = walletClient.postTransaction(debitRequest);
 			} catch (Exception e) {
