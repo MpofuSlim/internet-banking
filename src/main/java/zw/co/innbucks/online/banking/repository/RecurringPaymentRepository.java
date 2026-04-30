@@ -24,7 +24,7 @@ public interface RecurringPaymentRepository extends JpaCrudRepository<RecurringP
 			List<RecurringPaymentStatus> statuses, LocalDate date);
 
 	@Query("SELECT b FROM RecurringPayment b WHERE b.clientId = :clientId AND (" +
-			"LOWER(b.reference) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
+			"LOWER(b.narration) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
 			"LOWER(b.beneficiaryName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
 			"LOWER(b.beneficiaryAccount) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
 			"LOWER(b.sourceAccount) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\')")
@@ -36,7 +36,7 @@ public interface RecurringPaymentRepository extends JpaCrudRepository<RecurringP
 	@Query("SELECT COUNT(rp) FROM RecurringPayment rp " +
 			"WHERE rp.clientId = :clientId " +
 			"AND rp.beneficiaryAccount = :accountNumber " +
-			"AND rp.status IN ('INITIATED', 'ACTIVE', 'RETRYING', 'PAUSED')")
+			"AND rp.status IN ('INITIATED', 'PARTIALLY_APPROVED', 'ACTIVE', 'RETRYING', 'PAUSED')")
 	long countActiveSchedulesByBeneficiary(
 			@Param("clientId") String clientId,
 			@Param("accountNumber") String accountNumber);

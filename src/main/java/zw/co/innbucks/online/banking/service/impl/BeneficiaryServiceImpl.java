@@ -40,6 +40,7 @@ import zw.co.innbucks.core.dto.enums.Currency;
 
 import java.time.LocalDateTime;
 
+import static zw.co.innbucks.online.banking.util.ServiceUtils.escapeLikeWildcards;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getBeneficiaryApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getBeneficiaryRejectedEmailNotification;
 import java.util.ArrayList;
@@ -355,12 +356,6 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	@Override
 	public Page<Beneficiary> searchClientBeneficiaries(String clientId, String search, Pageable pageable) {
 		return repository.searchClientBeneficiaries(clientId, escapeLikeWildcards(search), pageable);
-	}
-
-	private String escapeLikeWildcards(String input) {
-		return input.replace("\\", "\\\\")
-				.replace("%", "\\%")
-				.replace("_", "\\_");
 	}
 
 	/**

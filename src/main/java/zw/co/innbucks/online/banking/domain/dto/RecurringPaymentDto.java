@@ -86,7 +86,7 @@ public class RecurringPaymentDto extends BaseDto {
 	private String                   beneficiaryMsisdn;
 	private String                   beneficiaryId;
 
-	private String                   reference;
+	private String                   narration;
 	private boolean                  beneficiaryDetailsOnStatement;
 	private boolean                  imttWaived;
 	private String                   imttWaiverReason;

@@ -41,10 +41,16 @@ import java.util.List;
 @Where(clause = "deleted is null")
 public class RecurringPayment extends AbstractEntity {
 
+	@Column(nullable = false)
+	private String                clientId;
+
 	@Enumerated(EnumType.STRING)
+	@Column(nullable = false)
 	private RecurringFrequency    frequency;
 
+	@Column(nullable = false)
 	private LocalDate             startDate;
+
 	private LocalDate             endDate;
 	private Integer               totalOccurrences;
 
@@ -62,29 +68,39 @@ public class RecurringPayment extends AbstractEntity {
 	private Integer               currentRetryCount    = 0;
 
 	@Enumerated(EnumType.STRING)
+	@Column(nullable = false)
 	private RecurringPaymentStatus status;
 
 	@Enumerated(EnumType.STRING)
+	@Column(nullable = false)
 	private ExtendedType          extendedType;
 
+	@Column(nullable = false)
 	private BigDecimal            amount;
 
 	@Enumerated(EnumType.STRING)
+	@Column(nullable = false)
 	private Currency              currency;
 
+	@Column(nullable = false)
 	private String                sourceAccount;
+
 	private String                sourceAccountName;
 	private String                sourceAccountId;
 
+	@Column(nullable = false)
 	private String                beneficiaryAccount;
+
+	@Column(nullable = false)
 	private String                beneficiaryName;
+
 	private String                beneficiaryBankName;
 	private String                beneficiaryBankId;
 	private String                beneficiaryBankSwiftCode;
 	private String                beneficiaryMsisdn;
 	private String                beneficiaryId;
 
-	private String                reference;
+	private String                narration;
 
 	@Column(nullable = false)
 	private boolean               beneficiaryDetailsOnStatement = false;
@@ -94,8 +110,10 @@ public class RecurringPayment extends AbstractEntity {
 
 	private String                imttWaiverReason;
 
-	private String                clientId;
+	@Column(nullable = false)
 	private String                initiatedBy;
+
+	@Column(nullable = false)
 	private String                initiatorName;
 
 	@Convert(converter = StringListConverter.class)
