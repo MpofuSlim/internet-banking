@@ -301,6 +301,11 @@ public class RecurringPaymentServiceImpl extends AbstractJpaCrudService<Recurrin
 	}
 
 	@Override
+	public Page<Transaction> getExecutionHistory(String clientId, String paymentId, Pageable pageable) {
+		return transactionRepository.findAllByRecurringPaymentIdAndClientId(paymentId, clientId, pageable);
+	}
+
+	@Override
 	public long countActiveSchedulesByBeneficiary(String clientId, String beneficiaryAccount) {
 		return repository.countActiveSchedulesByBeneficiary(clientId, beneficiaryAccount);
 	}

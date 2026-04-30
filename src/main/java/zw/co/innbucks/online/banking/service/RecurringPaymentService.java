@@ -7,6 +7,7 @@ import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.RecurringPaymentExecutionSummary;
 import zw.co.innbucks.online.banking.domain.model.RecurringPayment;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -33,6 +34,8 @@ public interface RecurringPaymentService extends JpaCrudService<RecurringPayment
 	Page<RecurringPayment> searchClientRecurringPayments(String clientId, String search, Pageable pageable);
 
 	RecurringPaymentExecutionSummary getExecutionSummary(String clientId, String paymentId);
+
+	Page<Transaction> getExecutionHistory(String clientId, String paymentId, Pageable pageable);
 
 	long countActiveSchedulesByBeneficiary(String clientId, String beneficiaryAccount);
 
