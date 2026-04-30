@@ -31,8 +31,7 @@ import zw.co.innbucks.online.banking.service.ServiceRequestService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
+import zw.co.innbucks.core.util.PageUtil;
 import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.dto.DataTableDto;
 
@@ -120,9 +119,7 @@ public class ClientServiceRequestApiController {
 			@RequestParam("length") int length,
 			@RequestParam(value = "search", required = false) String search) {
 
-		length = Math.min(Math.max(length, 1), 100);
-		int page = start / length;
-		var pageable = PageRequest.of(page, length, Sort.Direction.DESC, "updated");
+		var pageable = PageUtil.toPageable(start, length);
 
 		Page<ServiceRequest> requestsPage;
 		if (StringUtils.hasText(search)) {

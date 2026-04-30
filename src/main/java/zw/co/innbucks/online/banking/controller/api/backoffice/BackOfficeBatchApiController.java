@@ -6,9 +6,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
+import zw.co.innbucks.core.util.PageUtil;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -103,9 +102,7 @@ public class BackOfficeBatchApiController {
 			@RequestParam("length") int length,
 			@RequestParam(value = "search", required = false) String search) {
 
-		length = Math.min(Math.max(length, 1), 100);
-		int page = start / length;
-		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "updated");
+		Pageable pageable = PageUtil.toPageable(start, length);
 
 		Page<Batch> batchesPage;
 		if (StringUtils.hasText(search)) {
