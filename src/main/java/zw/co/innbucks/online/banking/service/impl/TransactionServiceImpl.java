@@ -802,6 +802,38 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	public AccountInquiryResponseDto getAccountDetailsForLinking(String accountNumber, String clientId,
+	                                                            Optional<Currency> currencyOptional) {
+
+		// TEMP: upstream business-wallet inquiry is broken. Synthesize a response so back office
+		// can still link these accounts. Back office verifies details manually for now.
+		// Remove the flag (and this branch) once upstream is fixed.
+		if (serviceConfig.isMockBusinessWalletAccountInquiry() && StringUtils.hasText(accountNumber)
+				&& accountNumber.startsWith("200")) {
+
+			log.warn("Mocking account inquiry for business wallet account {} (mockBusinessWalletAccountInquiry=true)",
+					accountNumber);
+
+			var mockResponse = AccountInquiryResponseDto.builder()
+					.responseCode("000")
+					.responseDescription("Approved or completed successfully")
+					.build();
+			mockResponse.setAccountNumber(accountNumber);
+			mockResponse.setType("WALLET");
+			mockResponse.setCurrency(Currency.USD);
+
+			if (StringUtils.hasText(clientId)) {
+				participantService.get(clientId)
+						.ifPresent(p -> mockResponse.setFirstName(p.getName()));
+			}
+
+			return mockResponse;
+		}
+
+		return getAccountDetails(accountNumber, currencyOptional);
+	}
+
+	@Override
 	@Cacheable(value = "account-inquiry",
 			key = "#accountNumber + '-' + (#currencyOptional.isPresent() ? #currencyOptional.get().name() : 'NONE')",
 			unless = "#result == null || !'000'.equals(#result.responseCode)")

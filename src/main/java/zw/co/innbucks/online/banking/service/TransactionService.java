@@ -33,6 +33,9 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	AccountInquiryResponseDto getAccountDetails(String accountNumber, Optional<Currency> currencyOptional);
 
+	AccountInquiryResponseDto getAccountDetailsForLinking(String accountNumber, String clientId,
+	                                                     Optional<Currency> currencyOptional);
+
 	Transaction processApproval(ActionApprovalRequest approvalRequest);
 
 	Transaction cancelTransaction(String transactionId);
