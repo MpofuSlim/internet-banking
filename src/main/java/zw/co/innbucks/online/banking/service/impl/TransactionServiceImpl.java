@@ -574,7 +574,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						transaction.getBeneficiaryAccount(), taxpayerName).replaceAll("\\s+", " ").trim());
 			} else if ("CUSTOMS_DUTY".equalsIgnoreCase(product)) {
 				var assessmentNumber = transaction.getBeneficiaryAccount().toUpperCase();
-				if (!assessmentNumber.matches("^C\\d{3}-[A-Z]{4}-\\d{4}$")) {
+				if (!assessmentNumber.matches("^[A-Z]+\\d+-[A-Z]+-\\d+$")) {
 					throw new ValidationException("Invalid assessment number format. Expected: C237-ZWBB-2026");
 				}
 				transaction.setBeneficiaryAccount(assessmentNumber);
