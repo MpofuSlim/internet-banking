@@ -1,10 +1,11 @@
 /**
  * Generic Utility Payment — config-driven from paymentConfig object.
  * Supports two flows:
- *   1. Free-amount (amountLocked=false): Source Account → Identifier → Amount → Summary → Auth
- *   2. Fixed-amount (amountLocked=true):  Identifier → Inquiry → Summary + Source Account (filtered) → Auth
+ *   1. Free-amount (amountLocked=false): Source Account → Identifier → Amount → Summary (+ inquiry) → Auth
+ *   2. Fixed-amount (amountLocked=true):  Identifier → Summary (+ inquiry: amount, name, source filter) → Auth
  *
- * Fixed-amount uses HSStepForm's preventNextStep to block step transition until inquiry succeeds.
+ * Inquiry runs on step 2 entry. Continue button + confirmation switch only show on inquiry success.
+ * On failure, alert appears at top of summary card (transfer-style).
  *
  * Config (from server):
  *   paymentConfig.provider        — e.g. "ZIMRA"
@@ -17,9 +18,9 @@
  *   accounts[]                    — from server model
  */
 
-let sourceAccountInput, identifierInput, amountInput, step1ContinueBtn;
+let sourceAccountInput, identifierInput, amountInput;
 let fixedSourceAccountSelect;
-let confirmationSwitch, summaryContinueBtn;
+let confirmationSwitch;
 let paymentAuthorizeBtn, paymentDeferAuthBtn, paymentFinishBtn;
 let authHeader, authSpinnerText, authSpinnerDiv, authCodeInput;
 let verificationCodeSpan, deliveryChannelSpan;
@@ -34,9 +35,7 @@ const setup = {
         sourceAccountInput = $('#sourceAccountInput');
         identifierInput = $('#identifierInput');
         amountInput = $('#amountInput');
-        step1ContinueBtn = $('#step1ContinueBtn');
         confirmationSwitch = $('#confirmationSwitch');
-        summaryContinueBtn = $('#summaryContinueBtn');
         paymentAuthorizeBtn = $('#paymentAuthorizeBtn');
         paymentDeferAuthBtn = $('#paymentDeferAuthBtn');
         paymentFinishBtn = $('#paymentFinishBtn');
@@ -72,15 +71,6 @@ const setup = {
 
         new HSStepForm('.js-step-form', {
             validator: HSBsValidation.init('.js-validate'),
-            preventNextStep: function () {
-                // Fixed-amount: block step 1→2 until inquiry succeeds
-                if (paymentConfig.amountLocked && !inquiryResponse) {
-                    return new Promise(function (resolve, reject) {
-                        events.verifyIdentifier(resolve, reject);
-                    });
-                }
-                return new Promise(function (resolve) { resolve(); });
-            },
             finish: () => {
                 document.getElementById("utilityStepFormProgress").style.display = 'none';
                 document.getElementById("utilityStepFormContent").style.display = 'none';
@@ -88,10 +78,7 @@ const setup = {
                 events.approvePayment();
             },
             onNextStep: function () {
-                if (!paymentConfig.amountLocked && !inquiryResponse) {
-                    // Free-amount: run inquiry on step 1→2
-                    events.verifyIdentifier();
-                } else if (helper.isPaymentReady()) {
+                if (helper.isPaymentReady()) {
                     events.initiatePayment();
                 } else {
                     helper.populateSummary();
@@ -110,11 +97,8 @@ const setup = {
                 toggleElementVisibility('noAuthDisplayDiv');
                 inquiryResponse = null;
 
-                // Fixed-amount: reset inquiry state on step 1
-                if (paymentConfig.amountLocked) {
-                    toggleElementVisibility('inquiryProcessingDiv');
-                    toggleElementVisibility('inquiryErrorDiv');
-                }
+                // Reset summary state on going back
+                toggleElementsVisibility(['inquiryProcessingDiv', 'inquiryAlertDiv', 'summaryContinueBtn', 'confirmationSwitchDiv', 'fixedSourceAccountDiv']);
 
                 helper.scrollToTop();
             }
@@ -143,21 +127,15 @@ const setup = {
 };
 
 const events = {
-    /**
-     * For fixed-amount: resolve/reject control whether HSStepForm advances.
-     * For free-amount: resolve/reject are not passed (fire-and-forget from onNextStep).
-     */
-    verifyIdentifier: (resolve, reject) => {
+    verifyIdentifier: () => {
         var identifier = identifierInput.val().trim();
-        if (!identifier) {
-            if (reject) reject();
-            return;
-        }
+        if (!identifier) return;
 
-        if (paymentConfig.amountLocked) {
-            toggleElementVisibility('inquiryErrorDiv');
-            toggleElementVisibility('inquiryProcessingDiv', true);
-            disableFormSubmit(true, step1ContinueBtn);
+        // Customs: normalize to uppercase (format already validated inline via pattern attribute)
+        if (paymentConfig.providerProduct === 'CUSTOMS_DUTY') {
+            identifier = identifier.toUpperCase();
+            identifierInput.val(identifier);
+            $('#summaryIdentifier').text(identifier);
         }
 
         var selectedAccount = helper.getSelectedAccount();
@@ -175,53 +153,22 @@ const events = {
             }),
             success: function (response) {
                 if (response.responseCode === '000') {
-                    var data = response.additionalData || {};
                     inquiryResponse = response;
-
-                    if (paymentConfig.amountLocked) {
-                        toggleElementVisibility('inquiryProcessingDiv');
-                        helper.filterAccountsByCurrency(data.CURRENCY_CODE || '');
-                    }
-
-                    helper.populateSummary();
-                    if (resolve) resolve();
+                    helper.applyInquiryResponse();
                 } else {
-                    if (paymentConfig.amountLocked) {
-                        toggleElementVisibility('inquiryProcessingDiv');
-                        var now = moment().format("DD MMM YYYY HH:mm");
-                        var reference = response.reference || response.upstreamReference || '';
-
-                        $('#inquiryErrorIdentifier').text(identifier);
-                        $('#inquiryErrorTimestamp').text(now);
-                        $('#inquiryErrorMessage').text(response.responseDescription || 'Inquiry failed');
-
-                        if (reference) {
-                            $('#inquiryErrorReference').text(reference);
-                            toggleElementVisibility('inquiryErrorReferenceRow', true);
-                        } else {
-                            toggleElementVisibility('inquiryErrorReferenceRow');
-                        }
-
-                        toggleElementVisibility('inquiryErrorDiv', true);
-                    } else {
-                        var message = response.responseDescription || 'Verification failed';
-                        displayToaster('Verification Failed', message, 'error');
-                    }
-                    if (reject) reject();
+                    $('#inquiryAlertHeader').text('Verification Failed');
+                    $('#inquiryAlertText').text(response.responseDescription || 'Inquiry failed');
+                    toggleElementVisibility('inquiryAlertDiv', true);
                 }
             },
             error: function (xhr) {
-                if (paymentConfig.amountLocked) {
-                    toggleElementVisibility('inquiryProcessingDiv');
-                }
-                var message = getSafeErrorMessage(xhr, 'Verification failed');
-                displayToaster('Error', message, 'error');
-                if (reject) reject();
+                var message = getSafeErrorMessage(xhr, 'Verification failed. Please try again later.');
+                $('#inquiryAlertHeader').text('Verification Failed');
+                $('#inquiryAlertText').text(message);
+                toggleElementVisibility('inquiryAlertDiv', true);
             },
             complete: function () {
-                if (paymentConfig.amountLocked) {
-                    disableFormSubmit(false, step1ContinueBtn);
-                }
+                toggleElementVisibility('inquiryProcessingDiv');
             }
         });
     },
@@ -363,20 +310,45 @@ const events = {
 
 const helper = {
     populateSummary: () => {
-        var data = inquiryResponse ? (inquiryResponse.additionalData || {}) : {};
+        // User-entered fields populate immediately
+        $('#summaryIdentifier').text(identifierInput.val().trim());
 
-        $('#summaryIdentifier').text(identifierInput.val());
-        $('#summaryTaxpayerName').text(data.BILL_DETAILS || 'N/A');
-
-        if (paymentConfig.amountLocked) {
-            $('#summaryCurrency').text(data.CURRENCY_CODE || '');
-            $('#summaryAmount').text(formatAmount(data.BILL_AMOUNT || '0'));
-        } else {
+        if (!paymentConfig.amountLocked) {
             var selectedAccount = helper.getSelectedAccount();
             $('#summarySourceAccount').text(selectedAccount ? selectedAccount.mask : '');
             $('#summaryCurrency').text(selectedAccount ? selectedAccount.currency : '');
             $('#summaryAmount').text(formatAmount(amountInput.val()));
+        } else {
+            // Reset inquiry-derived fields while inquiry is in flight
+            $('#summaryCurrency').text('');
+            $('#summaryAmount').text('- - -');
         }
+        $('#summaryTaxpayerName').text('- - -');
+
+        // Reset visibility — alert/buttons will show on inquiry result
+        toggleElementsVisibility(['inquiryAlertDiv', 'summaryContinueBtn', 'confirmationSwitchDiv']);
+
+        if (!inquiryResponse) {
+            toggleElementVisibility('inquiryProcessingDiv', true);
+            events.verifyIdentifier();
+        } else {
+            helper.applyInquiryResponse();
+        }
+    },
+
+    applyInquiryResponse: () => {
+        var data = inquiryResponse ? (inquiryResponse.additionalData || {}) : {};
+        $('#summaryTaxpayerName').text(data.BILL_DETAILS || '- - -');
+
+        if (paymentConfig.amountLocked) {
+            $('#summaryCurrency').text(data.CURRENCY_CODE || '');
+            $('#summaryAmount').text(formatAmount(data.BILL_AMOUNT || '0'));
+            helper.filterAccountsByCurrency(data.CURRENCY_CODE || '');
+            toggleElementVisibility('fixedSourceAccountDiv', true);
+        }
+
+        toggleElementVisibility('inquiryAlertDiv');
+        toggleElementsVisibility(['summaryContinueBtn', 'confirmationSwitchDiv'], true);
     },
 
     filterAccountsByCurrency: (currency) => {

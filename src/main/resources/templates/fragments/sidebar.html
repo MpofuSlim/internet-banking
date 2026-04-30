@@ -81,6 +81,12 @@
                 <a class="nav-link "
                    th:classappend="${servletPath == '/payment/airtime' ? 'active':''}"
                    th:href="@{/payment/airtime}">Buy Airtime</a>
+                <a class="nav-link " th:if="${hasZimraAccounts}"
+                   th:classappend="${servletPath == '/payment/zimra/domestic' ? 'active':''}"
+                   th:href="@{/payment/zimra/domestic}">ZIMRA Domestic Tax</a>
+                <a class="nav-link "
+                   th:classappend="${servletPath == '/payment/zimra/customs' ? 'active':''}"
+                   th:href="@{/payment/zimra/customs}">ZIMRA Customs Duty</a>
               </div>
             </div>
             <div class="nav-item">

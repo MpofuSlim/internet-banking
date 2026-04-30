@@ -75,6 +75,8 @@ public class ClientPaymentController {
 		modelView.addObject("identifierLabel", "Assessment Number");
 		modelView.addObject("identifierPlaceholder", "e.g. C237-ZWBB-2026");
 		modelView.addObject("identifierHelperText", "Customs assessment number from ZIMRA");
+		modelView.addObject("identifierPattern", "^[Cc]\\d{3}-[A-Za-z]{4}-\\d{4}$");
+		modelView.addObject("identifierFeedback", "Assessment number must be in the format C237-ZWBB-2026");
 		modelView.addObject("amountLocked", true);
 		modelView.addObject("identifierValue", null);
 		modelView.addObject("identifierReadonly", false);

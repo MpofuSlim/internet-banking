@@ -568,9 +568,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			var product = transaction.getProviderProduct();
 			if ("DOMESTIC_TAX".equalsIgnoreCase(product)) {
-				transaction.setNarration(String.format("ZIMRA Domestic Tax Payment - TIN %s", transaction.getBeneficiaryAccount()));
+				var taxpayerName = StringUtils.hasText(transaction.getBeneficiaryName())
+						? transaction.getBeneficiaryName() : "";
+				transaction.setNarration(String.format("%s %s Domestic Tax",
+						transaction.getBeneficiaryAccount(), taxpayerName).replaceAll("\\s+", " ").trim());
 			} else if ("CUSTOMS_DUTY".equalsIgnoreCase(product)) {
-				transaction.setNarration(String.format("ZIMRA Customs Payment - %s", transaction.getBeneficiaryAccount()));
+				var assessmentNumber = transaction.getBeneficiaryAccount().toUpperCase();
+				if (!assessmentNumber.matches("^C\\d{3}-[A-Z]{4}-\\d{4}$")) {
+					throw new ValidationException("Invalid assessment number format. Expected: C237-ZWBB-2026");
+				}
+				transaction.setBeneficiaryAccount(assessmentNumber);
+				transaction.setNarration(String.format("%s Customs Duty", assessmentNumber));
 			} else {
 				transaction.setNarration(String.format("%s Payment - %s", transaction.getProvider(), transaction.getBeneficiaryAccount()));
 			}
