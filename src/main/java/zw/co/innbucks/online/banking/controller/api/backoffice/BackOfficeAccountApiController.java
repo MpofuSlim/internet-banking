@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import zw.co.innbucks.core.api.AbstractApi;
 import zw.co.innbucks.core.jpa.JpaCrudService;
@@ -41,9 +42,10 @@ public class BackOfficeAccountApiController extends AbstractApi<ClientAccountDto
 	}
 
 	@GetMapping(value = "/{accountNumber}/details")
-	ResponseEntity<AccountInquiryResponseDto> getAccountDetails(@PathVariable String accountNumber) {
+	ResponseEntity<AccountInquiryResponseDto> getAccountDetails(@PathVariable String accountNumber,
+	                                                            @RequestParam(required = false) String clientId) {
 
-		var responseDto = transactionService.getAccountDetails(accountNumber, Optional.empty());
+		var responseDto = transactionService.getAccountDetailsForLinking(accountNumber, clientId, Optional.empty());
 		return ResponseEntity.ok(responseDto);
 	}
 
