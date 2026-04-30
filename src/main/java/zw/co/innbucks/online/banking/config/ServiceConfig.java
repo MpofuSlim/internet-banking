@@ -27,6 +27,10 @@ public class ServiceConfig {
 	private int          partitionSize                      = 50;
 	private boolean      logClearToken                      = false; // SECURITY: Never enable in production
 	private boolean      twoFactorAuthEnabled               = true;
+	// TEMP: upstream account inquiry for business wallet accounts (e.g. 2001102335023) is broken.
+	// When true, back-office account linking returns a synthesized response (USD/WALLET, name from
+	// the corporate participant) instead of calling upstream. Remove once upstream is fixed.
+	private boolean      mockBusinessWalletAccountInquiry   = true;
 	private String       notificationSenderEmail            = "banking@innbucks.co.zw";
 	private String       notificationSenderName             = "Online Banking";
 	private String       tokenCleanerCronSchedule           = "0 0/20 * * * ?";

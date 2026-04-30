@@ -193,10 +193,11 @@ const events = {
             const successNote = 'Account details successfully retrieved';
             $.ajax({
                 type: "GET",
-                url: `/api/back-office/accounts/${accountId}/details`,
+                url: `/api/back-office/accounts/${accountId}/details?clientId=${clientId}`,
                 success: function (response) {
                     if (isSuccessfulResponse(response)) {
-                        accountNameInput.val(`${response.firstName} ${response.lastName}`);
+                        const fullName = [response.firstName, response.lastName].filter(Boolean).join(' ').trim();
+                        accountNameInput.val(fullName);
                         accountTypeInput.val(response.type);
                         accountCurrencyInput.val(response.currency);
                         accountNumberInput.val(response.accountNumber);
