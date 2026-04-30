@@ -35,6 +35,7 @@ public class TransactionDto extends BaseDto {
 	private TranStatus    status;
 	private String        clientId;
 	private String        batchId;
+	private String        recurringPaymentId;
 	@Enumerated(EnumType.STRING)
 	private Currency      currency;
 	private String        reference;

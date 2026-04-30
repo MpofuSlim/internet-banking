@@ -43,6 +43,7 @@ import java.util.List;
 				@Index(name = "transaction_response_code_index", columnList = "responseCode"),
 				@Index(name = "transaction_client_id_index", columnList = "clientId"),
 				@Index(name = "transaction_batch_id_index", columnList = "batchId"),
+				@Index(name = "transaction_recurring_payment_id_index", columnList = "recurringPaymentId"),
 				@Index(name = "transaction_tran_type_index", columnList = "type"),
 				@Index(name = "transaction_extended_type_index", columnList = "extendedType"),
 				@Index(name = "transaction_deleted_index", columnList = "deleted"),
@@ -68,6 +69,7 @@ public class Transaction extends AbstractEntity {
 	private TranStatus           status;
 	private String               clientId;
 	private String               batchId;
+	private String               recurringPaymentId;
 	@Enumerated(EnumType.STRING)
 	private Currency             currency;
 	private String               reference;
