@@ -184,6 +184,24 @@ function getBeneficiaryStatusBadge(status) {
     return '<span class="badge ' + badgeClass + '">' + label + '</span>';
 }
 
+const recurringPaymentStatusMap = {
+    'INITIATED':          'bg-soft-primary text-primary',
+    'PARTIALLY_APPROVED': 'bg-soft-info text-info',
+    'ACTIVE':             'bg-soft-success text-success',
+    'RETRYING':           'bg-soft-warning text-warning',
+    'PAUSED':             'bg-soft-secondary text-secondary',
+    'CANCELLED':          'bg-soft-danger text-danger',
+    'COMPLETED':          'bg-soft-dark text-dark',
+    'ERROR':              'bg-soft-danger text-danger'
+};
+
+function getRecurringPaymentStatusBadge(status) {
+    if (!status) return '<span class="badge bg-soft-secondary text-secondary">- - -</span>';
+    var badgeClass = recurringPaymentStatusMap[status] || 'bg-soft-secondary text-secondary';
+    var label = $('<span>').text(status.replaceAll('_', ' ')).html();
+    return '<span class="badge ' + badgeClass + '">' + label + '</span>';
+}
+
 function getDisplayText(text) {
 
     return !isNullOrUndefined(text) ? text.replace(/_/g, ' ') : '- - -';
@@ -781,10 +799,14 @@ function resetOtpInputFields() {
     }
 }
 
-function confirmationPrompt(callBackFunc, confirmationTitle) {
+function confirmationPrompt(callBackFunc, confirmationTitle, confirmationMessage) {
 
     if (!isNullOrUndefined(confirmationTitle)) {
         $('#confirmationTitle').text(confirmationTitle);
+    }
+
+    if (!isNullOrUndefined(confirmationMessage)) {
+        $('#confirmMessage').text(confirmationMessage);
     }
 
     let confirmBtn = $('#confirmBtn');
