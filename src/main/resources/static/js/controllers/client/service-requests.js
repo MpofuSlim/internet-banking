@@ -24,6 +24,16 @@ const setup = {
         HSBsValidation.init('.js-validate');
         new HSCountCharacters('.js-count-characters')
     },
+    onSourceAccountChange: () => {
+        const addon = $('#amountCurrencyAddon');
+        const update = function () {
+            const currency = sourceAccountInput.find('option:selected').data('currency');
+            addon.text(currency || '—');
+        };
+        const ts = sourceAccountInput[0] && sourceAccountInput[0].tomselect;
+        if (ts) ts.on('change', update);
+        sourceAccountInput.on('change', update);
+    },
     onAmountInput: () => {
         amountInput.on('input', function () {
             let value = $(this).val();
@@ -215,6 +225,7 @@ $(document).ready(function () {
     setup.onAmountInput();
     setup.onFormSubmit();
     setup.initializeComponents();
+    setup.onSourceAccountChange();
     initializeCsrf();
     setup.loadData();
 });

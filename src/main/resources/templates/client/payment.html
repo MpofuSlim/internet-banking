@@ -91,6 +91,7 @@
                                                         <option value="">Select an account...</option>
                                                         <th:block th:each="account : ${accounts}">
                                                             <option th:value="${account.id}"
+                                                                    th:data-currency="${account.currency}"
                                                                     th:text="${account.mask} + ' - ' + ${account.currency}">
                                                             </option>
                                                         </th:block>
@@ -141,12 +142,15 @@
                                             </label>
                                             <div class="col-sm-6">
                                                 <div class="js-form-message">
-                                                    <input type="text" class="form-control" id="paymentAmount"
-                                                           placeholder="Amount (e.g 10.00)"
-                                                           pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$"
-                                                           required aria-label="Amount"
-                                                           data-msg="Please enter an amount between $0.50 and $500.00">
-                                                    <span class="invalid-feedback">Please enter an amount between $0.50 and $500.00</span>
+                                                    <div class="input-group">
+                                                        <span class="input-group-text" id="paymentAmountCurrencyAddon">—</span>
+                                                        <input type="text" class="form-control" id="paymentAmount"
+                                                               placeholder="Amount (e.g 10.00)"
+                                                               pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$"
+                                                               required aria-label="Amount"
+                                                               data-msg="Please enter an amount between $0.50 and $500.00">
+                                                        <span class="invalid-feedback">Please enter an amount between $0.50 and $500.00</span>
+                                                    </div>
                                                     <span class="form-text">Min: $0.50 | Max: $500.00</span>
                                                 </div>
                                             </div>

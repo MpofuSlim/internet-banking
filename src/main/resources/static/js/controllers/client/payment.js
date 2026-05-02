@@ -72,6 +72,16 @@ const setup = {
             }
         });
 
+        // Currency prefix on amount, derived from selected source account
+        const paymentAmountCurrencyAddon = $('#paymentAmountCurrencyAddon');
+        const updateAmountCurrency = function () {
+            const account = helper.getSelectedAccount(sourceAccountInput.val());
+            paymentAmountCurrencyAddon.text(account && account.currency ? account.currency : '—');
+        };
+        const sourceTomSelect = sourceAccountInput[0] && sourceAccountInput[0].tomselect;
+        if (sourceTomSelect) sourceTomSelect.on('change', updateAmountCurrency);
+        sourceAccountInput.on('change', updateAmountCurrency);
+
         paymentAmountInput.on('input', function () {
             let value = $(this).val();
             let regex = /^\d+(\.\d{0,2})?$/;
