@@ -20,7 +20,6 @@ import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
-import zw.co.innbucks.online.banking.service.RecurringPaymentService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -52,7 +51,6 @@ class BeneficiaryServiceImplTest {
 	@Mock private NotificationService notificationService;
 	@Mock private AuthorizationService authorizationService;
 	@Mock private TransactionService transactionService;
-	@Mock private RecurringPaymentService recurringPaymentService;
 
 	private BeneficiaryServiceImpl service;
 
@@ -60,7 +58,7 @@ class BeneficiaryServiceImplTest {
 	void setUp() {
 		service = new BeneficiaryServiceImpl(repository, userService, actionService, serviceConfig,
 				participantService, authProfileService, notificationService, authorizationService,
-				transactionService, recurringPaymentService);
+				transactionService);
 	}
 
 	@Nested

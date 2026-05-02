@@ -21,7 +21,7 @@ import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Beneficiary;
-import zw.co.innbucks.online.banking.domain.model.RecurringPayment;
+import zw.co.innbucks.online.banking.domain.model.StandingOrder;
 import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
@@ -415,27 +415,27 @@ public class ServiceUtils {
 		return emailBuilder.toString();
 	}
 
-	public static String getRecurringPaymentApprovalRequiredEmailNotification(RecurringPayment payment, String clientName) {
+	public static String getStandingOrderApprovalRequiredEmailNotification(StandingOrder order, String clientName) {
 
 		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +
 				"Good day,<br/><br/>" +
-				"A recurring payment schedule has been initiated and requires your approval. Please review the details below:");
+				"A standing order has been initiated and requires your approval. Please review the details below:");
 
-		emailBuilder.append(String.format("<h4>Beneficiary: %s</h4>", payment.getBeneficiaryName()));
+		emailBuilder.append(String.format("<h4>Beneficiary: %s</h4>", order.getBeneficiaryName()));
 		emailBuilder.append(String.format("<h4>Amount: %s</h4>",
-				WebUtil.formatAmount(payment.getAmount(), String.valueOf(payment.getCurrency()))));
-		emailBuilder.append(String.format("<h4>Frequency: %s</h4>", getDisplayText(String.valueOf(payment.getFrequency()))));
-		emailBuilder.append(String.format("<h4>Start Date: %s</h4>", payment.getStartDate()));
-		if (payment.getEndDate() != null) {
-			emailBuilder.append(String.format("<h4>End Date: %s</h4>", payment.getEndDate()));
+				WebUtil.formatAmount(order.getAmount(), String.valueOf(order.getCurrency()))));
+		emailBuilder.append(String.format("<h4>Frequency: %s</h4>", getDisplayText(String.valueOf(order.getFrequency()))));
+		emailBuilder.append(String.format("<h4>Start Date: %s</h4>", order.getStartDate()));
+		if (order.getEndDate() != null) {
+			emailBuilder.append(String.format("<h4>End Date: %s</h4>", order.getEndDate()));
 		}
-		if (payment.getTotalOccurrences() != null) {
-			emailBuilder.append(String.format("<h4>Total Occurrences: %d</h4>", payment.getTotalOccurrences()));
+		if (order.getTotalOccurrences() != null) {
+			emailBuilder.append(String.format("<h4>Total Occurrences: %d</h4>", order.getTotalOccurrences()));
 		}
-		emailBuilder.append(String.format("<h4>Initiated By: %s</h4>", payment.getInitiatorName()));
+		emailBuilder.append(String.format("<h4>Initiated By: %s</h4>", order.getInitiatorName()));
 
-		emailBuilder.append(String.format("<p>To verify and approve this schedule, please login to your Online Banking (%s) " +
+		emailBuilder.append(String.format("<p>To verify and approve this standing order, please login to your Online Banking (%s) " +
 				"profile.<br/><br/>", clientName));
 		emailBuilder.append("For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
@@ -447,23 +447,23 @@ public class ServiceUtils {
 		return emailBuilder.toString();
 	}
 
-	public static String getRecurringPaymentRejectedEmailNotification(RecurringPayment payment) {
+	public static String getStandingOrderRejectedEmailNotification(StandingOrder order) {
 
 		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +
-				String.format("Hi %s,<br/><br/>", payment.getInitiatorName()) +
-				"We regret to inform you that the following recurring payment schedule has been rejected:");
+				String.format("Hi %s,<br/><br/>", order.getInitiatorName()) +
+				"We regret to inform you that the following standing order has been rejected:");
 
-		emailBuilder.append(String.format("<h4>Beneficiary: %s</h4>", payment.getBeneficiaryName()));
+		emailBuilder.append(String.format("<h4>Beneficiary: %s</h4>", order.getBeneficiaryName()));
 		emailBuilder.append(String.format("<h4>Amount: %s</h4>",
-				WebUtil.formatAmount(payment.getAmount(), String.valueOf(payment.getCurrency()))));
+				WebUtil.formatAmount(order.getAmount(), String.valueOf(order.getCurrency()))));
 
-		if (!CollectionUtils.isEmpty(payment.getRejectedBy())) {
-			emailBuilder.append(String.format("<h4>Rejected By: %s</h4>", payment.getRejectedBy().get(0)));
+		if (!CollectionUtils.isEmpty(order.getRejectedBy())) {
+			emailBuilder.append(String.format("<h4>Rejected By: %s</h4>", order.getRejectedBy().get(0)));
 		}
 
 		emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>",
-				StringUtils.isNotBlank(payment.getRejectedReason()) ? payment.getRejectedReason() : "No reason provided"));
+				StringUtils.isNotBlank(order.getRejectedReason()) ? order.getRejectedReason() : "No reason provided"));
 		emailBuilder.append("<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
@@ -474,17 +474,17 @@ public class ServiceUtils {
 		return emailBuilder.toString();
 	}
 
-	public static String getRecurringPaymentActivatedEmailNotification(RecurringPayment payment) {
+	public static String getStandingOrderActivatedEmailNotification(StandingOrder order) {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
 				"font-family:Verdana'>" +
-				String.format("Hi %s,<br/><br/>", payment.getInitiatorName()) +
-				"Your recurring payment schedule is now active." +
-				String.format("<h4>Beneficiary: %s</h4>", payment.getBeneficiaryName()) +
-				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(payment.getAmount(),
-						String.valueOf(payment.getCurrency()))) +
-				String.format("<h4>Next Payment Date: %s</h4>", payment.getNextExecutionDate()) +
-				"<p>You can pause, resume, or cancel this schedule from your Online Banking profile at any time.<br/><br/>" +
+				String.format("Hi %s,<br/><br/>", order.getInitiatorName()) +
+				"Your standing order is now active." +
+				String.format("<h4>Beneficiary: %s</h4>", order.getBeneficiaryName()) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(order.getAmount(),
+						String.valueOf(order.getCurrency()))) +
+				String.format("<h4>Next Payment Date: %s</h4>", order.getNextExecutionDate()) +
+				"<p>You can pause, resume, or cancel this standing order from your Online Banking profile at any time.<br/><br/>" +
 				"For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
@@ -493,56 +493,56 @@ public class ServiceUtils {
 				"</div>";
 	}
 
-	public static String getRecurringPaymentExecutionRetryEmailNotification(RecurringPayment payment, String errorMessage) {
+	public static String getStandingOrderExecutionRetryEmailNotification(StandingOrder order, String errorMessage) {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
 				"font-family:Verdana'>" +
-				String.format("Hi %s,<br/><br/>", payment.getInitiatorName()) +
-				"A recurring payment attempt failed and is scheduled for retry on the next business day." +
-				String.format("<h4>Beneficiary: %s</h4>", payment.getBeneficiaryName()) +
-				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(payment.getAmount(),
-						String.valueOf(payment.getCurrency()))) +
-				String.format("<h4>Retry Date: %s</h4>", payment.getNextExecutionDate()) +
+				String.format("Hi %s,<br/><br/>", order.getInitiatorName()) +
+				"A standing order payment attempt failed and is scheduled for retry on the next business day." +
+				String.format("<h4>Beneficiary: %s</h4>", order.getBeneficiaryName()) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(order.getAmount(),
+						String.valueOf(order.getCurrency()))) +
+				String.format("<h4>Retry Date: %s</h4>", order.getNextExecutionDate()) +
 				String.format("<h4>Reason: %s</h4>",
 						StringUtils.isNotBlank(errorMessage) ? errorMessage : "Unknown error") +
 				"<p>No action is required — the payment will be retried automatically. " +
-				"You can pause or cancel this schedule from your Online Banking profile if needed.</p>" +
+				"You can pause or cancel this standing order from your Online Banking profile if needed.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>";
 	}
 
-	public static String getRecurringPaymentExecutionFailureEmailNotification(RecurringPayment payment, String errorMessage) {
+	public static String getStandingOrderExecutionFailureEmailNotification(StandingOrder order, String errorMessage) {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
 				"font-family:Verdana'>" +
-				String.format("Hi %s,<br/><br/>", payment.getInitiatorName()) +
-				"A scheduled recurring payment could not be processed after retries and has been skipped." +
-				String.format("<h4>Beneficiary: %s</h4>", payment.getBeneficiaryName()) +
-				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(payment.getAmount(),
-						String.valueOf(payment.getCurrency()))) +
+				String.format("Hi %s,<br/><br/>", order.getInitiatorName()) +
+				"A scheduled standing order payment could not be processed after retries and has been skipped." +
+				String.format("<h4>Beneficiary: %s</h4>", order.getBeneficiaryName()) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(order.getAmount(),
+						String.valueOf(order.getCurrency()))) +
 				String.format("<h4>Reason: %s</h4>",
 						StringUtils.isNotBlank(errorMessage) ? errorMessage : "Unknown error") +
-				String.format("<h4>Next Payment Date: %s</h4>", payment.getNextExecutionDate()) +
-				"<p>The schedule remains active and will attempt the next monthly payment as planned. " +
-				"Please review the schedule from your Online Banking profile.</p>" +
+				String.format("<h4>Next Payment Date: %s</h4>", order.getNextExecutionDate()) +
+				"<p>The standing order remains active and will attempt the next monthly payment as planned. " +
+				"Please review it from your Online Banking profile.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>";
 	}
 
-	public static String getRecurringPaymentAutoPausedEmailNotification(RecurringPayment payment) {
+	public static String getStandingOrderAutoPausedEmailNotification(StandingOrder order) {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
 				"font-family:Verdana'>" +
-				String.format("Hi %s,<br/><br/>", payment.getInitiatorName()) +
-				"Your recurring payment schedule has been automatically paused after 3 consecutive failed payments." +
-				String.format("<h4>Beneficiary: %s</h4>", payment.getBeneficiaryName()) +
-				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(payment.getAmount(),
-						String.valueOf(payment.getCurrency()))) +
-				"<p>Please review the schedule and resume it from your Online Banking profile " +
+				String.format("Hi %s,<br/><br/>", order.getInitiatorName()) +
+				"Your standing order has been automatically paused after 3 consecutive failed payments." +
+				String.format("<h4>Beneficiary: %s</h4>", order.getBeneficiaryName()) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(order.getAmount(),
+						String.valueOf(order.getCurrency()))) +
+				"<p>Please review the standing order and resume it from your Online Banking profile " +
 				"once the underlying issue (e.g. insufficient funds, invalid beneficiary) has been resolved.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +

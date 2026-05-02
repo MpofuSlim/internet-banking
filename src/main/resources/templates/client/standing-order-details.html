@@ -5,7 +5,7 @@
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title>Recurring Payment Details</title>
+    <title>Standing Order Details</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -13,7 +13,7 @@
     <div class="page-header transactions-background mb-3">
         <div class="row align-items-center">
             <div class="col">
-                <h1 class="page-header-title fw-normal text-white m-lg-8">Recurring Payment Details</h1>
+                <h1 class="page-header-title fw-normal text-white m-lg-8">Standing Order Details</h1>
             </div>
         </div>
     </div>
@@ -27,40 +27,44 @@
                         <div class="card-header card-header-content-between">
                             <div class="d-sm-flex align-items-sm-center">
                                 <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
-                                      th:if="${recurringPayment.status.name() eq 'INITIATED'}">
+                                      th:if="${standingOrder.status.name() eq 'INITIATED'}">
                                     <span class="legend-indicator bg-primary"></span>PENDING APPROVAL
                                 </span>
                                 <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
-                                      th:if="${recurringPayment.status.name() eq 'PARTIALLY_APPROVED'}">
+                                      th:if="${standingOrder.status.name() eq 'PARTIALLY_APPROVED'}">
                                     <span class="legend-indicator bg-info"></span>PARTIALLY APPROVED
                                 </span>
                                 <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
-                                      th:if="${recurringPayment.status.name() eq 'ACTIVE'}">
+                                      th:if="${standingOrder.status.name() eq 'ACTIVE'}">
                                     <span class="legend-indicator bg-success"></span>ACTIVE
                                 </span>
                                 <span class="badge bg-soft-warning text-warning ms-2 ms-sm-3"
-                                      th:if="${recurringPayment.status.name() eq 'RETRYING'}">
+                                      th:if="${standingOrder.status.name() eq 'RETRYING'}">
                                     <span class="legend-indicator bg-warning"></span>RETRYING
                                 </span>
                                 <span class="badge bg-soft-secondary text-secondary ms-2 ms-sm-3"
-                                      th:if="${recurringPayment.status.name() eq 'PAUSED'}">
+                                      th:if="${standingOrder.status.name() eq 'PAUSED'}">
                                     <span class="legend-indicator bg-secondary"></span>PAUSED
                                 </span>
+                                <span class="badge bg-soft-secondary text-secondary ms-2 ms-sm-3"
+                                      th:if="${standingOrder.status.name() eq 'CANCELLED'}">
+                                    <span class="legend-indicator bg-secondary"></span>CANCELLED
+                                </span>
                                 <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
-                                      th:if="${recurringPayment.status.name() eq 'CANCELLED'}">
-                                    <span class="legend-indicator bg-danger"></span>CANCELLED
+                                      th:if="${standingOrder.status.name() eq 'REJECTED'}">
+                                    <span class="legend-indicator bg-danger"></span>REJECTED
                                 </span>
                                 <span class="badge bg-soft-dark text-dark ms-2 ms-sm-3"
-                                      th:if="${recurringPayment.status.name() eq 'COMPLETED'}">
+                                      th:if="${standingOrder.status.name() eq 'COMPLETED'}">
                                     <span class="legend-indicator bg-dark"></span>COMPLETED
                                 </span>
                                 <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
-                                      th:if="${recurringPayment.status.name() eq 'ERROR'}">
+                                      th:if="${standingOrder.status.name() eq 'ERROR'}">
                                     <span class="legend-indicator bg-danger"></span>ERROR
                                 </span>
                                 <span class="ms-2 ms-sm-3">
                                     <i class="bi-calendar-week"></i>
-                                    <span th:text="${#temporals.format(recurringPayment.created, 'dd MMM yyyy HH:mm')}">-</span>
+                                    <span th:text="${#temporals.format(standingOrder.created, 'dd MMM yyyy HH:mm')}">-</span>
                                 </span>
                             </div>
                         </div>
@@ -70,105 +74,109 @@
                                 <li class="list-group-item text-dark">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Frequency</span>
-                                        <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(recurringPayment.frequency.name())}">-</span>
+                                        <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(standingOrder.frequency.name())}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Amount</span>
                                         <span>
-                                            <span th:text="${recurringPayment.currency}">USD</span>
-                                            <span th:text="${#numbers.formatDecimal(recurringPayment.amount, 1, 'COMMA', 2, 'POINT')}">0.00</span>
+                                            <span th:text="${standingOrder.currency}">USD</span>
+                                            <span th:text="${#numbers.formatDecimal(standingOrder.amount, 1, 'COMMA', 2, 'POINT')}">0.00</span>
                                         </span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Source Account</span>
-                                        <span th:text="${recurringPayment.sourceAccount}">-</span>
+                                        <span th:text="${standingOrder.sourceAccount}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Beneficiary</span>
                                         <span>
-                                            <span th:text="${recurringPayment.beneficiaryName}">-</span>
+                                            <span th:text="${standingOrder.beneficiaryName}">-</span>
                                             <small class="text-secondary d-block"
-                                                   th:text="${recurringPayment.beneficiaryAccount}">-</small>
+                                                   th:text="${standingOrder.beneficiaryAccount}">-</small>
                                         </span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark"
-                                    th:if="${recurringPayment.beneficiaryBankName != null}">
+                                    th:if="${standingOrder.beneficiaryBankName != null}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Beneficiary Bank</span>
-                                        <span th:text="${recurringPayment.beneficiaryBankName}">-</span>
+                                        <span th:text="${standingOrder.beneficiaryBankName}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Start Date</span>
-                                        <span th:text="${#temporals.format(recurringPayment.startDate, 'dd MMM yyyy')}">-</span>
+                                        <span th:text="${#temporals.format(standingOrder.startDate, 'dd MMM yyyy')}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark"
-                                    th:if="${recurringPayment.endDate != null}">
+                                    th:if="${standingOrder.endDate != null}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>End Date</span>
-                                        <span th:text="${#temporals.format(recurringPayment.endDate, 'dd MMM yyyy')}">-</span>
+                                        <span th:text="${#temporals.format(standingOrder.endDate, 'dd MMM yyyy')}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark"
-                                    th:if="${recurringPayment.totalOccurrences != null}">
+                                    th:if="${standingOrder.totalOccurrences != null
+                                          and standingOrder.status.name() ne 'INITIATED'
+                                          and standingOrder.status.name() ne 'PARTIALLY_APPROVED'
+                                          and standingOrder.status.name() ne 'CANCELLED'
+                                          and standingOrder.status.name() ne 'REJECTED'}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Payments</span>
                                         <span>
-                                            <span th:text="${recurringPayment.completedOccurrences}">0</span>
+                                            <span th:text="${standingOrder.completedOccurrences}">0</span>
                                             of
-                                            <span th:text="${recurringPayment.totalOccurrences}">12</span>
+                                            <span th:text="${standingOrder.totalOccurrences}">12</span>
                                         </span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark"
-                                    th:if="${recurringPayment.nextExecutionDate != null}">
+                                    th:if="${standingOrder.nextExecutionDate != null}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Next Payment Date</span>
-                                        <span th:text="${#temporals.format(recurringPayment.nextExecutionDate, 'dd MMM yyyy')}">-</span>
+                                        <span th:text="${#temporals.format(standingOrder.nextExecutionDate, 'dd MMM yyyy')}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark"
-                                    th:if="${recurringPayment.lastExecutedAt != null}">
+                                    th:if="${standingOrder.lastExecutedAt != null}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Last Executed</span>
-                                        <span th:text="${#temporals.format(recurringPayment.lastExecutedAt, 'dd MMM yyyy HH:mm')}">-</span>
+                                        <span th:text="${#temporals.format(standingOrder.lastExecutedAt, 'dd MMM yyyy HH:mm')}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Approval Per Payment</span>
-                                        <span th:text="${recurringPayment.requireAuthPerExecution ? 'Required' : 'Not required'}">-</span>
+                                        <span th:text="${standingOrder.requireAuthPerExecution ? 'Required' : 'Not required'}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark"
-                                    th:if="${recurringPayment.narration != null}">
+                                    th:if="${standingOrder.narration != null}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Narration</span>
-                                        <span th:text="${recurringPayment.narration}">-</span>
+                                        <span th:text="${standingOrder.narration}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Initiated By</span>
-                                        <span th:text="${recurringPayment.initiatorName}">-</span>
+                                        <span th:text="${standingOrder.initiatorName}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark"
-                                    th:if="${recurringPayment.approvedBy != null and !recurringPayment.approvedBy.isEmpty()}">
+                                    th:if="${standingOrder.approvedBy != null and !standingOrder.approvedBy.isEmpty()}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Approved By</span>
                                         <span>
                                             <div class="flex-grow-1 ms-3"
-                                                 th:each="user : ${recurringPayment.approvedBy}">
+                                                 th:each="user : ${standingOrder.approvedBy}">
                                                 <span class="card-title text-inherit">
                                                     <span th:text="${user}"></span>
                                                     <i class="bi-patch-check-fill text-success"></i>
@@ -178,12 +186,12 @@
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark"
-                                    th:if="${recurringPayment.rejectedBy != null and !recurringPayment.rejectedBy.isEmpty()}">
+                                    th:if="${standingOrder.rejectedBy != null and !standingOrder.rejectedBy.isEmpty()}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Rejected By</span>
                                         <span>
                                             <div class="flex-grow-1 ms-3"
-                                                 th:each="user : ${recurringPayment.rejectedBy}">
+                                                 th:each="user : ${standingOrder.rejectedBy}">
                                                 <span class="card-title text-inherit">
                                                     <span th:text="${user}"></span>
                                                     <i class="bi-patch-check-fill text-danger"></i>
@@ -193,17 +201,17 @@
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark"
-                                    th:if="${recurringPayment.rejectedReason != null}">
+                                    th:if="${standingOrder.rejectedReason != null}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Rejection Reason</span>
-                                        <span th:text="${recurringPayment.rejectedReason}">-</span>
+                                        <span th:text="${standingOrder.rejectedReason}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark"
-                                    th:if="${recurringPayment.cancelledBy != null}">
+                                    th:if="${standingOrder.cancelledBy != null}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Cancelled By</span>
-                                        <span th:text="${recurringPayment.cancelledBy}">-</span>
+                                        <span th:text="${standingOrder.cancelledBy}">-</span>
                                     </div>
                                 </li>
                             </ul>
@@ -212,7 +220,7 @@
 
                     <!-- Execution Summary -->
                     <div class="card mb-3"
-                         th:if="${recurringPayment.executionSummary != null and recurringPayment.executionSummary.totalExecutions > 0}">
+                         th:if="${standingOrder.executionSummary != null and standingOrder.executionSummary.totalExecutions > 0}">
                         <div class="card-header">
                             <h4 class="card-header-title">Execution Summary</h4>
                         </div>
@@ -220,29 +228,33 @@
                             <div class="row text-center">
                                 <div class="col-6 col-md-3 mb-3 mb-md-0">
                                     <span class="text-secondary d-block small">Total</span>
-                                    <h4 class="mb-0" th:text="${recurringPayment.executionSummary.totalExecutions}">0</h4>
+                                    <h4 class="mb-0" th:text="${standingOrder.executionSummary.totalExecutions}">0</h4>
                                 </div>
                                 <div class="col-6 col-md-3 mb-3 mb-md-0">
                                     <span class="text-secondary d-block small">Successful</span>
                                     <h4 class="mb-0 text-success"
-                                        th:text="${recurringPayment.executionSummary.successfulExecutions}">0</h4>
+                                        th:text="${standingOrder.executionSummary.successfulExecutions}">0</h4>
                                 </div>
                                 <div class="col-6 col-md-3">
                                     <span class="text-secondary d-block small">Failed</span>
                                     <h4 class="mb-0 text-danger"
-                                        th:text="${recurringPayment.executionSummary.failedExecutions}">0</h4>
+                                        th:text="${standingOrder.executionSummary.failedExecutions}">0</h4>
                                 </div>
                                 <div class="col-6 col-md-3">
                                     <span class="text-secondary d-block small">Pending</span>
                                     <h4 class="mb-0 text-info"
-                                        th:text="${recurringPayment.executionSummary.pendingExecutions}">0</h4>
+                                        th:text="${standingOrder.executionSummary.pendingExecutions}">0</h4>
                                 </div>
                             </div>
                         </div>
                     </div>
 
                     <!-- Execution History -->
-                    <div class="card">
+                    <div class="card"
+                         th:if="${standingOrder.status.name() ne 'INITIATED'
+                                 and standingOrder.status.name() ne 'PARTIALLY_APPROVED'
+                                 and standingOrder.status.name() ne 'CANCELLED'
+                                 and standingOrder.status.name() ne 'REJECTED'}">
                         <div class="card-header">
                             <h4 class="card-header-title">Payment History</h4>
                         </div>
@@ -301,13 +313,13 @@
                              }'>
 
                             <div class="d-grid gap-2 gap-sm-3 mb-3">
-                                <a class="btn btn-soft-primary" th:href="@{/recurring-payments}">
-                                    <i class="bi bi-arrow-left me-1"></i>Back to Recurring Payments
+                                <a class="btn btn-soft-primary" th:href="@{/standing-orders}">
+                                    <i class="bi bi-arrow-left me-1"></i>Back to Standing Orders
                                 </a>
                             </div>
 
                             <!-- Approve/Reject/Cancel (INITIATED/PARTIALLY_APPROVED) -->
-                            <div th:if="${recurringPayment.status.name() eq 'INITIATED' or recurringPayment.status.name() eq 'PARTIALLY_APPROVED'}">
+                            <div th:if="${standingOrder.status.name() eq 'INITIATED' or standingOrder.status.name() eq 'PARTIALLY_APPROVED'}">
                                 <hr class="my-4">
                                 <div class="row gx-3">
                                     <div class="col-sm mb-2 mb-sm-0"
@@ -319,7 +331,7 @@
                                         </div>
                                     </div>
                                     <div class="col-sm"
-                                         th:if="${recurringPayment.initiatedBy ne #authentication.principal.id}"
+                                         th:if="${standingOrder.initiatedBy ne #authentication.principal.id}"
                                          sec:authorize="hasRole('ROLE_CLIENT_APPROVE_TRANSACTION')">
                                         <div class="d-grid">
                                             <button class="btn btn-soft-danger" type="button"
@@ -333,32 +345,32 @@
                             </div>
 
                             <!-- Pause (ACTIVE/RETRYING) -->
-                            <div th:if="${(recurringPayment.status.name() eq 'ACTIVE' or recurringPayment.status.name() eq 'RETRYING')
-                                          and recurringPayment.initiatedBy eq #authentication.principal.id}">
+                            <div th:if="${(standingOrder.status.name() eq 'ACTIVE' or standingOrder.status.name() eq 'RETRYING')
+                                          and standingOrder.initiatedBy eq #authentication.principal.id}">
                                 <div class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3">
-                                    <button class="btn btn-soft-warning" type="button" id="pauseScheduleBtn">
-                                        <i class="bi-pause-circle"></i> Pause Schedule
+                                    <button class="btn btn-soft-info" type="button" id="pauseScheduleBtn">
+                                        <i class="bi-pause-circle"></i> Pause
                                     </button>
                                 </div>
                             </div>
 
                             <!-- Resume (PAUSED) -->
-                            <div th:if="${recurringPayment.status.name() eq 'PAUSED'
-                                          and recurringPayment.initiatedBy eq #authentication.principal.id}">
+                            <div th:if="${standingOrder.status.name() eq 'PAUSED'
+                                          and standingOrder.initiatedBy eq #authentication.principal.id}">
                                 <div class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3">
                                     <button class="btn btn-soft-success" type="button" id="resumeScheduleBtn">
-                                        <i class="bi-play-circle"></i> Resume Schedule
+                                        <i class="bi-play-circle"></i> Resume
                                     </button>
                                 </div>
                             </div>
 
                             <!-- Cancel (initiator + non-terminal) -->
-                            <div th:if="${(recurringPayment.status.name() eq 'INITIATED'
-                                          or recurringPayment.status.name() eq 'PARTIALLY_APPROVED'
-                                          or recurringPayment.status.name() eq 'ACTIVE'
-                                          or recurringPayment.status.name() eq 'RETRYING'
-                                          or recurringPayment.status.name() eq 'PAUSED')
-                                          and recurringPayment.initiatedBy eq #authentication.principal.id}">
+                            <div th:if="${(standingOrder.status.name() eq 'INITIATED'
+                                          or standingOrder.status.name() eq 'PARTIALLY_APPROVED'
+                                          or standingOrder.status.name() eq 'ACTIVE'
+                                          or standingOrder.status.name() eq 'RETRYING'
+                                          or standingOrder.status.name() eq 'PAUSED')
+                                          and standingOrder.initiatedBy eq #authentication.principal.id}">
                                 <div class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3">
                                     <button class="btn btn-soft-danger" type="button" id="cancelScheduleBtn">
                                         <i class="bi-x-octagon"></i> Cancel Schedule
@@ -495,8 +507,8 @@
 
     <!-- Reject Schedule Modal -->
     <div class="modal fade" id="rejectScheduleModal" tabindex="-1" role="dialog"
-         th:if="${(recurringPayment.status.name() eq 'INITIATED' or recurringPayment.status.name() eq 'PARTIALLY_APPROVED')
-                  and recurringPayment.initiatedBy ne #authentication.principal.id}">
+         th:if="${(standingOrder.status.name() eq 'INITIATED' or standingOrder.status.name() eq 'PARTIALLY_APPROVED')
+                  and standingOrder.initiatedBy ne #authentication.principal.id}">
         <div class="modal-dialog" role="document">
             <div class="modal-content">
                 <form id="rejectScheduleForm" class="js-validate needs-validation" novalidate>
@@ -509,7 +521,7 @@
                         <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-thinking.svg" alt=""
                              data-hs-theme-appearance="dark" style="max-width: 15rem;">
                         <div class="mb-4">
-                            <h2>Reject Recurring Payment</h2>
+                            <h2>Reject Standing Order</h2>
                             <div class="mb-3">
                                 <textarea id="rejectionMessageInput" class="form-control" required
                                           placeholder="Enter a reason why you are rejecting this schedule" rows="3"
@@ -564,14 +576,14 @@
 <section layout:fragment="optional">
     <script th:inline="javascript">
         /*<![CDATA[*/
-        recurringPaymentId = /*[[${recurringPayment.id}]]*/ '';
+        standingOrderId = /*[[${standingOrder.id}]]*/ '';
         /*]]>*/
     </script>
 
     <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
     <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
     <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
-    <script th:src="@{/js/controllers/client/recurring-payment-details.js}"></script>
+    <script th:src="@{/js/controllers/client/standing-order-details.js}"></script>
 </section>
 </body>
 </html>

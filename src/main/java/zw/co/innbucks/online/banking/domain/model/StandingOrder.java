@@ -16,7 +16,7 @@ import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.RecurringFrequency;
-import zw.co.innbucks.online.banking.domain.enums.RecurringPaymentStatus;
+import zw.co.innbucks.online.banking.domain.enums.StandingOrderStatus;
 import zw.co.innbucks.online.banking.util.StringListConverter;
 
 import java.math.BigDecimal;
@@ -30,16 +30,16 @@ import java.util.List;
 @SuperBuilder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
-@Table(name = "recurring_payments",
+@Table(name = "standing_orders",
 		indexes = {
-				@Index(name = "recurring_payment_client_status_index", columnList = "clientId, status"),
-				@Index(name = "recurring_payment_status_next_execution_index", columnList = "status, nextExecutionDate"),
-				@Index(name = "recurring_payment_beneficiary_account_index", columnList = "beneficiaryAccount"),
-				@Index(name = "recurring_payment_created_index", columnList = "created"),
-				@Index(name = "recurring_payment_deleted_index", columnList = "deleted")
+				@Index(name = "standing_order_client_status_index", columnList = "clientId, status"),
+				@Index(name = "standing_order_status_next_execution_index", columnList = "status, nextExecutionDate"),
+				@Index(name = "standing_order_beneficiary_account_index", columnList = "beneficiaryAccount"),
+				@Index(name = "standing_order_created_index", columnList = "created"),
+				@Index(name = "standing_order_deleted_index", columnList = "deleted")
 		})
 @Where(clause = "deleted is null")
-public class RecurringPayment extends AbstractEntity {
+public class StandingOrder extends AbstractEntity {
 
 	@Column(nullable = false)
 	private String                clientId;
@@ -69,7 +69,7 @@ public class RecurringPayment extends AbstractEntity {
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
-	private RecurringPaymentStatus status;
+	private StandingOrderStatus status;
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)

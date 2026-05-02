@@ -16,7 +16,7 @@ import zw.co.innbucks.core.dto.BaseDto;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.RecurringFrequency;
-import zw.co.innbucks.online.banking.domain.enums.RecurringPaymentStatus;
+import zw.co.innbucks.online.banking.domain.enums.StandingOrderStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -29,7 +29,7 @@ import java.util.List;
 @AllArgsConstructor
 @SuperBuilder(toBuilder = true)
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class RecurringPaymentDto extends BaseDto {
+public class StandingOrderDto extends BaseDto {
 
 	// Schedule
 	@NotNull(message = "Frequency is required")
@@ -49,7 +49,7 @@ public class RecurringPaymentDto extends BaseDto {
 
 	// Read-only schedule state (populated on responses)
 	@Enumerated(EnumType.STRING)
-	private RecurringPaymentStatus   status;
+	private StandingOrderStatus      status;
 	private Integer                  completedOccurrences;
 	private LocalDate                nextExecutionDate;
 	private LocalDate                nextMonthlyDate;
@@ -101,5 +101,5 @@ public class RecurringPaymentDto extends BaseDto {
 	private String                   cancelledBy;
 
 	// Execution tracking (read-only, populated on detail view)
-	private RecurringPaymentExecutionSummary executionSummary;
+	private StandingOrderExecutionSummary executionSummary;
 }

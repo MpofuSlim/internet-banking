@@ -33,7 +33,6 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
-import zw.co.innbucks.online.banking.service.RecurringPaymentService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -66,14 +65,12 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	final NotificationService      notificationService;
 	final AuthorizationService     authorizationService;
 	final TransactionService       transactionService;
-	final RecurringPaymentService  recurringPaymentService;
 
 	public BeneficiaryServiceImpl(BeneficiaryRepository repository, UserService userService,
 	                              ActionService actionService, ServiceConfig serviceConfig,
 	                              ParticipantService participantService, AuthProfileService authProfileService,
 	                              NotificationService notificationService, AuthorizationService authorizationService,
-	                              @Lazy TransactionService transactionService,
-	                              @Lazy RecurringPaymentService recurringPaymentService) {
+	                              @Lazy TransactionService transactionService) {
 
 		this.repository = repository;
 		this.userService = userService;
@@ -84,7 +81,6 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		this.notificationService = notificationService;
 		this.authorizationService = authorizationService;
 		this.transactionService = transactionService;
-		this.recurringPaymentService = recurringPaymentService;
 	}
 
 	@Override
@@ -313,14 +309,6 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 			if (pendingCount > 0) {
 				throw new ValidationException(
 						String.format("Cannot delete beneficiary with %d pending transaction(s)", pendingCount));
-			}
-
-			long activeSchedules = recurringPaymentService.countActiveSchedulesByBeneficiary(
-					beneficiary.getClientId(), beneficiary.getAccountNumber());
-
-			if (activeSchedules > 0) {
-				throw new ValidationException(
-						String.format("Cannot delete beneficiary with %d active recurring payment(s)", activeSchedules));
 			}
 		}
 

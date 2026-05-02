@@ -23,15 +23,15 @@ import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
-import zw.co.innbucks.online.banking.domain.dto.RecurringPaymentDto;
-import zw.co.innbucks.online.banking.domain.dto.RecurringPaymentExecutionSummary;
+import zw.co.innbucks.online.banking.domain.dto.StandingOrderDto;
+import zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
-import zw.co.innbucks.online.banking.domain.mapper.RecurringPaymentMapper;
+import zw.co.innbucks.online.banking.domain.mapper.StandingOrderMapper;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
-import zw.co.innbucks.online.banking.service.RecurringPaymentService;
+import zw.co.innbucks.online.banking.service.StandingOrderService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
@@ -40,17 +40,17 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @Validated
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(BASE_URI + "/client/recurring-payment/")
-public class ClientRecurringPaymentApiController {
+@RequestMapping(BASE_URI + "/client/standing-order/")
+public class ClientStandingOrderApiController {
 
-	private final RecurringPaymentService service;
-	private final RecurringPaymentMapper  mapper;
-	private final TransactionMapper       transactionMapper;
-	private final AuthorizationService    authorizationService;
-	private final ActionService           actionService;
+	private final StandingOrderService service;
+	private final StandingOrderMapper  mapper;
+	private final TransactionMapper    transactionMapper;
+	private final AuthorizationService authorizationService;
+	private final ActionService        actionService;
 
 	@PostMapping("initiate")
-	ResponseEntity<ActionResponseDto> initiate(@Valid @RequestBody RecurringPaymentDto dto) {
+	ResponseEntity<ActionResponseDto> initiate(@Valid @RequestBody StandingOrderDto dto) {
 		return ResponseEntity.ok(service.initiate(mapper.mapToDomain(dto)));
 	}
 
@@ -64,13 +64,13 @@ public class ClientRecurringPaymentApiController {
 	}
 
 	@PostMapping("approve")
-	ResponseEntity<RecurringPaymentDto> approve(@Valid @RequestBody ActionApprovalRequest request) {
+	ResponseEntity<StandingOrderDto> approve(@Valid @RequestBody ActionApprovalRequest request) {
 		request.setStatus(ApprovalStatus.APPROVED);
 		return ResponseEntity.ok(mapper.mapFromDomain(service.processApproval(request)));
 	}
 
 	@PostMapping("reject")
-	ResponseEntity<RecurringPaymentDto> reject(@Valid @RequestBody ActionRejectionRequest request) {
+	ResponseEntity<StandingOrderDto> reject(@Valid @RequestBody ActionRejectionRequest request) {
 		var approvalRequest = ActionApprovalRequest.builder()
 				.resourceId(request.getRequestId())
 				.message(request.getMessage())
@@ -108,7 +108,7 @@ public class ClientRecurringPaymentApiController {
 	}
 
 	@GetMapping("paginated")
-	ResponseEntity<DataTableDto<RecurringPaymentDto>> getPaginated(
+	ResponseEntity<DataTableDto<StandingOrderDto>> getPaginated(
 			@RequestParam("draw") int draw,
 			@RequestParam("start") int start,
 			@RequestParam("length") int length,
@@ -116,24 +116,24 @@ public class ClientRecurringPaymentApiController {
 
 		Pageable pageable = PageUtil.toPageable(start, length);
 
-		var schedulesPage = StringUtils.hasText(search)
-				? service.searchClientRecurringPayments(WebUtil.getParticipantId(), search, pageable)
-				: service.getClientRecurringPaymentsPaged(WebUtil.getParticipantId(), pageable);
+		var ordersPage = StringUtils.hasText(search)
+				? service.searchClientStandingOrders(WebUtil.getParticipantId(), search, pageable)
+				: service.getClientStandingOrdersPaged(WebUtil.getParticipantId(), pageable);
 
-		return ResponseEntity.ok(DataTableDto.<RecurringPaymentDto>builder()
+		return ResponseEntity.ok(DataTableDto.<StandingOrderDto>builder()
 				.draw(draw).start(start)
-				.recordsTotal(schedulesPage.getTotalElements())
-				.recordsFiltered(schedulesPage.getTotalElements())
-				.data(mapper.mapFromDomainList(schedulesPage.getContent()))
+				.recordsTotal(ordersPage.getTotalElements())
+				.recordsFiltered(ordersPage.getTotalElements())
+				.data(mapper.mapFromDomainList(ordersPage.getContent()))
 				.build());
 	}
 
 	@SneakyThrows
 	@GetMapping("{id}")
-	ResponseEntity<RecurringPaymentDto> getById(@PathVariable String id) {
-		var schedule = service.getClientRecurringPayment(WebUtil.getParticipantId(), id)
-				.orElseThrow(() -> new ResourceNotFoundException("Recurring payment not found"));
-		var dto = mapper.mapFromDomain(schedule);
+	ResponseEntity<StandingOrderDto> getById(@PathVariable String id) {
+		var order = service.getClientStandingOrder(WebUtil.getParticipantId(), id)
+				.orElseThrow(() -> new ResourceNotFoundException("Standing order not found"));
+		var dto = mapper.mapFromDomain(order);
 		dto.setExecutionSummary(service.getExecutionSummary(WebUtil.getParticipantId(), id));
 		return ResponseEntity.ok(dto);
 	}
@@ -157,7 +157,7 @@ public class ClientRecurringPaymentApiController {
 	}
 
 	@GetMapping("{id}/summary")
-	ResponseEntity<RecurringPaymentExecutionSummary> getSummary(@PathVariable String id) {
+	ResponseEntity<StandingOrderExecutionSummary> getSummary(@PathVariable String id) {
 		return ResponseEntity.ok(service.getExecutionSummary(WebUtil.getParticipantId(), id));
 	}
 }

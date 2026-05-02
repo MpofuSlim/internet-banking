@@ -1,4 +1,4 @@
-let recurringPaymentId;
+var standingOrderId;
 let executionsDataTable;
 
 const TX_STATUS_MAP = {
@@ -26,7 +26,7 @@ $(document).ready(function () {
 });
 
 function initializeExecutionsTable() {
-    if (!recurringPaymentId) return;
+    if (!standingOrderId) return;
     const columns = [
         {
             data: 'created',
@@ -52,7 +52,7 @@ function initializeExecutionsTable() {
 
     executionsDataTable = initServerSideDataTable(
         '#executionsDataTable',
-        '/api/client/recurring-payment/' + recurringPaymentId + '/executions',
+        '/api/client/standing-order/' + standingOrderId + '/executions',
         columns,
         {
             ordering: false,
@@ -84,17 +84,17 @@ function bindEvents() {
     // Pause / Resume / Cancel — confirmation flow
     $('#pauseScheduleBtn').on('click', function () {
         confirmationPrompt(events.pause, 'Pause Schedule',
-            'Pause this recurring payment? You can resume it later.');
+            'Pause this standing order? You can resume it later.');
     });
 
     $('#resumeScheduleBtn').on('click', function () {
         confirmationPrompt(events.resume, 'Resume Schedule',
-            'Resume this recurring payment?');
+            'Resume this standing order?');
     });
 
     $('#cancelScheduleBtn').on('click', function () {
         confirmationPrompt(events.cancel, 'Cancel Schedule',
-            'Cancel this recurring payment? This cannot be undone.');
+            'Cancel this standing order? This cannot be undone.');
     });
 
     // Auth modal submit
@@ -123,10 +123,10 @@ const events = {
         showAuthSpinner('Sending verification code...');
 
         $.ajax({
-            url: '/api/client/recurring-payment/initiate/approval',
+            url: '/api/client/standing-order/initiate/approval',
             type: 'POST',
             contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({requestId: recurringPaymentId}),
+            data: JSON.stringify({requestId: standingOrderId}),
             success: function (response) {
                 if (isSuccessfulResponse(response)) {
                     $('#actionIdHiddenInput').val(response.actionId);
@@ -172,19 +172,19 @@ const events = {
         $('#authorizeBtn').prop('disabled', true);
 
         $.ajax({
-            url: '/api/client/recurring-payment/approve',
+            url: '/api/client/standing-order/approve',
             type: 'POST',
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({
                 actionId: $('#actionIdHiddenInput').val(),
                 reference: $('#tokenReferenceHiddenInput').val(),
                 token: twoFactorVisible ? token : null,
-                resourceId: recurringPaymentId,
+                resourceId: standingOrderId,
                 status: 'APPROVED'
             }),
             success: function (response) {
                 var msg = response.status === 'ACTIVE'
-                    ? 'Recurring payment activated.'
+                    ? 'Standing order activated.'
                     : (response.responseDescription || 'Approval processed.');
                 displayToaster('Request processed', msg, 'success');
                 reloadPage(2000);
@@ -208,13 +208,13 @@ const events = {
     reject: function (message) {
         $('#rejectScheduleSubmitBtn').prop('disabled', true);
         $.ajax({
-            url: '/api/client/recurring-payment/reject',
+            url: '/api/client/standing-order/reject',
             type: 'POST',
             contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({requestId: recurringPaymentId, message: message}),
+            data: JSON.stringify({requestId: standingOrderId, message: message}),
             success: function () {
                 $('#rejectScheduleModal').modal('hide');
-                displayToaster('Request processed', 'Recurring payment rejected.', 'success');
+                displayToaster('Request processed', 'Standing order rejected.', 'success');
                 reloadPage(2000);
             },
             error: function (xhr) {
@@ -227,10 +227,10 @@ const events = {
     pause: function () {
         showProcessing();
         $.ajax({
-            url: '/api/client/recurring-payment/' + recurringPaymentId + '/pause',
+            url: '/api/client/standing-order/' + standingOrderId + '/pause',
             type: 'POST',
             success: function () {
-                displayToaster('Request processed', 'Recurring payment paused.', 'success');
+                displayToaster('Request processed', 'Standing order paused.', 'success');
                 reloadPage(2000);
             },
             error: function (xhr) {
@@ -243,10 +243,10 @@ const events = {
     resume: function () {
         showProcessing();
         $.ajax({
-            url: '/api/client/recurring-payment/' + recurringPaymentId + '/resume',
+            url: '/api/client/standing-order/' + standingOrderId + '/resume',
             type: 'POST',
             success: function () {
-                displayToaster('Request processed', 'Recurring payment resumed.', 'success');
+                displayToaster('Request processed', 'Standing order resumed.', 'success');
                 reloadPage(2000);
             },
             error: function (xhr) {
@@ -259,10 +259,10 @@ const events = {
     cancel: function () {
         showProcessing();
         $.ajax({
-            url: '/api/client/recurring-payment/' + recurringPaymentId + '/cancel',
+            url: '/api/client/standing-order/' + standingOrderId + '/cancel',
             type: 'POST',
             success: function () {
-                displayToaster('Request processed', 'Recurring payment cancelled.', 'success');
+                displayToaster('Request processed', 'Standing order cancelled.', 'success');
                 reloadPage(2000);
             },
             error: function (xhr) {
@@ -274,8 +274,8 @@ const events = {
 
     resendToken: function (useAlternateChannel) {
         var url = useAlternateChannel
-            ? '/api/client/recurring-payment/resendToken/alternateChannel'
-            : '/api/client/recurring-payment/resendToken';
+            ? '/api/client/standing-order/resendToken/alternateChannel'
+            : '/api/client/standing-order/resendToken';
 
         $('.resentTokenBtn, .resentTokenAlternateChannelBtn').prop('disabled', true);
         $('.code-input').val('');

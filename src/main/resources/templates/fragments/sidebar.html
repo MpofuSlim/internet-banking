@@ -110,6 +110,13 @@
                 <span class="nav-link-title">Beneficiaries</span>
               </a>
             </div>
+            <div class="nav-item" sec:authorize="hasRole('ROLE_CLIENT')">
+              <a class="nav-link" th:href="@{/standing-orders}" data-placement="left"
+                 th:classappend="${#strings.startsWith(servletPath, '/standing-orders') ? 'active':''}">
+                <i class="bi bi-arrow-repeat nav-icon"></i>
+                <span class="nav-link-title">Standing Orders</span>
+              </a>
+            </div>
             <div class="nav-item" th:if="${hasReadOnlyAccounts}">
               <a class="nav-link" th:href="@{/service-requests}" data-placement="left"
                  th:classappend="${servletPath == '/service-requests' ? 'active':''}">

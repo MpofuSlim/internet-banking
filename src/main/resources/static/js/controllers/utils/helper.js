@@ -184,20 +184,21 @@ function getBeneficiaryStatusBadge(status) {
     return '<span class="badge ' + badgeClass + '">' + label + '</span>';
 }
 
-const recurringPaymentStatusMap = {
+const standingOrderStatusMap = {
     'INITIATED':          'bg-soft-primary text-primary',
     'PARTIALLY_APPROVED': 'bg-soft-info text-info',
     'ACTIVE':             'bg-soft-success text-success',
     'RETRYING':           'bg-soft-warning text-warning',
     'PAUSED':             'bg-soft-secondary text-secondary',
-    'CANCELLED':          'bg-soft-danger text-danger',
+    'CANCELLED':          'bg-soft-secondary text-secondary',
+    'REJECTED':           'bg-soft-danger text-danger',
     'COMPLETED':          'bg-soft-dark text-dark',
     'ERROR':              'bg-soft-danger text-danger'
 };
 
-function getRecurringPaymentStatusBadge(status) {
+function getStandingOrderStatusBadge(status) {
     if (!status) return '<span class="badge bg-soft-secondary text-secondary">- - -</span>';
-    var badgeClass = recurringPaymentStatusMap[status] || 'bg-soft-secondary text-secondary';
+    var badgeClass = standingOrderStatusMap[status] || 'bg-soft-secondary text-secondary';
     var label = $('<span>').text(status.replaceAll('_', ' ')).html();
     return '<span class="badge ' + badgeClass + '">' + label + '</span>';
 }
