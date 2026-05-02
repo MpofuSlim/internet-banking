@@ -1,6 +1,6 @@
 # Scheduled Jobs
 
-**Last Updated:** January 2026
+**Last Updated:** May 2026
 
 This document describes all background jobs that run automatically in the InnBucks Online Banking application. These jobs handle asynchronous transaction processing, maintenance tasks, and automated reporting.
 
@@ -29,6 +29,7 @@ The application uses **Spring Scheduler** (`@Scheduled` annotation) to run backg
 - `TransactionProcessor.java` - Transaction and batch processing
 - `TokenProcessor.java` - Token cleanup
 - `ReportsProcessor.java` - Automated report generation
+- `StandingOrderProcessor.java` - Monthly standing-order execution
 
 
 
@@ -422,6 +423,34 @@ TransactionDto.builder()
 
 
 
+### 9. Standing Order Processor
+
+**Class:** `StandingOrderProcessor.java`
+**Method:** `processStandingOrders()`
+**Schedule:** `0 */1 7-17 * * MON-FRI` (every minute, Mon–Fri 07:00–17:59 Africa/Harare)
+**Override:** `app.job.schedule.standing-orders` config property
+
+**Purpose:**
+Executes due monthly standing orders. The 07:00 start gives ~2h cushion before Trustlink's 09:00 RTGS dispatch window so same-day RTGS settlement is achievable.
+
+**Process:**
+1. Fetch active standing orders where `nextExecutionDate <= today` and status in `ACTIVE` or `RETRYING`.
+2. For each order, acquire a Hazelcast `FencedLock` keyed by schedule ID (prevents double-execution across clustered instances).
+3. Inside the lock, build a `Transaction` from the schedule template:
+   - `requireAuthPerExecution=false`: process via `transactionService.processApprovedTransaction(...)` immediately.
+   - `requireAuthPerExecution=true`: queue an `Action.TRANSACTION` for client approval (per-execution maker-checker), occurrence still counted as dispatched.
+4. On success: increment `completedOccurrences`, reset `currentRetryCount` and `consecutiveFailures` to 0, advance `nextMonthlyDate` by one month (capped to `executionDay`), set `nextExecutionDate = nextMonthlyDate`. If `totalOccurrences` reached or `endDate` passed, mark `COMPLETED` and clear `nextExecutionDate`.
+5. On failure: if `currentRetryCount < 2`, increment retry count, set `nextExecutionDate = nextBusinessDay(today)`, status `RETRYING`, send retry-scheduled email. After exhausting retries, increment `consecutiveFailures`, advance `nextMonthlyDate` past this occurrence (skip), send failure email. After 3 consecutive failed occurrences, status → `PAUSED` and send auto-pause email.
+
+**Invariants:**
+- All date computations use `ZoneId.of("Africa/Harare")` regardless of JVM timezone.
+- `executionDay` is capped at 28 to avoid Feb / short-month surprises (set at creation time).
+- `markCompletedIfTerminal` is invoked from success, exhausted-retries, and resume paths to consistently transition to COMPLETED.
+- 12-month / 12-occurrence cap (inclusive) enforced at validation, not at runtime.
+
+
+
+
 
 
 ## Maintenance Jobs
@@ -683,6 +712,7 @@ Provides management with a high-level view of transaction volumes and values acr
 | **Pending Reversals** | 70s | 45s | Process reversals |
 | **Bulk Debit Reversals** | 15min | 10min | Process bulk reversals |
 | **SWIFT Messages** | 5min (9-11 AM) + 12:10 PM | N/A | Send SWIFT notifications (12:10 PM is RTGS cut-off) |
+| **Standing Orders** | Every 1min, Mon–Fri 07:00–17:59 | N/A | Execute due monthly standing orders |
 | **Token Cleanup** | Every 20min | N/A | Delete expired tokens |
 | **RTGS Reports** | 08:00, 10:00, 12:15 PM weekdays | N/A | Cumulative intra-day RTGS reports since previous cut-off |
 | **Payroll Report** | 6:05 AM daily | N/A | Daily payroll report |
