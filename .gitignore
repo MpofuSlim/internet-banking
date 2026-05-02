@@ -32,3 +32,7 @@ build/
 
 ### VS Code ###
 .vscode/
+/.playwright-mcp/
+/docs/plans/
+/docs/qa-evidence/
+/.claude/
