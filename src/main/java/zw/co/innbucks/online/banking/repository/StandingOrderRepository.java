@@ -21,7 +21,7 @@ public interface StandingOrderRepository extends JpaCrudRepository<StandingOrder
 	Optional<StandingOrder> findFirstByIdAndClientId(String id, String clientId);
 
 	List<StandingOrder> findAllByStatusInAndNextExecutionDateLessThanEqual(
-			List<StandingOrderStatus> statuses, LocalDate date);
+			List<StandingOrderStatus> statuses, LocalDate date, Pageable pageable);
 
 	@Query("SELECT b FROM StandingOrder b WHERE b.clientId = :clientId AND (" +
 			"LOWER(b.narration) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +

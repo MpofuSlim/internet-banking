@@ -95,4 +95,6 @@ public class ServiceConfig {
 	private int standingOrderMaxOccurrences      = 12;  // cap on totalOccurrences
 	private int standingOrderMaxMonths           = 12;  // cap on (endDate − startDate) in months
 	private int standingOrderExecutionDayCap     = 28;  // cap day-of-month to dodge Feb / short months
+	private int standingOrderProcessorThreads    = 5;   // parallelism for due-order execution; lower than batchProcessorThreads since SO load is monthly
+	private int standingOrderPollerLimit         = 200; // cap on getDueOrders result per tick — defends against RETRYING backlog growth
 }

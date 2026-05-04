@@ -269,6 +269,23 @@ class StandingOrderServiceImplTest {
 		}
 
 		@Test
+		void endDateBeforeStartDateThrows() {
+			// Pins the lower-bound guard. Without this check, a schedule with
+			// endDate < startDate passes validation, fires one occurrence, then
+			// markCompletedIfTerminal flags it COMPLETED — surprising the user.
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
+
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.INITIATED);
+			order.setTotalOccurrences(null);
+			order.setEndDate(order.getStartDate().minusDays(1));
+
+			assertThatThrownBy(() -> service.initiate(order))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("End date must be on or after start date");
+		}
+
+		@Test
 		void totalOccurrencesAboveCapThrows() {
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
@@ -459,6 +476,31 @@ class StandingOrderServiceImplTest {
 
 			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.CANCELLED);
 			assertThat(order.getNextExecutionDate()).isNull();
+		}
+
+		@Test
+		void cancelAlsoCancelsAnyPendingQueuedAction() {
+			// If a schedule is cancelled while still awaiting approval, the QueuedAction
+			// must be stamped CANCELLED too — otherwise an approver could still tap the
+			// notification and approve a now-dead schedule.
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.INITIATED);
+			QueuedAction queuedAction = TestFixtures.queuedAction(
+					Action.STANDING_ORDER, AuthType.BASIC, TestFixtures.USER_ID);
+			queuedAction.setStatus(zw.co.innbucks.online.banking.domain.enums.ActionStatus.PENDING);
+
+			when(repository.findFirstByIdAndClientId(order.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(order));
+			when(repository.findById(order.getId())).thenReturn(Optional.of(order));
+			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
+			when(actionService.getActionByResource(order.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(queuedAction));
+
+			service.cancel(order.getId());
+
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.CANCELLED);
+			assertThat(queuedAction.getStatus())
+					.isEqualTo(zw.co.innbucks.online.banking.domain.enums.ActionStatus.CANCELLED);
+			verify(actionService).put(queuedAction);
 		}
 
 		@Test
@@ -701,6 +743,37 @@ class StandingOrderServiceImplTest {
 		}
 
 		@Test
+		void endDateBasedCompletionFiresWhenNextMonthlyExceedsEndDate() {
+			// Covers the second branch of markCompletedIfTerminal:
+			// schedule defined by endDate (not totalOccurrences) should COMPLETE
+			// when nextMonthlyDate (post-success) is after endDate.
+			stubLockAcquired();
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
+			order.setTotalOccurrences(null);
+			// endDate sits between startDate and startDate + 1 month, so a single
+			// successful occurrence advances nextMonthlyDate past endDate.
+			order.setEndDate(order.getStartDate().plusDays(15));
+
+			when(repository.findById(order.getId())).thenReturn(Optional.of(order));
+			when(transactionRepository.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			Transaction processed = TestFixtures.transferTransaction();
+			processed.setResponseCode("000");
+			when(transactionService.processApprovedTransaction(any())).thenReturn(processed);
+			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
+			when(transactionRepository.getStandingOrderExecutionSummary(anyString(), anyString()))
+					.thenReturn(new zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary(
+							1L, BigDecimal.valueOf(100), 1L, BigDecimal.valueOf(100),
+							0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO));
+			when(userService.get(order.getInitiatedBy())).thenReturn(Optional.of(TestFixtures.user()));
+
+			service.executeOrder(order);
+
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.COMPLETED);
+			assertThat(order.getNextExecutionDate()).isNull();
+			assertThat(order.getCompletedOccurrences()).isEqualTo(1);
+		}
+
+		@Test
 		void successOnFinalOccurrenceMarksCompletedAndNotifies() {
 			stubLockAcquired();
 			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
@@ -805,13 +878,13 @@ class StandingOrderServiceImplTest {
 		void getDueOrdersDelegatesWithActiveAndRetryingStatuses() {
 			LocalDate today = LocalDate.now();
 			when(repository.findAllByStatusInAndNextExecutionDateLessThanEqual(
-					eq(List.of(StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING)), eq(today)))
+					eq(List.of(StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING)), eq(today), any()))
 					.thenReturn(List.of());
 
-			service.getDueOrders(today);
+			service.getDueOrders(today, 200);
 
 			verify(repository).findAllByStatusInAndNextExecutionDateLessThanEqual(
-					List.of(StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING), today);
+					eq(List.of(StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING)), eq(today), any());
 		}
 
 		@Test

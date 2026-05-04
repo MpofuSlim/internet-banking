@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.jobs;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -7,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.StandingOrderStatus;
 import zw.co.innbucks.online.banking.domain.model.StandingOrder;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
@@ -18,6 +20,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.doThrow;
@@ -35,7 +38,16 @@ class StandingOrderProcessorTest {
 
 	@BeforeEach
 	void setUp() {
-		processor = new StandingOrderProcessor(standingOrderService);
+		ServiceConfig serviceConfig = new ServiceConfig();
+		serviceConfig.setStandingOrderProcessorThreads(2);
+		serviceConfig.setStandingOrderPollerLimit(50);
+		processor = new StandingOrderProcessor(standingOrderService, serviceConfig);
+		processor.initExecutor();
+	}
+
+	@AfterEach
+	void tearDown() {
+		processor.shutdownExecutor();
 	}
 
 	@Nested
@@ -43,19 +55,19 @@ class StandingOrderProcessorTest {
 	class ProcessStandingOrders {
 
 		@Test
-		void queriesDueOrdersUsingHarareZonedToday() {
+		void queriesDueOrdersUsingHarareZonedTodayAndConfiguredLimit() {
 			LocalDate harareToday = LocalDate.now(ZoneId.of("Africa/Harare"));
-			when(standingOrderService.getDueOrders(eq(harareToday))).thenReturn(Collections.emptyList());
+			when(standingOrderService.getDueOrders(eq(harareToday), eq(50))).thenReturn(Collections.emptyList());
 
 			processor.processStandingOrders();
 
-			verify(standingOrderService).getDueOrders(harareToday);
+			verify(standingOrderService).getDueOrders(harareToday, 50);
 			verify(standingOrderService, never()).executeOrder(any());
 		}
 
 		@Test
 		void noDueOrdersIsNoOp() {
-			when(standingOrderService.getDueOrders(any())).thenReturn(Collections.emptyList());
+			when(standingOrderService.getDueOrders(any(), anyInt())).thenReturn(Collections.emptyList());
 
 			processor.processStandingOrders();
 
@@ -68,7 +80,7 @@ class StandingOrderProcessorTest {
 			// ignores superclass id, so two fixture orders test equal.
 			StandingOrder a = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
 			StandingOrder b = TestFixtures.standingOrder(StandingOrderStatus.RETRYING);
-			when(standingOrderService.getDueOrders(any())).thenReturn(List.of(a, b));
+			when(standingOrderService.getDueOrders(any(), anyInt())).thenReturn(List.of(a, b));
 
 			processor.processStandingOrders();
 
@@ -80,7 +92,7 @@ class StandingOrderProcessorTest {
 		void perOrderExceptionIsCaughtSoSubsequentOrdersStillRun() {
 			StandingOrder a = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
 			StandingOrder b = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
-			when(standingOrderService.getDueOrders(any())).thenReturn(List.of(a, b));
+			when(standingOrderService.getDueOrders(any(), anyInt())).thenReturn(List.of(a, b));
 
 			doThrow(new RuntimeException("upstream blew up")).when(standingOrderService).executeOrder(same(a));
 

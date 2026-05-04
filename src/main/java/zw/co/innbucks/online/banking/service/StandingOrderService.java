@@ -37,7 +37,7 @@ public interface StandingOrderService extends JpaCrudService<StandingOrder> {
 
 	Page<Transaction> getExecutionHistory(String clientId, String orderId, Pageable pageable);
 
-	List<StandingOrder> getDueOrders(LocalDate executionDate);
+	List<StandingOrder> getDueOrders(LocalDate executionDate, int limit);
 
 	void executeOrder(StandingOrder order);
 }

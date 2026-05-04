@@ -107,7 +107,7 @@ class StandingOrderRepositoryTest {
 			save(StandingOrderStatus.INITIATED, today.minusDays(1));   // wrong status
 
 			List<StandingOrder> due = repository.findAllByStatusInAndNextExecutionDateLessThanEqual(
-					List.of(StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING), today);
+					List.of(StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING), today, PageRequest.of(0, 200));
 
 			assertThat(due).hasSize(2);
 			assertThat(due).extracting(StandingOrder::getStatus)
@@ -120,7 +120,7 @@ class StandingOrderRepositoryTest {
 			save(StandingOrderStatus.ACTIVE, today);
 
 			List<StandingOrder> due = repository.findAllByStatusInAndNextExecutionDateLessThanEqual(
-					List.of(StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING), today);
+					List.of(StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING), today, PageRequest.of(0, 200));
 
 			assertThat(due).hasSize(1);
 		}
@@ -130,7 +130,7 @@ class StandingOrderRepositoryTest {
 			save(StandingOrderStatus.ACTIVE, LocalDate.now().plusDays(5));
 
 			List<StandingOrder> due = repository.findAllByStatusInAndNextExecutionDateLessThanEqual(
-					List.of(StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING), LocalDate.now());
+					List.of(StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING), LocalDate.now(), PageRequest.of(0, 200));
 
 			assertThat(due).isEmpty();
 		}

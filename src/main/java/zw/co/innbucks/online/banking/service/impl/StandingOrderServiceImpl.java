@@ -7,8 +7,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.exception.ValidationException;
@@ -84,6 +86,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	final TransactionService         transactionService;
 	final HazelcastInstance          hazelcastInstance;
 	final ServiceConfig              serviceConfig;
+	final TransactionTemplate        transactionTemplate;
 
 	@Override
 	@SneakyThrows
@@ -309,20 +312,25 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	}
 
 	@Override
-	public List<StandingOrder> getDueOrders(LocalDate executionDate) {
-		return repository.findAllByStatusInAndNextExecutionDateLessThanEqual(ACTIVE_STATUSES, executionDate);
+	public List<StandingOrder> getDueOrders(LocalDate executionDate, int limit) {
+		return repository.findAllByStatusInAndNextExecutionDateLessThanEqual(
+				ACTIVE_STATUSES, executionDate, PageRequest.of(0, limit));
 	}
 
 	@Override
+	@Transactional(Transactional.TxType.NOT_SUPPORTED)
 	public void executeOrder(StandingOrder order) {
 
+		// Lock is acquired and released OUTSIDE the inner tx so commit happens before
+		// unlock(). Otherwise another node could tryLock() in the window between unlock
+		// and commit, refetch under READ_COMMITTED, and fire a duplicate payment.
 		FencedLock lock = hazelcastInstance.getCPSubsystem().getLock("standing-order-" + order.getId());
 		if (!lock.tryLock()) {
 			log.debug("Standing order {} is being processed by another instance, skipping", order.getId());
 			return;
 		}
 		try {
-			executeOrderLocked(order.getId());
+			transactionTemplate.executeWithoutResult(status -> executeOrderLocked(order.getId()));
 		} finally {
 			lock.unlock();
 		}
@@ -436,6 +444,10 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 
 		if (order.getEndDate() == null && order.getTotalOccurrences() == null) {
 			throw new ValidationException("Either an end date or total occurrences must be provided");
+		}
+
+		if (order.getEndDate() != null && order.getEndDate().isBefore(order.getStartDate())) {
+			throw new ValidationException("End date must be on or after start date");
 		}
 
 		int maxMonths = serviceConfig.getStandingOrderMaxMonths();

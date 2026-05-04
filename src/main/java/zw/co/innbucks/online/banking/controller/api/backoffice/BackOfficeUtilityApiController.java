@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import zw.co.innbucks.core.dto.TransactionDto;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.UtilityInquiryRequest;
 import zw.co.innbucks.online.banking.domain.dto.UtilityRegistrationRequest;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
@@ -33,6 +34,7 @@ public class BackOfficeUtilityApiController {
 
 	private final UtilityService       utilityService;
 	private final StandingOrderService standingOrderService;
+	private final ServiceConfig        serviceConfig;
 
 	@PostMapping("inquiry")
 	public ResponseEntity<TransactionDto> inquiry(@RequestBody UtilityInquiryRequest request) {
@@ -75,7 +77,7 @@ public class BackOfficeUtilityApiController {
 					.map(List::of)
 					.orElse(List.of());
 		} else {
-			dueOrders = standingOrderService.getDueOrders(executionDate);
+			dueOrders = standingOrderService.getDueOrders(executionDate, serviceConfig.getStandingOrderPollerLimit());
 		}
 
 		int succeeded = 0;
