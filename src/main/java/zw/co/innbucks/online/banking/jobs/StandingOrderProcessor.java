@@ -18,9 +18,11 @@ public class StandingOrderProcessor {
 
 	final StandingOrderService standingOrderService;
 
-	// Mon-Fri 07:00–17:59, every minute. 07:00 start gives ~2h cushion before
+	// Mon-Fri 07:00–17:59, every 5 minutes. 07:00 start gives ~2h cushion before
 	// Trustlink's 09:00 RTGS dispatch window so same-day RTGS settlement is achievable.
-	@Scheduled(cron = "${app.job.schedule.standing-orders:0 */1 7-17 * * MON-FRI}")
+	// 5-min cadence is plenty for a monthly schedule — retries on next-business-day
+	// don't need sub-minute latency.
+	@Scheduled(cron = "${app.job.schedule.standing-orders:0 */5 7-17 * * MON-FRI}")
 	public void processStandingOrders() {
 
 		LocalDate today = LocalDate.now(HARARE);

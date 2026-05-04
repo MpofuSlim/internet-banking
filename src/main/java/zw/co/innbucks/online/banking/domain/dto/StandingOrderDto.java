@@ -65,13 +65,15 @@ public class StandingOrderDto extends BaseDto {
 	@NotNull(message = "Amount is required")
 	private BigDecimal               amount;
 
-	@NotNull(message = "Currency is required")
+	// Server-derived from the validated source account (sourceAccountId).
+	// Client must NOT send these on initiate — they're filled in validateSchedule.
 	@Enumerated(EnumType.STRING)
 	private Currency                 currency;
 
-	@NotBlank(message = "Source account is required")
 	private String                   sourceAccount;
 	private String                   sourceAccountName;
+
+	@NotBlank(message = "Source account is required")
 	private String                   sourceAccountId;
 
 	@NotBlank(message = "Beneficiary account is required")

@@ -100,10 +100,8 @@
                                                         <option value="">Select source account...</option>
                                                         <option th:each="account : ${accounts}"
                                                                 th:value="${account.id}"
-                                                                th:data-account-number="${account.accountNumber}"
                                                                 th:data-currency="${account.currency}"
-                                                                th:data-account-name="${account.name}"
-                                                                th:text="${account.accountNumber + ' (' + account.currency + ')'}">
+                                                                th:text="${account.mask + ' (' + account.currency + ')'}">
                                                         </option>
                                                     </select>
                                                     <span class="invalid-feedback">Please select a source account</span>

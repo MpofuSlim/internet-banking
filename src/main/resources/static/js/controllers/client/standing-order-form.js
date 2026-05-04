@@ -361,10 +361,10 @@ const helper = {
         toggleElementsVisibility(['soAlertDiv', 'soConfirmationSwitchDiv', 'soSummaryContinueBtn']);
         soConfirmationSwitch.prop('checked', false);
 
+        // Source account display = whatever the option text already shows (masked + currency).
+        // Server holds the canonical unmasked account number; the client never needs it.
         const sourceOption = soSourceAccount.find('option:selected');
-        const accountNumber = sourceOption.data('account-number') || '';
-        const currency = sourceOption.data('currency') || '';
-        soSourceAccountSpan.text(accountNumber + (currency ? ' (' + currency + ')' : ''));
+        soSourceAccountSpan.text(sourceOption.text());
 
         const type = soBeneficiaryType.val();
         soBeneficiaryTypeSpan.text(type === 'RTGS' ? 'RTGS Transfer' : 'Internal Transfer');
@@ -404,7 +404,7 @@ const helper = {
         soRequireAuthPerExecutionSpan.text(soRequireAuthPerExecutionSwitch.is(':checked') ? 'Yes' : 'No');
         soBeneficiaryDetailsOnStatementSpan.text(soBeneficiaryDetailsOnStatementSwitch.is(':checked') ? 'Yes' : 'No');
 
-        soCurrencySpan.text(currency);
+        soCurrencySpan.text(sourceOption.data('currency') || '');
         soAmountSpan.text(formatAmount(soAmount.val()));
 
         // For Internal, verify the beneficiary account exists and currency matches before allowing continue.
@@ -431,11 +431,11 @@ const helper = {
         const type = soBeneficiaryType.val();
         const endValue = soEndCondition.val();
 
+        // Only sourceAccountId is sent — server resolves sourceAccount, sourceAccountName,
+        // and currency from the validated linked account so the unmasked number never has to
+        // exist in the wire payload.
         return {
             sourceAccountId: sourceOption.val(),
-            sourceAccount: sourceOption.data('account-number'),
-            sourceAccountName: sourceOption.data('account-name'),
-            currency: sourceOption.data('currency'),
             amount: Number(soAmount.val()),
             extendedType: type,
             beneficiaryAccount: soBeneficiaryAccount.val(),

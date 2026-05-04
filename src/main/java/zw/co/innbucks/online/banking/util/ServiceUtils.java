@@ -21,6 +21,7 @@ import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Beneficiary;
+import zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary;
 import zw.co.innbucks.online.banking.domain.model.StandingOrder;
 import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
@@ -544,6 +545,31 @@ public class ServiceUtils {
 						String.valueOf(order.getCurrency()))) +
 				"<p>Please review the standing order and resume it from your Online Banking profile " +
 				"once the underlying issue (e.g. insufficient funds, invalid beneficiary) has been resolved.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	public static String getStandingOrderCompletedEmailNotification(StandingOrder order,
+	                                                                StandingOrderExecutionSummary summary) {
+
+		long total = summary != null ? summary.getTotalExecutions() : 0L;
+		long successful = summary != null ? summary.getSuccessfulExecutions() : 0L;
+		long failed = summary != null ? summary.getFailedExecutions() : 0L;
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>" +
+				String.format("Hi %s,<br/><br/>", order.getInitiatorName()) +
+				"Your standing order has run to completion. No further payments will be made." +
+				String.format("<h4>Beneficiary: %s</h4>", order.getBeneficiaryName()) +
+				String.format("<h4>Amount per Payment: %s</h4>", WebUtil.formatAmount(order.getAmount(),
+						String.valueOf(order.getCurrency()))) +
+				String.format("<h4>Total Payments: %d</h4>", total) +
+				String.format("<h4>Successful: %d</h4>", successful) +
+				String.format("<h4>Failed: %d</h4>", failed) +
+				"<p>You can review the full payment history from your Online Banking profile. " +
+				"To set up a new schedule, create another standing order.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +

@@ -85,4 +85,14 @@ public class ServiceConfig {
 	// RTGS review notification recipients
 	private List<String> rtgsReviewNotificationRecipients   = List.of();
 	private List<String> rtgsReviewNotificationCcRecipients = List.of();
+
+	// Standing Orders — tunable retry / cap rules.
+	// Defaults match the original hardcoded values in StandingOrderServiceImpl.
+	// Override via config-server for env-specific tuning (e.g. extending limits
+	// when a regulator changes maximum mandate length).
+	private int standingOrderMaxRetries          = 2;   // retries WITHIN one occurrence
+	private int standingOrderAutoPauseThreshold  = 3;   // consecutive failed occurrences before auto-pause
+	private int standingOrderMaxOccurrences      = 12;  // cap on totalOccurrences
+	private int standingOrderMaxMonths           = 12;  // cap on (endDate − startDate) in months
+	private int standingOrderExecutionDayCap     = 28;  // cap day-of-month to dodge Feb / short months
 }

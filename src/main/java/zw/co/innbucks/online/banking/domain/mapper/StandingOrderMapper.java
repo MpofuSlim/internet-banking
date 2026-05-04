@@ -11,6 +11,8 @@ import zw.co.innbucks.online.banking.domain.enums.StandingOrderStatus;
 import zw.co.innbucks.online.banking.domain.model.StandingOrder;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import static zw.co.innbucks.core.util.Util.maskAccountNumber;
+
 @Mapper(componentModel = "spring", builder = @Builder(disableBuilder = true))
 public abstract class StandingOrderMapper extends BaseMapper<StandingOrderDto, StandingOrder> {
 
@@ -26,5 +28,14 @@ public abstract class StandingOrderMapper extends BaseMapper<StandingOrderDto, S
 			order.setCurrentRetryCount(0);
 			order.setConsecutiveFailures(0);
 		}
+	}
+
+	@AfterMapping
+	public void afterMap(@MappingTarget StandingOrderDto dto, StandingOrder order) {
+
+		if (StringUtils.hasText(dto.getSourceAccount())) {
+			dto.setSourceAccount(maskAccountNumber(dto.getSourceAccount(), '*'));
+		}
+		dto.setSourceAccountId(null);
 	}
 }

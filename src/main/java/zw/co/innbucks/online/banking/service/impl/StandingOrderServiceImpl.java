@@ -10,9 +10,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary;
@@ -54,6 +56,7 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.escapeLikeWildcard
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderActivatedEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderAutoPausedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderCompletedEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderExecutionFailureEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderExecutionRetryEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderRejectedEmailNotification;
@@ -66,10 +69,6 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 		implements StandingOrderService {
 
 	private static final ZoneId  HARARE                = ZoneId.of("Africa/Harare");
-	private static final int     MAX_RETRIES           = 2;
-	private static final int     AUTO_PAUSE_THRESHOLD  = 3;
-	private static final int     MAX_OCCURRENCES       = 12;
-	private static final int     MAX_MONTHS            = 12;
 
 	private static final List<StandingOrderStatus> ACTIVE_STATUSES = List.of(
 			StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING);
@@ -84,6 +83,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	final AuthorizationService       authorizationService;
 	final TransactionService         transactionService;
 	final HazelcastInstance          hazelcastInstance;
+	final ServiceConfig              serviceConfig;
 
 	@Override
 	@SneakyThrows
@@ -268,10 +268,14 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 		}
 
 		order.setConsecutiveFailures(0);
-		if (!markCompletedIfTerminal(order)) {
+		boolean completed = markCompletedIfTerminal(order);
+		if (!completed) {
 			order.setStatus(StandingOrderStatus.ACTIVE);
 		}
 		put(order);
+		if (completed) {
+			notifyCompletion(order);
+		}
 	}
 
 	@Override
@@ -347,7 +351,17 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 						.build();
 				authorizationService.initiateAction(queuedAction);
 			} else {
-				transactionService.processApprovedTransaction(transaction);
+				Transaction processed = transactionService.processApprovedTransaction(transaction);
+				// Treat upstream-rejected payments (non-"000" responseCode) as failures so
+				// the retry / auto-pause mechanism actually fires. Without this check, a
+				// failed-but-non-throwing transaction silently advances the schedule.
+				if (processed != null
+						&& processed.getResponseCode() != null
+						&& !"000".equalsIgnoreCase(processed.getResponseCode())) {
+					throw new ValidationException(StringUtils.hasText(processed.getResponseDescription())
+							? processed.getResponseDescription()
+							: "Standing order execution rejected by upstream");
+				}
 			}
 
 			order.setCompletedOccurrences(order.getCompletedOccurrences() + 1);
@@ -357,14 +371,17 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			order.setNextMonthlyDate(computeNextMonthlyDate(order));
 			order.setNextExecutionDate(order.getNextMonthlyDate());
 			order.setStatus(StandingOrderStatus.ACTIVE);
-			markCompletedIfTerminal(order);
+			boolean completed = markCompletedIfTerminal(order);
 			put(order);
+			if (completed) {
+				notifyCompletion(order);
+			}
 
 		} catch (Exception e) {
 			log.error("Standing order execution failed (retry={}): {}",
 					order.getCurrentRetryCount(), order.getId(), e);
 
-			if (order.getCurrentRetryCount() < MAX_RETRIES) {
+			if (order.getCurrentRetryCount() < serviceConfig.getStandingOrderMaxRetries()) {
 				order.setCurrentRetryCount(order.getCurrentRetryCount() + 1);
 				order.setNextExecutionDate(nextBusinessDay(today()));
 				order.setStatus(StandingOrderStatus.RETRYING);
@@ -380,15 +397,24 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 				notifyInitiator(order, "Standing Order Failed",
 						getStandingOrderExecutionFailureEmailNotification(order, e.getMessage()));
 
-				if (order.getConsecutiveFailures() >= AUTO_PAUSE_THRESHOLD) {
+				if (order.getConsecutiveFailures() >= serviceConfig.getStandingOrderAutoPauseThreshold()) {
 					order.setStatus(StandingOrderStatus.PAUSED);
 					notifyInitiator(order, "Standing Order Auto-Paused",
 							getStandingOrderAutoPausedEmailNotification(order));
 				}
-				markCompletedIfTerminal(order);
+				boolean completed = markCompletedIfTerminal(order);
 				put(order);
+				if (completed) {
+					notifyCompletion(order);
+				}
 			}
 		}
+	}
+
+	private void notifyCompletion(StandingOrder order) {
+		var summary = transactionRepository.getStandingOrderExecutionSummary(order.getClientId(), order.getId());
+		notifyInitiator(order, "Your Standing Order Is Complete",
+				getStandingOrderCompletedEmailNotification(order, summary));
 	}
 
 	@Override
@@ -412,15 +438,17 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			throw new ValidationException("Either an end date or total occurrences must be provided");
 		}
 
+		int maxMonths = serviceConfig.getStandingOrderMaxMonths();
 		if (order.getEndDate() != null
-				&& order.getEndDate().isAfter(order.getStartDate().plusMonths(MAX_MONTHS))) {
+				&& order.getEndDate().isAfter(order.getStartDate().plusMonths(maxMonths))) {
 			throw new ValidationException(
-					String.format("End date cannot exceed %d months from start date", MAX_MONTHS));
+					String.format("End date cannot exceed %d months from start date", maxMonths));
 		}
 
-		if (order.getTotalOccurrences() != null && order.getTotalOccurrences() > MAX_OCCURRENCES) {
+		int maxOccurrences = serviceConfig.getStandingOrderMaxOccurrences();
+		if (order.getTotalOccurrences() != null && order.getTotalOccurrences() > maxOccurrences) {
 			throw new ValidationException(
-					String.format("Maximum %d occurrences allowed", MAX_OCCURRENCES));
+					String.format("Maximum %d occurrences allowed", maxOccurrences));
 		}
 
 		if (order.getAmount() == null || order.getAmount().signum() <= 0) {
@@ -434,7 +462,12 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			throw new ValidationException("Source account is read-only and cannot be used for transactions");
 		}
 
+		// Server is canonical: do NOT trust client-sent sourceAccount/name/currency.
+		// Derive all three from the validated linked account so the front-end never has
+		// to send (or render) an unmasked account number.
 		order.setSourceAccount(account.getAccountNumber());
+		order.setSourceAccountName(account.getName());
+		order.setCurrency(account.getCurrency());
 
 		if (order.getExtendedType() == ExtendedType.RTGS) {
 			if (order.getBeneficiaryBankId() == null || order.getBeneficiaryBankId().isBlank()) {
@@ -529,8 +562,8 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	}
 
 	private Integer computeExecutionDay(StandingOrder order) {
-		// Cap at 28 to avoid Feb / short-month surprises.
-		return Math.min(order.getStartDate().getDayOfMonth(), 28);
+		// Cap at executionDayCap (default 28) to avoid Feb / short-month surprises.
+		return Math.min(order.getStartDate().getDayOfMonth(), serviceConfig.getStandingOrderExecutionDayCap());
 	}
 
 	private LocalDate nextBusinessDay(LocalDate from) {
