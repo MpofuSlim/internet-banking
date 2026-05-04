@@ -11,6 +11,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -48,6 +51,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -68,6 +72,7 @@ class StandingOrderServiceImplTest {
 	@Mock private HazelcastInstance hazelcastInstance;
 	@Mock private CPSubsystem cpSubsystem;
 	@Mock private FencedLock fencedLock;
+	@Mock private PlatformTransactionManager transactionManager;
 
 	private final ServiceConfig serviceConfig = new ServiceConfig();
 
@@ -75,10 +80,16 @@ class StandingOrderServiceImplTest {
 
 	@BeforeEach
 	void setUp() {
+		// Real TransactionTemplate over a mocked manager — its executeWithoutResult
+		// invokes the callback synchronously, exercising executeOrderLocked end-to-end
+		// without needing to stub each callsite. Lenient because some tests never
+		// reach executeOrder and would otherwise fail strict-stub verification.
+		lenient().when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+		TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
 		service = new StandingOrderServiceImpl(
 				repository, transactionRepository, userService, actionService, participantService,
 				clientAccountService, notificationService, authorizationService, transactionService,
-				hazelcastInstance, serviceConfig);
+				hazelcastInstance, serviceConfig, transactionTemplate);
 	}
 
 	private void stubLockAcquired() {
@@ -711,6 +722,78 @@ class StandingOrderServiceImplTest {
 
 			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.COMPLETED);
 			assertThat(order.getNextExecutionDate()).isNull();
+		}
+
+		@Test
+		void nineConsecutiveFailingTicksDriveOrderToAutoPause() {
+			// Walks the full sequence documented in standing-order-flow.md "Worked example":
+			// 9 attempts on a permanently-failing destination should land in PAUSED with
+			// consecutiveFailures = 3. Catches counter-arithmetic regressions that
+			// individual-tick tests can't see (e.g. retry counter not resetting between
+			// occurrences, or auto-pause threshold off-by-one).
+			stubLockAcquired();
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
+			LocalDate originalMonthly = order.getNextMonthlyDate();
+
+			when(repository.findById(order.getId())).thenReturn(Optional.of(order));
+			when(transactionRepository.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			Transaction rejected = TestFixtures.transferTransaction();
+			rejected.setResponseCode("006");
+			rejected.setResponseDescription("Invalid destination account");
+			when(transactionService.processApprovedTransaction(any())).thenReturn(rejected);
+			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
+			when(userService.get(anyString())).thenReturn(Optional.of(TestFixtures.user()));
+
+			// attempt 1 → RETRYING (currentRetryCount=1, cf=0)
+			service.executeOrder(order);
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.RETRYING);
+			assertThat(order.getCurrentRetryCount()).isEqualTo(1);
+			assertThat(order.getConsecutiveFailures()).isZero();
+
+			// attempt 2 → RETRYING (currentRetryCount=2, cf=0)
+			service.executeOrder(order);
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.RETRYING);
+			assertThat(order.getCurrentRetryCount()).isEqualTo(2);
+			assertThat(order.getConsecutiveFailures()).isZero();
+
+			// attempt 3 → exhausted retries → ACTIVE (currentRetryCount=0, cf=1, monthly++)
+			service.executeOrder(order);
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.ACTIVE);
+			assertThat(order.getCurrentRetryCount()).isZero();
+			assertThat(order.getConsecutiveFailures()).isEqualTo(1);
+			assertThat(order.getNextMonthlyDate()).isEqualTo(originalMonthly.plusMonths(1));
+
+			// attempts 4-5 → RETRYING (cf still 1)
+			service.executeOrder(order);
+			service.executeOrder(order);
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.RETRYING);
+			assertThat(order.getCurrentRetryCount()).isEqualTo(2);
+			assertThat(order.getConsecutiveFailures()).isEqualTo(1);
+
+			// attempt 6 → exhausted → ACTIVE (cf=2, monthly++)
+			service.executeOrder(order);
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.ACTIVE);
+			assertThat(order.getConsecutiveFailures()).isEqualTo(2);
+			assertThat(order.getNextMonthlyDate()).isEqualTo(originalMonthly.plusMonths(2));
+
+			// attempts 7-8 → RETRYING
+			service.executeOrder(order);
+			service.executeOrder(order);
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.RETRYING);
+			assertThat(order.getCurrentRetryCount()).isEqualTo(2);
+			assertThat(order.getConsecutiveFailures()).isEqualTo(2);
+
+			// attempt 9 → exhausted → cf hits threshold → PAUSED
+			service.executeOrder(order);
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.PAUSED);
+			assertThat(order.getConsecutiveFailures())
+					.isEqualTo(serviceConfig.getStandingOrderAutoPauseThreshold());
+			assertThat(order.getNextMonthlyDate()).isEqualTo(originalMonthly.plusMonths(3));
+
+			// once PAUSED the status filter at the top of executeOrderLocked rejects further ticks
+			service.executeOrder(order);
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.PAUSED);
+			assertThat(order.getNextMonthlyDate()).isEqualTo(originalMonthly.plusMonths(3));
 		}
 	}
 
