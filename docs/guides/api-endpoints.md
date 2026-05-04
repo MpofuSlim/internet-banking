@@ -859,7 +859,7 @@ Per business decision, back-office cannot initiate / approve / reject / pause / 
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/back-office/client/{clientId}/standing-order/all` | List all standing orders for a corporate client (used by the Standing Orders tab on the corporate-client view). |
+| `GET` | `/api/back-office/client/{clientId}/standing-order/paginated?draw&start&length&search` | Server-side paginated standing orders for a corporate client (used by the Standing Orders DataTable on the corporate-client view). |
 | `GET` | `/api/back-office/client/{clientId}/standing-order/{id}` | Single schedule with attached `executionSummary`. |
 | `GET` | `/api/back-office/client/{clientId}/standing-order/{id}/executions?draw&start&length` | Paginated transaction history. |
 | `GET` | `/api/back-office/client/{clientId}/standing-order/{id}/summary` | Execution stats. |

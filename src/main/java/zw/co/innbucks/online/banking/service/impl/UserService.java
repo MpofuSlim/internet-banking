@@ -4,6 +4,8 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -137,6 +139,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	public List<User> getClientUsers(String clientId) {
 
 		return userRepository.findAllByParticipantId(clientId);
+	}
+
+	@Transactional(readOnly = true)
+	public Page<User> getClientUsersPaged(String clientId, Pageable pageable) {
+
+		return userRepository.findAllByParticipantId(clientId, pageable);
+	}
+
+	@Transactional(readOnly = true)
+	public Page<User> searchClientUsers(String clientId, String search, Pageable pageable) {
+
+		return userRepository.searchClientUsers(clientId, ServiceUtils.escapeLikeWildcards(search), pageable);
 	}
 
 	@Transactional(readOnly = true)

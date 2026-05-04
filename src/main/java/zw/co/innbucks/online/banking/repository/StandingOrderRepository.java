@@ -14,8 +14,6 @@ import java.util.Optional;
 
 public interface StandingOrderRepository extends JpaCrudRepository<StandingOrder> {
 
-	List<StandingOrder> findAllByClientIdOrderByCreatedDesc(String clientId);
-
 	Page<StandingOrder> findAllByClientId(String clientId, Pageable pageable);
 
 	Optional<StandingOrder> findFirstByIdAndClientId(String id, String clientId);

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import zw.co.innbucks.online.banking.domain.dto.StandingOrderDto;
@@ -25,6 +26,7 @@ import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -50,18 +52,35 @@ class BackOfficeStandingOrderApiControllerTest {
 	}
 
 	@Nested
-	@DisplayName("GET /all")
-	class All {
+	@DisplayName("GET /paginated")
+	class Paginated {
 
 		@Test
-		void delegatesToServiceAndMaps() throws Exception {
+		void unfilteredDelegatesToPagedService() throws Exception {
 			StandingOrder so = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
-			when(service.getClientStandingOrders(CLIENT_ID)).thenReturn(List.of(so));
+			when(service.getClientStandingOrdersPaged(eq(CLIENT_ID), any()))
+					.thenReturn(new PageImpl<>(List.of(so)));
 			when(mapper.mapFromDomainList(List.of(so))).thenReturn(List.of(new StandingOrderDto()));
 
-			mockMvc.perform(get("/api/back-office/client/" + CLIENT_ID + "/standing-order/all"))
+			mockMvc.perform(get("/api/back-office/client/" + CLIENT_ID + "/standing-order/paginated")
+							.param("draw", "1").param("start", "0").param("length", "10"))
 					.andExpect(status().isOk())
-					.andExpect(jsonPath("$", org.hamcrest.Matchers.hasSize(1)));
+					.andExpect(jsonPath("$.draw").value(1))
+					.andExpect(jsonPath("$.recordsTotal").value(1));
+		}
+
+		@Test
+		void searchTermRoutesToSearchService() throws Exception {
+			when(service.searchClientStandingOrders(eq(CLIENT_ID), eq("acme"), any()))
+					.thenReturn(new PageImpl<>(List.of()));
+			when(mapper.mapFromDomainList(List.of())).thenReturn(List.of());
+
+			mockMvc.perform(get("/api/back-office/client/" + CLIENT_ID + "/standing-order/paginated")
+							.param("draw", "2").param("start", "0").param("length", "10")
+							.param("search", "acme"))
+					.andExpect(status().isOk());
+
+			verify(service).searchClientStandingOrders(eq(CLIENT_ID), eq("acme"), any());
 		}
 	}
 

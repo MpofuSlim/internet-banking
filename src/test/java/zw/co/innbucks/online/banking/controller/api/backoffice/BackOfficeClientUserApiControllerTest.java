@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -49,18 +50,35 @@ class BackOfficeClientUserApiControllerTest {
 	}
 
 	@Nested
-	@DisplayName("GET /all")
-	class GetAll {
+	@DisplayName("GET /paginated")
+	class GetPaginated {
 
 		@Test
-		void returnsClientUsersList() throws Exception {
+		void unfilteredDelegatesToPagedService() throws Exception {
 			User u = TestFixtures.user();
-			when(userService.getClientUsers("client-1")).thenReturn(List.of(u));
+			when(userService.getClientUsersPaged(eq("client-1"), any()))
+					.thenReturn(new PageImpl<>(List.of(u)));
 			when(mapper.mapFromDomainList(List.of(u))).thenReturn(List.of(new UserDto()));
 
-			mockMvc.perform(get("/api/back-office/client/client-1/user/all"))
+			mockMvc.perform(get("/api/back-office/client/client-1/user/paginated")
+							.param("draw", "1").param("start", "0").param("length", "10"))
 					.andExpect(status().isOk())
-					.andExpect(jsonPath("$", org.hamcrest.Matchers.hasSize(1)));
+					.andExpect(jsonPath("$.draw").value(1))
+					.andExpect(jsonPath("$.recordsTotal").value(1));
+		}
+
+		@Test
+		void searchTermRoutesToSearchService() throws Exception {
+			when(userService.searchClientUsers(eq("client-1"), eq("alice"), any()))
+					.thenReturn(new PageImpl<>(List.of()));
+			when(mapper.mapFromDomainList(List.of())).thenReturn(List.of());
+
+			mockMvc.perform(get("/api/back-office/client/client-1/user/paginated")
+							.param("draw", "1").param("start", "0").param("length", "10")
+							.param("search", "alice"))
+					.andExpect(status().isOk());
+
+			verify(userService).searchClientUsers(eq("client-1"), eq("alice"), any());
 		}
 	}
 

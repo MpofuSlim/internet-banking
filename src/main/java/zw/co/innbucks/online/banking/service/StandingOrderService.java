@@ -25,8 +25,6 @@ public interface StandingOrderService extends JpaCrudService<StandingOrder> {
 
 	void resume(String orderId);
 
-	List<StandingOrder> getClientStandingOrders(String clientId);
-
 	Optional<StandingOrder> getClientStandingOrder(String clientId, String orderId);
 
 	Page<StandingOrder> getClientStandingOrdersPaged(String clientId, Pageable pageable);

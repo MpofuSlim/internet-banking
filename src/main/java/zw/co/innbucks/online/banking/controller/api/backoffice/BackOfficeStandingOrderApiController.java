@@ -3,7 +3,9 @@ package zw.co.innbucks.online.banking.controller.api.backoffice;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,8 +21,6 @@ import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.online.banking.domain.mapper.StandingOrderMapper;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
-
-import java.util.List;
 
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 
@@ -42,10 +42,26 @@ public class BackOfficeStandingOrderApiController {
 	private final StandingOrderMapper  mapper;
 	private final TransactionMapper    transactionMapper;
 
-	@GetMapping("/all")
-	ResponseEntity<List<StandingOrderDto>> getAll(@PathVariable String clientId) {
-		var orders = service.getClientStandingOrders(clientId);
-		return ResponseEntity.ok(mapper.mapFromDomainList(orders));
+	@GetMapping("/paginated")
+	ResponseEntity<DataTableDto<StandingOrderDto>> getPaginated(
+			@PathVariable String clientId,
+			@RequestParam("draw") int draw,
+			@RequestParam("start") int start,
+			@RequestParam("length") int length,
+			@RequestParam(value = "search", required = false) String search) {
+
+		Pageable pageable = PageUtil.toPageable(start, length);
+
+		var ordersPage = StringUtils.hasText(search)
+				? service.searchClientStandingOrders(clientId, search, pageable)
+				: service.getClientStandingOrdersPaged(clientId, pageable);
+
+		return ResponseEntity.ok(DataTableDto.<StandingOrderDto>builder()
+				.draw(draw).start(start)
+				.recordsTotal(ordersPage.getTotalElements())
+				.recordsFiltered(ordersPage.getTotalElements())
+				.data(mapper.mapFromDomainList(ordersPage.getContent()))
+				.build());
 	}
 
 	@SneakyThrows

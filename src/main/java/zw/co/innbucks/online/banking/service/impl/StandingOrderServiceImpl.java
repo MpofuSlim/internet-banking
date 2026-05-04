@@ -282,11 +282,6 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	}
 
 	@Override
-	public List<StandingOrder> getClientStandingOrders(String clientId) {
-		return repository.findAllByClientIdOrderByCreatedDesc(clientId);
-	}
-
-	@Override
 	public Optional<StandingOrder> getClientStandingOrder(String clientId, String orderId) {
 		return repository.findFirstByIdAndClientId(orderId, clientId);
 	}

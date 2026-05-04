@@ -137,7 +137,7 @@ class StandingOrderRepositoryTest {
 	}
 
 	@Nested
-	@DisplayName("findAllByClientId / findAllByClientIdOrderByCreatedDesc")
+	@DisplayName("findAllByClientId")
 	class ClientScopedListing {
 
 		@Test
@@ -150,17 +150,6 @@ class StandingOrderRepositoryTest {
 			Page<StandingOrder> page = repository.findAllByClientId(CLIENT_ID, PageRequest.of(0, 10));
 
 			assertThat(page.getTotalElements()).isEqualTo(1);
-		}
-
-		@Test
-		void orderByCreatedDescReturnsLatestFirst() {
-			save(StandingOrderStatus.ACTIVE, LocalDate.now());
-			save(StandingOrderStatus.ACTIVE, LocalDate.now().plusDays(2));
-
-			List<StandingOrder> all = repository.findAllByClientIdOrderByCreatedDesc(CLIENT_ID);
-
-			assertThat(all).hasSize(2);
-			assertThat(all.get(0).getCreated()).isAfterOrEqualTo(all.get(1).getCreated());
 		}
 	}
 

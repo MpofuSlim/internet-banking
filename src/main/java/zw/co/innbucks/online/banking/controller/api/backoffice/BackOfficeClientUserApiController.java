@@ -3,9 +3,11 @@ package zw.co.innbucks.online.banking.controller.api.backoffice;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.ObjectUtils;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,12 +15,15 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.api.AbstractApi;
+import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.dto.UserDto;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.core.mapper.BaseMapper;
+import zw.co.innbucks.core.util.PageUtil;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserPermissionsDto;
 import zw.co.innbucks.online.banking.domain.dto.UserRoleMatrix;
@@ -42,11 +47,26 @@ public class BackOfficeClientUserApiController extends AbstractApi<UserDto, User
 	protected final UserMapper  mapper;
 
 
-	@GetMapping(value = "/all")
-	ResponseEntity<List<UserDto>> getClientUsers(@PathVariable String clientId) {
+	@GetMapping(value = "/paginated")
+	ResponseEntity<DataTableDto<UserDto>> getPaginated(
+			@PathVariable String clientId,
+			@RequestParam("draw") int draw,
+			@RequestParam("start") int start,
+			@RequestParam("length") int length,
+			@RequestParam(value = "search", required = false) String search) {
 
-		var clientUsers = userService.getClientUsers(clientId);
-		return ResponseEntity.ok(mapper.mapFromDomainList(clientUsers));
+		Pageable pageable = PageUtil.toPageable(start, length);
+
+		var usersPage = StringUtils.hasText(search)
+				? userService.searchClientUsers(clientId, search, pageable)
+				: userService.getClientUsersPaged(clientId, pageable);
+
+		return ResponseEntity.ok(DataTableDto.<UserDto>builder()
+				.draw(draw).start(start)
+				.recordsTotal(usersPage.getTotalElements())
+				.recordsFiltered(usersPage.getTotalElements())
+				.data(mapper.mapFromDomainList(usersPage.getContent()))
+				.build());
 	}
 
 	@PostMapping(value = "/initiatePasswordReset")
