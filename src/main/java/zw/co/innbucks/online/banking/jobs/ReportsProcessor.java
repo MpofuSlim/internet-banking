@@ -47,21 +47,38 @@ public class ReportsProcessor {
 	private final TransactionService  transactionService;
 	private final ServiceConfig       serviceConfig;
 
-	@Scheduled(cron = "0 5 12 * * MON-FRI")
-	public void weekDayRtgsReport() {
+	// RTGS reports run on weekdays at 08:00, 10:00 and 12:15. Each run is cumulative
+	// from the previous weekday's 12:10 PM cut-off up to the run's own snapshot time,
+	// so the team sees a growing float position through the morning.
 
-		LocalDateTime startDateTime;
-		var endDateTime = LocalDateTime.now().with(LocalTime.of(12, 0));
+	@Scheduled(cron = "0 0 8 * * MON-FRI")
+	public void morningRtgsReport() {
 
-		if (endDateTime.getDayOfWeek() == DayOfWeek.MONDAY) {
-			// Set the start time to Friday at 12 PM
-			startDateTime = endDateTime.minus(3, ChronoUnit.DAYS).with(LocalTime.of(12, 0));
-		} else {
-			// Set the start time to 12 PM the previous day
-			startDateTime = endDateTime.minus(1, ChronoUnit.DAYS).with(LocalTime.of(12, 0));
-		}
+		var endDateTime = LocalDateTime.now().with(LocalTime.of(8, 0));
+		processReportExtract(previousWeekdayCutoff(endDateTime), endDateTime);
+	}
 
-		processReportExtract(startDateTime, endDateTime);
+	@Scheduled(cron = "0 0 10 * * MON-FRI")
+	public void midMorningRtgsReport() {
+
+		var endDateTime = LocalDateTime.now().with(LocalTime.of(10, 0));
+		processReportExtract(previousWeekdayCutoff(endDateTime), endDateTime);
+	}
+
+	@Scheduled(cron = "0 15 12 * * MON-FRI")
+	public void endOfDayRtgsReport() {
+
+		var endDateTime = LocalDateTime.now().with(LocalTime.of(12, 10));
+		processReportExtract(previousWeekdayCutoff(endDateTime), endDateTime);
+	}
+
+	/**
+	 * Returns the 12:10 PM cut-off of the previous weekday, used as the anchor for all
+	 * intra-day RTGS reports. Monday rolls back to Friday so the weekend gap is covered.
+	 */
+	private LocalDateTime previousWeekdayCutoff(LocalDateTime reference) {
+		var daysBack = reference.getDayOfWeek() == DayOfWeek.MONDAY ? 3 : 1;
+		return reference.minus(daysBack, ChronoUnit.DAYS).with(LocalTime.of(12, 10));
 	}
 
 	@Scheduled(cron = "0 0 6 * * *")
@@ -108,7 +125,7 @@ public class ReportsProcessor {
 				var emailText = "Please find the attached report";
 				notificationService.sendEmail(serviceConfig.getPayrollReportRecipients().toArray(new String[0]),
 						serviceConfig.getPayrollReportCcRecipients().toArray(new String[0]),
-						subject, emailText, exportData, attachmentName);
+						new String[]{}, subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
 				log.error("Error generating report ", e);
@@ -119,6 +136,64 @@ public class ReportsProcessor {
 		}
 
 		log.info("Daily Payroll report extract generation has completed");
+	}
+
+	@Scheduled(cron = "0 0 7 1 * *")
+	public void monthlyPayrollReportExtract() {
+
+		log.info("Monthly Payroll report extract generation has started");
+
+		try {
+			var previousMonth = YearMonth.now().minusMonths(1);
+			var startDateTime = previousMonth.atDay(1).atStartOfDay();
+			var endDateTime = previousMonth.atEndOfMonth().atTime(LocalTime.MAX);
+			var monthYear = previousMonth.format(DateTimeFormatter.ofPattern("MMMM-yyyy"));
+
+			var transactions = transactionService.getPayrollTransactions(startDateTime, endDateTime);
+			try (var out = new ByteArrayOutputStream();
+			     var csvPrinter = new CSVPrinter(new PrintWriter(out),
+					     CSVFormat.DEFAULT.builder().setHeader(PayrollReportCsvHeader.class).build())) {
+
+				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
+				transactions.stream()
+						.sorted(Comparator.comparing(Transaction::getProcessed))
+						.forEach(tran -> {
+							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ? tran.getBeneficiaryBankName() : "InnBucks";
+
+							try {
+								csvPrinter.printRecord(
+										tran.getProcessed().format(formatter),
+										StringUtils.defaultString(tran.getSourceAccountName(), ""),
+										tran.getExtendedType(),
+										tran.getCurrency(),
+										tran.getAmount(),
+										beneficiaryBank,
+										tran.getBeneficiaryAccount(),
+										tran.getReference()
+								);
+							} catch (IOException e) {
+								log.error("Error generating monthly payroll report ", e);
+							}
+						});
+
+				csvPrinter.flush();
+				var exportData = new ByteArrayInputStream(out.toByteArray());
+				var subject = String.format("Online Banking Monthly Payroll Transactions - %s", monthYear);
+				var attachmentName = String.format("Payroll-Monthly-%s-Transactions-Extract.csv", monthYear);
+				var emailText = "Please find the attached monthly payroll report";
+				notificationService.sendEmail(serviceConfig.getPayrollReportRecipients().toArray(new String[0]),
+						serviceConfig.getPayrollReportCcRecipients().toArray(new String[0]),
+						new String[]{}, subject, emailText, exportData, attachmentName);
+
+			} catch (Exception e) {
+				log.error("Error generating monthly payroll report ", e);
+			}
+
+		} catch (Exception e) {
+			log.error("Error processing monthly payroll report ", e);
+		}
+
+		log.info("Monthly Payroll report extract generation has completed");
 	}
 
 	@Scheduled(cron = "0 30 6 * * *")
@@ -171,7 +246,7 @@ public class ReportsProcessor {
 				var emailText = "Please find the attached report";
 				notificationService.sendEmail(serviceConfig.getTransactionsReportRecipients().toArray(new String[0]),
 						serviceConfig.getTransactionsReportCcRecipients().toArray(new String[0]),
-						subject, emailText, exportData, attachmentName);
+						new String[]{}, subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
 				log.error("Error generating report ", e);
@@ -220,7 +295,7 @@ public class ReportsProcessor {
 			var emailText = "Please find the attached report";
 			notificationService.sendEmail(serviceConfig.getRtgsReportRecipients().toArray(new String[0]),
 					serviceConfig.getRtgsReportCcRecipients().toArray(new String[0]),
-					subject, emailText, exportData, attachmentName);
+					new String[]{}, subject, emailText, exportData, attachmentName);
 
 		} catch (Exception e) {
 			log.error("Error generating report ", e);
@@ -292,6 +367,7 @@ public class ReportsProcessor {
 				var emailText = "Please find the attached report";
 				notificationService.sendEmail(serviceConfig.getPrivateBankingActivityReportRecipients().toArray(new String[0]),
 						serviceConfig.getPrivateBankingActivityReportCcRecipients().toArray(new String[0]),
+						new String[]{},
 						subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
@@ -342,6 +418,7 @@ public class ReportsProcessor {
 				var attachmentName = String.format("Transaction-Summary-%s.csv", monthYear);
 				var emailText = "Please find the attached monthly transaction summary report";
 				notificationService.sendEmail(serviceConfig.getTransactionSummaryReportRecipients().toArray(new String[0]),
+						new String[]{},
 						serviceConfig.getTransactionSummaryReportCcRecipients().toArray(new String[0]),
 						subject, emailText, exportData, attachmentName);
 

@@ -1,6 +1,7 @@
 let transferForm, sourceAccountInput, destinationAccountInput, tranAmountInput, tranNarrationInput,
     transferFinishBtn, tranConfirmationSwitch, destinationBankInput, beneficiaryNameInput;
 let imttWaiverSwitch, imttWaiverReasonInput, imttWaiverReasonDiv;
+let sourceBranchToggle, sourceBranchSelect, sourceBranchSpan;
 let sourceAccountSpan, sourceAccountNameSpan, destinationAccountSpan, narrationSpan, currencySpan, amountSpan;
 let destinationBankSpan, destinationBranchSpan, beneficiaryNameSpan, imttWaiverReasonSpan, imttWaiverReasonSpanDiv;
 let actionIdHiddenInput, tranIdHiddenInput, tokenReferenceHiddenInput;
@@ -39,6 +40,9 @@ const setup = {
         sourceAccountCurrencyHiddenInput = $('#sourceAccountCurrencyHiddenInput');
         sourceAccountReadOnlyInput = $('#sourceAccountReadOnly');
         sourceAccountNameReadOnlyInput = $('#sourceAccountNameReadOnly');
+        sourceBranchToggle = $('#sourceBranchToggle');
+        sourceBranchSelect = $('#sourceBranchSelect');
+        sourceBranchSpan = $('#sourceBranchSpan');
         authSpinnerText = $('#authSpinnerText');
         tranResponseMessageHeader = $('#tranResponseMessageHeader');
         tranReferenceHeader = $('#tranReferenceHeader');
@@ -69,6 +73,7 @@ const setup = {
                 helper.scrollToTop();
             },
             onPrevStep: function () {
+                helper.resetSourceAccountState();
                 tranConfirmationSwitch.prop('checked', false);
                 imttWaiverSwitch.prop('checked', false);
                 toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter', 'imttWaiverReasonDiv', 'imttWaiverReasonSpanDiv']);
@@ -98,6 +103,16 @@ const setup = {
                 toggleElementVisibility('imttWaiverReasonDiv', true);
             } else {
                 toggleElementVisibility('imttWaiverReasonDiv', false);
+            }
+        });
+
+        sourceBranchToggle.on('change', function () {
+            const show = this.checked;
+            toggleElementVisibility('sourceBranchSelectDiv', show);
+            sourceBranchSelect.prop('required', show);
+            if (!show) {
+                const ts = sourceBranchSelect[0]?.tomselect;
+                if (ts) ts.clear(true);
             }
         });
     },
@@ -151,6 +166,7 @@ const events = {
     getAccountDetails: (accountNumber) => {
 
         if (!isNullOrUndefined(accountNumber)) {
+            helper.resetSourceAccountState();
             $.ajax({
                 type: "GET",
                 url: `/api/back-office/accounts/${accountNumber}/details`,
@@ -163,12 +179,15 @@ const events = {
                         sourceAccountReadOnlyInput.val(response.accountNumber + ' (' + response.currency + ')').trigger("change");
                         sourceAccountNameReadOnlyInput.val(accountName).trigger("change");
                         sourceAccountCurrencyHiddenInput.val(response.currency).trigger("change");
+                        helper.applyBranchToggleVisibility(response.branchId);
+                        toggleElementVisibility('tranAlertDiv', false);
                         toggleElementsVisibility(['transferDetailsDiv', 'transferDetailsStep', 'tranDetailsContinueBtn'], true);
                         toggleElementVisibility('accAuthProcessingDiv');
                     } else {
                         tranAlertHeader.text("Source account not found");
                         tranAlertText.text("We could not find the source account, please verify and try again.");
                         toggleElementVisibility('accAuthProcessingDiv');
+                        toggleElementVisibility('transferDetailsDiv', false);
                         toggleElementVisibility('tranAlertDiv', true);
                     }
                 },
@@ -205,6 +224,45 @@ const helper = {
             toggleElementVisibility('imttWaiverReasonSpanDiv', true);
         }
 
+        const branchCode = helper.getSelectedSourceBranch();
+        if (branchCode) {
+            sourceBranchSpan.text(sourceBranchSelect.find('option:selected').text());
+            toggleElementVisibility('sourceBranchSummaryItem', true);
+        } else {
+            toggleElementVisibility('sourceBranchSummaryItem', false);
+        }
+    },
+    getSelectedSourceBranch: () => {
+        if (sourceBranchToggle && sourceBranchToggle.is(':checked') && sourceBranchSelect.val()) {
+            return sourceBranchSelect.val();
+        }
+        return null;
+    },
+    resetSourceAccountState: () => {
+        sourceAccountReadOnlyInput.val('');
+        sourceAccountNameReadOnlyInput.val('');
+        sourceAccountNameHiddenInput.val('');
+        sourceAccountCurrencyHiddenInput.val('');
+        sourceAccountNameSpan.text('');
+        sourceAccountSpan.text('');
+        helper.applyBranchToggleVisibility(null);
+        toggleElementVisibility('tranAlertDiv', false);
+        toggleElementVisibility('transferDetailsDiv', false);
+        toggleElementVisibility('accAuthProcessingDiv', true);
+    },
+    applyBranchToggleVisibility: (branchId) => {
+        if (!sourceBranchToggle || sourceBranchToggle.length === 0) return;
+        const hasBranch = !isNullOrUndefined(branchId) && String(branchId).trim().length > 0;
+        if (!hasBranch) {
+            toggleElementVisibility('sourceBranchSwitchDiv', true);
+        } else {
+            toggleElementVisibility('sourceBranchSwitchDiv', false);
+            sourceBranchToggle.prop('checked', false);
+            toggleElementVisibility('sourceBranchSelectDiv', false);
+            sourceBranchSelect.prop('required', false);
+            const ts = sourceBranchSelect[0]?.tomselect;
+            if (ts) ts.clear(true);
+        }
     },
     scrollToTop: (el = '.js-step-form') => {
         el = document.querySelector(el)
@@ -232,6 +290,11 @@ const helper = {
         if (imttWaiverSwitch.is(':checked')) {
             request.imttWaived = true;
             request.imttWaiverReason = imttWaiverReasonInput.find('option:selected').text();
+        }
+
+        const branchCode = helper.getSelectedSourceBranch();
+        if (branchCode) {
+            request.sourceAccountBranch = branchCode;
         }
 
         return request;

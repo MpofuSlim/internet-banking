@@ -32,7 +32,8 @@
                             <span class="legend-indicator bg-primary"></span>AUTH APPROVAL PENDING
                         </span>
                         <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
-                                      th:if="${transaction.status.name() eq 'COMPLETED'}">
+                                      th:if="${transaction.status.name() eq 'COMPLETED'
+                                      and transaction.approvedBy != null and !transaction.approvedBy.isEmpty()}">
                             <span class="legend-indicator bg-info"></span>AUTH APPROVED
                         </span>
                         <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
@@ -67,8 +68,12 @@
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Tran Type</span>
-                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.getType())}">
-                                                    </span>
+                                                    <span th:if="${transaction.type.name() == 'UTILITY' and transaction.provider?.equalsIgnoreCase('ZIMRA')}"
+                                                          th:text="${transaction.providerProduct == 'DOMESTIC_TAX' ? 'ZIMRA Domestic Tax' : 'ZIMRA Customs Duty'}"></span>
+                                                    <span th:if="${transaction.type.name() == 'UTILITY' and (transaction.provider?.equalsIgnoreCase('Econet') or transaction.provider?.equalsIgnoreCase('NetOne'))}"
+                                                          th:text="'Airtime Purchase'"></span>
+                                                    <span th:if="${transaction.type.name() != 'UTILITY'}"
+                                                          th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.getType())}"></span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark">
@@ -77,13 +82,36 @@
                                                     <span th:text="${transaction.sourceAccount}"></span>
                                                 </div>
                                             </li>
-                                            <li class="list-group-item text-dark">
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.sourceAccountBranch != null and !transaction.sourceAccountBranch.isEmpty()}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Source Account Branch</span>
+                                                    <span th:text="${transaction.sourceAccountBranch}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.sourceAccountName != null and !transaction.sourceAccountName.isEmpty()}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Source Account Name</span>
                                                     <span th:text="${transaction.sourceAccountName}"></span>
                                                 </div>
                                             </li>
-                                            <li class="list-group-item text-dark">
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.type.name() == 'UTILITY' and (transaction.provider?.equalsIgnoreCase('Econet') or transaction.provider?.equalsIgnoreCase('NetOne'))}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Mobile Network</span>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.provider)}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.type.name() == 'UTILITY' and (transaction.provider?.equalsIgnoreCase('Econet') or transaction.provider?.equalsIgnoreCase('NetOne'))}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Product</span>
+                                                    <span th:text="'Airtime'"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.extendedType.name() eq 'RTGS' or transaction.extendedType.name() eq 'ZIPIT'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Beneficiary Bank</span>
                                                     <span th:text="${transaction.beneficiaryBankName}"></span>
@@ -91,7 +119,12 @@
                                             </li>
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
-                                                    <span>Beneficiary Account</span>
+                                                    <span th:if="${transaction.type.name() == 'UTILITY' and transaction.provider?.equalsIgnoreCase('ZIMRA')}"
+                                                          th:text="${transaction.providerProduct == 'DOMESTIC_TAX' ? 'TIN' : 'Assessment Number'}"></span>
+                                                    <span th:if="${transaction.type.name() == 'UTILITY' and (transaction.provider?.equalsIgnoreCase('Econet') or transaction.provider?.equalsIgnoreCase('NetOne'))}"
+                                                          th:text="'Beneficiary Mobile Number'"></span>
+                                                    <span th:if="${transaction.type.name() != 'UTILITY'}"
+                                                          th:text="'Beneficiary Account'"></span>
                                                     <span th:text="${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"></span>
                                                 </div>
                                             </li>
@@ -190,6 +223,13 @@
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
+                                                th:if="${transaction.type.name() == 'UTILITY' and transaction.upstreamReference != null}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Provider Reference</span>
+                                                    <span th:text="${transaction.upstreamReference}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
                                                 th:if="${transaction.processed != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Processed On</span>
@@ -246,6 +286,13 @@
                                         <a class="btn btn-soft-info"
                                            th:href="@{/back-office/batch-payments/{batchId}(batchId=${transaction.batchId})}">
                                             <i class="bi-journals me-1"></i> View Linked Batch Payment
+                                        </a>
+                                    </div>
+                                    <div id="standingOrderDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
+                                         th:if="${transaction.standingOrderId != null}">
+                                        <a class="btn btn-soft-info"
+                                           th:href="@{/back-office/clients/corporates/{clientId}/standing-orders/{id}(clientId=${transaction.clientId},id=${transaction.standingOrderId})}">
+                                            <i class="bi bi-arrow-repeat me-1"></i> View Standing Order
                                         </a>
                                     </div>
                                     <div id="approvalDiv"
@@ -415,9 +462,14 @@
                         <div class="col-md-6 mb-3 mb-md-0">
                             <small class="text-cap text-secondary mb-0">Tran Type:</small>
                             <span class="text-dark"
-                                  th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.type)}">
-                                tran type
-                            </span>
+                                  th:if="${transaction.type.name() == 'UTILITY' and transaction.provider?.equalsIgnoreCase('ZIMRA')}"
+                                  th:text="${transaction.providerProduct == 'DOMESTIC_TAX' ? 'ZIMRA Domestic Tax' : 'ZIMRA Customs Duty'}"></span>
+                            <span class="text-dark"
+                                  th:if="${transaction.type.name() == 'UTILITY' and (transaction.provider?.equalsIgnoreCase('Econet') or transaction.provider?.equalsIgnoreCase('NetOne'))}"
+                                  th:text="'Airtime Purchase'"></span>
+                            <span class="text-dark"
+                                  th:if="${transaction.type.name() != 'UTILITY'}"
+                                  th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.extendedType + ' ' + transaction.type)}"></span>
                         </div>
                         <div class="col-md-6 mb-3 mb-md-0">
                             <small class="text-cap text-secondary mb-0">Processed On:</small>
@@ -444,13 +496,26 @@
                                 <span th:text="${transaction.beneficiaryBankName}"></span>
                             </div>
                         </li>
-                        <li class="list-group-item text-dark">
+                        <li class="list-group-item text-dark"
+                            th:if="${transaction.type.name() == 'UTILITY' and (transaction.provider?.equalsIgnoreCase('Econet') or transaction.provider?.equalsIgnoreCase('NetOne'))}">
                             <div class="d-flex justify-content-between align-items-center">
-                                <span>Beneficiary Account</span>
-                                <span th:text="${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"></span>
+                                <span>Mobile Network</span>
+                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.provider)}"></span>
                             </div>
                         </li>
                         <li class="list-group-item text-dark">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span th:if="${transaction.type.name() == 'UTILITY' and transaction.provider?.equalsIgnoreCase('ZIMRA')}"
+                                      th:text="${transaction.providerProduct == 'DOMESTIC_TAX' ? 'TIN' : 'Assessment Number'}"></span>
+                                <span th:if="${transaction.type.name() == 'UTILITY' and (transaction.provider?.equalsIgnoreCase('Econet') or transaction.provider?.equalsIgnoreCase('NetOne'))}"
+                                      th:text="'Beneficiary Mobile Number'"></span>
+                                <span th:if="${transaction.type.name() != 'UTILITY'}"
+                                      th:text="'Beneficiary Account'"></span>
+                                <span th:text="${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"></span>
+                            </div>
+                        </li>
+                        <li class="list-group-item text-dark"
+                            th:if="${transaction.type.name() != 'UTILITY'}">
                             <div class="d-flex justify-content-between align-items-center">
                                 <span>Beneficiary Name</span>
                                 <span th:text="${transaction.beneficiaryName}"></span>

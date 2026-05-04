@@ -24,6 +24,7 @@ import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
+import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.io.IOException;
@@ -172,14 +173,29 @@ public class FileUtils {
 		paragraph.add(new Phrase("Payment Type", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(new Phrase(":" + getDisplayText(String.format("%s %s",
-				transaction.getExtendedType(), transaction.getType())), NORMAL_TEXT));
+		String paymentType;
+		if (TranType.UTILITY == transaction.getType() && "ZIMRA".equalsIgnoreCase(transaction.getProvider())) {
+			paymentType = "DOMESTIC_TAX".equalsIgnoreCase(transaction.getProviderProduct())
+					? "ZIMRA Domestic Tax" : "ZIMRA Customs Duty";
+		} else if (TranType.UTILITY == transaction.getType() && ("Econet".equalsIgnoreCase(transaction.getProvider()) || "NetOne".equalsIgnoreCase(transaction.getProvider()))) {
+			paymentType = "Airtime Purchase";
+		} else {
+			paymentType = getDisplayText(String.format("%s %s", transaction.getExtendedType(), transaction.getType()));
+		}
+		paragraph.add(new Phrase(":" + paymentType, NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
 		paragraph.add(new Phrase("Payment Reference", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(new Phrase(String.format(":%s", transaction.getReference()), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
+
+		if (TranType.UTILITY == transaction.getType() && StringUtils.hasText(transaction.getUpstreamReference())) {
+			paragraph.add(new Phrase("Provider Reference", NORMAL_TEXT));
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(new Phrase(String.format(":%s", transaction.getUpstreamReference()), NORMAL_TEXT));
+			paragraph.add(Chunk.NEWLINE);
+		}
 
 		paragraph.add(new Phrase("Payment Narration", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
@@ -194,6 +210,9 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(Chunk.NEWLINE);
 
+		boolean isAirtime = TranType.UTILITY == transaction.getType() && ("Econet".equalsIgnoreCase(transaction.getProvider()) || "NetOne".equalsIgnoreCase(transaction.getProvider()));
+		boolean isZimra = TranType.UTILITY == transaction.getType() && "ZIMRA".equalsIgnoreCase(transaction.getProvider());
+
 		paragraph.add(new Phrase("Beneficiary Details", NORMAL_BOLD_TEXT));
 
 		if (StringUtils.hasText(transaction.getBeneficiaryBankName())){
@@ -204,16 +223,47 @@ public class FileUtils {
 			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryBankName()), NORMAL_TEXT));
 		}
 
+		if (isAirtime && StringUtils.hasText(transaction.getProvider())) {
+			paragraph.add(Chunk.NEWLINE);
+			paragraph.add(new Phrase("Mobile Network", NORMAL_TEXT));
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(new Phrase(String.format(":%s", transaction.getProvider()), NORMAL_TEXT));
+		}
+
 		if (StringUtils.hasText(transaction.getBeneficiaryName())){
 			paragraph.add(Chunk.NEWLINE);
-			paragraph.add(new Phrase("Beneficiary Name", NORMAL_TEXT));
+			paragraph.add(new Phrase(isZimra ? "Taxpayer Name" : "Beneficiary Name", NORMAL_TEXT));
 			paragraph.add(Chunk.TABBING);
+			// "Beneficiary Name" renders wider than "Beneficiary Bank" (m vs n), pushing 2 tabs past the value column;
+			// "Taxpayer Name" is shorter and still needs 2 tabs to reach the value column
+			if (isZimra) {
+				paragraph.add(Chunk.TABBING);
+			}
 			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryName()), NORMAL_TEXT));
 		}
 
 		paragraph.add(Chunk.NEWLINE);
-		paragraph.add(new Phrase("Beneficiary Account", NORMAL_TEXT));
-		paragraph.add(Chunk.TABBING);
+		String beneficiaryLabel;
+		if (isZimra) {
+			beneficiaryLabel = "DOMESTIC_TAX".equalsIgnoreCase(transaction.getProviderProduct()) ? "TIN" : "Assessment Number";
+		} else if (isAirtime) {
+			beneficiaryLabel = "Mobile Number";
+		} else {
+			beneficiaryLabel = "Beneficiary Account";
+		}
+		paragraph.add(new Phrase(beneficiaryLabel, NORMAL_TEXT));
+		// Short labels (TIN, Mobile Number) need more tabs; long labels (Assessment Number, Beneficiary Account) need fewer
+		if (beneficiaryLabel.length() <= 6) {
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+		} else if (beneficiaryLabel.length() <= 14) {
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+		} else {
+			paragraph.add(Chunk.TABBING);
+		}
 
 		if (StringUtils.hasText(transaction.getBeneficiaryMsisdn())) {
 			paragraph.add(new Phrase(String.format(":%s", transaction.getBeneficiaryMsisdn()), NORMAL_TEXT));
@@ -260,8 +310,10 @@ public class FileUtils {
 		paragraph.add(new Phrase("Source Account", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(new Phrase(String.format(":%s", Util.maskAccountNumber(batch.getSourceAccount(), '*')),
-				NORMAL_TEXT));
+		String sourceAccountDisplay = batch.isMultiSourceAccount()
+				? "Multiple Source Accounts"
+				: Util.maskAccountNumber(batch.getSourceAccount(), '*');
+		paragraph.add(new Phrase(String.format(":%s", sourceAccountDisplay), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
 		paragraph.add(new Phrase("Initiated On", NORMAL_TEXT));
@@ -482,7 +534,6 @@ public class FileUtils {
 		paragraph.add(new Phrase("Reference", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(Chunk.TABBING);
 		paragraph.add(new Phrase(String.format(":%s", request.getReference()), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 
@@ -498,7 +549,6 @@ public class FileUtils {
 
 		if (StringUtils.hasText(request.getNarration())) {
 			paragraph.add(new Phrase("Summary", NORMAL_TEXT));
-			paragraph.add(Chunk.TABBING);
 			paragraph.add(Chunk.TABBING);
 			paragraph.add(Chunk.TABBING);
 			paragraph.add(new Phrase(String.format(":%s", request.getNarration()), NORMAL_TEXT));
@@ -520,10 +570,10 @@ public class FileUtils {
 		}
 
 		var dateFormatter = DateTimeFormatter.ofPattern("dd MMMM yyyy HH:mm");
-		paragraph.add(new Phrase("Initiated On", NORMAL_TEXT));
+		paragraph.add(new Phrase("Processed On", NORMAL_TEXT));
 		paragraph.add(Chunk.TABBING);
 		paragraph.add(Chunk.TABBING);
-		paragraph.add(new Phrase(String.format(":%s", request.getCreated().format(dateFormatter)), NORMAL_TEXT));
+		paragraph.add(new Phrase(String.format(":%s", request.getUpdated().format(dateFormatter)), NORMAL_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 		paragraph.add(Chunk.NEWLINE);
 

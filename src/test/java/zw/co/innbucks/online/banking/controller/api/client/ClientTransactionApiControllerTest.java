@@ -1,0 +1,199 @@
+package zw.co.innbucks.online.banking.controller.api.client;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.support.MockSecurityContext;
+import zw.co.innbucks.online.banking.support.TestFixtures;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@ExtendWith(MockitoExtension.class)
+class ClientTransactionApiControllerTest {
+
+	@Mock private TransactionMapper mapper;
+	@Mock private FileExportService fileExportService;
+	@Mock private TransactionService transactionService;
+	@Mock private AuthorizationService authorizationService;
+
+	private MockMvc mockMvc;
+	private final ObjectMapper objectMapper = new ObjectMapper();
+
+	@BeforeEach
+	void setUp() {
+		ClientTransactionApiController controller = new ClientTransactionApiController(
+				mapper, fileExportService, transactionService, authorizationService);
+		mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+		MockSecurityContext.setDefaultUser();
+	}
+
+	@AfterEach
+	void tearDown() {
+		MockSecurityContext.clear();
+	}
+
+	@Nested
+	@DisplayName("POST /initiate")
+	class Initiate {
+
+		@Test
+		void happyPathReturnsActionResponse() throws Exception {
+			TransactionDto dto = new TransactionDto();
+			Transaction domain = TestFixtures.transferTransaction();
+			when(mapper.mapToDomain(any())).thenReturn(domain);
+			when(transactionService.initiate(domain)).thenReturn(
+					ActionResponseDto.builder().responseCode("00").responseDescription("ok").build());
+
+			mockMvc.perform(post("/api/client/transaction/initiate")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(objectMapper.writeValueAsString(dto)))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.responseCode").value("00"));
+
+			verify(transactionService).initiate(domain);
+		}
+	}
+
+	@Nested
+	@DisplayName("POST /approve")
+	class Approve {
+
+		@Test
+		void forcesApprovalStatusAndReturnsMappedTransaction() throws Exception {
+			ActionApprovalRequest request = ActionApprovalRequest.builder()
+					.actionId("12345678-1234-1234-1234-1234567890ab")
+					.reference("REF001").token("123456")
+					.status(ApprovalStatus.REJECTED)   // should be overridden to APPROVED
+					.build();
+
+			Transaction domain = TestFixtures.transferTransaction();
+			TransactionDto response = new TransactionDto();
+			response.setReference(domain.getReference());
+
+			when(transactionService.processApproval(any())).thenReturn(domain);
+			when(mapper.mapFromDomain(domain)).thenReturn(response);
+
+			mockMvc.perform(post("/api/client/transaction/approve")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(objectMapper.writeValueAsString(request)))
+					.andExpect(status().isOk());
+
+			verify(transactionService).processApproval(org.mockito.ArgumentMatchers.argThat(
+					r -> r.getStatus() == ApprovalStatus.APPROVED));
+		}
+
+		@Test
+		void invalidActionIdReturns400() throws Exception {
+			ActionApprovalRequest request = ActionApprovalRequest.builder()
+					.actionId("not-a-uuid")
+					.reference("REF").token("123456")
+					.status(ApprovalStatus.APPROVED)
+					.build();
+
+			mockMvc.perform(post("/api/client/transaction/approve")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(objectMapper.writeValueAsString(request)))
+					.andExpect(status().isBadRequest());
+		}
+	}
+
+	@Nested
+	@DisplayName("POST /cancel")
+	class Cancel {
+
+		@Test
+		void cancelsTransactionAndReturnsDto() throws Exception {
+			ActionRequestDto request = new ActionRequestDto();
+			request.setRequestId("tx-1");
+
+			Transaction domain = TestFixtures.transferTransaction();
+			TransactionDto response = new TransactionDto();
+
+			when(transactionService.cancelTransaction("tx-1")).thenReturn(domain);
+			when(mapper.mapFromDomain(domain)).thenReturn(response);
+
+			mockMvc.perform(post("/api/client/transaction/cancel")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(objectMapper.writeValueAsString(request)))
+					.andExpect(status().isOk());
+		}
+	}
+
+	@Nested
+	@DisplayName("POST /reject")
+	class Reject {
+
+		@Test
+		void rejectsWithMessageAndReturnsDto() throws Exception {
+			String body = "{\"requestId\":\"tx-1\",\"message\":\"Incorrect amount\"}";
+
+			Transaction domain = TestFixtures.transferTransaction();
+			when(transactionService.processApproval(any())).thenReturn(domain);
+			when(mapper.mapFromDomain(domain)).thenReturn(new TransactionDto());
+
+			mockMvc.perform(post("/api/client/transaction/reject")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(body))
+					.andExpect(status().isOk());
+
+			verify(transactionService).processApproval(org.mockito.ArgumentMatchers.argThat(
+					r -> r.getStatus() == ApprovalStatus.REJECTED
+							&& "Incorrect amount".equals(r.getMessage())));
+		}
+	}
+
+	@Nested
+	@DisplayName("POST /resendToken")
+	class ResendToken {
+
+		@Test
+		void primaryChannelCallsResendWithFalse() throws Exception {
+			String body = "{\"actionId\":\"12345678-1234-1234-1234-1234567890ab\",\"reference\":\"REF1\"}";
+			when(authorizationService.resendActionToken(any(), org.mockito.ArgumentMatchers.eq(false)))
+					.thenReturn(ActionResponseDto.builder().responseCode("000").build());
+
+			mockMvc.perform(post("/api/client/transaction/resendToken")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(body))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.responseCode").value("000"));
+		}
+
+		@Test
+		void alternateChannelCallsResendWithTrue() throws Exception {
+			String body = "{\"actionId\":\"12345678-1234-1234-1234-1234567890ab\",\"reference\":\"REF1\"}";
+			when(authorizationService.resendActionToken(any(), org.mockito.ArgumentMatchers.eq(true)))
+					.thenReturn(ActionResponseDto.builder().responseCode("000").build());
+
+			mockMvc.perform(post("/api/client/transaction/resendToken/alternateChannel")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(body))
+					.andExpect(status().isOk());
+		}
+	}
+}

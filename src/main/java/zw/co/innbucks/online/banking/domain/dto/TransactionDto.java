@@ -35,6 +35,7 @@ public class TransactionDto extends BaseDto {
 	private TranStatus    status;
 	private String        clientId;
 	private String        batchId;
+	private String        standingOrderId;
 	@Enumerated(EnumType.STRING)
 	private Currency      currency;
 	private String        reference;
@@ -49,6 +50,7 @@ public class TransactionDto extends BaseDto {
 	private ExtendedType  extendedType;
 	private String        sourceAccount;
 	private String        sourceAccountName;
+	private String        sourceAccountBranch;
 	private String        sourceAccountId;
 	private String        beneficiaryAccount;
 	private String        beneficiaryName;
@@ -59,6 +61,9 @@ public class TransactionDto extends BaseDto {
 	private String        beneficiaryId;
 	private boolean       saveAsBeneficiary;
 	private String        beneficiaryAlias;
+	private String        provider;
+	private String        providerProduct;
+	private String        msisdn;
 	private String        responseCode;
 	private String        responseDescription;
 	private String        rejectedReason;

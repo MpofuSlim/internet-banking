@@ -29,4 +29,6 @@ public interface ClientAccountService extends JpaCrudService<ClientAccount> {
 
 	void unlinkAccount(String clientId, String accountId);
 
+	boolean hasReadOnlyAccounts(String clientId);
+
 }

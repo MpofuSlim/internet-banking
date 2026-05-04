@@ -64,6 +64,31 @@
                    th:href="@{/transfer/internal}">Internal Transfer</a>
               </div>
             </div>
+            <div class="nav-item" sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')">
+              <a class="nav-link dropdown-toggle" href="#navbarClientPaymentsMenu" role="button"
+                 data-bs-toggle="collapse" data-bs-target="#navbarClientPaymentsMenu"
+                 th:attr="aria-expanded=${#strings.contains(servletPath, '/payment/')
+                 ? 'true' : 'false'}"
+                 th:classappend="${#strings.contains(servletPath, '/payment/')
+                    ? 'active':'collapsed'}"
+                 aria-controls="navbarClientPaymentsMenu">
+                <i class="bi bi-wallet2 nav-icon"></i>
+                <span class="nav-link-title">Payments</span>
+              </a>
+              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenuPagesMenu"
+                   id="navbarClientPaymentsMenu"
+                   th:classappend="${#strings.contains(servletPath, '/payment/') ? 'show':''}">
+                <a class="nav-link "
+                   th:classappend="${servletPath == '/payment/airtime' ? 'active':''}"
+                   th:href="@{/payment/airtime}">Buy Airtime</a>
+                <a class="nav-link " th:if="${hasZimraAccounts}"
+                   th:classappend="${servletPath == '/payment/zimra/domestic' ? 'active':''}"
+                   th:href="@{/payment/zimra/domestic}">ZIMRA Domestic Tax</a>
+                <a class="nav-link "
+                   th:classappend="${servletPath == '/payment/zimra/customs' ? 'active':''}"
+                   th:href="@{/payment/zimra/customs}">ZIMRA Customs Duty</a>
+              </div>
+            </div>
             <div class="nav-item">
               <a class="nav-link" th:href="@{/transactions}" data-placement="left"
                  th:classappend="${servletPath == '/transactions' ? 'active':''}">
@@ -85,23 +110,28 @@
                 <span class="nav-link-title">Beneficiaries</span>
               </a>
             </div>
-            <div class="nav-item" th:if="${#authentication?.principal?.invoiceDiscountingEnabled}"
-                 sec:authorize="hasAnyRole('ROLE_CLIENT_INITIATE_TRANSACTION', 'ROLE_CLIENT_APPROVE_TRANSACTION')">
-              <a class="nav-link" th:href="@{/invoice-discounting}" data-placement="left"
-                 th:classappend="${#strings.startsWith(servletPath, '/invoice-discounting') ? 'active':''}">
-                <i class="bi bi-receipt nav-icon"></i>
-                <span class="nav-link-title">Invoice Discounting</span>
+            <div class="nav-item" sec:authorize="hasRole('ROLE_CLIENT')">
+              <a class="nav-link" th:href="@{/standing-orders}" data-placement="left"
+                 th:classappend="${#strings.startsWith(servletPath, '/standing-orders') ? 'active':''}">
+                <i class="bi bi-arrow-repeat nav-icon"></i>
+                <span class="nav-link-title">Standing Orders</span>
               </a>
             </div>
-            <!-- Service Requests disabled for now
-            <div class="nav-item">
+            <div class="nav-item" th:if="${hasReadOnlyAccounts}">
               <a class="nav-link" th:href="@{/service-requests}" data-placement="left"
                  th:classappend="${servletPath == '/service-requests' ? 'active':''}">
                 <i class="bi bi-clipboard-data nav-icon"></i>
                 <span class="nav-link-title">Service Requests</span>
               </a>
             </div>
-            -->
+              <div class="nav-item" th:if="${#authentication?.principal?.invoiceDiscountingEnabled}"
+                   sec:authorize="hasAnyRole('ROLE_CLIENT_INITIATE_TRANSACTION', 'ROLE_CLIENT_APPROVE_TRANSACTION')">
+                  <a class="nav-link" th:href="@{/invoice-discounting}" data-placement="left"
+                     th:classappend="${#strings.startsWith(servletPath, '/invoice-discounting') ? 'active':''}">
+                      <i class="bi bi-receipt nav-icon"></i>
+                      <span class="nav-link-title">Invoice Discounting</span>
+                  </a>
+              </div>
             <div class="nav-item">
               <a class="nav-link" th:href="@{/exchange-rates}" data-placement="left"
                  th:classappend="${servletPath == '/exchange-rates' ? 'active':''}">
@@ -160,6 +190,13 @@
                  th:classappend="${#strings.contains(servletPath, '/back-office/transactions/rtgs') ? 'active':''}">
                 <i class="bi bi-bank nav-icon"></i>
                 <span class="nav-link-title">RTGS Transactions</span>
+              </a>
+            </div>
+            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+              <a class="nav-link" th:href="@{/back-office/zimra/tin-verification}" data-placement="left"
+                 th:classappend="${#strings.contains(servletPath, '/back-office/zimra/') ? 'active':''}">
+                <i class="bi-file-earmark-check nav-icon"></i>
+                <span class="nav-link-title">ZIMRA TIN Verification</span>
               </a>
             </div>
             <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR')">

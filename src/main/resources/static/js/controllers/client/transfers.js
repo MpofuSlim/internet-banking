@@ -110,12 +110,22 @@ const setup = {
         tranAmountInput.on('input', function () {
             let value = $(this).val();
             let regex = /^\d+(\.\d{0,2})?$/;
-            if (regex.test(value)) {
+            if (regex.test(value) && parseFloat(value) > 0) {
                 $(this).removeClass('is-invalid').addClass('is-valid');
             } else {
                 $(this).removeClass('is-valid').addClass('is-invalid');
             }
         });
+
+        // Currency prefix on amount, derived from selected source account
+        const tranAmountCurrencyAddon = $('#tranAmountCurrencyAddon');
+        const updateAmountCurrency = function () {
+            const account = helper.getSelectedAccount(sourceAccountInput.val());
+            tranAmountCurrencyAddon.text(account && account.currency ? account.currency : '—');
+        };
+        const sourceTomSelect = sourceAccountInput[0] && sourceAccountInput[0].tomselect;
+        if (sourceTomSelect) sourceTomSelect.on('change', updateAmountCurrency);
+        sourceAccountInput.on('change', updateAmountCurrency);
 
         imttWaiverSwitch.on('change', function () {
             toggleElementVisibility('imttWaiverReasonDiv', this.checked);

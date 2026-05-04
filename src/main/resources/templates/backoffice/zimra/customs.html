@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>ZIMRA Customs Assessment</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <!-- Page Header -->
+    <div class="page-header transfer-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8">ZIMRA Customs Assessment</h1>
+            </div>
+        </div>
+    </div>
+    <!-- End Page Header -->
+    <div class="row justify-content-lg-center">
+        <div class="col-md-10">
+            <!-- Step Form -->
+            <form class="js-step-form js-validate" data-hs-step-form-options='{
+                      "progressSelector": "#customsStepFormProgress",
+                      "stepsSelector": "#customsStepFormContent",
+                      "endSelector": "#inquiryBtn",
+                      "isValidate": false
+                    }' id="customsInquiryForm" novalidate>
+                <div class="w-md-75 mx-md-auto">
+                    <!-- Step Progress -->
+                    <ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
+                        id="customsStepFormProgress">
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                 "targetSelector": "#customsInputStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">1</span>
+                                <div class="step-content">
+                                    <span class="step-title">Assessment Details</span>
+                                </div>
+                            </a>
+                        </li>
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#customsResultStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">2</span>
+                                <div class="step-content">
+                                    <span class="step-title">Inquiry Result</span>
+                                </div>
+                            </a>
+                        </li>
+                    </ul>
+                    <!-- End Step Progress -->
+                </div>
+
+                <!-- Content Step Form -->
+                <div class="row">
+                    <div class="col-md-10 offset-md-1">
+                        <div id="customsStepFormContent">
+
+                            <!-- Step 1: Enter Assessment Number -->
+                            <div class="active" id="customsInputStep">
+                                <div class="card mb-3 mb-lg-5">
+                                    <div class="card-header">
+                                        <h4 class="card-header-title">Assessment Details</h4>
+                                    </div>
+                                    <div class="card-body">
+                                        <div class="row mb-4">
+                                            <label for="assessmentInput"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Assessment Number
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <input type="text" class="form-control" id="assessmentInput"
+                                                       placeholder="Enter assessment number">
+                                                <div class="invalid-feedback" id="assessmentInputError"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Footer -->
+                                <div class="d-flex align-items-center">
+                                    <a class="btn btn-ghost-secondary" th:href="@{/}">
+                                        <i class="bi-chevron-left"></i> Cancel
+                                    </a>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary" id="inquiryBtn" type="button">
+                                            Look Up <i class="bi-chevron-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Step 2: Inquiry Result -->
+                            <div id="customsResultStep" style="display: none;">
+                                <!-- Success Card -->
+                                <div class="card mb-3 mb-lg-5" id="resultSuccessCard">
+                                    <div class="card-header card-header-content-md-between">
+                                        <h4 class="card-header-title">
+                                            <i class="bi-check-circle text-success me-2"></i>Assessment Details
+                                        </h4>
+                                        <span class="badge bg-soft-success text-success">VERIFIED</span>
+                                    </div>
+                                    <div class="card-body">
+                                        <ul class="list-group">
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Assessment Number</span>
+                                                    <span class="fw-semibold" id="resultAssessment"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Taxpayer Name</span>
+                                                    <span class="fw-semibold" id="resultTaxpayerName"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item list-group-item-light text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <strong>Amount Due</strong>
+                                                    <strong>
+                                                        <span id="resultCurrency"></span>
+                                                        <span id="resultAmount"></span>
+                                                    </strong>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>ZIMRA Account</span>
+                                                    <span id="resultBillAccount"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark">
+                                                <div class="d-flex justify-content-between">
+                                                    <span>Details</span>
+                                                    <span id="resultConfirmation" style="white-space: pre-line; text-align: right;"></span>
+                                                </div>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </div>
+
+                                <!-- Error Card -->
+                                <div class="card mb-3 mb-lg-5 d-none" id="resultErrorCard">
+                                    <div class="card-header card-header-content-md-between">
+                                        <h4 class="card-header-title">
+                                            <i class="bi-x-circle text-danger me-2"></i>Inquiry Failed
+                                        </h4>
+                                        <span class="badge bg-soft-danger text-danger">FAILED</span>
+                                    </div>
+                                    <div class="card-body">
+                                        <div class="alert alert-soft-danger mb-0">
+                                            <span id="errorDescription"></span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Footer -->
+                                <div class="d-flex align-items-center">
+                                    <button class="btn btn-ghost-secondary" id="lookupAnotherBtn" type="button">
+                                        <i class="bi-chevron-left"></i> Look Up Another Assessment
+                                    </button>
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+            </form>
+            <!-- End Step Form -->
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/hs-step-form/dist/hs-step-form.min.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/zimra-customs.js}"></script>
+</section>
+</body>
+</html>

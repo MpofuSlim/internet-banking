@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title th:text="'Buy ' + ${paymentType}">Buy Airtime</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <!-- Page Header -->
+    <div class="page-header transfer-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8"
+                    th:text="'Buy ' + ${paymentType}">Buy Airtime</h1>
+            </div>
+        </div>
+    </div>
+    <!-- End Page Header -->
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-8">
+            <!-- Step Form -->
+            <form class="js-step-form js-validate" data-hs-step-form-options='{
+                      "progressSelector": "#paymentStepFormProgress",
+                      "stepsSelector": "#paymentStepFormContent",
+                      "endSelector": "#paymentAuthorizeBtn",
+                      "isValidate": true
+                    }' id="paymentForm">
+                <div class="w-md-75 mx-md-auto">
+                    <!-- Step -->
+                    <ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
+                        id="paymentStepFormProgress">
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                 "targetSelector": "#paymentDetailsStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">1</span>
+                                <div class="step-content">
+                                    <span class="step-title">Payment details</span>
+                                </div>
+                            </a>
+                        </li>
+
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#paymentConfirmationStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">2</span>
+                                <div class="step-content">
+                                    <span class="step-title">Payment summary</span>
+                                </div>
+                            </a>
+                        </li>
+
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#paymentAuthorizationStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">3</span>
+                                <div class="step-content">
+                                    <span class="step-title">Authorization</span>
+                                </div>
+                            </a>
+                        </li>
+                    </ul>
+                    <!-- End Step -->
+                </div>
+
+                <!-- Content Step Form -->
+                <div class="row">
+                    <div class="col">
+                        <div id="paymentStepFormContent">
+                            <!-- Step 1: Payment Details -->
+                            <div class="active" id="paymentDetailsStep">
+                                <div class="card mb-3 mb-lg-5">
+                                    <!-- Header -->
+                                    <div class="card-header">
+                                        <h4 class="card-header-title" th:text="'Buy ' + ${paymentType}">Buy Airtime</h4>
+                                    </div>
+                                    <!-- End Header -->
+
+                                    <!-- Body -->
+                                    <div class="card-body">
+                                        <!-- Source Account -->
+                                        <div class="row mb-4">
+                                            <label for="paymentSourceAccount"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Source Account
+                                            </label>
+                                            <div class="col-sm-6 tom-select-custom">
+                                                <div class="js-form-message">
+                                                    <select class="js-select form-select" id="paymentSourceAccount" required
+                                                            data-hs-tom-select-options='{"placeholder": "Select an account..."}'>
+                                                        <option value="">Select an account...</option>
+                                                        <th:block th:each="account : ${accounts}">
+                                                            <option th:value="${account.id}"
+                                                                    th:data-currency="${account.currency}"
+                                                                    th:text="${account.mask} + ' - ' + ${account.currency}">
+                                                            </option>
+                                                        </th:block>
+                                                    </select>
+                                                    <span class="invalid-feedback">Please select an account</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <!-- End Source Account -->
+
+                                        <!-- Beneficiary Mobile Number -->
+                                        <div class="row mb-4">
+                                            <label for="msisdnInput"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Mobile Number
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <div class="js-form-message">
+                                                    <div class="input-group has-validation">
+                                                        <input type="tel" class="form-control" id="msisdnInput"
+                                                               placeholder="e.g. 0771234567"
+                                                               pattern="^(0|263)(71|77|78)\d{7}$"
+                                                               required maxlength="13"
+                                                               aria-label="Mobile number"
+                                                               data-msg="Please enter a valid mobile number">
+                                                        <span class="input-group-text d-none bg-soft-primary text-primary"
+                                                              id="providerBadge"></span>
+                                                        <span class="invalid-feedback">Please enter a valid mobile number</span>
+                                                    </div>
+                                                    <span class="form-text d-none" id="msisdnHelperText">Econet (077/078) or NetOne (071) e.g. 0771234567</span>
+                                                </div>
+                                                <div class="form-check form-switch mt-2">
+                                                    <input class="form-check-input" id="buyForSelfSwitch"
+                                                           type="checkbox" checked>
+                                                    <label class="form-check-label" for="buyForSelfSwitch">
+                                                        Buy for myself
+                                                    </label>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <!-- End Beneficiary Mobile Number -->
+
+                                        <!-- Amount (free-text for Econet) -->
+                                        <div class="row mb-4" id="paymentAmountDiv">
+                                            <label for="paymentAmount"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Amount
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <div class="js-form-message">
+                                                    <div class="input-group">
+                                                        <span class="input-group-text" id="paymentAmountCurrencyAddon">—</span>
+                                                        <input type="text" class="form-control" id="paymentAmount"
+                                                               placeholder="Amount (e.g 10.00)"
+                                                               pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$"
+                                                               required aria-label="Amount"
+                                                               data-msg="Please enter an amount between $0.50 and $500.00">
+                                                        <span class="invalid-feedback">Please enter an amount between $0.50 and $500.00</span>
+                                                    </div>
+                                                    <span class="form-text">Min: $0.50 | Max: $500.00</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <!-- End Amount -->
+
+                                        <!-- Amount Selection (for providers with fixed products) -->
+                                        <div class="row mb-4 d-none" id="productSelectionDiv">
+                                            <label for="productSelect"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Amount
+                                            </label>
+                                            <div class="col-sm-6 tom-select-custom">
+                                                <div class="js-form-message">
+                                                    <select class="js-select form-select" id="productSelect"
+                                                            data-hs-tom-select-options='{"placeholder": "Choose an amount..."}'>
+                                                        <option value="">Choose an amount...</option>
+                                                        <th:block th:each="entry : ${airtimeProducts}">
+                                                            <th:block th:each="product : ${entry.value}">
+                                                                <option th:value="${product.name}"
+                                                                        th:text="${product.displayName}"
+                                                                        th:attr="data-provider=${entry.key},data-price=${product.price}">
+                                                                </option>
+                                                            </th:block>
+                                                        </th:block>
+                                                    </select>
+                                                    <span class="invalid-feedback">Please select an amount</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <!-- End Product Selection -->
+                                    </div>
+                                    <!-- End Body -->
+                                </div>
+                                <!-- End Card -->
+
+                                <!-- Footer -->
+                                <div class="d-flex align-items-center">
+                                    <a class="btn btn-ghost-secondary" th:href="@{/transactions}">
+                                        <i class="bi-chevron-left"></i> Cancel
+                                    </a>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary" data-hs-step-form-next-options='{
+                          "targetSelector": "#paymentConfirmationStep"
+                        }'
+                                                type="button">
+                                            Continue <i class="bi-chevron-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <!-- End Footer -->
+                            </div>
+
+                            <!-- Step 2: Confirmation -->
+                            <div id="paymentConfirmationStep" style="display: none;">
+                                <div class="card mb-3 mb-lg-5">
+                                    <!-- Header -->
+                                    <div class="card-header">
+                                        <h4 class="card-header-title">Payment Summary</h4>
+                                    </div>
+                                    <!-- End Header -->
+
+                                    <!-- Body -->
+                                    <div class="card-body">
+                                        <div class="row">
+                                            <div class="col-sm-10 offset-sm-1">
+                                                <ul class="list-group mb-4">
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Source Account</span>
+                                                            <span id="sourceAccountSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Mobile Network</span>
+                                                            <span id="providerSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Product</span>
+                                                            <span th:text="${paymentType}">Airtime</span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Beneficiary Mobile Number</span>
+                                                            <span id="msisdnSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item list-group-item-light text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <strong>Amount</strong>
+                                                            <strong>
+                                                                <span id="currencySpan"></span>
+                                                                <span id="amountSpan"></span>
+                                                            </strong>
+                                                        </div>
+                                                    </li>
+                                                </ul>
+
+                                                <div class="js-form-message form-check form-switch mb-4"
+                                                     id="paymentConfirmationSwitchDiv">
+                                                    <label class="form-check-valid" for="paymentConfirmationSwitch">
+                                                        I have checked and can confirm that the payment
+                                                        details are correct
+                                                    </label>
+                                                    <input class="form-check-input is-valid" id="paymentConfirmationSwitch"
+                                                           required
+                                                           type="checkbox">
+                                                    <span class="invalid-feedback">
+                                                        Please confirm that the payment details are correct
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- End Body -->
+                                </div>
+                                <!-- End Card -->
+                                <!-- Footer -->
+                                <div class="d-flex align-items-center">
+                                    <button class="btn btn-ghost-secondary" data-hs-step-form-prev-options='{
+                                                "targetSelector": "#paymentDetailsStep"}'
+                                            type="button">
+                                        <i class="bi-chevron-left"></i> Return to Payment Details
+                                    </button>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary" data-hs-step-form-next-options='{
+                                                  "targetSelector": "#paymentAuthorizationStep"}'
+                                                id="paymentSummaryContinueBtn"
+                                                type="button">
+                                            Continue <i class="bi-chevron-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <!-- End Footer -->
+                            </div>
+
+                            <!-- Step 3: Authorization -->
+                            <div id="paymentAuthorizationStep" style="display: none;">
+                                <div class="mx-auto" style="max-width: 35rem;">
+                                    <div class="card card-lg mb-5">
+                                        <div class="card-body text-center">
+                                            <div class="mb-4" id="paymentAuthImageDiv">
+                                                <img alt=""
+                                                     class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="default"
+                                                     src="/svg/illustrations/oc-unlock.svg">
+                                                <img alt=""
+                                                     class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-unlock.svg">
+                                            </div>
+                                            <div class="mb-4 d-none" id="paymentInitiatedImageDiv">
+                                                <img alt=""
+                                                     class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="default"
+                                                     src="/svg/illustrations/oc-hi-five.svg">
+                                                <img alt=""
+                                                     class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-hi-five.svg">
+                                            </div>
+                                            <div class="mb-5">
+                                                <h1 class="display-5" id="authHeader">Processing Request</h1>
+                                                <div id="authProcessingDisplayDiv">
+                                                    <div class="d-flex justify-content-center" id="authSpinnerDiv">
+                                                        <div class="spinner-border text-primary" role="status"
+                                                             style="width: 3rem; height: 3rem;">
+                                                            <span class="visually-hidden">Loading...</span>
+                                                        </div>
+                                                    </div>
+                                                    <h3 class="mt-2 text-primary" id="authSpinnerText">
+                                                    </h3>
+                                                </div>
+
+                                                <div class="d-none" id="authReferenceDisplayDiv">
+                                                    <p class="mb-0">We sent a verification code to your
+                                                        <span id="deliveryChannelSpan">email</span>
+                                                        with reference <span class="h4" id="verificationCodeSpan"></span>
+                                                    </p>
+                                                    <p>Enter the code below</p>
+                                                </div>
+                                                <div class="d-none" id="noAuthDisplayDiv">
+                                                    <p class="mb-0">
+                                                        Almost there! Tap Authorize to process your payment
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div class="d-none" id="authInputDisplayDiv">
+                                                <div class="row gx-2 gx-sm-3" id="otp-input">
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off" autofocus
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="twoStepCodeInput1"
+                                                                   max="9" min="0" name="code1"
+                                                                   pattern="\d*" placeholder=""
+                                                                   required spellcheck="false"
+                                                                   step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="twoStepCodeInput2"
+                                                                   max="9" min="0" name="code2" pattern="\d*"
+                                                                   placeholder="" required spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="twoStepCodeInput3"
+                                                                   max="9" min="0" name="code3" pattern="\d*"
+                                                                   placeholder="" required spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="twoStepCodeInput4"
+                                                                   max="9" min="0" name="code4" pattern="\d*"
+                                                                   placeholder="" required spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="twoStepCodeInput5"
+                                                                   max="9" min="0" name="code5" pattern="\d*"
+                                                                   placeholder="" required spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="twoStepCodeInput6"
+                                                                   max="9" min="0" name="code6" pattern="\d*"
+                                                                   placeholder="" required spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <input id="authCodeInput" name="authCodeInput" type="hidden">
+                                                <div class="text-center">
+                                                    <h5>Haven't received it?</h5>
+                                                    <div class="row gx-3">
+                                                        <div class="col-sm mb-2 mb-sm-0">
+                                                            <div class="d-grid">
+                                                                <button class="btn btn-sm btn-ghost-primary resentTokenBtn"
+                                                                        type="button">
+                                                                    Resend a new code
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                        <div class="col-sm">
+                                                            <div class="d-grid">
+                                                                <button class="btn btn-sm btn-ghost-primary resentTokenAlternateChannelBtn"
+                                                                        type="button">
+                                                                    Receive the code another way
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Footer -->
+                                    <div class="d-flex align-items-center d-none" id="paymentFinishFooter">
+                                        <a class="btn btn-soft-primary mx-auto d-none" id="paymentFinishBtn">
+                                            View Transaction Details
+                                        </a>
+                                        <button class="btn btn-soft-info paymentDeferAuthBtn d-none" id="paymentDeferAuthBtn"
+                                                type="button">
+                                            <i class="bi-skip-forward"></i> Authorize Later
+                                        </button>
+                                        <div class="ms-auto d-none" id="paymentAuthorizeDiv">
+                                            <button class="btn btn-primary d-none" id="paymentAuthorizeBtn"
+                                                    type="button">
+                                                <i class="bi-cursor-fill me-1"></i> Authorize
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <!-- End Footer -->
+                                </div>
+                            </div>
+                        </div>
+                        <!-- End Col -->
+                    </div>
+                    <!-- End Step Form -->
+                    <input id="actionIdHiddenInput" type="hidden">
+                    <input id="tranIdHiddenInput" type="hidden">
+                    <input id="tokenReferenceHiddenInput" type="hidden">
+                </div>
+            </form>
+            <!-- End Step Form -->
+            <div class="mx-auto" id="paymentStepSuccessMessage" style="display: none; max-width: 40rem;">
+                <div class="card card-lg mb-5">
+                    <div class="card-body text-center">
+                        <div class="mb-5">
+                            <div id="paymentProcessingDisplayDiv">
+                                <div class="d-flex justify-content-center">
+                                    <div class="spinner-border text-primary" role="status"
+                                         style="width: 10rem; height: 10rem;">
+                                        <span class="visually-hidden">Loading...</span>
+                                    </div>
+                                </div>
+                                <h1 class="display-5 mt-2 text-primary">
+                                    Processing payment...
+                                </h1>
+                            </div>
+                            <div class="mb-4 d-none" id="paymentResponseDisplayDiv">
+                                <div class="d-none" id="paymentSuccessImageDiv">
+                                    <img alt=""
+                                         class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="default"
+                                         src="/svg/illustrations/oc-hi-five.svg">
+                                    <img alt=""
+                                         class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-hi-five.svg">
+                                </div>
+                                <div id="paymentErrorImageDiv">
+                                    <img alt=""
+                                         class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="default"
+                                         src="/svg/illustrations/oc-error.svg">
+                                    <img alt=""
+                                         class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-error.svg">
+                                </div>
+                                <h3 id="paymentResponseMessageHeader"></h3>
+                                <h3 class="d-none" id="paymentReferenceHeader"></h3>
+                                <div class="mx-auto">
+                                    <a class="btn btn-soft-primary" id="viewTransactionBtn">
+                                        View Transaction Details
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        paymentType = /*[[${paymentType}]]*/ 'Airtime';
+        accounts = /*[[${accounts}]]*/ [];
+        clientId = /*[[${clientId}]]*/ '';
+        userMsisdn = /*[[${userMsisdn}]]*/ '';
+        /*]]>*/
+    </script>
+
+    <script th:src="@{/vendor/hs-step-form/dist/hs-step-form.min.js}"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/js/controllers/client/payment.js}"></script>
+</section>
+</body>
+</html>

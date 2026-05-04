@@ -6,5 +6,6 @@ public enum ExtendedType {
 	INTERNAL,
 	OWN_ACCOUNT,
 	WALLET_TO_BANK,
-	BANK_TO_WALLET
+	BANK_TO_WALLET,
+	PAYMENT
 }

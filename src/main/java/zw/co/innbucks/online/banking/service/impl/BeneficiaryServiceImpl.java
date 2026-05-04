@@ -40,6 +40,7 @@ import zw.co.innbucks.core.dto.enums.Currency;
 
 import java.time.LocalDateTime;
 
+import static zw.co.innbucks.online.banking.util.ServiceUtils.escapeLikeWildcards;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getBeneficiaryApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getBeneficiaryRejectedEmailNotification;
 import java.util.ArrayList;
@@ -55,15 +56,15 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	private static final List<BeneficiaryStatus> NON_TERMINAL_STATUSES = List.of(
 			BeneficiaryStatus.ACTIVE, BeneficiaryStatus.INITIATED, BeneficiaryStatus.PARTIALLY_APPROVED);
 
-	final BeneficiaryRepository  repository;
-	final UserService            userService;
-	final ActionService          actionService;
-	final ServiceConfig          serviceConfig;
-	final ParticipantService     participantService;
-	final AuthProfileService     authProfileService;
-	final NotificationService    notificationService;
-	final AuthorizationService   authorizationService;
-	final TransactionService     transactionService;
+	final BeneficiaryRepository    repository;
+	final UserService              userService;
+	final ActionService            actionService;
+	final ServiceConfig            serviceConfig;
+	final ParticipantService       participantService;
+	final AuthProfileService       authProfileService;
+	final NotificationService      notificationService;
+	final AuthorizationService     authorizationService;
+	final TransactionService       transactionService;
 
 	public BeneficiaryServiceImpl(BeneficiaryRepository repository, UserService userService,
 	                              ActionService actionService, ServiceConfig serviceConfig,
@@ -355,12 +356,6 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	@Override
 	public Page<Beneficiary> searchClientBeneficiaries(String clientId, String search, Pageable pageable) {
 		return repository.searchClientBeneficiaries(clientId, escapeLikeWildcards(search), pageable);
-	}
-
-	private String escapeLikeWildcards(String input) {
-		return input.replace("\\", "\\\\")
-				.replace("%", "\\%")
-				.replace("_", "\\_");
 	}
 
 	/**

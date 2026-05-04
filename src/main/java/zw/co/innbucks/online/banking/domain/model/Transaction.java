@@ -43,6 +43,7 @@ import java.util.List;
 				@Index(name = "transaction_response_code_index", columnList = "responseCode"),
 				@Index(name = "transaction_client_id_index", columnList = "clientId"),
 				@Index(name = "transaction_batch_id_index", columnList = "batchId"),
+				@Index(name = "transaction_standing_order_id_index", columnList = "standingOrderId"),
 				@Index(name = "transaction_tran_type_index", columnList = "type"),
 				@Index(name = "transaction_extended_type_index", columnList = "extendedType"),
 				@Index(name = "transaction_deleted_index", columnList = "deleted"),
@@ -68,6 +69,7 @@ public class Transaction extends AbstractEntity {
 	private TranStatus           status;
 	private String               clientId;
 	private String               batchId;
+	private String               standingOrderId;
 	@Enumerated(EnumType.STRING)
 	private Currency             currency;
 	private String               reference;
@@ -85,6 +87,7 @@ public class Transaction extends AbstractEntity {
 	private String               sourceMsisdn;
 	private String               sourceAccount;
 	private String               sourceAccountName;
+	private String               sourceAccountBranch;
 	@Transient
 	private String               sourceAccountId;
 	private String               beneficiaryAccount;
@@ -98,6 +101,8 @@ public class Transaction extends AbstractEntity {
 	private boolean              saveAsBeneficiary;
 	@Transient
 	private String               beneficiaryAlias;
+	private String               provider;
+	private String               providerProduct;
 	private String               responseCode;
 	private String               debitResponseCode;
 	private String               creditResponseCode;
@@ -126,6 +131,6 @@ public class Transaction extends AbstractEntity {
 	private String               imttWaiverReason;
 	@Column(nullable = false)
 	private boolean              beneficiaryDetailsOnStatement = false;
-	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.EAGER)
+	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<SafTransaction> safTransactions;
 }

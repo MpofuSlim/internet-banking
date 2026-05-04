@@ -16,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.dto.profile.StatementDto;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.ReportType;
+import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.CacheService;
@@ -29,6 +30,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintWriter;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -170,50 +172,31 @@ public class FileExportServiceImpl implements FileExportService {
 	@SneakyThrows
 	public ByteArrayInputStream generateDetailedBatchReport(String clientId, String batchId) {
 
-		var batchOptional = batchService.getClientBatch(clientId, batchId);
+		var batch = getBatchAndValidate(clientId, batchId);
+		var transactions = transactionService.getClientBatchTransactions(clientId, batchId);
 
-		if (batchOptional.isEmpty()) {
-			log.warn("Failed to locate requested batch id {} for client with reference: {}", batchId, clientId);
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested batch");
-		}
+		boolean isMultiSource = batch.isMultiSourceAccount();
+		boolean isRtgs = BatchType.RTGS_TRANSFER == batch.getType();
 
-		var batch = batchOptional.get();
-		var failedTransactions = transactionService.getClientBatchTransactions(clientId, batchId);
+		var headers = buildBatchCsvHeaders(isMultiSource, isRtgs);
+		headers.addAll(List.of("reference", "response_description", "processed_on"));
 
-		CSVFormat csvFormat;
-		if (BatchType.RTGS_TRANSFER == batch.getType()) {
-			csvFormat = CSVFormat.DEFAULT.builder()
-					.setHeader("beneficiary_bank", "beneficiary_account", "beneficiary_name", "narration", "amount",
-							"reference", "response_description", "processed_on")
-					.setRecordSeparator("\n")
-					.setSkipHeaderRecord(false)
-					.build();
-		} else {
-			csvFormat = CSVFormat.DEFAULT.builder()
-					.setHeader("beneficiary_account", "narration", "amount", "reference", "response_description",
-							"processed_on")
-					.setRecordSeparator("\n")
-					.setSkipHeaderRecord(false)
-					.build();
-		}
-
+		var csvFormat = buildCsvFormat(headers);
 		var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm");
 
 		try (var out = new ByteArrayOutputStream();
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out), csvFormat)) {
 
-			for (var transaction : failedTransactions) {
-				var processedDate = Objects.nonNull(transaction.getProcessed()) ?transaction.getProcessed().format(formatter) :transaction.getUpdated().format(formatter);
-				if (BatchType.RTGS_TRANSFER == batch.getType()) {
-					csvPrinter.printRecord(transaction.getBeneficiaryBankName(), transaction.getBeneficiaryAccount(),
-							transaction.getBeneficiaryName(), transaction.getNarration(), transaction.getAmount(),
-							transaction.getReference(), transaction.getResponseDescription(), processedDate);
-				} else {
-					csvPrinter.printRecord(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn()) ?
-									transaction.getBeneficiaryMsisdn() : transaction.getBeneficiaryAccount(),
-							transaction.getNarration(), transaction.getAmount(),
-							transaction.getReference(), transaction.getResponseDescription(), processedDate);
-				}
+			for (var transaction : transactions) {
+				var processedDate = Objects.nonNull(transaction.getProcessed())
+						? transaction.getProcessed().format(formatter)
+						: Objects.nonNull(transaction.getUpdated())
+						? transaction.getUpdated().format(formatter) : "";
+
+				var row = buildBaseRow(transaction, isMultiSource, isRtgs);
+				row.addAll(Arrays.asList(StringUtils.defaultString(transaction.getReference()),
+						StringUtils.defaultString(transaction.getResponseDescription()), processedDate));
+				csvPrinter.printRecord(row);
 			}
 
 			csvPrinter.flush();
@@ -225,48 +208,74 @@ public class FileExportServiceImpl implements FileExportService {
 	@SneakyThrows
 	public ByteArrayInputStream generateFailedPaymentsExtract(String clientId, String batchId) {
 
-		var batchOptional = batchService.getClientBatch(clientId, batchId);
-
-		if (batchOptional.isEmpty()) {
-			log.warn("Failed to locate requested batch id {} for client with reference: {}", batchId, clientId);
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested batch");
-		}
-
-		var batch = batchOptional.get();
+		var batch = getBatchAndValidate(clientId, batchId);
 		var failedTransactions = transactionService.getClientFailedBatchTransactions(clientId, batchId);
 
-		CSVFormat csvFormat;
-		if (BatchType.RTGS_TRANSFER == batch.getType()) {
-			csvFormat = CSVFormat.DEFAULT.builder()
-					.setHeader("beneficiary_bank", "beneficiary_account", "beneficiary_name", "narration", "amount")
-					.setRecordSeparator("\n")
-					.setSkipHeaderRecord(false)
-					.build();
-		} else {
-			csvFormat = CSVFormat.DEFAULT.builder()
-					.setHeader("beneficiary_account", "narration", "amount")
-					.setRecordSeparator("\n")
-					.setSkipHeaderRecord(false)
-					.build();
-		}
+		boolean isMultiSource = batch.isMultiSourceAccount();
+		boolean isRtgs = BatchType.RTGS_TRANSFER == batch.getType();
+
+		var headers = buildBatchCsvHeaders(isMultiSource, isRtgs);
+		var csvFormat = buildCsvFormat(headers);
 
 		try (var out = new ByteArrayOutputStream();
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out), csvFormat)) {
 
 			for (var transaction : failedTransactions) {
-				if (BatchType.RTGS_TRANSFER == batch.getType()) {
-					csvPrinter.printRecord(transaction.getBeneficiaryBankName(), transaction.getBeneficiaryAccount(),
-							transaction.getBeneficiaryName(), transaction.getNarration(), transaction.getAmount());
-				} else {
-					csvPrinter.printRecord(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn()) ?
-									transaction.getBeneficiaryMsisdn() : transaction.getBeneficiaryAccount(),
-							transaction.getNarration(), transaction.getAmount());
-				}
+				csvPrinter.printRecord(buildBaseRow(transaction, isMultiSource, isRtgs));
 			}
 
 			csvPrinter.flush();
 			return new ByteArrayInputStream(out.toByteArray());
 		}
+	}
+
+	private Batch getBatchAndValidate(String clientId, String batchId) {
+		var batchOptional = batchService.getClientBatch(clientId, batchId);
+		if (batchOptional.isEmpty()) {
+			log.warn("Failed to locate requested batch id {} for client with reference: {}", batchId, clientId);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested batch");
+		}
+		return batchOptional.get();
+	}
+
+	private ArrayList<String> buildBatchCsvHeaders(boolean isMultiSource, boolean isRtgs) {
+		var headers = new ArrayList<String>();
+		if (isMultiSource) headers.add("source_account");
+		if (isRtgs) {
+			headers.addAll(List.of("beneficiary_bank", "beneficiary_account", "beneficiary_name"));
+		} else {
+			headers.add("beneficiary_account");
+		}
+		headers.addAll(List.of("narration", "amount"));
+		return headers;
+	}
+
+	private CSVFormat buildCsvFormat(List<String> headers) {
+		return CSVFormat.DEFAULT.builder()
+				.setHeader(headers.toArray(String[]::new))
+				.setRecordSeparator("\n")
+				.setSkipHeaderRecord(false)
+				.build();
+	}
+
+	private ArrayList<Object> buildBaseRow(Transaction transaction, boolean isMultiSource, boolean isRtgs) {
+		var row = new ArrayList<>();
+
+		if (isMultiSource) {
+			row.add(StringUtils.defaultString(transaction.getSourceAccount()));
+		}
+
+		if (isRtgs) {
+			row.addAll(Arrays.asList(StringUtils.defaultString(transaction.getBeneficiaryBankName()),
+					StringUtils.defaultString(transaction.getBeneficiaryAccount()),
+					StringUtils.defaultString(transaction.getBeneficiaryName())));
+		} else {
+			row.add(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn())
+					? transaction.getBeneficiaryMsisdn() : StringUtils.defaultString(transaction.getBeneficiaryAccount()));
+		}
+
+		row.addAll(Arrays.asList(StringUtils.defaultString(transaction.getNarration()), transaction.getAmount()));
+		return row;
 	}
 
 	@Override

@@ -1,6 +1,8 @@
 package zw.co.innbucks.online.banking.jobs;
 
-import lombok.AllArgsConstructor;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.annotation.Schedules;
@@ -12,12 +14,14 @@ import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
 import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
+import zw.co.innbucks.core.dto.profile.BankDto;
 import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
@@ -25,6 +29,7 @@ import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.SafType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
@@ -42,6 +47,10 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -66,7 +75,7 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.mapSafResponse;
 
 @Slf4j
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class TransactionProcessor {
 
 	protected final BatchService          batchService;
@@ -79,6 +88,24 @@ public class TransactionProcessor {
 	protected final ParticipantService    participantService;
 	protected final BackOfficeRtgsService backOfficeRtgsService;
 	protected final NotificationService   notificationService;
+
+	private ExecutorService batchExecutor;
+
+	@PostConstruct
+	void initExecutor() {
+		var counter = new java.util.concurrent.atomic.AtomicInteger();
+		batchExecutor = Executors.newFixedThreadPool(serviceConfig.getBatchProcessorThreads(),
+				r -> {
+					var t = new Thread(r, "batch-processor-" + counter.incrementAndGet());
+					t.setDaemon(true);
+					return t;
+				});
+	}
+
+	@PreDestroy
+	void shutdownExecutor() {
+		batchExecutor.shutdown();
+	}
 
 	@Scheduled(fixedDelayString = "${app.job.schedule.pending-batch-transactions:3000}",
 			initialDelayString = "4500")
@@ -95,8 +122,20 @@ public class TransactionProcessor {
 			log.debug("No pending batch transactions found for processing");
 		}
 
-		transactions.parallelStream().forEach(transaction -> {
+		// Fetch RTGS bank list once per cycle to avoid repeated cache lookups per transaction
+		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
+
+		var futures = transactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
+			boolean processed = false;
 			try {
+				// Resolve source account name if still missing (multi-source batches)
+				if (!StringUtils.hasText(transaction.getSourceAccountName())
+						&& StringUtils.hasText(transaction.getSourceAccount())) {
+					if (!isSourceAccountValid(transaction)) {
+						return;
+					}
+				}
+
 				//if internal, do account inquiry first, if fails do not process further
 				if (TranType.TRANSFER == transaction.getType() &&
 						(ExtendedType.INTERNAL == transaction.getExtendedType() ||
@@ -105,11 +144,13 @@ public class TransactionProcessor {
 
 					if (isBeneficiaryAccountValid(transaction)) {
 						transactionService.processApprovedTransaction(transaction);
+						processed = true;
 					}
 				} else {
 					//process transaction
-					if (isBeneficiaryBankValid(transaction)) {
+					if (isBeneficiaryBankValid(transaction, rtgsBanks)) {
 						transactionService.processApprovedTransaction(transaction);
+						processed = true;
 					}
 				}
 			} catch (Exception e) {
@@ -118,9 +159,15 @@ public class TransactionProcessor {
 				transaction.setResponseDescription("Unexpected error occurred processing request");
 				log.error("Error processing batch transaction {}", transaction.getBatchId(), e);
 			} finally {
-				transactionService.updateTransactionAsync(transaction);
+				// processApprovedTransaction already saves — only save here for
+				// validation failures and unexpected errors
+				if (!processed) {
+					transactionService.updateTransactionAsync(transaction);
+				}
 			}
-		});
+		}, batchExecutor)).toList();
+
+		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Pending batch transactions poller has completed");
@@ -131,10 +178,10 @@ public class TransactionProcessor {
 			initialDelayString = "2000")
 	public void processPendingVerificationBatchTransactions() {
 
-		//get batch transactions still pending processing
+		//get batch transactions still pending processing (includes RTGS for multi-source verification)
 		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit(),
 				Arrays.asList(PENDING_VERIFICATION), Arrays.asList(INTERNAL, BANK_TO_WALLET,
-						WALLET_TO_BANK));
+						WALLET_TO_BANK, RTGS));
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Processing account verification of {} pending batch transaction(s)", transactions.size());
@@ -142,21 +189,48 @@ public class TransactionProcessor {
 			log.debug("No pending batch transactions found for account verification");
 		}
 
-		transactions.parallelStream().forEach(transaction -> {
+		// Cache batch lookups to avoid repeated DB queries for transactions in the same batch
+		Map<String, Batch> batchCache = new ConcurrentHashMap<>();
+
+		var futures = transactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
 			try {
-				if (isBeneficiaryAccountValid(transaction)) {
+				// Resolve source account name for multi-source batches
+				boolean sourceValid = true;
+				if (!StringUtils.hasText(transaction.getSourceAccountName())
+						&& StringUtils.hasText(transaction.getSourceAccount())) {
+					sourceValid = isSourceAccountValid(transaction);
+				}
+
+				if (!sourceValid) {
+					return;
+				}
+
+				// Conditionally verify beneficiary based on batch's entry validation mode
+				var batch = batchCache.computeIfAbsent(transaction.getBatchId(),
+						id -> batchService.get(id).orElseThrow());
+
+				boolean needsBeneficiaryVerification =
+						BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode();
+
+				if (needsBeneficiaryVerification) {
+					if (isBeneficiaryAccountValid(transaction)) {
+						transaction.setStatus(TranStatus.INITIATED);
+					}
+				} else {
 					transaction.setStatus(TranStatus.INITIATED);
 				}
 			} catch (Exception e) {
 				transaction.setStatus(TranStatus.ERROR);
 				transaction.setResponseCode("96");
-				transaction.setResponseDescription("An error occurred while verifying beneficiary details");
+				transaction.setResponseDescription("An error occurred while verifying account details");
 				log.error("Error processing account verification for batch transaction {}", transaction.getBatchId(),
 						e);
 			} finally {
 				transactionService.updateTransactionAsync(transaction);
 			}
-		});
+		}, batchExecutor)).toList();
+
+		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Batch transactions account verification poller has completed");
@@ -175,8 +249,17 @@ public class TransactionProcessor {
 			log.debug("No scheduled batches found for reporting");
 		}
 
-		pendingBatches.parallelStream().forEach(batch -> {
+		var futures = pendingBatches.stream().map(batch -> CompletableFuture.runAsync(() -> {
 			try {
+				// Self-heal orphaned children when an earlier syncBatchApproval was lost.
+				// Why: syncBatchApproval is @Async and can silently fail, leaving children in
+				// INITIATED / PENDING_BULK_DEBIT while the batch sits AUTH_APPROVED / BULK_DEBIT_APPROVED.
+				// The underlying update queries filter on source status, so this is a no-op
+				// when children are already in sync.
+				if (AUTH_APPROVED == batch.getStatus() || BULK_DEBIT_APPROVED == batch.getStatus()) {
+					transactionService.syncBatchApproval(batch);
+				}
+
 				//check if there is still pending transactions
 				var batchTranSummary = transactionService.getBatchTransactionSummary(batch.getClientId(),
 						batch.getId());
@@ -203,7 +286,9 @@ public class TransactionProcessor {
 			} finally {
 				batchService.put(batch);
 			}
-		});
+		}, batchExecutor)).toList();
+
+		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 
 		if (!CollectionUtils.isEmpty(pendingBatches)) {
 			log.info("Batch reporter poller has completed");
@@ -223,13 +308,14 @@ public class TransactionProcessor {
 		}
 
 		//process bulk debit
-		pendingBatches.parallelStream().forEach(batch -> {
+		var futures = pendingBatches.stream().map(batch -> CompletableFuture.runAsync(() -> {
 			try {
 				var batchSummary = transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId());
 				var tranRequest = TransactionDto.builder()
 						.currency(batch.getCurrency())
 						.amount(TransactionUtil.getAmountInMinorCurrency(batchSummary.getTotalAmount()))
 						.sourceAccount(batch.getSourceAccount())
+						.sourceAccountBranch(batch.getSourceAccountBranch())
 						.messageType(MessageType.REQUEST)
 						.paymentType(PaymentTypeDto.ACCOUNT)
 						.reference(TransactionUtil.getStan())
@@ -267,7 +353,9 @@ public class TransactionProcessor {
 				batchService.put(batch);
 				transactionService.syncBatchApproval(batch);
 			}
-		});
+		}, batchExecutor)).toList();
+
+		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 	}
 
 	//todo add job for stale batches
@@ -291,11 +379,11 @@ public class TransactionProcessor {
 			log.debug("No failed transactions found for processing");
 		}
 
-		failedTransactions.parallelStream().forEach(transaction -> {
+		var futures = failedTransactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
 
-			if (CollectionUtils.isEmpty(transaction.getSafTransactions())) {
-				transaction.setSafTransactions(new ArrayList<>());
-			}
+			// Failed transactions query guarantees no SAF records exist (LEFT JOIN ... WHERE st.id IS NULL)
+			// Initialize directly to avoid lazy-loading an empty collection
+			transaction.setSafTransactions(new ArrayList<>());
 
 			try {
 				//filter responses that need only credit reversal
@@ -322,8 +410,9 @@ public class TransactionProcessor {
 			} finally {
 				transactionService.updateTransactionAsync(transaction);
 			}
-		});
+		}, batchExecutor)).toList();
 
+		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 
 		if (!CollectionUtils.isEmpty(failedTransactions)) {
 			log.info("Failed transactions poller has completed");
@@ -410,6 +499,7 @@ public class TransactionProcessor {
 						.currency(batch.getCurrency())
 						.amount(TransactionUtil.getAmountInMinorCurrency(totalAmount))
 						.destinationAccount(batch.getSourceAccount())
+						.sourceAccountBranch(batch.getSourceAccountBranch())
 						.messageType(MessageType.REQUEST)
 						.paymentType(PaymentTypeDto.ACCOUNT)
 						.reference(batch.getDebitReference())
@@ -434,7 +524,7 @@ public class TransactionProcessor {
 
 	@Schedules({
 			@Scheduled(cron = "0 */5 9-11 ? * MON-FRI"),  // Every 5 min 9-11 AM
-			@Scheduled(cron = "0 0 12 ? * MON-FRI")       // Exactly at 12:00 PM
+			@Scheduled(cron = "0 10 12 ? * MON-FRI")      // RTGS cut-off at 12:10 PM
 	})
 	public void processPendingSwiftMessages() {
 
@@ -447,7 +537,7 @@ public class TransactionProcessor {
 			log.debug("No pending swift transactions found for processing");
 		}
 
-		transactions.parallelStream().forEach(transaction -> {
+		var futures = transactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
 			try {
 				var participantOptional = participantService.get(transaction.getClientId());
 
@@ -465,6 +555,7 @@ public class TransactionProcessor {
 						.currency(transaction.getCurrency())
 						.amount(TransactionUtil.getAmountInMinorCurrency(transaction.getAmount()))
 						.sourceAccount(transaction.getSourceAccount())
+						.sourceAccountBranch(transaction.getSourceAccountBranch())
 						.destinationAccount(transaction.getBeneficiaryAccount())
 						.destinationInstitution(transaction.getBeneficiaryBankId())
 						.messageType(MessageType.NOTIFICATION)
@@ -500,7 +591,9 @@ public class TransactionProcessor {
 			} finally {
 				transactionService.updateTransactionAsync(transaction);
 			}
-		});
+		}, batchExecutor)).toList();
+
+		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 	}
 
 	/**
@@ -558,12 +651,9 @@ public class TransactionProcessor {
 		}
 	}
 
-	private boolean isBeneficiaryBankValid(Transaction transaction) {
+	private boolean isBeneficiaryBankValid(Transaction transaction, List<BankDto> rtgsBanks) {
 
-		//1. get all banks
-		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
-
-		//2. validate provided bank against the bank list
+		//validate provided bank against the bank list
 		var mappedBank = rtgsBanks.stream()
 				.filter(bankDto -> bankDto.getName().toLowerCase().contains(transaction.getBeneficiaryBankName().toLowerCase()))
 				.findFirst();
@@ -583,6 +673,41 @@ public class TransactionProcessor {
 			return false;
 		}
 
+	}
+
+	/**
+	 * Resolves source account name via account inquiry for multi-source batch transactions.
+	 * Sets sourceAccountName on success. Marks transaction as failed on error.
+	 */
+	private boolean isSourceAccountValid(Transaction transaction) {
+
+		var accountResponse = transactionService.getAccountDetails(
+				transaction.getSourceAccount(), Optional.ofNullable(transaction.getCurrency()));
+
+		if (!Objects.isNull(accountResponse)
+				&& !Objects.isNull(accountResponse.getResponseCode())
+				&& accountResponse.getResponseCode().equalsIgnoreCase("000")) {
+
+			transaction.setSourceAccountName(String.format("%s %s",
+					accountResponse.getFirstName(), accountResponse.getLastName()));
+			return true;
+		} else {
+			if (!Objects.isNull(accountResponse)
+					&& StringUtils.hasText(accountResponse.getResponseDescription())) {
+				transaction.setResponseCode(accountResponse.getResponseCode());
+				transaction.setResponseDescription("Source account: " + accountResponse.getResponseDescription());
+			} else {
+				transaction.setResponseCode("004");
+				transaction.setResponseDescription("Source account: Account not found");
+			}
+		}
+
+		transaction.setStatus(TranStatus.COMPLETED);
+		transaction.setProcessed(LocalDateTime.now());
+		transaction.setReference(getReference(transaction));
+		transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
+
+		return false;
 	}
 
 	private boolean isBeneficiaryAccountValid(Transaction transaction) {
@@ -608,16 +733,16 @@ public class TransactionProcessor {
 				return true;
 			} else {
 				transaction.setResponseCode("006");
-				transaction.setResponseDescription("Cross currency is not allowed");
+				transaction.setResponseDescription("Beneficiary account: Cross currency is not allowed");
 			}
 		} else {
 			if (!Objects.isNull(accountResponse)
 					&& StringUtils.hasText(accountResponse.getResponseDescription())) {
 				transaction.setResponseCode(accountResponse.getResponseCode());
-				transaction.setResponseDescription(accountResponse.getResponseDescription());
+				transaction.setResponseDescription("Beneficiary account: " + accountResponse.getResponseDescription());
 			} else {
 				transaction.setResponseCode("004");
-				transaction.setResponseDescription("Failed to lookup account details");
+				transaction.setResponseDescription("Beneficiary account: Account not found");
 			}
 		}
 

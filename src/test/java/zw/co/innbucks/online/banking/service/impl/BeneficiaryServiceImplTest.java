@@ -1,0 +1,375 @@
+package zw.co.innbucks.online.banking.service.impl;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.BeneficiaryStatus;
+import zw.co.innbucks.online.banking.domain.model.Beneficiary;
+import zw.co.innbucks.online.banking.domain.model.Participant;
+import zw.co.innbucks.online.banking.repository.BeneficiaryRepository;
+import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AuthProfileService;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
+import zw.co.innbucks.online.banking.support.TestFixtures;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith({MockitoExtension.class, MockSecurityContextExtension.class})
+class BeneficiaryServiceImplTest {
+
+	@Mock private BeneficiaryRepository repository;
+	@Mock private UserService userService;
+	@Mock private ActionService actionService;
+	@Mock private ServiceConfig serviceConfig;
+	@Mock private ParticipantService participantService;
+	@Mock private AuthProfileService authProfileService;
+	@Mock private NotificationService notificationService;
+	@Mock private AuthorizationService authorizationService;
+	@Mock private TransactionService transactionService;
+
+	private BeneficiaryServiceImpl service;
+
+	@BeforeEach
+	void setUp() {
+		service = new BeneficiaryServiceImpl(repository, userService, actionService, serviceConfig,
+				participantService, authProfileService, notificationService, authorizationService,
+				transactionService);
+	}
+
+	@Nested
+	@DisplayName("create() — 2FA divergence by AuthType")
+	class Create2FADivergence {
+
+		@Test
+		void simpleAuthTriggersImmediate2FA() {
+			Beneficiary input = TestFixtures.internalBeneficiary();
+			input.setStatus(BeneficiaryStatus.INITIATED);
+			input.setId(null);
+
+			Participant p = TestFixtures.participant(AuthType.SIMPLE);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(p));
+			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
+					anyString(), anyString(), any(), anyList())).thenReturn(false);
+			when(transactionService.getAccountDetails(anyString(), any()))
+					.thenReturn(TestFixtures.accountInquiry("000"));
+			when(repository.saveAndFlush(any(Beneficiary.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto initiateResponse = ActionResponseDto.builder()
+					.responseCode("00").twoFactorAuthEnabled(true).build();
+			when(authorizationService.initiateAction(any())).thenReturn(initiateResponse);
+
+			ActionResponseDto simpleApproval = ActionResponseDto.builder()
+					.responseCode("00").responseDescription("2FA requested").build();
+			when(authorizationService.initiateActionApproval(any())).thenReturn(simpleApproval);
+
+			ActionResponseDto result = service.create(input);
+
+			assertThat(result).isSameAs(simpleApproval);
+			verify(authorizationService, times(1)).initiateActionApproval(any());
+			// No notification path for SIMPLE — approvers not emailed
+			verify(notificationService, never())
+					.sendEmail(any(String[].class), anyString(), anyString(), eq(true));
+		}
+
+		@Test
+		void basicAuthNotifiesApproversWithoutTriggering2FA() {
+			Beneficiary input = TestFixtures.internalBeneficiary();
+			input.setStatus(BeneficiaryStatus.INITIATED);
+
+			Participant p = TestFixtures.participant(AuthType.BASIC);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(p));
+			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
+					anyString(), anyString(), any(), anyList())).thenReturn(false);
+			when(transactionService.getAccountDetails(anyString(), any()))
+					.thenReturn(TestFixtures.accountInquiry("000"));
+
+			when(repository.saveAndFlush(any(Beneficiary.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("bene-generated"));
+			when(repository.findById(anyString()))
+					.thenAnswer(i -> Optional.of(input));
+
+			when(authorizationService.initiateAction(any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").twoFactorAuthEnabled(true).build());
+
+			when(userService.getClientUsersByPermission(anyString(), any()))
+					.thenReturn(Collections.emptyList());
+
+			ActionResponseDto result = service.create(input);
+
+			assertThat(result.getResponseCode()).isEqualTo("003");
+			assertThat(result.getResponseDescription()).contains("pending");
+			verify(authorizationService, never()).initiateActionApproval(any());
+		}
+	}
+
+	@Nested
+	@DisplayName("createFromTransaction() — never triggers 2FA")
+	class CreateFromTransaction {
+
+		@Test
+		void simpleAuthStillWaitsForSeparateApproval() {
+			Beneficiary input = TestFixtures.internalBeneficiary();
+			input.setStatus(BeneficiaryStatus.INITIATED);
+
+			Participant p = TestFixtures.participant(AuthType.SIMPLE);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(p));
+			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
+					anyString(), anyString(), any(), anyList())).thenReturn(false);
+
+			when(repository.saveAndFlush(any(Beneficiary.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("bene-generated"));
+			when(repository.findById(anyString())).thenAnswer(i -> Optional.of(input));
+
+			when(authorizationService.initiateAction(any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(userService.getClientUsersByPermission(anyString(), any()))
+					.thenReturn(Collections.emptyList());
+
+			ActionResponseDto result = service.createFromTransaction(input);
+
+			assertThat(result.getResponseCode()).isEqualTo("003");
+			verify(authorizationService, never()).initiateActionApproval(any());
+		}
+
+		@Test
+		void softValidationReturnsErrorDtoWhenLimitReached() {
+			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(30L);
+
+			ActionResponseDto result = service.createFromTransaction(TestFixtures.internalBeneficiary());
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription()).contains("Maximum");
+			verify(authorizationService, never()).initiateAction(any());
+		}
+
+		@Test
+		void softValidationReturnsErrorDtoOnDuplicate() {
+			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
+					anyString(), anyString(), any(), anyList())).thenReturn(true);
+
+			ActionResponseDto result = service.createFromTransaction(TestFixtures.internalBeneficiary());
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription()).contains("already exists");
+		}
+	}
+
+	@Nested
+	@DisplayName("create() — hard validation")
+	class HardValidation {
+
+		@Test
+		void exceedingLimitThrowsValidationException() {
+			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(30L);
+			when(participantService.get(anyString()))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
+
+			assertThatThrownBy(() -> service.create(TestFixtures.internalBeneficiary()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Maximum");
+		}
+
+		@Test
+		void duplicateBeneficiaryThrows() {
+			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
+					anyString(), anyString(), any(), anyList())).thenReturn(true);
+			when(participantService.get(anyString()))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
+
+			assertThatThrownBy(() -> service.create(TestFixtures.internalBeneficiary()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("already exists");
+		}
+
+		@Test
+		void rtgsMissingBankIdThrows() {
+			Beneficiary b = TestFixtures.rtgsBeneficiary();
+			b.setBankId(null);
+
+			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
+					anyString(), anyString(), any(), anyList())).thenReturn(false);
+			when(participantService.get(anyString()))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
+
+			assertThatThrownBy(() -> service.create(b))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Bank is required");
+		}
+
+		@Test
+		void internalAccountInquiryFailureThrows() {
+			Beneficiary b = TestFixtures.internalBeneficiary();
+
+			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
+					anyString(), anyString(), any(), anyList())).thenReturn(false);
+			when(participantService.get(anyString()))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
+			when(transactionService.getAccountDetails(anyString(), any()))
+					.thenReturn(TestFixtures.accountInquiry("006"));
+
+			assertThatThrownBy(() -> service.create(b))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Invalid account");
+		}
+	}
+
+	@Nested
+	@DisplayName("archive()")
+	class Archive {
+
+		@Test
+		void activeBeneficiaryWithPendingTransactionsBlocksArchive() {
+			Beneficiary b = TestFixtures.internalBeneficiary();
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+			when(transactionService.countPendingByBeneficiary(b.getClientId(), b.getId()))
+					.thenReturn(3L);
+
+			assertThatThrownBy(() -> service.archive(b.getId()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("3 pending");
+		}
+
+		@Test
+		void activeBeneficiaryWithNoPendingGetsSoftDeleted() {
+			Beneficiary b = TestFixtures.internalBeneficiary();
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+			when(transactionService.countPendingByBeneficiary(b.getClientId(), b.getId()))
+					.thenReturn(0L);
+			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
+			when(repository.saveAndFlush(any(Beneficiary.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.archive(b.getId());
+
+			assertThat(b.getDeleted()).isNotNull();
+		}
+
+		@Test
+		void initiatedBeneficiaryCannotBeArchived() {
+			Beneficiary b = TestFixtures.internalBeneficiary();
+			b.setStatus(BeneficiaryStatus.INITIATED);
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+
+			assertThatThrownBy(() -> service.archive(b.getId()))
+					.isInstanceOf(ValidationException.class);
+			verify(transactionService, never()).countPendingByBeneficiary(anyString(), anyString());
+		}
+
+		@Test
+		void rejectedBeneficiarySkipsPendingCheck() {
+			Beneficiary b = TestFixtures.internalBeneficiary();
+			b.setStatus(BeneficiaryStatus.REJECTED);
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
+			when(repository.saveAndFlush(any(Beneficiary.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.archive(b.getId());
+
+			verify(transactionService, never()).countPendingByBeneficiary(anyString(), anyString());
+			assertThat(b.getDeleted()).isNotNull();
+		}
+	}
+
+	@Nested
+	@DisplayName("cancel()")
+	class Cancel {
+
+		@Test
+		void nonInitiatorCannotCancel() {
+			Beneficiary b = TestFixtures.internalBeneficiary();
+			b.setStatus(BeneficiaryStatus.INITIATED);
+			b.setInitiatedBy("some-other-user");
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+
+			assertThatThrownBy(() -> service.cancel(b.getId()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Only the initiator");
+		}
+
+		@Test
+		void activeBeneficiaryCannotBeCancelled() {
+			Beneficiary b = TestFixtures.internalBeneficiary();
+			b.setStatus(BeneficiaryStatus.ACTIVE);
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+
+			assertThatThrownBy(() -> service.cancel(b.getId()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("no longer eligible");
+		}
+	}
+
+	@Nested
+	@DisplayName("read-only query methods")
+	class Queries {
+
+		@Test
+		void getActiveBeneficiariesDelegates() {
+			Beneficiary b = TestFixtures.internalBeneficiary();
+			when(repository.findAllByClientIdAndStatusOrderByNameAsc(TestFixtures.CLIENT_ID, BeneficiaryStatus.ACTIVE))
+					.thenReturn(List.of(b));
+
+			assertThat(service.getActiveBeneficiaries(TestFixtures.CLIENT_ID)).containsExactly(b);
+		}
+
+		@Test
+		void updateUsageIncrementsCountAndStampsLastUsed() {
+			Beneficiary b = TestFixtures.internalBeneficiary();
+			b.setUsageCount(2);
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
+			when(repository.saveAndFlush(any(Beneficiary.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.updateUsage(b.getId());
+
+			assertThat(b.getUsageCount()).isEqualTo(3);
+			assertThat(b.getLastUsed()).isNotNull();
+		}
+	}
+}

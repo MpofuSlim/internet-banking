@@ -21,13 +21,25 @@ const events = {
             {
                 data: "type",
                 render: function (data, type, row) {
-                    return toTitleCase(`${row.extendedType} ${data}`);
+                    var label;
+                    if (data === 'UTILITY' && (row.provider === 'Econet' || row.provider === 'NetOne')) {
+                        label = 'Airtime Purchase';
+                    } else if (data === 'UTILITY' && row.provider === 'ZIMRA') {
+                        label = row.providerProduct === 'DOMESTIC_TAX' ? 'ZIMRA Domestic Tax' : 'ZIMRA Customs Duty';
+                    } else {
+                        label = toTitleCase(`${row.extendedType} ${data}`);
+                    }
+                    if (row.standingOrderId) {
+                        label += ' <span class="badge bg-soft-info text-info ms-1">Standing Order</span>';
+                    }
+                    return label;
                 }
             },
             {
                 data: "beneficiaryName",
                 fnCreatedCell: function (nTd, sData, oData) {
-                    $(nTd).html(truncateString(oData.beneficiaryName, 15));
+                    var name = oData.type === 'UTILITY' ? oData.provider : oData.beneficiaryName;
+                    $(nTd).html(truncateString(name, 15));
                 }
             },
             {

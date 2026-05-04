@@ -38,9 +38,9 @@
                                       th:if="${request.status.name() eq 'PARTIALLY_APPROVED'}">
                                     <span class="legend-indicator bg-primary"></span>PARTIALLY APPROVED
                                 </span>
-                                <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                                <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
                                       th:if="${request.status.name() eq 'COMPLETED'}">
-                                    <span class="legend-indicator bg-info"></span>AUTH APPROVED
+                                    <span class="legend-indicator bg-success"></span>SUBMITTED FOR PROCESSING
                                 </span>
                                 <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
                                       th:if="${request.status.name() eq 'REJECTED'}">
@@ -52,8 +52,8 @@
                                 </span>
                                 <span class="ms-2 ms-sm-3">
                                     <i class="bi-calendar-week"></i>
-                                    <span th:text="${#temporals.format(request.updated, 'MMM dd, yyyy, HH:mm')}">
-                                        May 03, 2024, 5:48
+                                    <span th:text="${#temporals.format(request.updated, 'dd MMM yyyy HH:mm')}">
+                                        03 May 2024 17:48
                                     </span>
                                 </span>
                             </div>
@@ -67,21 +67,6 @@
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <span>Request Type</span>
                                                 <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(request.type.name())}">
-                                                </span>
-                                            </div>
-                                        </li>
-                                        <li class="list-group-item text-dark"
-                                            th:if="${request.narration != null}">
-                                            <div class="d-flex justify-content-between align-items-center">
-                                                <span>Narration</span>
-                                                <span th:text="${request.narration}"></span>
-                                            </div>
-                                        </li>
-                                        <li class="list-group-item text-dark"
-                                            th:if="${request.amount != null}">
-                                            <div class="d-flex justify-content-between align-items-center">
-                                                <span>Amount</span>
-                                                <span th:text="${request.currency?.name() + ' ' + T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(request.amount, '')}">
                                                 </span>
                                             </div>
                                         </li>
@@ -99,6 +84,20 @@
                                             </div>
                                         </li>
                                         <li class="list-group-item text-dark"
+                                            th:if="${request.narration != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Narration</span>
+                                                <span th:text="${request.narration}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${request.details != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Instructions</span>
+                                                <span th:text="${request.details}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
                                             th:if="${request.notificationEmails != null and !request.notificationEmails.isEmpty()}">
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <span>Notification Recipients</span>
@@ -108,13 +107,6 @@
                                                           th:text="${email}">
                                                     </span>
                                                 </span>
-                                            </div>
-                                        </li>
-                                        <li class="list-group-item text-dark"
-                                            th:if="${request.details != null}">
-                                            <div class="d-flex justify-content-between align-items-center">
-                                                <span>Instructions</span>
-                                                <span th:text="${request.details}"></span>
                                             </div>
                                         </li>
                                         <!-- Workflow Tracking -->
@@ -193,16 +185,22 @@
                                                 <span th:text="${request.responseDescription}"></span>
                                             </div>
                                         </li>
+                                        <!-- Amount (highlighted, at bottom — matches transaction details pattern) -->
+                                        <li class="list-group-item list-group-item-light text-dark"
+                                            th:if="${request.amount != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <strong>Amount</strong>
+                                                <strong>
+                                                    <span th:text="${request.currency?.name()}">currency</span>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(request.amount, '')}">
+                                                    </span>
+                                                </strong>
+                                            </div>
+                                        </li>
                                     </ul>
 
-                                    <div class="d-flex justify-content-end"
-                                         th:if="${request.status.name() eq 'COMPLETED'}">
-                                        <button type="button" class="btn btn-white btn-sm downloadConfirmationBtn"
-                                                id="downloadConfirmationBtn">
-                                            <i class="bi-file-earmark-arrow-down-fill me-1"></i>
-                                            Download PDF
-                                        </button>
-                                    </div>
+
+
                                 </div>
                             </div>
                         </div>
@@ -219,6 +217,12 @@
                                "stickyOffsetTop": 20
                              }'>
                             <div id="requestOptionsDiv">
+                                <div id="downloadPdfDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
+                                     th:if="${request.status.name() eq 'COMPLETED'}">
+                                    <button type="button" class="btn btn-soft-primary downloadConfirmationBtn">
+                                        <i class="bi-file-earmark-arrow-down-fill me-1"></i> Download PDF
+                                    </button>
+                                </div>
                                 <div id="approvalDiv"
                                      th:if="${request.status.name() eq 'INITIATED' or request.status.name() eq 'PARTIALLY_APPROVED'}">
                                     <hr class="my-4">

@@ -53,7 +53,7 @@ public class QueuedAction extends AbstractEntity {
 	@Column(nullable = false)
 	private boolean twoFactorAuthEnabled = true;
 	@JoinColumn(name = "actionId")
-	@OneToMany(cascade = CascadeType.ALL, fetch = FetchType.EAGER)
+	@OneToMany(cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<QueuedActionEvent> actionEvents = new ArrayList<>();
 
 }

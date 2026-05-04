@@ -3,9 +3,8 @@ package zw.co.innbucks.online.banking.controller.api.backoffice;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
+import zw.co.innbucks.core.util.PageUtil;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import jakarta.validation.Valid;
@@ -58,9 +57,7 @@ public class ClientApiController extends AbstractApi<ParticipantDto, Participant
 			@RequestParam("length") int length,
 			@RequestParam(value = "search", required = false) String search) {
 
-		length = Math.min(Math.max(length, 1), 100);
-		int page = start / length;
-		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "updated");
+		Pageable pageable = PageUtil.toPageable(start, length);
 
 		Page<Participant> participantsPage;
 		if (StringUtils.hasText(search)) {

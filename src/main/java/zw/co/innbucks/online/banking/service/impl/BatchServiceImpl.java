@@ -16,7 +16,9 @@ import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLine;
+import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLineMultiSource;
 import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
+import zw.co.innbucks.online.banking.domain.dto.TransferCsvLiveMultiSource;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
@@ -32,6 +34,7 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 import zw.co.innbucks.core.dto.enums.Currency;
@@ -50,11 +53,12 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements BatchService {
 
-	protected final BatchRepository      repository;
-	protected final ActionService        actionService;
-	protected final ClientAccountService accountService;
-	protected final TransactionService   transactionService;
-	protected final AuthorizationService authorizationService;
+	protected final BatchRepository        repository;
+	protected final ActionService          actionService;
+	protected final ClientAccountService   accountService;
+	protected final TransactionService     transactionService;
+	protected final AuthorizationService   authorizationService;
+	protected final SystemSettingService   systemSettingService;
 
 	@Override
 	public JpaCrudRepository<Batch> getRepository() {
@@ -217,11 +221,13 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	@Override
 	public ActionResponseDto processBatchUpload(MultipartFile batchFile, String batchReference,
 	                                            String batchSourceAccountId, String sourceAccountName,
+	                                            String sourceAccountBranch,
 	                                            BatchType batchType, String batchImttWaiverReason,
 	                                            DebitMode debitMode,
 	                                            BatchEntryValidationMode batchEntryValidationMode,
 	                                            String addBeneficiaryDetailsOnStatement,
-	                                            Optional<Currency> currency) {
+	                                            Optional<Currency> currency,
+	                                            boolean multiSourceAccount) {
 
 		if (batchFile.isEmpty()) {
 			return ActionResponseDto.builder()
@@ -272,20 +278,28 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			accountType = account.getAccountType();
 		} else {
 			// Back office flow: account number and currency passed directly
-			// Currency comes from account inquiry (trusted source)
 			if (currency.isEmpty()) {
 				return ActionResponseDto.builder()
 						.responseCode("06")
 						.responseDescription("Currency is required for back office batch upload")
 						.build();
 			}
-			sourceAccountNumber = batchSourceAccountId;
+			sourceAccountNumber = multiSourceAccount ? null : batchSourceAccountId;
 			batchCurrency = currency.get();
 		}
+
+		// Multi-source forces INDIVIDUAL debit mode
+		if (multiSourceAccount) {
+			debitMode = DebitMode.INDIVIDUAL;
+		}
+
+		var effectiveSourceAccountBranch = multiSourceAccount ? null : sourceAccountBranch;
+		systemSettingService.validateAccountBranch(effectiveSourceAccountBranch);
 
 		var batch = Batch.builder()
 				.type(batchType)
 				.debitMode(debitMode)
+				.multiSourceAccount(multiSourceAccount)
 				.fileName(batchFile.getOriginalFilename())
 				.entryValidationMode(batchEntryValidationMode)
 				.reference(batchReference)
@@ -296,6 +310,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 				.currency(batchCurrency)
 				.sourceAccount(sourceAccountNumber)
 				.sourceAccountName(sourceAccountName)
+				.sourceAccountBranch(effectiveSourceAccountBranch)
 				.beneficiaryDetailsOnStatement("true".equalsIgnoreCase(addBeneficiaryDetailsOnStatement))
 				.build();
 
@@ -306,19 +321,29 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 		try {
 
-			if (BatchType.INTERNAL_TRANSFER == batchType) {
-				var internalEntries = Util.readCsv(TransferCsvLive.class, batchFile.getInputStream(), true);
-				batch.setInternalTransferEntries(internalEntries);
+			if (multiSourceAccount) {
+				if (BatchType.INTERNAL_TRANSFER == batchType) {
+					var entries = Util.readCsv(TransferCsvLiveMultiSource.class, batchFile.getInputStream(), true);
+					batch.setInternalTransferEntries(new ArrayList<>(entries));
+				} else {
+					var entries = Util.readCsv(RtgsCsvLineMultiSource.class, batchFile.getInputStream(), true);
+					batch.setRtgsTransferEntries(new ArrayList<>(entries));
+				}
 			} else {
-				var rtgsEntries = Util.readCsv(RtgsCsvLine.class, batchFile.getInputStream(), true);
-				batch.setRtgsTransferEntries(rtgsEntries);
+				if (BatchType.INTERNAL_TRANSFER == batchType) {
+					var internalEntries = Util.readCsv(TransferCsvLive.class, batchFile.getInputStream(), true);
+					batch.setInternalTransferEntries(internalEntries);
+				} else {
+					var rtgsEntries = Util.readCsv(RtgsCsvLine.class, batchFile.getInputStream(), true);
+					batch.setRtgsTransferEntries(rtgsEntries);
+				}
 			}
 
 		} catch (IOException e) {
 			log.error("Error processing batch upload", e);
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("Upload failed, please check the file content and try again.")
+					.responseDescription("The uploaded file format is not recognized. Please download the correct template from 'How it works' and try again.")
 					.build();
 		}
 
@@ -327,6 +352,23 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("No batch transaction in uploaded file!")
+					.build();
+		}
+
+		// Validate that at least one entry has all required fields before creating the batch.
+		// Without this, the async postBatchTransactions filters out all invalid rows,
+		// leaving an empty batch that appears successful to the user.
+		boolean hasValidEntries;
+		if (BatchType.INTERNAL_TRANSFER == batchType) {
+			hasValidEntries = batch.getInternalTransferEntries().stream().anyMatch(TransferCsvLive::isValidRequest);
+		} else {
+			hasValidEntries = batch.getRtgsTransferEntries().stream().anyMatch(RtgsCsvLine::isValidRequest);
+		}
+
+		if (!hasValidEntries) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("The uploaded file format is not recognized. Please download the correct template from 'How it works' and try again.")
 					.build();
 		}
 

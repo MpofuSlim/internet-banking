@@ -192,6 +192,22 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
             </span>`;
 }
 
+/**
+ * Render a humanised status label inside a Bootstrap soft-badge.
+ * Used by getBeneficiaryStatusBadge / getStandingOrderStatusBadge below — and
+ * by any future feature that needs the same status → badge mapping.
+ *
+ * @param statusMap object mapping status enum strings to bootstrap badge classes
+ *                  (e.g. {ACTIVE: 'bg-soft-success text-success'})
+ * @param status    the raw enum string from the server (e.g. 'PARTIALLY_APPROVED')
+ */
+function getStatusBadge(statusMap, status) {
+    if (!status) return '<span class="badge bg-soft-secondary text-secondary">- - -</span>';
+    var badgeClass = statusMap[status] || 'bg-soft-secondary text-secondary';
+    var label = $('<span>').text(status.replaceAll('_', ' ')).html();
+    return '<span class="badge ' + badgeClass + '">' + label + '</span>';
+}
+
 const beneficiaryStatusMap = {
     'INITIATED': 'bg-soft-primary text-primary',
     'PARTIALLY_APPROVED': 'bg-soft-info text-info',
@@ -201,10 +217,23 @@ const beneficiaryStatusMap = {
 };
 
 function getBeneficiaryStatusBadge(status) {
-    if (!status) return '<span class="badge bg-soft-secondary text-secondary">- - -</span>';
-    var badgeClass = beneficiaryStatusMap[status] || 'bg-soft-secondary text-secondary';
-    var label = $('<span>').text(status.replaceAll('_', ' ')).html();
-    return '<span class="badge ' + badgeClass + '">' + label + '</span>';
+    return getStatusBadge(beneficiaryStatusMap, status);
+}
+
+const standingOrderStatusMap = {
+    'INITIATED':          'bg-soft-primary text-primary',
+    'PARTIALLY_APPROVED': 'bg-soft-info text-info',
+    'ACTIVE':             'bg-soft-success text-success',
+    'RETRYING':           'bg-soft-warning text-warning',
+    'PAUSED':             'bg-soft-secondary text-secondary',
+    'CANCELLED':          'bg-soft-secondary text-secondary',
+    'REJECTED':           'bg-soft-danger text-danger',
+    'COMPLETED':          'bg-soft-dark text-dark',
+    'ERROR':              'bg-soft-danger text-danger'
+};
+
+function getStandingOrderStatusBadge(status) {
+    return getStatusBadge(standingOrderStatusMap, status);
 }
 
 function getDisplayText(text) {
@@ -804,10 +833,14 @@ function resetOtpInputFields() {
     }
 }
 
-function confirmationPrompt(callBackFunc, confirmationTitle) {
+function confirmationPrompt(callBackFunc, confirmationTitle, confirmationMessage) {
 
     if (!isNullOrUndefined(confirmationTitle)) {
         $('#confirmationTitle').text(confirmationTitle);
+    }
+
+    if (!isNullOrUndefined(confirmationMessage)) {
+        $('#confirmMessage').text(confirmationMessage);
     }
 
     let confirmBtn = $('#confirmBtn');

@@ -1,30 +1,35 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<configuration debug="true">
+<configuration>
 
     <include resource="org/springframework/boot/logging/logback/defaults.xml" />
     <include resource="org/springframework/boot/logging/logback/console-appender.xml" />
     <springProperty scope="context" name="springAppName" source="spring.application.name"/>
+    <springProperty scope="context" name="maskingKeys" source="logging.masking.keys" defaultValue=""/>
 
+    <conversionRule conversionWord="maskedMsg" converterClass="zw.co.innbucks.core.util.MaskingPatternConverter" />
+
+    <!-- ========================= HUMAN_FILE (SSH tail/grep) ========================= -->
     <appender name="HUMAN_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
         <encoder>
-            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <pattern>%d{${LOG_DATEFORMAT_PATTERN:-yyyy-MM-dd'T'HH:mm:ss.SSSXXX}} ${LOG_LEVEL_PATTERN:-%5p} ${PID:- } --- [%t] [%X{traceId:-},%X{spanId:-}] [%X{reference:-}] %-40.40logger{39} : %maskedMsg%n</pattern>
         </encoder>
         <file>/var/log/apps/@project.artifactId@-human.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
             <fileNamePattern>/var/log/apps/@project.artifactId@-human.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
-            <cleanHistoryOnStart>true</cleanHistoryOnStart>
             <maxFileSize>10MB</maxFileSize>
-            <maxHistory>1</maxHistory>
+            <maxHistory>3</maxHistory>
+            <totalSizeCap>50MB</totalSizeCap>
         </rollingPolicy>
     </appender>
 
+    <!-- ========================= SYSTEM_FILE (Filebeat → Logstash) ========================= -->
     <appender name="SYSTEM_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
         <file>/var/log/apps/@project.artifactId@-system.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
-            <fileNamePattern>/var/log/apps/@project.artifactId@-system.%d{yyyy-MM-dd}.%i.gz</fileNamePattern>
-            <cleanHistoryOnStart>true</cleanHistoryOnStart>
-            <maxFileSize>10MB</maxFileSize>
-            <maxHistory>1</maxHistory>
+            <fileNamePattern>/var/log/apps/@project.artifactId@-system.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
+            <maxFileSize>50MB</maxFileSize>
+            <maxHistory>7</maxHistory>
+            <totalSizeCap>250MB</totalSizeCap>
         </rollingPolicy>
         <encoder class="net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder">
             <providers>
@@ -42,7 +47,7 @@
                         "pid": ${PID:-},
                         "thread": "%thread",
                         "logger": "%logger",
-                        "message": "%message"
+                        "message": "%maskedMsg"
                         }
                     </pattern>
                 </pattern>
@@ -56,6 +61,23 @@
         </encoder>
     </appender>
 
+    <!-- ========================= Async wrappers ========================= -->
+    <!-- Decouple application threads from file I/O -->
+    <appender name="ASYNC_HUMAN_FILE" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>512</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <neverBlock>true</neverBlock>
+        <appender-ref ref="HUMAN_FILE"/>
+    </appender>
+
+    <appender name="ASYNC_SYSTEM_FILE" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>1024</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <neverBlock>true</neverBlock>
+        <appender-ref ref="SYSTEM_FILE"/>
+    </appender>
+
+    <!-- ========================= Profiles ========================= -->
     <springProfile name="local">
         <root level="INFO">
             <appender-ref ref="CONSOLE"/>
@@ -64,8 +86,8 @@
 
     <springProfile name="!local">
         <root level="INFO">
-            <appender-ref ref="HUMAN_FILE"/>
-            <appender-ref ref="SYSTEM_FILE"/>
+            <appender-ref ref="ASYNC_HUMAN_FILE"/>
+            <appender-ref ref="ASYNC_SYSTEM_FILE"/>
         </root>
     </springProfile>
 </configuration>

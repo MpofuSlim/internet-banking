@@ -80,6 +80,20 @@
       </li>
       <li class="nav-item">
         <a class="nav-link"
+           th:classappend="${activeClientPage == 'standing-orders' ? 'active' : ''}"
+           th:href="@{/back-office/clients/corporates/{corporateId}/standing-orders(corporateId=${client.id})}">
+          Standing Orders
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link"
+           th:classappend="${activeClientPage == 'zimra' ? 'active' : ''}"
+           th:href="@{/back-office/clients/corporates/{corporateId}/zimra(corporateId=${client.id})}">
+          ZIMRA Registration
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link"
            th:classappend="${activeClientPage == 'details' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/details(corporateId=${client.id})}">
           Details

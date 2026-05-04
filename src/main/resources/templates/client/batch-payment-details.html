@@ -49,8 +49,9 @@
                             <span class="legend-indicator bg-primary"></span>BULK DEBIT PENDING
                     </span>
                     <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
-                          th:if="${batch.status.name() eq 'COMPLETED' or batch.status.name() eq 'AUTH_APPROVED'
-                          or batch.status.name() eq 'BULK_DEBIT_FAILED' or batch.status.name() eq 'BULK_DEBIT_APPROVED'}">
+                          th:if="${(batch.status.name() eq 'COMPLETED' or batch.status.name() eq 'AUTH_APPROVED'
+                          or batch.status.name() eq 'BULK_DEBIT_FAILED' or batch.status.name() eq 'BULK_DEBIT_APPROVED')
+                          and batch.approvedBy != null and !batch.approvedBy.isEmpty()}">
                             <span class="legend-indicator bg-info"></span>AUTH APPROVED
                     </span>
                     <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"

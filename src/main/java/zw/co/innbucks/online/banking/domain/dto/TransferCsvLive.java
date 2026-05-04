@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 @JsonPropertyOrder({"beneficiaryAccount", "narration", "amount"})
 public class TransferCsvLive {
 
+	private String     sourceAccount;
 	private String     beneficiaryAccount;
 	private String     narration;
 	private BigDecimal amount;

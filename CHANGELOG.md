@@ -11,6 +11,117 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Standing Orders — set up a recurring monthly payment once and the system runs it for you
+  - Available for Internal transfers and RTGS transfers, up to 12 months or 12 occurrences per schedule
+  - Pick the day of the month (capped at the 28th to handle February cleanly), the amount, and the source + beneficiary accounts
+  - Choose between two approval models when you set it up: approve the recurring mandate once upfront, OR review every monthly payment as it happens
+  - Pause, resume or cancel a standing order at any time from your Online Banking profile
+  - Each successful payment generates the same confirmation email + PDF you'd get for a one-off transfer
+  - If a payment fails, the system retries on the next business day. After 3 consecutive failed payments the standing order is paused automatically and you're notified by email
+  - Back office staff can view all standing orders for any corporate client (read-only — clients retain full control over their own mandates)
+  - On the transaction list, payments that came from a standing order are tagged with a "Standing Order" badge so you can spot them at a glance
+  - On a transaction's details page, a "View Standing Order" button takes you to the schedule that produced it
+  - Source account numbers on the standing-order screens are masked the same way they are on regular transactions
+
+
+## [1.0.9] - 2026-04-22
+
+### Added
+- Back office can now specify the source branch for RTGS and batch payments
+  - A new toggle on the RTGS transfer form and the batch payments form lets the clerk choose the branch the transaction should be processed in
+  - Useful when transacting from a general ledger account on behalf of a specific branch
+  - The selected branch is shown on the transaction and batch details pages for approver review
+  - The list of available branches is managed in System Settings under the `BRANCH_CODES` setting
+- Monthly payroll report now sent automatically on the 1st of each month
+  - Recipients receive a CSV extract of every payroll transaction from the previous month
+  - Sent at 7:00 AM to the existing payroll report distribution list
+  - Complements the existing daily payroll extract
+
+### Changed
+- RTGS cut-off time moved from 12:00 PM to 12:10 PM
+  - Above-limit transactions received close to cut-off now have extra time to be actioned before being sent to Trustlink
+- RTGS reports now sent three times on weekdays — at 8:00 AM, 10:00 AM, and 12:15 PM
+  - Each report shows every RTGS transaction processed since the previous weekday's 12:10 PM cut-off, up to the time the report is sent
+  - The 12:15 PM report is the full picture for the day, after the cut-off has passed
+  - Gives the RTGS team visibility on float positions through the morning instead of only after cut-off
+  - Recipient list is unchanged
+- Batch payments now process noticeably faster
+  - Each batch cycle uses a dedicated pool of workers sized for throughput
+  - RTGS bank details are fetched once per cycle instead of once per payment
+  - Large batches complete sooner with less load on supporting services
+- ZIMRA registration in back office now supports multiple accounts of the same currency per client
+  - Previously only one account per currency could be registered
+- ZIMRA payment options on the client sidebar are temporarily hidden while end-to-end testing wraps up
+  - Back office ZIMRA registration and payment functions remain fully available
+  - Client-side Domestic Tax and Customs Duty options will return once testing is complete
+
+### Fixed
+- Approved batch payments now recover automatically if processing stalls
+  - Previously, a rare background sync issue could leave an approved batch showing "Pending" while the individual payments never moved forward
+  - The system now re-checks approved batches on each cycle and nudges any stalled payments back into the processing queue
+  - Applies to both bulk debit batches and individual-debit batches
+  - No action required from initiators or approvers — stuck batches heal within seconds
+- Payment confirmation emails now reliably include the confirmation PDF
+  - Fixed a rare error during report generation that could prevent the PDF from being attached
+  - Initiators and approvers receive the email with the attached confirmation every time a payment completes
+- Proof-of-payment PDFs now align the beneficiary name correctly
+  - Previously "Beneficiary Name" could appear slightly offset from the rows above and below it
+  - ZIMRA taxpayer proofs and standard beneficiary proofs both render in line
+- Wallet-to-bank transfers now route correctly to the receiving bank
+  - Uses the destination bank's identifier instead of a suspense account for the debit leg
+
+
+## [1.0.7] - 2026-03-26
+
+### Added
+- Buy airtime directly from your bank account
+  - Purchase Econet and NetOne airtime from the Payments page
+  - Buy for yourself or send to any mobile number
+  - Choose from available airtime bundles
+- Home page now shows helpful tips and feature announcements
+  - A new notice is displayed each time you visit the home page
+  - Stay informed about the latest features available to you
+- Back office can now upload batch payments with multiple source accounts
+  - Toggle "Use multiple source accounts" when uploading a batch file
+  - Each row in the CSV specifies its own source account
+  - Source accounts are validated before processing begins
+  - Download sample CSV templates for both internal and RTGS multi-source formats
+  - View the source account for each transaction in the batch details table
+  - Reports include source account details for multi-source batches
+  - Failed payment extracts include source accounts so they can be re-uploaded
+  - Single source account batches continue to work exactly as before
+
+### Changed
+- Service Requests menu now only appears for profiles with eligible custodial accounts
+  - Profiles without custodial accounts no longer see the menu option
+- Bank-to-wallet transfers now include the sender's name for easier identification
+- RTGS bank list now loads faster thanks to improved caching
+- Beneficiary filters updated for easier searching on both client and back office pages
+
+### Fixed
+- Payment confirmation emails now reach everyone involved in the transaction
+  - The person who initiated the payment receives the confirmation with proof of payment attached
+  - Approvers are copied on the email so they have a record too
+  - Previously only the final approver received the confirmation
+- Improved system stability with cache configuration updates
+
+
+## [1.0.6] - 2026-02-23
+
+### Added
+- Service Requests for custodial account cash instructions
+  - Submit cash instruction requests from the Service Requests page
+  - Select a custodial account, fee account, amount, and add instructions
+  - Optionally add email addresses to be notified when the request is approved
+  - Requests go through your company's approval process (same as transfers)
+  - Approvers receive email notification when a new request needs attention
+  - Once fully approved, the request is submitted for processing with a confirmation email and PDF attachment
+  - Download a confirmation PDF from the request details page after approval
+  - Cancel your own pending requests at any time
+  - Search requests by narration or reference number
+  - The Service Requests menu option is only visible to profiles that have at least one custodial account
+  - Profiles without eligible accounts will not see the Service Requests option in the sidebar
+
 - Save and reuse beneficiary details for future transfers
   - Create beneficiaries for internal (InnBucks) and external (RTGS) accounts
   - Choose a currency (USD or ZWG) when adding a beneficiary
@@ -47,6 +158,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Disabled settings are ignored by the system (e.g., disabled thresholds won't apply)
 
 ### Fixed
+- Transfers and service requests now reject zero amounts
+  - Previously "0" or "0.00" could pass form validation
 - Error messages now display clearly when something goes wrong
   - No more confusing technical pages appearing in pop-ups
   - Helpful messages guide you on what to do next
@@ -258,7 +371,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.0.5...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.0.7...HEAD
+[1.0.7]: https://github.com/innbucks/online-banking/compare/v1.0.6...v1.0.7
+[1.0.6]: https://github.com/innbucks/online-banking/compare/v1.0.5...v1.0.6
 [1.0.5]: https://github.com/innbucks/online-banking/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/innbucks/online-banking/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/innbucks/online-banking/compare/v1.0.2...v1.0.3

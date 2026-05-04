@@ -47,8 +47,9 @@
                             <span class="legend-indicator bg-primary"></span>BULK DEBIT PENDING
                     </span>
                     <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
-                          th:if="${batch.status.name() eq 'COMPLETED' or batch.status.name() eq 'AUTH_APPROVED'
-                          or batch.status.name() eq 'BULK_DEBIT_FAILED' or batch.status.name() eq 'BULK_DEBIT_APPROVED'}">
+                          th:if="${(batch.status.name() eq 'COMPLETED' or batch.status.name() eq 'AUTH_APPROVED'
+                          or batch.status.name() eq 'BULK_DEBIT_FAILED' or batch.status.name() eq 'BULK_DEBIT_APPROVED')
+                          and batch.approvedBy != null and !batch.approvedBy.isEmpty()}">
                             <span class="legend-indicator bg-info"></span>AUTH APPROVED
                     </span>
                     <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
@@ -65,7 +66,16 @@
                         </span>
                 </div>
                 <span class="text-cap mb-2 text-body"
+                      th:if="${!batch.isMultiSourceAccount()}"
                       th:text="${'Source Account: ' + batch.sourceAccount + ' - ' + batch.currency}">Account
+                </span>
+                <span class="text-cap mb-2 text-body"
+                      th:if="${batch.isMultiSourceAccount()}"
+                      th:text="${'Multiple Source Accounts - ' + batch.currency}">Multiple Source Accounts
+                </span>
+                <span class="text-cap mb-2 text-body"
+                      th:if="${batch.sourceAccountBranch != null and !batch.sourceAccountBranch.isEmpty()}"
+                      th:text="${'Source Account Branch: ' + batch.sourceAccountBranch}">Source Account Branch
                 </span>
                 <span class="text-cap mb-2 text-body" th:if="${batch.isImttWaived()}"
                       th:text="${'IMT Tax Waiver Reason: ' + batch.imttWaiverReason}">IMT Tax Waiver Reason
@@ -257,6 +267,7 @@
                             <tr>
                                 <th class="table-column-pe-0">Date</th>
                                 <th>Type</th>
+                                <th th:if="${batch.isMultiSourceAccount()}">Source Acc</th>
                                 <th>Beneficiary</th>
                                 <th>Amount</th>
                                 <th>Narration</th>
@@ -572,6 +583,7 @@
     <script th:inline="javascript">
         /*<![CDATA[*/
         batchId = /*[[${batch.id}]]*/ 'default';
+        isMultiSourceBatch = /*[[${batch.isMultiSourceAccount()}]]*/ false;
         /*]]>*/
     </script>
 

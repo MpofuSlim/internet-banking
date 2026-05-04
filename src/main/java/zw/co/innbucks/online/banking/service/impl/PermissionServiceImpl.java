@@ -1,8 +1,8 @@
 package zw.co.innbucks.online.banking.service.impl;
 
-import jakarta.transaction.Transactional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
@@ -60,12 +60,15 @@ public class PermissionServiceImpl extends AbstractJpaCrudService<Permission> im
 	}
 
 	@Override
+	@Cacheable(value = "eligiblePermissions", key = "#rolePrefix")
+	@Transactional(readOnly = true)
 	public List<Permission> getUserEligiblePermissions(String rolePrefix) {
 
 		return repository.findAllByNameLike(rolePrefix);
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<UserRoleMatrix> getUserRoleMatrix(Set<Permission> permissions) {
 
 		var userRolesMatrix = new ArrayList<UserRoleMatrix>();
@@ -107,12 +110,14 @@ public class PermissionServiceImpl extends AbstractJpaCrudService<Permission> im
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Permission> getSystemPermissions() {
 
 		return repository.findAllByNameNotIn(Arrays.asList(SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_BACK_OFFICE));
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public long getNumberOfPermissions() {
 
 		return repository.countAllByNameNotIn(Arrays.asList(SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_BACK_OFFICE));

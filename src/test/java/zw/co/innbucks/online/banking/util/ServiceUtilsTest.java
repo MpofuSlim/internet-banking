@@ -1,0 +1,208 @@
+package zw.co.innbucks.online.banking.util;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.Permission;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.support.MockSecurityContext;
+import zw.co.innbucks.online.banking.support.TestFixtures;
+
+import java.util.List;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class ServiceUtilsTest {
+
+	@AfterEach
+	void tearDown() {
+		MockSecurityContext.clear();
+	}
+
+	@Nested
+	@DisplayName("getAuthorities()")
+	class GetAuthorities {
+
+		@Test
+		void mapsPermissionSetToGrantedAuthorities() {
+			Set<Permission> perms = TestFixtures.permissionSet(
+					SystemPermission.ROLE_CLIENT,
+					SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
+
+			List<SimpleGrantedAuthority> authorities = ServiceUtils.getAuthorities(perms);
+
+			assertThat(authorities).extracting(SimpleGrantedAuthority::getAuthority)
+					.containsExactlyInAnyOrder(
+							SystemPermission.ROLE_CLIENT.name(),
+							SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION.name());
+		}
+	}
+
+	@Nested
+	@DisplayName("getPermissionDisplayText()")
+	class PermissionDisplay {
+
+		@Test
+		void stripsClientPrefixAndHumanises() {
+			assertThat(ServiceUtils.getPermissionDisplayText(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))
+					.isEqualTo("Initiate Transaction");
+		}
+
+		@Test
+		void stripsBackOfficePrefix() {
+			assertThat(ServiceUtils.getPermissionDisplayText(SystemPermission.ROLE_BACK_OFFICE_ADMIN))
+					.isEqualTo("Admin");
+		}
+
+		@Test
+		void nullReturnsEmpty() {
+			assertThat(ServiceUtils.getPermissionDisplayText(null)).isEmpty();
+		}
+	}
+
+	@Nested
+	@DisplayName("calculatePercentage()")
+	class Percentage {
+
+		@Test
+		void regularFraction() {
+			assertThat(ServiceUtils.calculatePercentage(25, 200)).isEqualTo("12.50%");
+		}
+
+		@Test
+		void zeroWholeReturnsZero() {
+			assertThat(ServiceUtils.calculatePercentage(5, 0)).isEqualTo("0.00%");
+		}
+
+		@Test
+		void zeroPartReturnsZero() {
+			assertThat(ServiceUtils.calculatePercentage(0, 100)).isEqualTo("0.00%");
+		}
+
+		@Test
+		void hundredPercent() {
+			assertThat(ServiceUtils.calculatePercentage(50, 50)).isEqualTo("100.00%");
+		}
+	}
+
+	@Nested
+	@DisplayName("generateToken()")
+	class GenerateToken {
+
+		@Test
+		void producesNonEmptyBase64Url() {
+			String token = ServiceUtils.generateToken();
+			assertThat(token).isNotBlank();
+			assertThat(token).matches("^[A-Za-z0-9_-]+$");
+		}
+
+		@Test
+		void producesUniqueTokensAcrossCalls() {
+			String a = ServiceUtils.generateToken();
+			String b = ServiceUtils.generateToken();
+			assertThat(a).isNotEqualTo(b);
+		}
+	}
+
+	@Nested
+	@DisplayName("mapTransferType()")
+	class MapTransferType {
+
+		@Test
+		void walletSourceToNonWalletBeneficiaryBecomesWalletToBank() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.INTERNAL);
+			tx.setBeneficiaryAccount("1234567890");
+
+			ServiceUtils.mapTransferType(tx, "WALLET");
+
+			assertThat(tx.getExtendedType()).isEqualTo(ExtendedType.WALLET_TO_BANK);
+		}
+
+		@Test
+		void nonWalletSourceToWalletBeneficiaryBecomesBankToWallet() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.INTERNAL);
+			tx.setBeneficiaryAccount("263771234567");
+
+			ServiceUtils.mapTransferType(tx, "CURRENT");
+
+			assertThat(tx.getExtendedType()).isEqualTo(ExtendedType.BANK_TO_WALLET);
+		}
+
+		@Test
+		void nonInternalTypeIsLeftUntouched() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setType(TranType.UTILITY);
+			tx.setExtendedType(ExtendedType.PAYMENT);
+
+			ServiceUtils.mapTransferType(tx, "WALLET");
+
+			assertThat(tx.getExtendedType()).isEqualTo(ExtendedType.PAYMENT);
+		}
+	}
+
+	@Nested
+	@DisplayName("getReference()")
+	class GetReference {
+
+		@Test
+		void rtgsReferenceStartsWithInbAndYearDoy() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setType(TranType.TRANSFER);
+			tx.setExtendedType(ExtendedType.RTGS);
+
+			String ref = ServiceUtils.getReference(tx);
+
+			assertThat(ref).startsWith("INB");
+			assertThat(ref).hasSize(16);
+		}
+
+		@Test
+		void nonRtgsWithBatchUsesObbpPrefix() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setBatchId("batch-1");
+
+			String ref = ServiceUtils.getReference(tx);
+
+			assertThat(ref).startsWith("OBBP");
+		}
+
+		@Test
+		void nonRtgsStandaloneUsesObPrefix() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setBatchId(null);
+
+			String ref = ServiceUtils.getReference(tx);
+
+			assertThat(ref).startsWith("OB");
+		}
+	}
+
+	@Nested
+	@DisplayName("validateResendAttempts()")
+	class ValidateResend {
+
+		@Test
+		void belowMaxIsAllowed() {
+			MockSecurityContext.setDefaultUser();
+			ServiceUtils.validateResendAttempts(2, 5);
+		}
+
+		@Test
+		void atMaxThrows() {
+			MockSecurityContext.setDefaultUser();
+			assertThatThrownBy(() -> ServiceUtils.validateResendAttempts(5, 5))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Too many");
+		}
+	}
+}

@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Configuration;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 @Data
 @Configuration
@@ -22,18 +23,23 @@ public class ServiceConfig {
 	private long         defaultTokenExpiry                 = 10;
 	private long         authTokenExpiry                    = 15;
 	private long         passwordResetTokenExpiry           = 60;
-	private int          tranPollerLimit                    = 100;
+	private int          tranPollerLimit                    = 200;
+	private int          batchProcessorThreads              = 10;
 	private int          partitionSize                      = 50;
 	private boolean      logClearToken                      = false; // SECURITY: Never enable in production
 	private boolean      twoFactorAuthEnabled               = true;
+	// TEMP: upstream account inquiry for business wallet accounts (e.g. 2001102335023) is broken.
+	// When true, back-office account linking returns a synthesized response (USD/WALLET, name from
+	// the corporate participant) instead of calling upstream. Remove once upstream is fixed.
+	private boolean      mockBusinessWalletAccountInquiry   = true;
 	private String       notificationSenderEmail            = "banking@innbucks.co.zw";
 	private String       notificationSenderName             = "Online Banking";
 	private String       tokenCleanerCronSchedule           = "0 0/20 * * * ?";
 	private String       batchAccountValidationCronSchedule = "0 0/2 * * * ?";
 	private String       walletToRtgsSuspense               = "2002256793030";
-	private String       walletToBankSuspense               = "2003726356628";
 	private String       bankToWalletSuspense               = "2005888155805";
 	private String       bankToWalletParticipantId          = "910730e8-8126-4f55-a6f4-1e3ba84faa8a";
+	private String       walletToBankParticipantId          = "910730e8-8126-4f55-a6f4-1e3ba84faa8a";
 	private List<String> reverseCreditResponseCodes;
 	private List<String> reverseDebitOnlyResponseCodes;
 	private List<String> reversalFinalResponseCodes;
@@ -41,6 +47,19 @@ public class ServiceConfig {
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = true;
 	private int          maxBeneficiariesPerClient          = 30;
+	private List<String> paymentAllowedCurrencies           = List.of("USD");
+	private List<String> multiSourceBatchCurrencies         = List.of("USD", "ZWG");
+
+	// Airtime provider products — keyed by provider name (e.g., "NetOne")
+	// Providers with products require the user to select from the list instead of entering a custom amount
+	private Map<String, List<AirtimeProduct>> airtimeProducts = Map.of();
+
+	@Data
+	public static class AirtimeProduct {
+		private String displayName;
+		private String name;
+		private int    price; // in cents
+	}
 
 	// SECURITY: IP address resolution configuration
 	// Set to true if application is behind CloudFlare (trusts CF-Connecting-IP header)
@@ -49,15 +68,15 @@ public class ServiceConfig {
 	private boolean      behindReverseProxy                 = true;
 
 	// Report email subscriptions
-	private List<String> payrollReportRecipients                  = List.of("bjerahuni@innbucks.co.zw");
+	private List<String> payrollReportRecipients                  = List.of();
 	private List<String> payrollReportCcRecipients                = List.of();
-	private List<String> transactionsReportRecipients             = List.of("reconciliations@innbucks.co.zw");
+	private List<String> transactionsReportRecipients             = List.of();
 	private List<String> transactionsReportCcRecipients           = List.of();
-	private List<String> rtgsReportRecipients                     = List.of("rtgs@innbucks.co.zw");
+	private List<String> rtgsReportRecipients                     = List.of();
 	private List<String> rtgsReportCcRecipients                   = List.of();
-	private List<String> privateBankingActivityReportRecipients   = List.of("nmandingaisa@innbucks.co.zw", "tchikutirwe@innbucks.co.zw");
+	private List<String> privateBankingActivityReportRecipients   = List.of();
 	private List<String> privateBankingActivityReportCcRecipients = List.of();
-	private List<String> transactionSummaryReportRecipients       = List.of("operations@innbucks.co.zw");
+	private List<String> transactionSummaryReportRecipients       = List.of();
 	private List<String> transactionSummaryReportCcRecipients     = List.of();
 
 	// Service request notification recipients
@@ -67,6 +86,18 @@ public class ServiceConfig {
 	// RTGS review notification recipients
 	private List<String> rtgsReviewNotificationRecipients   = List.of();
 	private List<String> rtgsReviewNotificationCcRecipients = List.of();
+
+	// Standing Orders — tunable retry / cap rules.
+	// Defaults match the original hardcoded values in StandingOrderServiceImpl.
+	// Override via config-server for env-specific tuning (e.g. extending limits
+	// when a regulator changes maximum mandate length).
+	private int standingOrderMaxRetries          = 2;   // retries WITHIN one occurrence
+	private int standingOrderAutoPauseThreshold  = 3;   // consecutive failed occurrences before auto-pause
+	private int standingOrderMaxOccurrences      = 12;  // cap on totalOccurrences
+	private int standingOrderMaxMonths           = 12;  // cap on (endDate − startDate) in months
+	private int standingOrderExecutionDayCap     = 28;  // cap day-of-month to dodge Feb / short months
+	private int standingOrderProcessorThreads    = 5;   // parallelism for due-order execution; lower than batchProcessorThreads since SO load is monthly
+	private int standingOrderPollerLimit         = 200; // cap on getDueOrders result per tick — defends against RETRYING backlog growth
 
 	// Invoice discounting
 	private int          minTenorDays                                    = 7;

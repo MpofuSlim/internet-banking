@@ -37,4 +37,6 @@ public class ParticipantDto extends BaseDto {
 	private boolean         rtgsStpEnabled;
 	private boolean         invoiceDiscountingEnabled;
 	private BigDecimal      discountingFacilityLimit;
+	private String          tin;
+	private String          taxpayerName;
 }

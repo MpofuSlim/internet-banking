@@ -1,8 +1,10 @@
 package zw.co.innbucks.online.banking.service.impl;
 
-import jakarta.transaction.Transactional;
+import java.math.BigDecimal;
+
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
 import org.springframework.beans.BeanUtils;
@@ -30,6 +32,7 @@ import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
+import zw.co.innbucks.core.rest.client.UtilityAggregatorClient;
 import zw.co.innbucks.core.rest.client.VeenguClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
@@ -58,6 +61,7 @@ import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.util.MsisdnUtil;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
@@ -72,6 +76,7 @@ import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -86,6 +91,7 @@ import java.util.Optional;
 
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVED;
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVER_REASON;
+import static zw.co.innbucks.core.util.AdditionalDataTags.SENDER_FULL_NAME;
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
 import static zw.co.innbucks.core.util.TransactionUtil.isWalletAccount;
 import static zw.co.innbucks.core.util.TransactionUtil.isWalletTransaction;
@@ -122,8 +128,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final FileExportService     fileExportService;
 	protected final ParticipantService    participantService;
 	protected final NotificationService   notificationService;
-	protected final AuthorizationService  authorizationService;
-	protected final BeneficiaryService    beneficiaryService;
+	protected final AuthorizationService      authorizationService;
+	protected final BeneficiaryService        beneficiaryService;
+	protected final UtilityAggregatorClient   utilityAggregatorClient;
+	protected final SystemSettingService      systemSettingService;
 
 	@Override
 	@SneakyThrows
@@ -250,6 +258,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
 			mapTransferType(transaction, accountType);
+		}
+
+		if (TranType.UTILITY == transaction.getType()) {
+			enrichUtilityTransaction(transaction);
 		}
 
 		// Set sourceAccountName for non-backoffice participants (backoffice sets it manually)
@@ -519,11 +531,90 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.build();
 	}
 
+	private static final BigDecimal PAYMENT_MIN_AMOUNT = new BigDecimal("0.50");
+	private static final BigDecimal PAYMENT_MAX_AMOUNT = new BigDecimal("500");
+
+	@SneakyThrows
 	private void validateTransaction(Transaction transaction) {
-		//todo validate transaction details and thresholds
+		if (transaction.getAmount() == null || transaction.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+			throw new ValidationException("Amount must be greater than 0");
+		}
+
+		if (ExtendedType.PAYMENT == transaction.getExtendedType()
+				&& TranType.UTILITY == transaction.getType()
+				&& !"ZIMRA".equalsIgnoreCase(transaction.getProvider())) {
+			if (transaction.getAmount().compareTo(PAYMENT_MIN_AMOUNT) < 0) {
+				throw new ValidationException("Minimum payment amount is $0.50");
+			}
+			if (transaction.getAmount().compareTo(PAYMENT_MAX_AMOUNT) > 0) {
+				throw new ValidationException("Maximum payment amount is $500.00");
+			}
+		}
+
+		systemSettingService.validateAccountBranch(transaction.getSourceAccountBranch());
+	}
+
+	@SneakyThrows
+	private void enrichUtilityTransaction(Transaction transaction) {
+
+		// ZIMRA and other non-airtime providers: provider is set from the frontend
+		if (StringUtils.hasText(transaction.getProvider())
+				&& !"Econet".equalsIgnoreCase(transaction.getProvider())
+				&& !"NetOne".equalsIgnoreCase(transaction.getProvider())) {
+
+			if (!StringUtils.hasText(transaction.getBeneficiaryAccount())) {
+				throw new ValidationException("Beneficiary account is required");
+			}
+
+			var product = transaction.getProviderProduct();
+			if ("DOMESTIC_TAX".equalsIgnoreCase(product)) {
+				var taxpayerName = StringUtils.hasText(transaction.getBeneficiaryName())
+						? transaction.getBeneficiaryName() : "";
+				transaction.setNarration(String.format("%s %s Domestic Tax",
+						transaction.getBeneficiaryAccount(), taxpayerName).replaceAll("\\s+", " ").trim());
+			} else if ("CUSTOMS_DUTY".equalsIgnoreCase(product)) {
+				var assessmentNumber = transaction.getBeneficiaryAccount().toUpperCase();
+				if (!assessmentNumber.matches("^[A-Z]+\\d+-[A-Z]+-\\d+$")) {
+					throw new ValidationException("Invalid assessment number format. Expected: C237-ZWBB-2026");
+				}
+				transaction.setBeneficiaryAccount(assessmentNumber);
+				transaction.setNarration(String.format("%s Customs Duty", assessmentNumber));
+			} else {
+				transaction.setNarration(String.format("%s Payment - %s", transaction.getProvider(), transaction.getBeneficiaryAccount()));
+			}
+			return;
+		}
+
+		// Airtime flow
+		var normalizedMsisdn = MsisdnUtil.normalize(transaction.getBeneficiaryAccount());
+
+		if (!MsisdnUtil.isValid(normalizedMsisdn)) {
+			throw new ValidationException("Invalid phone number. Supported: Econet (077/078) and NetOne (071)");
+		}
+
+		var provider = MsisdnUtil.resolveProvider(normalizedMsisdn);
+		transaction.setBeneficiaryAccount(normalizedMsisdn);
+		transaction.setProvider(provider);
+		transaction.setNarration(String.format("Airtime purchase for %s", normalizedMsisdn));
+
+		// Validate provider product for providers with fixed product catalogues
+		var products = serviceConfig.getAirtimeProducts().get(provider);
+		if (products != null && !products.isEmpty()) {
+			var selectedProduct = products.stream()
+					.filter(p -> p.getName().equals(transaction.getProviderProduct()))
+					.findFirst()
+					.orElseThrow(() -> new ValidationException("Invalid airtime product selected"));
+
+			// Ensure amount matches the selected product price (cents → dollars)
+			var expectedAmount = new BigDecimal(selectedProduct.getPrice()).movePointLeft(2);
+			if (expectedAmount.compareTo(transaction.getAmount()) != 0) {
+				throw new ValidationException("Amount does not match the selected product");
+			}
+		}
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getTransactions(TranType type, ExtendedType extendedType, LocalDateTime startDateTime,
 	                                         LocalDateTime endDateTime) {
 
@@ -532,6 +623,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getPayrollTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
 
 		return repository.findAllByTypeAndResponseCodeAndProcessedBetweenAndImttWaiverReason(TranType.TRANSFER, "000"
@@ -539,24 +631,28 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getProcessedTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
 
 		return repository.findAllByStatusAndProcessedBetween(TranStatus.COMPLETED, startDateTime, endDateTime);
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<OnlineBankingActivity> getOnlineBankingActivity(String accountType) {
 
 		return repository.getOnlineBankingActivity(accountType);
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getClientBatchTransactions(String clientId, String batchId) {
 
 		return repository.findAllByClientIdAndBatchIdOrderByCreatedDesc(clientId, batchId);
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getClientFailedBatchTransactions(String clientId, String batchId) {
 
 		return repository.findAllByClientIdAndBatchIdAndResponseCodeNotOrderByCreatedDesc(clientId, batchId,
@@ -564,6 +660,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getPendingBatchTransactions(int limit, List<TranStatus> statuses,
 	                                                     List<ExtendedType> types) {
 
@@ -572,6 +669,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getPendingSwiftTransactions(int limit) {
 
 		return repository.findAllByTypeAndExtendedTypeAndStatusAndResponseCodeAndNotificationStatus(
@@ -580,6 +678,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public BatchTransactionSummary getBatchTransactionSummary(String clientId, String batchId) {
 
 		return repository.getBatchTransactionSummary(clientId, batchId);
@@ -593,16 +692,22 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				? batch.getSourceAccountName()
 				: resolveSourceAccountName(batch.getClientId());
 
+		// Multi-source always requires PENDING_VERIFICATION to resolve source account names.
+		// PRE_APPROVAL also requires PENDING_VERIFICATION for beneficiary verification.
+		boolean needsVerification = batch.isMultiSourceAccount()
+				|| BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode();
+
 		if (BatchType.INTERNAL_TRANSFER == batch.getType()) {
 			var batchEntries = batch.getInternalTransferEntries();
-			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
+			var tranStatus = needsVerification ? TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
 
-			var tranStatus = BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode() ?
-					TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
-
-			partitionList.parallelStream().forEach(partition -> partition.parallelStream()
+			var transactions = batchEntries.stream()
 					.filter(TransferCsvLive::isValidRequest)
-					.forEach(batchEntry -> {
+					.map(batchEntry -> {
+				String entrySourceAccount = batch.isMultiSourceAccount()
+						? batchEntry.getSourceAccount()
+						: batch.getSourceAccount();
+
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
 						.debitMode(batch.getDebitMode())
@@ -611,8 +716,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.clientId(batch.getClientId())
 						.currency(batch.getCurrency())
 						.status(tranStatus)
-						.sourceAccount(batch.getSourceAccount())
-						.sourceAccountName(sourceAccountName)
+						.sourceAccount(entrySourceAccount)
+						.sourceAccountName(batch.isMultiSourceAccount() ? null : sourceAccountName)
 						.imttWaived(batch.isImttWaived())
 						.imttWaiverReason(batch.getImttWaiverReason())
 						.beneficiaryDetailsOnStatement(batch.isBeneficiaryDetailsOnStatement())
@@ -620,17 +725,24 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.extendedType(INTERNAL)
 						.build();
 
-				BeanUtils.copyProperties(batchEntry, transaction);
+				BeanUtils.copyProperties(batchEntry, transaction, "sourceAccount");
 				mapTransferType(transaction, sourceAccountType);
-				this.post(transaction);
-			}));
+				return transaction;
+			}).toList();
+
+			saveBatchTransactions(transactions);
+
 		} else if (BatchType.RTGS_TRANSFER == batch.getType()) {
 			var batchEntries = batch.getRtgsTransferEntries();
-			var partitionList = ListUtils.partition(batchEntries, serviceConfig.getPartitionSize());
+			var tranStatus = needsVerification ? TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
 
-			partitionList.parallelStream().forEach(partition -> partition.parallelStream()
+			var transactions = batchEntries.stream()
 					.filter(RtgsCsvLine::isValidRequest)
-					.forEach(batchEntry -> {
+					.map(batchEntry -> {
+				String entrySourceAccount = batch.isMultiSourceAccount()
+						? batchEntry.getSourceAccount()
+						: batch.getSourceAccount();
+
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
 						.debitMode(batch.getDebitMode())
@@ -639,9 +751,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.initiatorName(batch.getInitiatorName())
 						.beneficiaryBankName(batchEntry.getBeneficiaryBank())
 						.currency(batch.getCurrency())
-						.status(TranStatus.INITIATED)
-						.sourceAccount(batch.getSourceAccount())
-						.sourceAccountName(sourceAccountName)
+						.status(tranStatus)
+						.sourceAccount(entrySourceAccount)
+						.sourceAccountName(batch.isMultiSourceAccount() ? null : sourceAccountName)
 						.imttWaived(batch.isImttWaived())
 						.imttWaiverReason(batch.getImttWaiverReason())
 						.beneficiaryDetailsOnStatement(batch.isBeneficiaryDetailsOnStatement())
@@ -649,19 +761,33 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.extendedType(RTGS)
 						.build();
 
-				BeanUtils.copyProperties(batchEntry, transaction);
-				this.post(transaction);
-			}));
+				BeanUtils.copyProperties(batchEntry, transaction, "sourceAccount");
+				return transaction;
+			}).toList();
+
+			saveBatchTransactions(transactions);
 		}
 
-		var batchStatus = BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode() ?
-				TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
-		batch.setStatus(batchStatus);
+		batch.setStatus(needsVerification ? TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED);
 		batchService.put(batch);
 
 	}
 
+	/**
+	 * Saves batch transactions in chunks using saveAll for JDBC batching efficiency.
+	 * Partitions to avoid excessively large persistence contexts.
+	 */
+	private void saveBatchTransactions(List<Transaction> transactions) {
+
+		var partitions = ListUtils.partition(transactions, serviceConfig.getPartitionSize());
+		for (var partition : partitions) {
+			repository.saveAll(partition);
+		}
+		repository.flush();
+	}
+
 	@Override
+	@Transactional(readOnly = true)
 	public List<Transaction> getFailedTransactions(LocalDateTime createdAfter) {
 
 		DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -670,8 +796,41 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public List<TransactionSummary> getTransactionSummary(LocalDateTime startDate, LocalDateTime endDate) {
 		return repository.getTransactionSummary(startDate, endDate);
+	}
+
+	@Override
+	public AccountInquiryResponseDto getAccountDetailsForLinking(String accountNumber, String clientId,
+	                                                            Optional<Currency> currencyOptional) {
+
+		// TEMP: upstream business-wallet inquiry is broken. Synthesize a response so back office
+		// can still link these accounts. Back office verifies details manually for now.
+		// Remove the flag (and this branch) once upstream is fixed.
+		if (serviceConfig.isMockBusinessWalletAccountInquiry() && StringUtils.hasText(accountNumber)
+				&& accountNumber.startsWith("200")) {
+
+			log.warn("Mocking account inquiry for business wallet account {} (mockBusinessWalletAccountInquiry=true)",
+					accountNumber);
+
+			var mockResponse = AccountInquiryResponseDto.builder()
+					.responseCode("000")
+					.responseDescription("Approved or completed successfully")
+					.build();
+			mockResponse.setAccountNumber(accountNumber);
+			mockResponse.setType("WALLET");
+			mockResponse.setCurrency(Currency.USD);
+
+			if (StringUtils.hasText(clientId)) {
+				participantService.get(clientId)
+						.ifPresent(p -> mockResponse.setFirstName(p.getName()));
+			}
+
+			return mockResponse;
+		}
+
+		return getAccountDetails(accountNumber, currencyOptional);
 	}
 
 	@Override
@@ -796,6 +955,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					return processWalletToBank(tranRequest, persistedTransOptional);
 				}
 			}
+			case UTILITY -> {
+				return utilityAggregatorClient.postTransaction(tranRequest);
+			}
 		}
 
 		return bankClient.postTransaction(tranRequest);
@@ -851,7 +1013,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			// Add sender name (participant name) for reporting/support
 			participantService.get(persistedTransaction.getClientId())
-				.ifPresent(participant -> creditRequest.getAdditionalData().put("SENDER_NAME", participant.getName()));
+				.ifPresent(participant -> creditRequest.getAdditionalData().put(SENDER_FULL_NAME, participant.getName()));
 
 			creditRequest.setTransactionType(TransactionTypeDto.DEPOSIT);
 			creditRequest.setSourceAccount(serviceConfig.getBankToWalletSuspense());
@@ -890,8 +1052,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			//process wallet debit - 1st leg
 			try {
 				var debitRequest = SerializationUtils.clone(transactionDto);
-				debitRequest.setTransactionType(TransactionTypeDto.PAYMENT);
-				debitRequest.setDestinationAccount(serviceConfig.getWalletToBankSuspense());
+				debitRequest.setTransactionType(TransactionTypeDto.WITHDRAWAL);
+				debitRequest.setParticipantId(serviceConfig.getWalletToBankParticipantId());
 				debitResponse = walletClient.postTransaction(debitRequest);
 			} catch (Exception e) {
 				log.error("Error processing Wallet To Bank", e);
@@ -931,24 +1093,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
-	public List<Transaction> getClientTransactions(String clientId) {
-
-		return repository.findAllByClientIdAndBatchIdIsNullOrderByCreatedDesc(clientId);
-	}
-
-	@Override
+	@Transactional(readOnly = true)
 	public Page<Transaction> getClientTransactions(String clientId, Pageable pageable) {
 
 		return repository.findAllByClientIdAndBatchIdIsNull(clientId, pageable);
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public Page<Transaction> searchClientTransactions(String clientId, String search, Pageable pageable) {
 		search = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
 		return repository.searchClientTransactions(clientId, search, pageable);
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public Optional<Transaction> getClientTransaction(String clientId, String transactionId) {
 
 		return repository.findFirstByIdAndClientId(transactionId, clientId);
@@ -962,6 +1121,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					.currency(transaction.getCurrency())
 					.amount(TransactionUtil.getAmountInMinorCurrency(transaction.getAmount()))
 					.sourceAccount(transaction.getSourceAccount())
+					.sourceAccountBranch(transaction.getSourceAccountBranch())
 					.destinationAccount(transaction.getBeneficiaryAccount())
 					.messageType(MessageType.REQUEST)
 					.paymentType(PaymentTypeDto.ACCOUNT)
@@ -987,16 +1147,22 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				tranRequest.setNarration(String.format("%s - %s", transaction.getNarration(), transaction.getBeneficiaryName()));
 			}
 
+			if (TranType.UTILITY == transaction.getType()) {
+				tranRequest.setMsisdn(transaction.getBeneficiaryAccount());
+				tranRequest.setDestinationAccount(transaction.getBeneficiaryAccount());
+				tranRequest.setProvider(transaction.getProvider());
+				tranRequest.setProviderProduct(transaction.getProviderProduct());
+				tranRequest.setPreApproved(false);
+			}
+
 			var tranResponse = processRequest(tranRequest, Optional.of(transaction));
 
 			transaction.setStatus(TranStatus.COMPLETED);
+			transaction.setProcessed(LocalDateTime.now());
 			transaction.setReference(tranRequest.getReference());
 			transaction.setUpstreamReference(tranResponse.getUpstreamReference());
 			transaction.setResponseCode(tranResponse.getResponseCode());
 			transaction.setResponseDescription(tranResponse.getResponseDescription());
-			transaction.setProcessed(LocalDateTime.now());
-			put(transaction);
-
 
 			if (isSuccessful(tranResponse)) {
 
@@ -1006,16 +1172,37 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 				}
 
-				//only notify non batch transactions
+				//only notify non batch transactions — isolated so notification
+				//failures never affect the transaction status
 				if (!StringUtils.hasText(transaction.getBatchId())) {
-					var notificationContent = getTranEmailNotification();
-					var subject = String.format(
-							"Online Banking Payment Confirmation - Reference: %s | %s",
-							tranResponse.getReference(), WebUtil.getParticipantName());
-					String attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
-					var attachmentData = fileExportService.generateTransactionConfirmation(transaction.getId());
-					notificationService.sendEmail(new String[]{Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail()},
-							new String[]{}, subject, notificationContent, attachmentData, attachmentName);
+					try {
+						var subject = String.format(
+								"Online Banking Payment Confirmation - Reference: %s | %s",
+								tranResponse.getReference(), WebUtil.getParticipantName());
+						var attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
+						var attachmentData = fileExportService.generateTransactionConfirmation(transaction);
+						var notificationContent = getTranEmailNotification(transaction.getInitiatorName());
+
+						// Send confirmation to initiator (TO) and CC all approvers who participated
+						var initiator = userService.get(transaction.getInitiatedBy());
+						var toEmail = initiator.map(User::getEmail)
+								.orElse(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail());
+
+						// Collect approver emails from queued action events (verifiers + final approver)
+						var ccEmails = new java.util.LinkedHashSet<String>();
+						ccEmails.add(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail());
+						actionService.getActionByResource(transaction.getId(), transaction.getClientId())
+								.ifPresent(action -> action.getActionEvents().forEach(event ->
+										userService.get(event.getCreatedBy())
+												.ifPresent(approver -> ccEmails.add(approver.getEmail()))));
+						ccEmails.remove(toEmail);
+
+						notificationService.sendEmail(new String[]{toEmail},
+								ccEmails.toArray(new String[0]), new String[]{},
+								subject, notificationContent, attachmentData, attachmentName);
+					} catch (Exception e) {
+						log.error("Failed to send payment confirmation for transaction {}", transaction.getId(), e);
+					}
 				}
 			}
 
@@ -1044,6 +1231,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public long countPendingByBeneficiary(String clientId, String beneficiaryId) {
 		return repository.countPendingByBeneficiary(clientId, beneficiaryId);
 	}

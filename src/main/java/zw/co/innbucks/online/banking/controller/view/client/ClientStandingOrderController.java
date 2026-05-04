@@ -1,0 +1,72 @@
+package zw.co.innbucks.online.banking.controller.view.client;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import zw.co.innbucks.core.model.BankTranType;
+import zw.co.innbucks.online.banking.domain.mapper.StandingOrderMapper;
+import zw.co.innbucks.online.banking.service.AuthProfileService;
+import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.StandingOrderService;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import java.util.Optional;
+
+@Slf4j
+@Controller
+@RequiredArgsConstructor
+@RequestMapping(path = "/standing-orders")
+public class ClientStandingOrderController {
+
+	private final StandingOrderService standingOrderService;
+	private final StandingOrderMapper  standingOrderMapper;
+	private final AuthProfileService   authProfileService;
+	private final ClientAccountService clientAccountService;
+
+	@GetMapping
+	public ModelAndView index() {
+		var modelView = new ModelAndView("client/standing-orders");
+		modelView.addObject("clientId", WebUtil.getParticipantId());
+		return modelView;
+	}
+
+	@GetMapping(value = "/new")
+	public ModelAndView newOrder() {
+		var modelView = new ModelAndView("client/standing-order-form");
+		modelView.addObject("clientId", WebUtil.getParticipantId());
+
+		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
+		modelView.addObject("rtgsBanks", rtgsBanks);
+
+		var accounts = clientAccountService.getClientAccounts(WebUtil.getParticipantId(), false);
+		modelView.addObject("accounts", accounts);
+
+		return modelView;
+	}
+
+	@GetMapping(value = "/{orderId}")
+	public ModelAndView details(@PathVariable String orderId,
+	                            RedirectAttributes redirectAttributes) {
+
+		var orderOptional = standingOrderService.getClientStandingOrder(
+				WebUtil.getParticipantId(), orderId);
+
+		if (orderOptional.isEmpty()) {
+			redirectAttributes.addFlashAttribute("error", "Standing order not found");
+			return new ModelAndView("redirect:/standing-orders");
+		}
+
+		var dto = standingOrderMapper.mapFromDomain(orderOptional.get());
+		dto.setExecutionSummary(standingOrderService.getExecutionSummary(
+				WebUtil.getParticipantId(), orderId));
+
+		var modelView = new ModelAndView("client/standing-order-details");
+		modelView.addObject("standingOrder", dto);
+		return modelView;
+	}
+}

@@ -1,0 +1,337 @@
+package zw.co.innbucks.online.banking.service.impl;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockMultipartFile;
+import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
+import zw.co.innbucks.online.banking.domain.enums.BatchType;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.model.Batch;
+import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.repository.BatchRepository;
+import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
+import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.support.MockSecurityContext;
+import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
+import zw.co.innbucks.online.banking.support.TestFixtures;
+
+import java.util.ArrayList;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith({MockitoExtension.class, MockSecurityContextExtension.class})
+class BatchServiceImplTest {
+
+	@Mock private BatchRepository repository;
+	@Mock private ActionService actionService;
+	@Mock private ClientAccountService accountService;
+	@Mock private TransactionService transactionService;
+	@Mock private AuthorizationService authorizationService;
+	@Mock private SystemSettingService systemSettingService;
+
+	private BatchServiceImpl service;
+
+	@BeforeEach
+	void setUp() {
+		service = new BatchServiceImpl(repository, actionService, accountService, transactionService,
+				authorizationService, systemSettingService);
+	}
+
+	private Batch batchWithStatus(TranStatus status, DebitMode debitMode) {
+		Batch b = TestFixtures.batch();
+		b.setStatus(status);
+		b.setDebitMode(debitMode);
+		b.setApprovedBy(new ArrayList<>());
+		b.setRejectedBy(new ArrayList<>());
+		return b;
+	}
+
+	private QueuedAction batchAction(Batch b) {
+		QueuedAction qa = QueuedAction.builder()
+				.action(Action.BATCH_PAYMENT)
+				.status(ActionStatus.PENDING)
+				.createdBy("initiator-user")
+				.clientId(TestFixtures.PARTICIPANT_ID)
+				.resourceId(b.getId()).build();
+		qa.setId("action-b");
+		return qa;
+	}
+
+	private MockMultipartFile csvFile(String content) {
+		return new MockMultipartFile("batchFile", "transfers.csv", "text/csv", content.getBytes());
+	}
+
+	private ActionApprovalRequest approveBatch(Batch b) {
+		return ActionApprovalRequest.builder()
+				.actionId("action-b").resourceId(b.getId()).status(ApprovalStatus.APPROVED).build();
+	}
+
+	@Nested
+	@DisplayName("cancelBatch()")
+	class CancelBatch {
+
+		@Test
+		void pendingBatchCanBeCancelled() {
+			Batch b = batchWithStatus(TranStatus.PENDING, DebitMode.INDIVIDUAL);
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+			when(actionService.getActionByResource(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.empty());
+			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
+			when(repository.saveAndFlush(any(Batch.class))).thenAnswer(i -> i.getArgument(0));
+
+			Batch result = service.cancelBatch(b.getId());
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.CANCELLED);
+			verify(transactionService).cancelBatchTransactions(b.getId());
+		}
+
+		@Test
+		void approvedBatchCannotBeCancelled() {
+			Batch b = batchWithStatus(TranStatus.AUTH_APPROVED, DebitMode.INDIVIDUAL);
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+
+			assertThatThrownBy(() -> service.cancelBatch(b.getId()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("no longer eligible");
+
+			verify(transactionService, never()).cancelBatchTransactions(anyString());
+		}
+	}
+
+	@Nested
+	@DisplayName("processApproval() — debit-mode routing + state transitions")
+	class ProcessApproval {
+
+		@BeforeEach
+		void approverPermission() {
+			MockSecurityContext.setUserWithPermissions(
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+		}
+
+		@Test
+		void fullApprovalBulkDebitSetsPendingBulkDebit() {
+			Batch b = batchWithStatus(TranStatus.INITIATED, DebitMode.BULK);
+			QueuedAction qa = batchAction(b);
+
+			when(actionService.get("action-b")).thenReturn(Optional.of(qa));
+			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").responseDescription("ok").build());
+			when(repository.saveAndFlush(any(Batch.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.processApproval(approveBatch(b));
+
+			assertThat(b.getStatus()).isEqualTo(TranStatus.PENDING_BULK_DEBIT);
+			verify(transactionService, times(1)).syncBatchApproval(b);
+		}
+
+		@Test
+		void fullApprovalIndividualDebitSetsAuthApproved() {
+			Batch b = batchWithStatus(TranStatus.INITIATED, DebitMode.INDIVIDUAL);
+			QueuedAction qa = batchAction(b);
+
+			when(actionService.get("action-b")).thenReturn(Optional.of(qa));
+			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(repository.saveAndFlush(any(Batch.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.processApproval(approveBatch(b));
+
+			assertThat(b.getStatus()).isEqualTo(TranStatus.AUTH_APPROVED);
+		}
+
+		@Test
+		void partialApprovalDoesNotAdvanceStatus() {
+			Batch b = batchWithStatus(TranStatus.INITIATED, DebitMode.BULK);
+			QueuedAction qa = batchAction(b);
+
+			when(actionService.get("action-b")).thenReturn(Optional.of(qa));
+			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("01")
+							.responseDescription("partial").build());
+			when(repository.saveAndFlush(any(Batch.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.processApproval(approveBatch(b));
+
+			assertThat(b.getStatus()).isEqualTo(TranStatus.INITIATED);
+			assertThat(result.getResponseCode()).isEqualTo("01");
+			verify(transactionService, never()).syncBatchApproval(any());
+		}
+
+		@Test
+		void rejectionTransitionsBatchToRejectedAndSyncs() {
+			Batch b = batchWithStatus(TranStatus.INITIATED, DebitMode.INDIVIDUAL);
+			QueuedAction qa = batchAction(b);
+
+			when(actionService.getActionByResource(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(qa));
+			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("02")
+							.responseDescription("rejected").build());
+			when(repository.saveAndFlush(any(Batch.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionApprovalRequest req = ActionApprovalRequest.builder()
+					.actionId("action-b").resourceId(b.getId()).status(ApprovalStatus.REJECTED)
+					.message("Invalid details").build();
+
+			service.processApproval(req);
+
+			assertThat(b.getStatus()).isEqualTo(TranStatus.REJECTED);
+			assertThat(b.getRejectedReason()).isEqualTo("Invalid details");
+			verify(transactionService).syncBatchApproval(b);
+		}
+
+		@Test
+		void missingActionReturnsErrorDto() {
+			when(actionService.get(anyString())).thenReturn(Optional.empty());
+			ActionApprovalRequest req = ActionApprovalRequest.builder()
+					.actionId("missing").resourceId("r").status(ApprovalStatus.APPROVED).build();
+
+			ActionResponseDto result = service.processApproval(req);
+
+			assertThat(result.getResponseCode()).isEqualTo("04");
+		}
+
+		@Test
+		void alreadyApprovedBatchIsNotReApprovable() {
+			Batch b = batchWithStatus(TranStatus.AUTH_APPROVED, DebitMode.INDIVIDUAL);
+			QueuedAction qa = batchAction(b);
+
+			when(actionService.get("action-b")).thenReturn(Optional.of(qa));
+			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
+
+			ActionResponseDto result = service.processApproval(approveBatch(b));
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription()).contains("no longer eligible");
+		}
+	}
+
+	@Nested
+	@DisplayName("processBatchUpload() — CSV validation")
+	class Upload {
+
+		@Test
+		void emptyFileRejected() {
+			MockMultipartFile empty = new MockMultipartFile("batchFile", "t.csv", "text/csv", new byte[0]);
+
+			ActionResponseDto result = service.processBatchUpload(empty, "REF", "acc-1", "Main", null,
+					BatchType.INTERNAL_TRANSFER, "None", DebitMode.INDIVIDUAL,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.empty(), false);
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription()).contains("check the file");
+		}
+
+		@Test
+		void nonCsvFileRejected() {
+			MockMultipartFile pdf = new MockMultipartFile("batchFile", "upload.pdf", "application/pdf",
+					"not a csv".getBytes());
+
+			ActionResponseDto result = service.processBatchUpload(pdf, "REF", "acc-1", "Main", null,
+					BatchType.INTERNAL_TRANSFER, "None", DebitMode.INDIVIDUAL,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.empty(), false);
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription()).contains("CSV");
+		}
+
+		@Test
+		void missingLinkedAccountRejected() {
+			MockMultipartFile csv = csvFile("beneficiaryAccount,narration,amount\n1111,test,100\n");
+			when(accountService.getClientAccount(anyString(), anyString())).thenReturn(Optional.empty());
+
+			ActionResponseDto result = service.processBatchUpload(csv, "REF", "acc-1", "Main", null,
+					BatchType.INTERNAL_TRANSFER, "None", DebitMode.INDIVIDUAL,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.empty(), false);
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription()).contains("linked account");
+		}
+
+		@Test
+		void emptyCsvAfterHeaderRejected() {
+			MockMultipartFile csv = csvFile("beneficiaryAccount,narration,amount\n");
+			var account = TestFixtures.clientAccount("1000000001", Currency.ZWG);
+			when(accountService.getClientAccount(anyString(), anyString())).thenReturn(Optional.of(account));
+
+			ActionResponseDto result = service.processBatchUpload(csv, "REF", account.getId(), "Main", null,
+					BatchType.INTERNAL_TRANSFER, "None", DebitMode.INDIVIDUAL,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.empty(), false);
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+		}
+
+		@Test
+		void happyPathPostsBatchAndSchedulesAsyncProcessing() {
+			MockMultipartFile csv = csvFile(
+					"beneficiaryAccount,narration,amount\n2000000002,salary,100.00\n3000000003,rent,50.00\n");
+			var account = TestFixtures.clientAccount("1000000001", Currency.ZWG);
+			when(accountService.getClientAccount(anyString(), anyString())).thenReturn(Optional.of(account));
+
+			when(repository.saveAndFlush(any(Batch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+
+			when(authorizationService.initiateAction(any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			ActionResponseDto result = service.processBatchUpload(csv, "REF", account.getId(), "Main", null,
+					BatchType.INTERNAL_TRANSFER, "None", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.empty(), false);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(result.getResourceId()).isEqualTo("batch-1");
+			verify(transactionService).postBatchTransactions(any(Batch.class), anyString(), any());
+		}
+
+		@Test
+		void multiSourceAccountForcesIndividualDebit() {
+			MockMultipartFile csv = csvFile(
+					"sourceAccount,beneficiaryAccount,narration,amount\n1000000001,2000000002,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+
+			when(repository.saveAndFlush(any(Batch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.INTERNAL_TRANSFER, "None", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false",
+					Optional.of(Currency.ZWG), true);
+
+			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.INDIVIDUAL));
+		}
+	}
+}

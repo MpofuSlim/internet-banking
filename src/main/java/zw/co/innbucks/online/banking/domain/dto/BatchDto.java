@@ -33,6 +33,7 @@ public class BatchDto extends BaseDto {
 	private String       reference;
 	private String       initiatedBy;
 	private String       sourceAccount;
+	private String       sourceAccountBranch;
 	private String       initiatorName;
 	private BigDecimal   totalAmount;
 	private BigDecimal   successfulAmount;
@@ -45,6 +46,7 @@ public class BatchDto extends BaseDto {
 	private List<String> approvedBy;
 	private List<String> rejectedBy;
 	private String       rejectedReason;
+	private boolean      multiSourceAccount;
 	private boolean      imttWaived;
 	private String       imttWaiverReason;
 	private String       debitReference;

@@ -27,7 +27,7 @@
                     }' id="transferForm">
                 <div class="w-md-75 mx-md-auto">
                     <!-- Step -->
-                    <ul class="js-step-progress step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
+                    <ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
                         id="transferStepFormProgress">
                         <li class="step-item">
                             <a class="step-content-wrapper" data-hs-step-form-next-options='{
@@ -194,6 +194,37 @@
                                                                name="sourceAccountNameReadOnly"
                                                                id="sourceAccountNameReadOnly" readonly
                                                                required aria-label="Source account">
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div th:if="${!accountBranches.isEmpty()}"
+                                                 class="row mb-4 form-check form-switch d-none"
+                                                 id="sourceBranchSwitchDiv">
+                                                <label for="sourceBranchToggle"
+                                                       class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                    Specify Source Account Branch
+                                                </label>
+                                                <div class="col-sm-6">
+                                                    <input class="form-check-input is-valid"
+                                                           id="sourceBranchToggle" type="checkbox">
+                                                </div>
+                                            </div>
+                                            <div th:if="${!accountBranches.isEmpty()}"
+                                                 class="row mb-4 d-none" id="sourceBranchSelectDiv">
+                                                <label for="sourceBranchSelect"
+                                                       class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                    Source Account Branch
+                                                </label>
+                                                <div class="col-sm-6 tom-select-custom">
+                                                    <div class="js-form-message">
+                                                        <select class="js-select form-select" id="sourceBranchSelect"
+                                                                data-hs-tom-select-options='{"placeholder": "Select branch..."}'>
+                                                            <option value=""></option>
+                                                            <option th:each="b : ${accountBranches}"
+                                                                    th:value="${b.code}"
+                                                                    th:text="${b.code + ' — ' + b.name}"></option>
+                                                        </select>
+                                                        <span class="invalid-feedback">Please select a source account branch</span>
                                                     </div>
                                                 </div>
                                             </div>
@@ -368,6 +399,13 @@
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Source Account Name</span>
                                                             <span id="sourceAccountNameSpan">- - -</span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark d-none"
+                                                        id="sourceBranchSummaryItem">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Source Account Branch</span>
+                                                            <span id="sourceBranchSpan"></span>
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark">

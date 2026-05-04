@@ -4,6 +4,8 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -133,17 +135,31 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		}
 	}
 
+	@Transactional(readOnly = true)
 	public List<User> getClientUsers(String clientId) {
 
 		return userRepository.findAllByParticipantId(clientId);
 	}
 
+	@Transactional(readOnly = true)
+	public Page<User> getClientUsersPaged(String clientId, Pageable pageable) {
+
+		return userRepository.findAllByParticipantId(clientId, pageable);
+	}
+
+	@Transactional(readOnly = true)
+	public Page<User> searchClientUsers(String clientId, String search, Pageable pageable) {
+
+		return userRepository.searchClientUsers(clientId, ServiceUtils.escapeLikeWildcards(search), pageable);
+	}
+
+	@Transactional(readOnly = true)
 	public List<User> getClientUsersByPermission(String clientId, SystemPermission permission) {
 
 		return userRepository.findUsersByParticipantIdAndPermission(clientId, permission);
 	}
 
-
+	@Transactional(readOnly = true)
 	public long getNumberOfUsers(String client) {
 
 		return userRepository.countAllByParticipantId(client);
@@ -172,16 +188,19 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 	}
 
+	@Transactional(readOnly = true)
 	public Optional<User> getUserByEmail(String email) {
 
 		return Optional.ofNullable(userRepository.findFirstByEmail(email));
 	}
 
+	@Transactional(readOnly = true)
 	public Optional<User> getUserByUsername(String username) {
 
 		return Optional.ofNullable(userRepository.findFirstByCredential_Username(username));
 	}
 
+	@Transactional(readOnly = true)
 	public Optional<User> getClientUser(String clientId, String userId) {
 
 		return userRepository.findFirstByParticipantIdAndId(clientId, userId);
@@ -666,6 +685,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 	}
 
+	@Transactional(readOnly = true)
 	public List<User> getUsers() {
 
 		return userRepository.findAll();

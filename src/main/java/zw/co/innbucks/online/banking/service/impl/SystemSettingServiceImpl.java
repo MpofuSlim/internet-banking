@@ -1,13 +1,18 @@
 package zw.co.innbucks.online.banking.service.impl;
 
 import jakarta.transaction.Transactional;
+import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.domain.dto.AccountBranchDto;
 import zw.co.innbucks.online.banking.domain.dto.RtgsStpThresholdDto;
 import zw.co.innbucks.online.banking.domain.model.SystemSetting;
 import zw.co.innbucks.online.banking.repository.SystemSettingRepository;
@@ -23,6 +28,7 @@ import java.util.Optional;
 public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetting> implements SystemSettingService {
 
 	private static final String RTGS_STP_THRESHOLDS_KEY = "RTGS_STP_THRESHOLDS";
+	private static final String BRANCH_CODES_KEY        = "BRANCH_CODES";
 
 	final SystemSettingRepository repository;
 
@@ -103,6 +109,46 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 		}
 
 		return thresholds;
+	}
+
+	@Override
+	@Cacheable(value = "account-branches")
+	public List<AccountBranchDto> getAccountBranches() {
+
+		var settingOptional = repository.findByKey(BRANCH_CODES_KEY);
+
+		if (settingOptional.isEmpty() || settingOptional.get().getValue() == null) {
+			return Collections.emptyList();
+		}
+
+		var setting = settingOptional.get();
+
+		if (!setting.isEnabled()) {
+			return Collections.emptyList();
+		}
+
+		var branches = Util.fromJsonList(setting.getValue(), AccountBranchDto.class);
+
+		if (branches == null) {
+			log.error("Failed to parse account branches");
+			return Collections.emptyList();
+		}
+
+		return branches;
+	}
+
+	@Override
+	@SneakyThrows
+	public void validateAccountBranch(String branchCode) {
+
+		if (!StringUtils.hasText(branchCode)) {
+			return;
+		}
+
+		var known = getAccountBranches().stream().anyMatch(b -> branchCode.equals(b.getCode()));
+		if (!known) {
+			throw new ValidationException("Unknown source branch code: " + branchCode);
+		}
 	}
 
 	private void validateJson(String value) {

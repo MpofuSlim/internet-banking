@@ -30,11 +30,13 @@ public interface BatchService extends JpaCrudService<Batch> {
 
 	ActionResponseDto processBatchUpload(MultipartFile batchFile, String batchReference,
 	                                     String batchSourceAccountId, String sourceAccountName,
+	                                     String sourceAccountBranch,
 	                                     BatchType batchType, String batchImttWaiverReason,
 	                                     DebitMode debitMode,
 	                                     BatchEntryValidationMode batchEntryValidationMode,
 	                                     String addBeneficiaryDetailsOnStatement,
-	                                     Optional<Currency> currency);
+	                                     Optional<Currency> currency,
+	                                     boolean multiSourceAccount);
 
 	List<Batch> getClientBatches(String clientId);
 

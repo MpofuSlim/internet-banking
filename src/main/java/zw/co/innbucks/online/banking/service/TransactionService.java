@@ -33,6 +33,9 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	AccountInquiryResponseDto getAccountDetails(String accountNumber, Optional<Currency> currencyOptional);
 
+	AccountInquiryResponseDto getAccountDetailsForLinking(String accountNumber, String clientId,
+	                                                     Optional<Currency> currencyOptional);
+
 	Transaction processApproval(ActionApprovalRequest approvalRequest);
 
 	Transaction cancelTransaction(String transactionId);
@@ -51,8 +54,6 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	BalanceInquiryResponse getAccountBalance(ClientAccount clientAccount);
 
 	TransactionDto processRequest(TransactionDto transactionDto, Optional<Transaction> persistedTransOptional);
-
-	List<Transaction> getClientTransactions(String clientId);
 
 	Page<Transaction> getClientTransactions(String clientId, Pageable pageable);
 

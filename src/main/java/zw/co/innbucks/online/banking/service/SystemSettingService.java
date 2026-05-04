@@ -3,6 +3,7 @@ package zw.co.innbucks.online.banking.service;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import zw.co.innbucks.core.jpa.JpaCrudService;
+import zw.co.innbucks.online.banking.domain.dto.AccountBranchDto;
 import zw.co.innbucks.online.banking.domain.dto.RtgsStpThresholdDto;
 import zw.co.innbucks.online.banking.domain.model.SystemSetting;
 
@@ -18,4 +19,8 @@ public interface SystemSettingService extends JpaCrudService<SystemSetting> {
 	Page<SystemSetting> searchByKey(String key, Pageable pageable);
 
 	List<RtgsStpThresholdDto> getRtgsStpThresholds();
+
+	List<AccountBranchDto> getAccountBranches();
+
+	void validateAccountBranch(String branchCode);
 }

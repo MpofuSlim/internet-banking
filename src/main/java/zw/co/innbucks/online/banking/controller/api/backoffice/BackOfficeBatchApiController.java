@@ -6,9 +6,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
+import zw.co.innbucks.core.util.PageUtil;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -82,15 +81,17 @@ public class BackOfficeBatchApiController {
 			@RequestParam("batchType") BatchType batchType,
 			@RequestParam("batchImttWaiverReason") String batchImttWaiverReason,
 			@RequestParam("debitMode") DebitMode debitMode,
-			@RequestParam("batchSourceAccount") String batchSourceAccount,
-			@RequestParam("sourceAccountName") String sourceAccountName,
+			@RequestParam(value = "batchSourceAccount", defaultValue = "") String batchSourceAccount,
+			@RequestParam(value = "sourceAccountName", defaultValue = "") String sourceAccountName,
+			@RequestParam(value = "sourceAccountBranch", required = false) String sourceAccountBranch,
 			@RequestParam("currency") Currency currency,
 			@RequestParam("addBeneficiaryDetailsOnStatement") String addBeneficiaryDetailsOnStatement,
-			@RequestParam("batchEntryValidationMode") BatchEntryValidationMode batchEntryValidationMode) {
+			@RequestParam("batchEntryValidationMode") BatchEntryValidationMode batchEntryValidationMode,
+			@RequestParam(value = "multiSourceAccount", defaultValue = "false") boolean multiSourceAccount) {
 
 		var response = batchService.processBatchUpload(batchFile, batchReference, batchSourceAccount,
-				sourceAccountName, batchType, batchImttWaiverReason, debitMode, batchEntryValidationMode,
-				addBeneficiaryDetailsOnStatement, Optional.of(currency));
+				sourceAccountName, sourceAccountBranch, batchType, batchImttWaiverReason, debitMode,
+				batchEntryValidationMode, addBeneficiaryDetailsOnStatement, Optional.of(currency), multiSourceAccount);
 		return ResponseEntity.ok(response);
 	}
 
@@ -101,9 +102,7 @@ public class BackOfficeBatchApiController {
 			@RequestParam("length") int length,
 			@RequestParam(value = "search", required = false) String search) {
 
-		length = Math.min(Math.max(length, 1), 100);
-		int page = start / length;
-		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "updated");
+		Pageable pageable = PageUtil.toPageable(start, length);
 
 		Page<Batch> batchesPage;
 		if (StringUtils.hasText(search)) {

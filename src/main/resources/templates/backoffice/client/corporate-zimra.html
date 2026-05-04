@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title th:text="${client.name + ' - ZIMRA'}">Corporate ZIMRA</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+
+        <div th:replace="~{fragments/corporate-client :: corporateClient (activeClientPage='zimra')}"></div>
+
+        <!-- ============================================ -->
+        <!-- DEFAULT VIEW — shown when page loads         -->
+        <!-- ============================================ -->
+        <div id="defaultView">
+
+            <!-- TIN Registered — single card with TIN + taxpayer + accounts -->
+            <div th:if="${client.tin != null}" id="tinRegisteredView">
+                <div class="row justify-content-center">
+                <div class="col-lg-7">
+                <div class="card">
+                    <div class="card-header card-header-content-md-between">
+                        <h4 class="card-title">ZIMRA Details</h4>
+                        <button type="button" id="registerMoreBtn" class="btn btn-sm btn-soft-success">
+                            <i class="bi-plus-circle me-1"></i> Update Registration
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <ul class="list-group">
+                            <li class="list-group-item text-dark">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Tax Identification Number (TIN)</span>
+                                    <span class="fw-semibold" th:text="${client.tin}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Taxpayer Name</span>
+                                    <span class="fw-semibold" th:text="${client.taxpayerName}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark" th:each="account : ${registeredAccounts}">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Registered Account</span>
+                                    <span th:text="${account.mask} + ' - ' + ${account.currency}"></span>
+                                </div>
+                            </li>
+                        </ul>
+                        <div th:if="${#lists.isEmpty(registeredAccounts)}" class="text-center text-muted py-3">
+                            No accounts registered yet.
+                            <div class="mt-2">
+                                <button type="button" class="btn btn-sm btn-soft-primary register-more-trigger">
+                                    <i class="bi-plus-circle me-1"></i> Register Accounts
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                </div>
+                </div>
+            </div>
+
+            <!-- No TIN — empty state -->
+            <div th:if="${client.tin == null}" id="noTinView">
+                <div class="row justify-content-center">
+                    <div class="col-lg-6">
+                        <div class="card">
+                            <div class="card-body text-center py-4">
+                                <img class="avatar avatar-xl mb-3" src="/svg/illustrations/oc-browse.svg"
+                                     data-hs-theme-appearance="default" alt="">
+                                <img class="avatar avatar-xl mb-3" src="/svg/illustrations-light/oc-browse.svg"
+                                     data-hs-theme-appearance="dark" alt="">
+                                <p class="mb-1">No ZIMRA details linked to this client</p>
+                                <p class="text-muted small mb-3">Register a TIN and bank accounts to enable ZIMRA tax payments</p>
+                                <button type="button" id="startRegistrationBtn" class="btn btn-sm btn-primary">
+                                    <i class="bi-plus-circle me-1"></i> Register with ZIMRA
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ============================================ -->
+        <!-- REGISTRATION STEP FORM — hidden by default   -->
+        <!-- ============================================ -->
+        <div id="registrationView" class="d-none">
+            <div class="row justify-content-lg-center">
+                <div class="col-lg-8">
+                    <form class="js-step-form js-validate" data-hs-step-form-options='{
+                              "progressSelector": "#regStepFormProgress",
+                              "stepsSelector": "#regStepFormContent",
+                              "endSelector": "#regVerifyBtn",
+                              "isValidate": true
+                            }' id="registrationForm" novalidate>
+                        <div class="w-md-75 mx-md-auto">
+                            <ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
+                                id="regStepFormProgress">
+                                <li class="step-item">
+                                    <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                         "targetSelector": "#regTinStep"}' href="javascript:;">
+                                        <span class="step-icon step-icon-soft-dark">1</span>
+                                        <div class="step-content">
+                                            <span class="step-title">Enter TIN</span>
+                                        </div>
+                                    </a>
+                                </li>
+                                <li class="step-item">
+                                    <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                        "targetSelector": "#regSelectStep"}' href="javascript:;">
+                                        <span class="step-icon step-icon-soft-dark">2</span>
+                                        <div class="step-content">
+                                            <span class="step-title">Select Accounts</span>
+                                        </div>
+                                    </a>
+                                </li>
+                                <li class="step-item">
+                                    <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                        "targetSelector": "#regResultStep"}' href="javascript:;">
+                                        <span class="step-icon step-icon-soft-dark">3</span>
+                                        <div class="step-content">
+                                            <span class="step-title">Registration</span>
+                                        </div>
+                                    </a>
+                                </li>
+                            </ul>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-10 offset-md-1">
+                                <div id="regStepFormContent">
+
+                                    <!-- Step 1: Enter TIN -->
+                                    <div class="active" id="regTinStep">
+                                        <div class="card mb-3 mb-lg-5">
+                                            <div class="card-header">
+                                                <h4 class="card-header-title">Tax Identification Number (TIN)</h4>
+                                            </div>
+                                            <div class="card-body">
+                                                <div class="row mb-4">
+                                                    <label for="regTinInput"
+                                                           class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                        TIN Number
+                                                    </label>
+                                                    <div class="col-sm-6">
+                                                        <div class="js-form-message">
+                                                            <input type="text" class="form-control" id="regTinInput"
+                                                                   placeholder="e.g. 1001129313" required
+                                                                   aria-label="Tax Identification Number">
+                                                            <span class="invalid-feedback">Please enter a TIN</span>
+                                                            <small class="form-text">
+                                                                A unique number assigned by ZIMRA to identify a registered taxpayer
+                                                            </small>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex align-items-center">
+                                            <button class="btn btn-ghost-secondary" id="regCancelBtn" type="button">
+                                                <i class="bi-chevron-left"></i> Cancel
+                                            </button>
+                                            <div class="ms-auto">
+                                                <button class="btn btn-primary" id="regVerifyBtn"
+                                                        data-hs-step-form-next-options='{
+                                                            "targetSelector": "#regSelectStep"}'
+                                                        type="button">
+                                                    Verify <i class="bi-chevron-right"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Step 2: Verified Details + Account Selection -->
+                                    <div id="regSelectStep" style="display: none;">
+
+                                        <!-- Processing (TIN verification) -->
+                                        <div id="regProcessingDiv">
+                                            <div class="card mb-3 mb-lg-5">
+                                                <div class="card-body text-center py-5">
+                                                    <div class="d-flex justify-content-center mb-3">
+                                                        <div class="spinner-border text-primary" role="status"
+                                                             style="width: 4rem; height: 4rem;">
+                                                            <span class="visually-hidden">Loading...</span>
+                                                        </div>
+                                                    </div>
+                                                    <h4 class="text-primary">Verifying TIN with ZIMRA...</h4>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Verification Failed — matches TIN verification failure card format -->
+                                        <div class="d-none" id="regErrorDiv">
+                                            <div class="card mb-3 mb-lg-5">
+                                                <div class="card-header card-header-content-between">
+                                                    <div class="d-sm-flex align-items-sm-center">
+                                                        <span class="badge bg-soft-danger text-danger">
+                                                            <span class="legend-indicator bg-danger"></span>FAILED
+                                                        </span>
+                                                        <span class="ms-2 ms-sm-3">
+                                                            <i class="bi-calendar-week"></i>
+                                                            <span id="regErrorTimestamp"></span>
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                <div class="card-body">
+                                                    <ul class="list-group">
+                                                        <li class="list-group-item text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>TIN</span>
+                                                                <span class="fw-semibold" id="regErrorTin"></span>
+                                                            </div>
+                                                        </li>
+                                                        <li class="list-group-item text-dark d-none" id="regErrorReferenceRow">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Reference</span>
+                                                                <span id="regErrorReference"></span>
+                                                            </div>
+                                                        </li>
+                                                        <li class="list-group-item text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Response Description</span>
+                                                                <span id="regErrorMessage"></span>
+                                                            </div>
+                                                        </li>
+                                                    </ul>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Verified Details + Account Select (single card) -->
+                                        <div class="d-none" id="regVerifiedDiv">
+                                            <div class="card mb-3 mb-lg-5">
+                                                <div class="card-header card-header-content-between">
+                                                    <h4 class="card-header-title">
+                                                        <i class="bi-check-circle text-success me-2"></i>Taxpayer Verified
+                                                    </h4>
+                                                    <span class="badge bg-soft-success text-success">VERIFIED</span>
+                                                </div>
+                                                <div class="card-body">
+                                                    <ul class="list-group mb-4">
+                                                        <li class="list-group-item text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>TIN</span>
+                                                                <span class="fw-semibold" id="regVerifiedTin"></span>
+                                                            </div>
+                                                        </li>
+                                                        <li class="list-group-item text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Taxpayer Name</span>
+                                                                <span class="fw-semibold" id="regVerifiedName"></span>
+                                                            </div>
+                                                        </li>
+                                                    </ul>
+
+                                                    <h5 class="mb-3">Select Bank Accounts</h5>
+                                                    <div class="tom-select-custom">
+                                                        <div class="js-form-message">
+                                                            <select class="form-select" id="regAccountsSelect" multiple required>
+                                                                <option th:each="account : ${accounts}"
+                                                                        th:value="${account.id}"
+                                                                        th:data-currency="${account.currency}"
+                                                                        th:text="${account.mask} + ' - ' + ${account.currency}">
+                                                                </option>
+                                                            </select>
+                                                            <span class="invalid-feedback">Please select at least one account</span>
+                                                        </div>
+                                                        <small class="form-text">Select one or more bank accounts to register with ZIMRA</small>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Footer -->
+                                        <div class="d-flex align-items-center d-none" id="regStep2Footer">
+                                            <button class="btn btn-ghost-secondary" data-hs-step-form-prev-options='{
+                                                        "targetSelector": "#regTinStep"}'
+                                                    type="button">
+                                                <i class="bi-chevron-left"></i> Back
+                                            </button>
+                                            <div class="ms-auto d-none" id="regContinueToStep3Div">
+                                                <button class="btn btn-primary" id="regContinueToStep3Btn"
+                                                        data-hs-step-form-next-options='{
+                                                            "targetSelector": "#regResultStep"}'
+                                                        type="button">
+                                                    Continue <i class="bi-chevron-right"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Step 3: Registration Result -->
+                                    <div id="regResultStep" style="display: none;">
+
+                                        <!-- Processing -->
+                                        <div id="regSubmitProcessingDiv">
+                                            <div class="card mb-3 mb-lg-5">
+                                                <div class="card-body text-center py-5">
+                                                    <div class="d-flex justify-content-center mb-3">
+                                                        <div class="spinner-border text-primary" role="status"
+                                                             style="width: 4rem; height: 4rem;">
+                                                            <span class="visually-hidden">Loading...</span>
+                                                        </div>
+                                                    </div>
+                                                    <h4 class="text-primary">Registering accounts with ZIMRA...</h4>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Success -->
+                                        <div class="d-none" id="regResultSuccessDiv">
+                                            <div class="card mb-3 mb-lg-5">
+                                                <div class="card-body text-center py-5">
+                                                    <img class="avatar avatar-xxl mb-3" src="/svg/illustrations/oc-hi-five.svg"
+                                                         data-hs-theme-appearance="default" alt="">
+                                                    <img class="avatar avatar-xxl mb-3" src="/svg/illustrations-light/oc-hi-five.svg"
+                                                         data-hs-theme-appearance="dark" alt="">
+                                                    <h3>Accounts Registered Successfully</h3>
+                                                    <p class="text-muted">The selected accounts have been registered with ZIMRA. The page will reload shortly.</p>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Error -->
+                                        <div class="d-none" id="regResultErrorDiv">
+                                            <div class="card mb-3 mb-lg-5">
+                                                <div class="card-header card-header-content-between">
+                                                    <h4 class="card-header-title">
+                                                        <i class="bi-x-circle text-danger me-2"></i>Registration Failed
+                                                    </h4>
+                                                    <span class="badge bg-soft-danger text-danger">FAILED</span>
+                                                </div>
+                                                <div class="card-body">
+                                                    <div class="alert alert-soft-danger mb-0">
+                                                        <span id="regResultErrorMessage"></span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Footer (only on error) -->
+                                        <div class="d-flex align-items-center d-none" id="regStep3Footer">
+                                            <button class="btn btn-ghost-secondary" data-hs-step-form-prev-options='{
+                                                        "targetSelector": "#regSelectStep"}'
+                                                    type="button">
+                                                <i class="bi-chevron-left"></i> Back
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                </div>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/hs-step-form/dist/hs-step-form.min.js}"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        var clientId = /*[[${client.id}]]*/ '';
+        var clientTin = /*[[${client.tin}]]*/ '';
+        var clientTaxpayerName = /*[[${client.taxpayerName}]]*/ '';
+        /*]]>*/
+    </script>
+    <script th:src="@{/js/controllers/backoffice/corporate-zimra.js}"></script>
+</section>
+</body>
+</html>

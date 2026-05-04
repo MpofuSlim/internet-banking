@@ -919,7 +919,7 @@ See `Documentation/SECURITY_ANALYSIS.md` for implementation details.
 **Effort:** 20 hours
 **Dependencies:** None
 
-**Detailed Plan:** See `docs/ADD_AUDIT_TRAIL.md`
+**Detailed Plan:** See `docs/plans/add-audit-trail.md`
 
 
 
@@ -944,7 +944,7 @@ See `Documentation/SECURITY_ANALYSIS.md` for implementation details.
 **Effort:** 8 hours
 **Dependencies:** None
 
-**Detailed Plan:** See `docs/CHANGE_PASSWORD.md`
+**Detailed Plan:** See `docs/plans/change-password.md`
 
 
 
@@ -969,7 +969,7 @@ See `Documentation/SECURITY_ANALYSIS.md` for implementation details.
 **Effort:** 16 hours
 **Dependencies:** None
 
-**Detailed Plan:** See `docs/ADD_LOGIN_HISTORY.md`
+**Detailed Plan:** See `docs/plans/add-login-history.md`
 
 
 
@@ -1299,9 +1299,9 @@ Secrets in configuration files:
 20. CAPTCHA implementation
 21. Unbounded queries
 22. Session termination notifications
-23. Change password for logged-in users (see `docs/CHANGE_PASSWORD.md`)
-24. Login history & active sessions (see `docs/ADD_LOGIN_HISTORY.md`)
-25. Audit trail enhancement (see `docs/ADD_AUDIT_TRAIL.md`)
+23. Change password for logged-in users (see `docs/plans/change-password.md`)
+24. Login history & active sessions (see `docs/plans/add-login-history.md`)
+25. Audit trail enhancement (see `docs/plans/add-audit-trail.md`)
 
 **LOW (Backlog):**
 26. Code style inconsistencies
@@ -1359,7 +1359,7 @@ Secrets in configuration files:
 - [ ] Validate batch upload parameters
 - [ ] Add CAPTCHA after failed attempts
 - [ ] Implement session termination notifications
-- [ ] **Change password for logged-in users** (see `docs/CHANGE_PASSWORD.md`)
+- [ ] **Change password for logged-in users** (see `docs/plans/change-password.md`)
 
 ### Phase 5: Code Quality (Next Quarter)
 - [ ] Cleanup jobs for stale data
@@ -1367,8 +1367,8 @@ Secrets in configuration files:
 - [ ] Fix N+1 queries
 - [x] ~~Add pagination~~ ✅ (Completed January 2026)
 - [ ] Refactor god classes
-- [ ] **Audit trail system** (see `docs/ADD_AUDIT_TRAIL.md`)
-- [ ] **Login history & session management** (see `docs/ADD_LOGIN_HISTORY.md`)
+- [ ] **Audit trail system** (see `docs/plans/add-audit-trail.md`)
+- [ ] **Login history & session management** (see `docs/plans/add-login-history.md`)
 
 ### Phase 6: Enhancements (Backlog)
 - [ ] Improve logging structure
@@ -1395,8 +1395,8 @@ Secrets in configuration files:
 - [Scheduled Jobs](scheduled-jobs.md)
 
 **Feature Planning Documents:**
-- [Change Password](../plans/CHANGE_PASSWORD.md) - Ready for implementation
-- [Audit Trail](../plans/ADD_AUDIT_TRAIL.md) - Comprehensive plan with 6 phases
-- [Login History](../plans/ADD_LOGIN_HISTORY.md) - Planning stage
-- [Rate Limiting](../plans/ADD_RATE_LIMITING.md) - Planning stage
-- [Feature Ideas Catalog](../plans/FEATURE_IDEAS.md) - Priority matrix for all features
+- [Change Password](../plans/change-password.md) - Ready for implementation
+- [Audit Trail](../plans/add-audit-trail.md) - Comprehensive plan with 6 phases
+- [Login History](../plans/add-login-history.md) - Planning stage
+- [Rate Limiting](../plans/add-rate-limiting.md) - Planning stage
+- [Feature Ideas Catalog](../plans/feature-ideas.md) - Priority matrix for all features
