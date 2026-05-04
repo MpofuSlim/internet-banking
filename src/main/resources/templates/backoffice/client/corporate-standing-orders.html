@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+  <title th:text="${client.name}">Corporate Standing Orders</title>
+</head>
+<body>
+<div layout:fragment="content">
+  <div class="content container-fluid pt-1">
+
+    <div th:replace="~{fragments/corporate-client :: corporateClient (activeClientPage='standing-orders')}"></div>
+
+    <!-- Card -->
+    <div class="card">
+      <!-- Header -->
+      <div class="card-header card-header-content-md-between">
+        <div class="mb-2 mb-md-0">
+          <form>
+            <div class="input-group input-group-merge input-group-flush" style="min-width: 400px;">
+              <div class="input-group-prepend input-group-text">
+                <i class="bi-search"></i>
+              </div>
+              <input id="datatableSearch" type="search" class="form-control"
+                     placeholder="Search by beneficiary, account or initiator"
+                     aria-label="Search by beneficiary, account or initiator">
+            </div>
+          </form>
+        </div>
+      </div>
+      <!-- End Header -->
+
+      <!-- Table -->
+      <div class="table-responsive datatable-custom">
+        <table id="clientStandingOrdersDataTable"
+               class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+          <thead class="thead-light">
+          <tr>
+            <th class="table-column-pe-0">Date</th>
+            <th>Beneficiary</th>
+            <th>Amount</th>
+            <th>Frequency</th>
+            <th>Next Payment</th>
+            <th>Initiated By</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+          </thead>
+          <tbody>
+          </tbody>
+        </table>
+      </div>
+      <!-- End Table -->
+
+      <!-- Footer -->
+      <div class="card-footer">
+        <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+          <div class="col-sm mb-2 mb-sm-0">
+            <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+              <span class="me-2">Showing:</span>
+              <div class="tom-select-custom">
+                <select id="datatableEntries"
+                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                  <option value="10" selected>10</option>
+                  <option value="25">25</option>
+                  <option value="50">50</option>
+                  <option value="100">100</option>
+                  <option value="-1">All</option>
+                </select>
+              </div>
+              <span class="text-secondary me-2">of</span>
+              <span id="datatableWithPaginationInfoTotalQty"></span>
+            </div>
+          </div>
+          <div class="col-sm-auto">
+            <div class="d-flex justify-content-center justify-content-sm-end">
+              <nav id="datatablePagination" aria-label="Standing orders pagination"></nav>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- End Footer -->
+    </div>
+    <!-- End Card -->
+  </div>
+</div>
+
+<section layout:fragment="optional">
+
+  <script th:inline="javascript">
+    /*<![CDATA[*/
+    clientId = /*[[${client.id}]]*/ 'default';
+    /*]]>*/
+  </script>
+
+  <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+  <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+  <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+
+  <script>
+    (function () {
+      HSCore.components.HSTomSelect.init('.js-select')
+    })();
+  </script>
+  <script th:src="@{/js/controllers/backoffice/corporate-standing-orders.js}"></script>
+</section>
+</body>
+</html>

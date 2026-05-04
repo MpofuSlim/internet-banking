@@ -14,12 +14,14 @@ import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.mapper.BeneficiaryMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
+import zw.co.innbucks.online.banking.domain.mapper.StandingOrderMapper;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
+import zw.co.innbucks.online.banking.service.StandingOrderService;
 import zw.co.innbucks.online.banking.service.impl.UserService;
 
 @Slf4j
@@ -32,9 +34,11 @@ public class BackOfficeClientController {
 	protected final     PermissionService  permissionService;
 	protected final     UserService        userService;
 	protected final     BeneficiaryService beneficiaryService;
+	protected final     StandingOrderService standingOrderService;
 	protected final     ParticipantMapper  participantMapper;
 	protected final     UserMapper         userMapper;
 	protected final     BeneficiaryMapper  beneficiaryMapper;
+	protected final     StandingOrderMapper standingOrderMapper;
 	protected final     ClientAccountService    clientAccountService;
 	protected final     ClientAccountMapper     clientAccountMapper;
 	protected final     ClientAccountRepository clientAccountRepository;
@@ -106,6 +110,34 @@ public class BackOfficeClientController {
 		}
 
 		modelView.addObject("beneficiary", beneficiaryMapper.mapFromDomain(beneficiaryOptional.get()));
+		return modelView;
+	}
+
+	@GetMapping(value = "corporates/{corporateId}/standing-orders")
+	public ModelAndView getCorporateStandingOrders(@PathVariable String corporateId) {
+
+		var modelView = new ModelAndView("backoffice/client/corporate-standing-orders");
+		mapClient(corporateId, modelView);
+		return modelView;
+	}
+
+	@GetMapping(value = "corporates/{corporateId}/standing-orders/{orderId}")
+	public ModelAndView getCorporateStandingOrder(@PathVariable String corporateId,
+	                                              @PathVariable String orderId,
+	                                              RedirectAttributes redirectAttributes) {
+
+		var modelView = new ModelAndView("backoffice/client/corporate-standing-order-details");
+		mapClient(corporateId, modelView);
+
+		var orderOptional = standingOrderService.getClientStandingOrder(corporateId, orderId);
+		if (orderOptional.isEmpty()) {
+			redirectAttributes.addFlashAttribute("error", "Standing order not found");
+			return new ModelAndView("redirect:/back-office/clients/corporates/" + corporateId + "/standing-orders");
+		}
+
+		var dto = standingOrderMapper.mapFromDomain(orderOptional.get());
+		dto.setExecutionSummary(standingOrderService.getExecutionSummary(corporateId, orderId));
+		modelView.addObject("standingOrder", dto);
 		return modelView;
 	}
 
