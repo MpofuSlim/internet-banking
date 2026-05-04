@@ -3,9 +3,7 @@ package zw.co.innbucks.online.banking.controller.api.client;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
+import zw.co.innbucks.core.util.PageUtil;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
@@ -111,9 +110,7 @@ public class ClientInvoiceDiscountingApiController {
 			@RequestParam("length") int length,
 			@RequestParam(value = "search", required = false) String search) {
 
-		length = Math.min(Math.max(length, 1), 100);
-		int page = start / length;
-		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "created");
+		Pageable pageable = PageUtil.toPageable(start, length, "created");
 
 		var clientId = WebUtil.getParticipantId();
 		var invoicesPage = service.getClientInvoices(clientId, search, pageable);

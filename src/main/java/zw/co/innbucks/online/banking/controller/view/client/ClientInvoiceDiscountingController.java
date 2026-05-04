@@ -32,7 +32,7 @@ public class ClientInvoiceDiscountingController {
 	public ModelAndView index() {
 
 		if (!isInvoiceDiscountingEnabled()) {
-			return new ModelAndView("error/403");
+			return new ModelAndView("error/access-denied");
 		}
 
 		var modelView = new ModelAndView("client/invoices");
@@ -44,7 +44,7 @@ public class ClientInvoiceDiscountingController {
 	public ModelAndView newInvoice() {
 
 		if (!isInvoiceDiscountingEnabled()) {
-			return new ModelAndView("error/403");
+			return new ModelAndView("error/access-denied");
 		}
 
 		var modelView = new ModelAndView("client/invoice-form");
@@ -62,6 +62,12 @@ public class ClientInvoiceDiscountingController {
 		modelView.addObject("defaultDiscountRate", serviceConfig.getDefaultDiscountRate());
 		modelView.addObject("defaultFeeRate", serviceConfig.getDefaultFeeRate());
 
+		// date pickers: today as upper bound for issue date,
+		// today + minTenorDays as lower bound for due date
+		var today = java.time.LocalDate.now();
+		modelView.addObject("today", today.toString());
+		modelView.addObject("minDueDate", today.plusDays(serviceConfig.getMinTenorDays()).toString());
+
 		return modelView;
 	}
 
@@ -69,14 +75,14 @@ public class ClientInvoiceDiscountingController {
 	public ModelAndView viewInvoice(@PathVariable String invoiceId) {
 
 		if (!isInvoiceDiscountingEnabled()) {
-			return new ModelAndView("error/403");
+			return new ModelAndView("error/access-denied");
 		}
 
 		var modelView = new ModelAndView("client/invoice-details");
 		var invoiceOptional = invoiceService.get(invoiceId);
 
 		if (invoiceOptional.isEmpty()) {
-			modelView.setViewName("error/404");
+			modelView.setViewName("error/page-not-found");
 			return modelView;
 		}
 
@@ -84,7 +90,7 @@ public class ClientInvoiceDiscountingController {
 
 		// verify invoice belongs to current client
 		if (!invoice.getClientId().equals(WebUtil.getParticipantId())) {
-			modelView.setViewName("error/403");
+			modelView.setViewName("error/access-denied");
 			return modelView;
 		}
 

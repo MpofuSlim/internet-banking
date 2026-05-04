@@ -31,6 +31,7 @@ import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import org.springframework.data.domain.Page;
@@ -160,6 +161,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("Issue date and due date are required")
+					.build();
+		}
+
+		if (invoice.getIssueDate().isAfter(LocalDate.now())) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Issue date cannot be in the future")
 					.build();
 		}
 
@@ -404,6 +412,14 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		var invoice = getAndValidateInvoice(WebUtil.getParticipantId(), invoiceId);
 
+		// only the initiator may cancel — prevents another approver on the same client
+		// from short-circuiting an in-flight approval
+		if (!WebUtil.getUserId().equals(invoice.getInitiatedBy())) {
+			log.warn("User {} attempted to cancel invoice {} initiated by {}",
+					WebUtil.getUserId(), invoice.getId(), invoice.getInitiatedBy());
+			throw new ValidationException("Only the initiator can cancel this invoice");
+		}
+
 		// validate status can be cancelled
 		if (InvoiceStatus.INITIATED != invoice.getStatus()
 				&& InvoiceStatus.PARTIALLY_APPROVED != invoice.getStatus()) {
@@ -432,7 +448,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	@Override
 	public Page<Invoice> getClientInvoices(String clientId, String search, Pageable pageable) {
 		if (StringUtils.hasText(search)) {
-			return repository.searchByClientId(clientId, search, pageable);
+			return repository.searchByClientId(clientId, ServiceUtils.escapeLikeWildcards(search), pageable);
 		}
 		return repository.findAllByClientId(clientId, pageable);
 	}
@@ -452,7 +468,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	@Override
 	public Page<Invoice> getAllInvoices(String search, Pageable pageable) {
 		if (StringUtils.hasText(search)) {
-			return repository.searchAll(search, pageable);
+			return repository.searchAll(ServiceUtils.escapeLikeWildcards(search), pageable);
 		}
 		return repository.findAllBy(pageable);
 	}
@@ -460,7 +476,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	@Override
 	public Page<Invoice> getInvoicesByStatus(InvoiceStatus status, String search, Pageable pageable) {
 		if (StringUtils.hasText(search)) {
-			return repository.searchByStatus(status, search, pageable);
+			return repository.searchByStatus(status, ServiceUtils.escapeLikeWildcards(search), pageable);
 		}
 		return repository.findAllByStatus(status, pageable);
 	}

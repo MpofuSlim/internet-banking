@@ -12,6 +12,8 @@ import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import static zw.co.innbucks.core.util.Util.maskAccountNumber;
+
 @Mapper(componentModel = "spring", builder = @Builder(disableBuilder = true))
 public abstract class InvoiceMapper extends BaseMapper<InvoiceDto, Invoice> {
 
@@ -27,6 +29,13 @@ public abstract class InvoiceMapper extends BaseMapper<InvoiceDto, Invoice> {
 			if (StringUtils.hasText(invoice.getNarration())) {
 				invoice.setNarration(invoice.getNarration().trim());
 			}
+		}
+	}
+
+	@AfterMapping
+	public void afterMap(@MappingTarget InvoiceDto dto) {
+		if (StringUtils.hasText(dto.getSettlementAccount())) {
+			dto.setSettlementAccount(maskAccountNumber(dto.getSettlementAccount(), '*'));
 		}
 	}
 }

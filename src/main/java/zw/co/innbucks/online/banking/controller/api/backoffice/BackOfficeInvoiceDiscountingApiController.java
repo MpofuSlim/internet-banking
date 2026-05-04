@@ -4,9 +4,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
+import zw.co.innbucks.core.util.PageUtil;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceDto;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
@@ -47,9 +46,7 @@ public class BackOfficeInvoiceDiscountingApiController {
 			@RequestParam(value = "search", required = false) String search,
 			@RequestParam(value = "status", required = false) String status) {
 
-		length = Math.min(Math.max(length, 1), 100);
-		int page = start / length;
-		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "created");
+		Pageable pageable = PageUtil.toPageable(start, length, "created");
 
 		var invoiceStatus = (status != null && !status.isBlank()) ? parseStatus(status) : null;
 		var invoicesPage = invoiceStatus != null
