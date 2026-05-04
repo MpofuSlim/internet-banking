@@ -26,12 +26,11 @@ const events = {
             },
             {
                 data: "amount",
-                render: function (data, type) {
+                render: function (data, type, row) {
                     if (type === "sort" || type === "type") return data;
-                    return formatAmount(data);
+                    return (row.currency ? row.currency + ' ' : '') + formatAmount(data);
                 }
             },
-            { data: "currency" },
             { data: "reference" },
             {
                 data: "status",

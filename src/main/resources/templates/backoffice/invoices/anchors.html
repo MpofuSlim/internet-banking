@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title>Anchors</title>
+    <title>Debtors</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -18,10 +18,10 @@
                             <li class="breadcrumb-item">
                                 <a class="breadcrumb-link" href="#">Back Office</a>
                             </li>
-                            <li class="breadcrumb-item active" aria-current="page">Anchors</li>
+                            <li class="breadcrumb-item active" aria-current="page">Debtors</li>
                         </ol>
                     </nav>
-                    <h1 class="page-header-title">Anchor Companies
+                    <h1 class="page-header-title">Debtors
                         <span id="anchorCount" class="badge bg-soft-dark text-dark ms-2">0</span></h1>
                 </div>
             </div>
@@ -39,8 +39,8 @@
                             <div class="input-group-prepend input-group-text">
                                 <i class="bi-search"></i>
                             </div>
-                            <input id="datatableSearch" type="search" class="form-control" placeholder="Search anchors"
-                                   aria-label="Search anchors">
+                            <input id="datatableSearch" type="search" class="form-control" placeholder="Search debtors"
+                                   aria-label="Search debtors">
                         </div>
                         <!-- End Search -->
                     </form>
@@ -49,7 +49,7 @@
                 <div class="d-grid d-sm-flex gap-2">
                     <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
                        data-bs-target="#newAnchorModal">
-                        <i class="bi bi-plus-circle me-2"></i>Add Anchor
+                        <i class="bi bi-plus-circle me-2"></i>Add Debtor
                     </a>
                 </div>
             </div>
@@ -62,7 +62,6 @@
                     <thead class="thead-light">
                     <tr>
                         <th class="table-column-pe-0">Name</th>
-                        <th>Registration No.</th>
                         <th>Contact Email</th>
                         <th>Status</th>
                         <th>Created</th>
@@ -128,7 +127,7 @@
             <div class="modal-content">
                 <form id="anchorForm" class="js-validate needs-validation" novalidate method="POST" th:action="@{/}">
                     <div class="modal-header">
-                        <h4 class="modal-title" id="newAnchorModalLabel">Register Anchor Company</h4>
+                        <h4 class="modal-title" id="newAnchorModalLabel">Register Debtor</h4>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <!-- Body -->
@@ -146,7 +145,7 @@
                         <div class="mb-4">
                             <label class="form-label" for="anchorNotes">Notes (optional)</label>
                             <textarea class="form-control form-control-light" name="anchorNotes"
-                                      id="anchorNotes" placeholder="Optional notes about this anchor"
+                                      id="anchorNotes" placeholder="Optional notes about this debtor"
                                       rows="3"></textarea>
                         </div>
                     </div>
@@ -157,7 +156,7 @@
                                 Cancel
                             </button>
                             <button id="formSubmitBtn" type="submit" class="btn btn-primary">
-                                Register Anchor
+                                Register Debtor
                             </button>
                         </div>
                     </div>

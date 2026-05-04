@@ -42,13 +42,12 @@ const events = {
             },
             {
                 data: "amount",
-                render: function (data, type) {
+                render: function (data, type, row) {
                     if (type === "sort" || type === "type") return data;
                     if (isNullOrUndefined(data)) return '-';
-                    return formatAmount(data);
+                    return (row.currency ? row.currency + ' ' : '') + formatAmount(data);
                 }
             },
-            { data: "currency" },
             {
                 data: "reference",
                 render: function (data) {

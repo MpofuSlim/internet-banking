@@ -58,17 +58,11 @@ const events = {
                         totalQty: "#datatableWithPaginationInfoTotalQty"
                     },
                     columnDefs: [{
-                        targets: [5],
+                        targets: [4],
                         orderable: false
                     }],
                     columns: [
                         { data: "name" },
-                        {
-                            data: "registrationNumber",
-                            render: function (data) {
-                                return data || '<span class="text-muted">-</span>';
-                            }
-                        },
                         {
                             data: "contactEmail",
                             render: function (data) {
@@ -144,7 +138,8 @@ const events = {
             contentType: "application/json; charset=utf-8",
             data: JSON.stringify(anchor),
             beforeSend: function () {
-                disableFormSubmit(true, formSubmitBtn, formResetBtn);
+                disableFormSubmit(true, formSubmitBtn);
+                disableFormSubmit(true, formResetBtn);
             },
             success: function () {
                 newAnchorModal.modal('hide');
@@ -157,7 +152,8 @@ const events = {
                 displayToaster('Request failed', message, 'error');
             },
             complete: function () {
-                disableFormSubmit(false, formSubmitBtn, formResetBtn);
+                disableFormSubmit(false, formSubmitBtn);
+                disableFormSubmit(false, formResetBtn);
             }
         });
     }
