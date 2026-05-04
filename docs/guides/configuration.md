@@ -235,7 +235,27 @@ service-config:
   batch-account-validation-cron-schedule: "0 0/2 * * * ?"  # Every 2 minutes
 ```
 
-**Location:** `ServiceConfig.java:33-34`
+**Standing Order Processor:**
+```yaml
+app:
+  job:
+    schedule:
+      standing-orders: "0 */5 7-17 * * MON-FRI"  # Every 5 min, 7am-5pm Mon-Fri (Africa/Harare)
+```
+Property override on the `@Scheduled` cron in `StandingOrderProcessor`. 07:00 start gives ~2h cushion before Trustlink's 09:00 RTGS dispatch window. Leave this off in test profiles where the cron is unwanted by adding `${app.job.schedule.standing-orders:-}` (a hyphen disables the schedule).
+
+**Standing Order business rules:**
+```yaml
+service-config:
+  standing-order-max-retries: 2          # retries within one occurrence
+  standing-order-auto-pause-threshold: 3 # consecutive failed occurrences before auto-pause
+  standing-order-max-occurrences: 12     # cap on totalOccurrences at creation
+  standing-order-max-months: 12          # cap on (endDate − startDate) in months
+  standing-order-execution-day-cap: 28   # cap day-of-month for monthly cadence
+```
+Override per env if regulators or business adjust mandate length / retry policy.
+
+**Location:** `ServiceConfig.java`, `StandingOrderProcessor.java`
 
 See **[scheduled-jobs.md](scheduled-jobs.md)** for complete job documentation.
 

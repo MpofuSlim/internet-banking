@@ -827,6 +827,55 @@ POST /api/client/batch/resendToken/alternateChannel
 
 
 
+### Standing Orders
+
+Recurring monthly payments (INTERNAL + RTGS). Schedule is approved once at creation per the participant's `AuthType`; each occurrence then auto-processes via `StandingOrderProcessor` cron — unless `requireAuthPerExecution=true`, in which case each monthly run goes through full maker-checker.
+
+**Required Permission:** `ROLE_CLIENT_INITIATE_TRANSACTION` (initiate, pause, resume, cancel) — `ROLE_CLIENT_APPROVE_TRANSACTION` (approve, reject)
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/client/standing-order/initiate` | Create a new schedule. Validates source-account ownership + read-only flag, frequency=MONTHLY, occurrence/end-date caps. Returns `ActionResponseDto` (`responseCode 003` = pending another approver, `00` = SIMPLE auto-approves with OTP). |
+| `POST` | `/api/client/standing-order/initiate/approval` | Approver requests an OTP for the queued action. Returns `actionId` + `reference` for the OTP step. Rejects with code `03` if approver = initiator (self-approval guard). |
+| `POST` | `/api/client/standing-order/approve` | Submit OTP `token` + `actionId` + `reference` to approve. Returns the updated `StandingOrderDto` with status `PARTIALLY_APPROVED` (EXTENDED first approval) or `ACTIVE`. |
+| `POST` | `/api/client/standing-order/reject` | Approver rejects an INITIATED or PARTIALLY_APPROVED schedule with a `message` reason. Returns the schedule with status `REJECTED`. |
+| `POST` | `/api/client/standing-order/resendToken` | Resend OTP via current channel. |
+| `POST` | `/api/client/standing-order/resendToken/alternateChannel` | Resend OTP via alternate channel (email ↔ SMS). |
+| `POST` | `/api/client/standing-order/{id}/cancel` | Initiator-only cancel. Allowed states: `INITIATED`, `PARTIALLY_APPROVED`, `ACTIVE`, `RETRYING`, `PAUSED`. |
+| `POST` | `/api/client/standing-order/{id}/pause` | Initiator-only pause. Allowed states: `ACTIVE`, `RETRYING`. |
+| `POST` | `/api/client/standing-order/{id}/resume` | Initiator-only resume. Allowed states: `PAUSED`. Advances `nextMonthlyDate` past any pause-spanning months. |
+| `GET` | `/api/client/standing-order/paginated?draw&start&length&search` | DataTable list of the current client's schedules. |
+| `GET` | `/api/client/standing-order/{id}` | Single schedule with attached `executionSummary`. |
+| `GET` | `/api/client/standing-order/{id}/executions?draw&start&length` | Paginated transaction history for that schedule. |
+| `GET` | `/api/client/standing-order/{id}/summary` | Execution stats: total / successful / failed / pending counts + amounts. |
+
+**Location:** `ClientStandingOrderApiController.java`
+
+#### Back-office (read-only)
+
+Per business decision, back-office cannot initiate / approve / reject / pause / resume / cancel a standing order — it's a customer mandate. Exceptional cancellations (fraud, deceased client, court order) are handled via internal escalation outside the app.
+
+**Required Permission:** Any back-office role per `SecurityConfig` `/api/back-office/**` matcher (`ADMIN`, `BACK_OFFICE`, `BACK_OFFICE_SYSTEM_SUPPORT`, `BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR`)
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/back-office/client/{clientId}/standing-order/all` | List all standing orders for a corporate client (used by the Standing Orders tab on the corporate-client view). |
+| `GET` | `/api/back-office/client/{clientId}/standing-order/{id}` | Single schedule with attached `executionSummary`. |
+| `GET` | `/api/back-office/client/{clientId}/standing-order/{id}/executions?draw&start&length` | Paginated transaction history. |
+| `GET` | `/api/back-office/client/{clientId}/standing-order/{id}/summary` | Execution stats. |
+
+**Location:** `BackOfficeStandingOrderApiController.java`
+
+#### QA / ops scaffold
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/back-office/utility/standing-orders/run-now?date=YYYY-MM-DD&orderId=...` | Manually trigger the standing-order processor for a specific date and/or single order. **Restricted to `ROLE_ADMIN` or `ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR`** via `@Secured`. Useful for surgical retry simulations or replaying a missed cron tick. |
+
+**Location:** `BackOfficeUtilityApiController.java`
+
+---
+
 ### Service Requests
 
 All service request endpoints are under `/api/client/service-request/`

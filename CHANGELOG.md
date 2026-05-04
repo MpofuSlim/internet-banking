@@ -10,6 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Standing Orders — set up a recurring monthly payment once and the system runs it for you
+  - Available for Internal transfers and RTGS transfers, up to 12 months or 12 occurrences per schedule
+  - Pick the day of the month (capped at the 28th to handle February cleanly), the amount, and the source + beneficiary accounts
+  - Choose between two approval models when you set it up: approve the recurring mandate once upfront, OR review every monthly payment as it happens
+  - Pause, resume or cancel a standing order at any time from your Online Banking profile
+  - Each successful payment generates the same confirmation email + PDF you'd get for a one-off transfer
+  - If a payment fails, the system retries on the next business day. After 3 consecutive failed payments the standing order is paused automatically and you're notified by email
+  - Back office staff can view all standing orders for any corporate client (read-only — clients retain full control over their own mandates)
+  - On the transaction list, payments that came from a standing order are tagged with a "Standing Order" badge so you can spot them at a glance
+  - On a transaction's details page, a "View Standing Order" button takes you to the schedule that produced it
+  - Source account numbers on the standing-order screens are masked the same way they are on regular transactions
+
 
 ## [1.0.9] - 2026-04-22
 
