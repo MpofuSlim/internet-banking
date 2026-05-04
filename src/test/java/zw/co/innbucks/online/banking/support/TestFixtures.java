@@ -4,6 +4,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.StandingOrderDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
@@ -12,6 +13,8 @@ import zw.co.innbucks.online.banking.domain.enums.BeneficiaryStatus;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.RecurringFrequency;
+import zw.co.innbucks.online.banking.domain.enums.StandingOrderStatus;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -23,10 +26,12 @@ import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.StandingOrder;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.domain.model.User;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -174,6 +179,54 @@ public final class TestFixtures {
 				.build();
 		account.setId(UUID.randomUUID().toString());
 		return account;
+	}
+
+	public static StandingOrder standingOrder(StandingOrderStatus status) {
+		LocalDate start = LocalDate.now().plusDays(7);
+		StandingOrder order = StandingOrder.builder()
+				.clientId(PARTICIPANT_ID)
+				.frequency(RecurringFrequency.MONTHLY)
+				.startDate(start)
+				.totalOccurrences(12)
+				.completedOccurrences(0)
+				.nextExecutionDate(start)
+				.nextMonthlyDate(start)
+				.executionDay(Math.min(start.getDayOfMonth(), 28))
+				.requireAuthPerExecution(false)
+				.currentRetryCount(0)
+				.consecutiveFailures(0)
+				.status(status)
+				.extendedType(ExtendedType.INTERNAL)
+				.amount(BigDecimal.valueOf(100))
+				.currency(Currency.ZWG)
+				.sourceAccount("0100140914401")
+				.sourceAccountId("source-account-id")
+				.sourceAccountName("Main Account")
+				.beneficiaryAccount("0100201221601")
+				.beneficiaryName("Jane Doe")
+				.narration("Monthly rent")
+				.initiatedBy(USER_ID)
+				.initiatorName("John Smith")
+				.approvedBy(new ArrayList<>())
+				.rejectedBy(new ArrayList<>())
+				.build();
+		order.setId(UUID.randomUUID().toString());
+		return order;
+	}
+
+	public static StandingOrderDto standingOrderDto() {
+		LocalDate start = LocalDate.now().plusDays(7);
+		StandingOrderDto dto = new StandingOrderDto();
+		dto.setFrequency(RecurringFrequency.MONTHLY);
+		dto.setStartDate(start);
+		dto.setTotalOccurrences(12);
+		dto.setExtendedType(ExtendedType.INTERNAL);
+		dto.setAmount(BigDecimal.valueOf(100));
+		dto.setSourceAccountId("source-account-id");
+		dto.setBeneficiaryAccount("0100201221601");
+		dto.setBeneficiaryName("Jane Doe");
+		dto.setNarration("Monthly rent");
+		return dto;
 	}
 
 	public static List<ClientAccount> clientAccounts() {
