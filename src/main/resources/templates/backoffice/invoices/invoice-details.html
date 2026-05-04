@@ -60,14 +60,14 @@
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span class="text-muted">Amount</span>
                                         <span class="fw-semi-bold"
-                                              th:text="${#numbers.formatDecimal(invoice.amount, 1, 2) + ' ' + invoice.currency}">-</span>
+                                              th:text="${#numbers.formatDecimal(invoice.amount, 1, 'COMMA', 2, 'POINT') + ' ' + invoice.currency}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item" th:if="${invoice.approvedAmount != null}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span class="text-muted">Approved Amount</span>
                                         <span class="fw-semi-bold"
-                                              th:text="${#numbers.formatDecimal(invoice.approvedAmount, 1, 2) + ' ' + invoice.currency}"
+                                              th:text="${#numbers.formatDecimal(invoice.approvedAmount, 1, 'COMMA', 2, 'POINT') + ' ' + invoice.currency}"
                                               th:classappend="${invoice.approvedAmount.compareTo(invoice.amount) != 0 ? 'text-warning' : 'text-success'}">-</span>
                                     </div>
                                 </li>
@@ -79,26 +79,20 @@
                                 </li>
                                 <li class="list-group-item">
                                     <div class="d-flex justify-content-between align-items-center">
-                                        <span class="text-muted">Currency</span>
-                                        <span th:text="${invoice.currency}">-</span>
+                                        <span class="text-muted">Settlement Account</span>
+                                        <span th:text="${invoice.settlementAccount}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span class="text-muted">Issue Date</span>
-                                        <span th:text="${invoice.issueDate}">-</span>
+                                        <span th:text="${#temporals.format(invoice.issueDate, 'dd MMM yyyy')}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span class="text-muted">Due Date</span>
-                                        <span th:text="${invoice.dueDate}">-</span>
-                                    </div>
-                                </li>
-                                <li class="list-group-item">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <span class="text-muted">Settlement Account</span>
-                                        <span th:text="${invoice.settlementAccount}">-</span>
+                                        <span th:text="${#temporals.format(invoice.dueDate, 'dd MMM yyyy')}">-</span>
                                     </div>
                                 </li>
                                 <li class="list-group-item" th:if="${invoice.narration != null and !invoice.narration.isEmpty()}">
@@ -125,30 +119,6 @@
                                         <span class="fw-semi-bold" th:text="${invoice.issuerName}">-</span>
                                     </div>
                                 </li>
-                                <li class="list-group-item" th:if="${invoice.issuerRegistrationNumber != null}">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <span class="text-muted">Registration No.</span>
-                                        <span th:text="${invoice.issuerRegistrationNumber}">-</span>
-                                    </div>
-                                </li>
-                                <li class="list-group-item" th:if="${invoice.issuerContactEmail != null}">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <span class="text-muted">Email</span>
-                                        <span th:text="${invoice.issuerContactEmail}">-</span>
-                                    </div>
-                                </li>
-                                <li class="list-group-item" th:if="${invoice.issuerContactPhone != null}">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <span class="text-muted">Phone</span>
-                                        <span th:text="${invoice.issuerContactPhone}">-</span>
-                                    </div>
-                                </li>
-                                <li class="list-group-item" th:if="${invoice.issuerAddress != null}">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <span class="text-muted">Address</span>
-                                        <span th:text="${invoice.issuerAddress}">-</span>
-                                    </div>
-                                </li>
                             </ul>
                         </div>
                     </div>
@@ -157,7 +127,7 @@
                     <!-- Anchor Details Card -->
                     <div class="card">
                         <div class="card-header">
-                            <h4 class="card-header-title">Anchor (Debtor) Details</h4>
+                            <h4 class="card-header-title">Debtor Details</h4>
                         </div>
                         <div class="card-body">
                             <ul class="list-group list-group-flush list-group-no-gutters">
@@ -167,27 +137,9 @@
                                         <span class="fw-semi-bold" th:text="${invoice.anchorName}">-</span>
                                     </div>
                                 </li>
-                                <li class="list-group-item" th:if="${invoice.anchorRegistrationNumber != null}">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <span class="text-muted">Registration No.</span>
-                                        <span th:text="${invoice.anchorRegistrationNumber}">-</span>
-                                    </div>
-                                </li>
-                                <li class="list-group-item" th:if="${invoice.anchorContactEmail != null}">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <span class="text-muted">Email</span>
-                                        <span th:text="${invoice.anchorContactEmail}">-</span>
-                                    </div>
-                                </li>
-                                <li class="list-group-item" th:if="${invoice.anchorAddress != null}">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <span class="text-muted">Address</span>
-                                        <span th:text="${invoice.anchorAddress}">-</span>
-                                    </div>
-                                </li>
                                 <li class="list-group-item">
                                     <div class="d-flex justify-content-between align-items-center">
-                                        <span class="text-muted">Anchor Verified</span>
+                                        <span class="text-muted">Debtor Verified</span>
                                         <span th:if="${invoice.anchorVerified}">
                                             <i class="bi bi-check-circle-fill text-success"></i> Yes
                                         </span>
@@ -266,15 +218,15 @@
 
             <!-- Sidebar -->
             <div class="col-lg-4">
-                <div class="js-sticky-block"
-                     data-hs-sticky-block-options='{
-                         "parentSelector": ".row",
-                         "targetSelector": "#header",
-                         "breakpoint": "lg",
-                         "startPoint": ".row",
-                         "endPoint": "#stickyBlockEndPoint",
-                         "stickyOffsetTop": 20
-                     }'>
+                <div id="stickyBlockStartPoint">
+                    <div class="js-sticky-block"
+                         data-hs-sticky-block-options='{
+                             "parentSelector": "#stickyBlockStartPoint",
+                             "breakpoint": "lg",
+                             "startPoint": "#stickyBlockStartPoint",
+                             "endPoint": "#stickyBlockEndPoint",
+                             "stickyOffsetTop": 20
+                         }'>
 
                     <!-- Info Card -->
                     <div class="card mb-3">
@@ -336,6 +288,7 @@
                         </div>
                     </div>
                     <!-- End Actions Card -->
+                    </div>
                 </div>
             </div>
             <!-- End Sidebar -->
@@ -361,7 +314,7 @@
                         <div class="mb-3">
                             <label class="form-label">Original Amount</label>
                             <input type="text" class="form-control" readonly
-                                   th:value="${#numbers.formatDecimal(invoice.amount, 1, 2) + ' ' + invoice.currency}">
+                                   th:value="${#numbers.formatDecimal(invoice.amount, 1, 'COMMA', 2, 'POINT') + ' ' + invoice.currency}">
                         </div>
 
                         <!-- Approved Amount -->
@@ -383,11 +336,11 @@
                             <span class="invalid-feedback">Adjustment reason is required when the amount is changed.</span>
                         </div>
 
-                        <!-- Anchor Verified -->
+                        <!-- Debtor Verified -->
                         <div class="form-check mb-3">
                             <input class="form-check-input" type="checkbox" id="anchorVerifiedInput">
                             <label class="form-check-label" for="anchorVerifiedInput">
-                                Anchor (debtor) has been verified
+                                Debtor has been verified
                             </label>
                         </div>
                     </div>

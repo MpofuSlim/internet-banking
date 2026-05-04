@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title th:text="${anchor.name + ' - Anchor Details'}">Anchor Details</title>
+    <title th:text="${anchor.name + ' - Debtor Details'}">Debtor Details</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -19,12 +19,12 @@
                                 <a class="breadcrumb-link" href="#">Back Office</a>
                             </li>
                             <li class="breadcrumb-item">
-                                <a class="breadcrumb-link" th:href="@{/back-office/anchors}">Anchors</a>
+                                <a class="breadcrumb-link" th:href="@{/back-office/anchors}">Debtors</a>
                             </li>
-                            <li class="breadcrumb-item active" aria-current="page" th:text="${anchor.name}">Anchor</li>
+                            <li class="breadcrumb-item active" aria-current="page" th:text="${anchor.name}">Debtor</li>
                         </ol>
                     </nav>
-                    <h1 class="page-header-title" th:text="${anchor.name}">Anchor Name</h1>
+                    <h1 class="page-header-title" th:text="${anchor.name}">Debtor Name</h1>
                     <span class="badge"
                           th:classappend="${anchor.status.name() == 'ACTIVE' ? 'bg-soft-success text-success' : 'bg-soft-danger text-danger'}"
                           th:text="${anchor.status}">ACTIVE</span>
@@ -68,7 +68,7 @@
                             }'>
                             <li class="nav-item">
                                 <a class="nav-link active" href="#basicInfoSection">
-                                    <i class="bi-building nav-icon"></i> Anchor Details
+                                    <i class="bi-building nav-icon"></i> Debtor Details
                                 </a>
                             </li>
                             <li class="nav-item">
@@ -88,7 +88,7 @@
                     <!-- Basic Information Card -->
                     <div class="card" id="basicInfoSection">
                         <div class="card-header">
-                            <h2 class="card-title h4">Anchor Details</h2>
+                            <h2 class="card-title h4">Debtor Details</h2>
                         </div>
                         <div class="card-body">
                             <form id="anchorDetailsForm" class="needs-validation" novalidate>
@@ -177,12 +177,12 @@
                                 <a href="javascript:;" id="activateBtn" class="btn btn-sm btn-soft-success m-2"
                                    th:classappend="${anchor.status.name() == 'ACTIVE' ? 'd-none' : ''}">
                                     <i class="bi bi-check-circle me-2"></i>
-                                    Activate Anchor
+                                    Activate Debtor
                                 </a>
                                 <a href="javascript:;" id="deactivateBtn" class="btn btn-sm btn-soft-danger m-2"
                                    th:classappend="${anchor.status.name() == 'INACTIVE' ? 'd-none' : ''}">
                                     <i class="bi bi-x-circle me-2"></i>
-                                    Deactivate Anchor
+                                    Deactivate Debtor
                                 </a>
                             </div>
                         </div>
