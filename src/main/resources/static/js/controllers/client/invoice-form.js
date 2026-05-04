@@ -1,9 +1,7 @@
-let invoiceForm, invoiceNumberInput, amountInput, settlementAccountInput, currencyInput, currencyDisplay;
-let issueDateInput, dueDateInput, anchorInput, narrationInput;
-let issuerNameInput, issuerRegInput, issuerEmailInput, issuerPhoneInput, issuerAddressInput;
-let anchorDetailsDiv, anchorNameDisplay, anchorRegDisplay, anchorAddressDisplay, anchorEmailDisplay;
+let invoiceForm, invoiceNumberInput, amountInput, settlementAccountInput, currencyInput;
+let issueDateInput, dueDateInput, anchorInput, narrationInput, invoiceDocumentInput, invoiceDocumentDisplay;
 let summaryInvoiceNumber, summaryAmount, summaryCurrency, summarySettlementAccount;
-let summaryIssueDate, summaryDueDate, summaryAnchorName, summaryIssuerName;
+let summaryIssueDate, summaryDueDate, summaryAnchorName;
 let summaryNarration, summaryNarrationRow;
 let pricingTenor, pricingDiscountRate, pricingDiscountAmount, pricingFeeAmount, pricingNetAmount;
 let confirmationSwitch, summaryContinueBtn;
@@ -25,21 +23,12 @@ const setup = {
         amountInput = $('#amountInput');
         settlementAccountInput = $('#settlementAccountInput');
         currencyInput = $('#currencyInput');
-        currencyDisplay = $('#currencyDisplay');
+        invoiceDocumentInput = $('#invoiceDocumentInput');
+        invoiceDocumentDisplay = $('#summaryDocument');
         issueDateInput = $('#issueDateInput');
         dueDateInput = $('#dueDateInput');
         anchorInput = $('#anchorInput');
         narrationInput = $('#narrationInput');
-        issuerNameInput = $('#issuerNameInput');
-        issuerRegInput = $('#issuerRegInput');
-        issuerEmailInput = $('#issuerEmailInput');
-        issuerPhoneInput = $('#issuerPhoneInput');
-        issuerAddressInput = $('#issuerAddressInput');
-        anchorDetailsDiv = $('#anchorDetailsDiv');
-        anchorNameDisplay = $('#anchorNameDisplay');
-        anchorRegDisplay = $('#anchorRegDisplay');
-        anchorAddressDisplay = $('#anchorAddressDisplay');
-        anchorEmailDisplay = $('#anchorEmailDisplay');
         summaryInvoiceNumber = $('#summaryInvoiceNumber');
         summaryAmount = $('#summaryAmount');
         summaryCurrency = $('#summaryCurrency');
@@ -47,7 +36,6 @@ const setup = {
         summaryIssueDate = $('#summaryIssueDate');
         summaryDueDate = $('#summaryDueDate');
         summaryAnchorName = $('#summaryAnchorName');
-        summaryIssuerName = $('#summaryIssuerName');
         summaryNarration = $('#summaryNarration');
         summaryNarrationRow = $('#summaryNarrationRow');
         pricingTenor = $('#pricingTenor');
@@ -83,18 +71,11 @@ const setup = {
         viewInvoiceResultBtn = $('#viewInvoiceResultBtn');
     },
     bindEvents: () => {
-        // Settlement account change → update currency
+        // Settlement account change → update currency (held in hidden input only)
         settlementAccountInput.on('change', function () {
             var selected = $(this).find(':selected');
             var currency = selected.data('currency') || '';
             currencyInput.val(currency);
-            currencyDisplay.val(currency || 'Select a settlement account first');
-        });
-
-        // Anchor selection → show details
-        anchorInput.on('change', function () {
-            var anchorId = $(this).val();
-            helper.showAnchorDetails(anchorId);
         });
 
         // Amount validation
@@ -165,7 +146,14 @@ const setup = {
             onNextStep: function () {
                 if (readyToInitiate) {
                     events.initiateInvoice();
-                } else {
+                    helper.scrollToTop();
+                    return;
+                }
+                // Only populate the summary when we are now ON the summary step.
+                // With 4 steps (details -> schedule -> summary -> auth), onNextStep fires
+                // for every transition; summary should only fill when arriving at it.
+                var summaryEl = document.getElementById('invoiceSummaryStep');
+                if (summaryEl && getComputedStyle(summaryEl).display !== 'none') {
                     helper.populateSummary();
                 }
                 helper.scrollToTop();
@@ -188,12 +176,14 @@ const setup = {
 const events = {
     initiateInvoice: () => {
         const invoiceRequest = helper.getInvoiceRequest();
+        const submitBtn = $('#summaryContinueBtn');
 
         $.ajax({
             type: 'POST',
             url: '/api/client/invoice-discounting/initiate',
             contentType: "application/json; charset=utf-8",
             data: JSON.stringify(invoiceRequest),
+            beforeSend: function () { disableFormSubmit(true, submitBtn); },
             success: function (response) {
                 if (isSuccessfulResponse(response)) {
                     actionIdHiddenInput.val(response.actionId);
@@ -231,6 +221,9 @@ const events = {
                 manageElementClass(authSpinnerText, 'text-danger', true);
                 var message = getSafeErrorMessage(xhr, 'Failed to submit invoice. Please try again.');
                 authSpinnerText.text(message);
+            },
+            complete: function () {
+                disableFormSubmit(false, submitBtn);
             }
         });
     },
@@ -300,6 +293,8 @@ const events = {
 
 const helper = {
     getInvoiceRequest: () => {
+        // Issuer details (name + email) are denormalised server-side from the logged-in
+        // participant — we don't collect them on the form.
         return {
             invoiceNumber: invoiceNumberInput.val(),
             amount: amountInput.val(),
@@ -308,11 +303,6 @@ const helper = {
             issueDate: issueDateInput.val(),
             dueDate: dueDateInput.val(),
             anchorId: anchorInput.val(),
-            issuerName: issuerNameInput.val(),
-            issuerRegistrationNumber: issuerRegInput.val(),
-            issuerContactEmail: issuerEmailInput.val(),
-            issuerContactPhone: issuerPhoneInput.val(),
-            issuerAddress: issuerAddressInput.val(),
             narration: narrationInput.val()
         };
     },
@@ -321,15 +311,15 @@ const helper = {
         summaryInvoiceNumber.text(invoiceNumberInput.val());
         summaryAmount.text(formatAmount(amountInput.val()));
         summaryCurrency.text(currencyInput.val());
-        summarySettlementAccount.text(settlementAccountInput.val());
+        // Display the masked option label (e.g. "0153*****2001 - USD"), never the UUID or raw number
+        var settlementOption = settlementAccountInput.find(':selected');
+        summarySettlementAccount.text(settlementOption.length ? settlementOption.text() : '');
         summaryIssueDate.text(moment(issueDateInput.val()).format("DD MMM YYYY"));
         summaryDueDate.text(moment(dueDateInput.val()).format("DD MMM YYYY"));
 
         // Anchor name
         var selectedAnchor = anchors.find(a => a.id === anchorInput.val());
         summaryAnchorName.text(selectedAnchor ? selectedAnchor.name : anchorInput.val());
-
-        summaryIssuerName.text(issuerNameInput.val());
 
         // Narration
         var narration = narrationInput.val();
@@ -338,6 +328,15 @@ const helper = {
             toggleElementVisibility('summaryNarrationRow', true);
         } else {
             toggleElementVisibility('summaryNarrationRow', false);
+        }
+
+        // Supporting document filename (UI-only for now; backend persistence in Phase 6)
+        var fileEl = invoiceDocumentInput && invoiceDocumentInput[0];
+        if (fileEl && fileEl.files && fileEl.files.length > 0) {
+            invoiceDocumentDisplay.text(fileEl.files[0].name);
+            toggleElementVisibility('summaryDocumentRow', true);
+        } else {
+            toggleElementVisibility('summaryDocumentRow', false);
         }
 
         // Indicative pricing
@@ -371,24 +370,6 @@ const helper = {
         pricingDiscountAmount.text(formatAmount(discountAmount, currency + ' '));
         pricingFeeAmount.text(formatAmount(feeAmount, currency + ' '));
         pricingNetAmount.text(formatAmount(netAmount, currency + ' '));
-    },
-
-    showAnchorDetails: (anchorId) => {
-        if (!anchorId) {
-            toggleElementVisibility('anchorDetailsDiv', false);
-            return;
-        }
-
-        var anchor = anchors.find(a => a.id === anchorId);
-        if (anchor) {
-            anchorNameDisplay.text(anchor.name);
-            anchorRegDisplay.text(anchor.registrationNumber ? 'Reg: ' + anchor.registrationNumber : '');
-            anchorAddressDisplay.text(anchor.address || '');
-            anchorEmailDisplay.text(anchor.contactEmail || '');
-            toggleElementVisibility('anchorDetailsDiv', true);
-        } else {
-            toggleElementVisibility('anchorDetailsDiv', false);
-        }
     },
 
     updateAuthCode: () => {

@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title th:text="${#authentication?.principal?.participantName + ' - Submit Invoice'}">Submit Invoice</title>
+    <title th:text="${#authentication?.principal?.participantName + ' - New Discounting Request'}">New Discounting Request</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -11,7 +11,7 @@
     <div class="page-header transactions-background mb-3">
         <div class="row align-items-center">
             <div class="col">
-                <h1 class="page-header-title fw-normal text-white m-lg-8">Submit Invoice for Discounting</h1>
+                <h1 class="page-header-title fw-normal text-white m-lg-8">New Discounting Request</h1>
             </div>
         </div>
     </div>
@@ -25,7 +25,7 @@
                       "endSelector": "#invoiceAuthorizeBtn",
                       "isValidate": true
                     }' id="invoiceForm">
-                <div class="w-md-75 mx-md-auto">
+                <div class="mx-md-auto">
                     <!-- Step -->
                     <ul class="js-step-progress step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
                         id="invoiceStepFormProgress">
@@ -34,7 +34,17 @@
                                  "targetSelector": "#invoiceDetailsStep"}' href="javascript:;">
                                 <span class="step-icon step-icon-soft-dark">1</span>
                                 <div class="step-content">
-                                    <span class="step-title">Invoice Details</span>
+                                    <span class="step-title">Details</span>
+                                </div>
+                            </a>
+                        </li>
+
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#invoiceScheduleStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">2</span>
+                                <div class="step-content">
+                                    <span class="step-title">Schedule</span>
                                 </div>
                             </a>
                         </li>
@@ -42,9 +52,9 @@
                         <li class="step-item">
                             <a class="step-content-wrapper" data-hs-step-form-next-options='{
                                 "targetSelector": "#invoiceSummaryStep"}' href="javascript:;">
-                                <span class="step-icon step-icon-soft-dark">2</span>
+                                <span class="step-icon step-icon-soft-dark">3</span>
                                 <div class="step-content">
-                                    <span class="step-title">Review &amp; Submit</span>
+                                    <span class="step-title">Summary</span>
                                 </div>
                             </a>
                         </li>
@@ -52,7 +62,7 @@
                         <li class="step-item">
                             <a class="step-content-wrapper" data-hs-step-form-next-options='{
                                 "targetSelector": "#invoiceAuthorizationStep"}' href="javascript:;">
-                                <span class="step-icon step-icon-soft-dark">3</span>
+                                <span class="step-icon step-icon-soft-dark">4</span>
                                 <div class="step-content">
                                     <span class="step-title">Authorization</span>
                                 </div>
@@ -66,168 +76,146 @@
                 <div class="row">
                     <div class="col">
                         <div id="invoiceStepFormContent">
-                            <!-- Step 1: Invoice Details -->
+                            <!-- Step 1: Invoice Details (debtor + settlement + invoice number + amount) -->
                             <div class="active" id="invoiceDetailsStep">
                                 <div class="card mb-3 mb-lg-5">
-                                    <!-- Header -->
                                     <div class="card-header">
-                                        <h4 class="card-header-title">Invoice Details</h4>
+                                        <h4 class="card-header-title">Invoice details</h4>
                                     </div>
-                                    <!-- End Header -->
-
-                                    <!-- Body -->
                                     <div class="card-body">
-                                        <div class="row mb-3">
-                                            <div class="col-md-6">
-                                                <label class="form-label" for="invoiceNumberInput">Invoice Number <span class="text-danger">*</span></label>
+                                        <div class="row mb-4">
+                                            <label for="anchorInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Debtor <span class="text-danger">*</span>
+                                            </label>
+                                            <div class="col-sm-6 tom-select-custom">
+                                                <select class="js-select form-select" id="anchorInput" required
+                                                        data-hs-tom-select-options='{"placeholder": "Search for a debtor..."}'>
+                                                    <option value="">Search for a debtor...</option>
+                                                </select>
+                                                <span class="invalid-feedback">Please select a debtor</span>
+                                            </div>
+                                        </div>
+                                        <div class="row mb-4">
+                                            <label for="settlementAccountInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Settlement Account <span class="text-danger">*</span>
+                                            </label>
+                                            <div class="col-sm-6 tom-select-custom">
+                                                <select class="js-select form-select" id="settlementAccountInput" required
+                                                        data-hs-tom-select-options='{"placeholder": "Select settlement account..."}'>
+                                                    <option value="">Select settlement account...</option>
+                                                    <option th:each="account : ${accounts}"
+                                                            th:value="${account.id}"
+                                                            th:data-currency="${account.currency}"
+                                                            th:text="${account.mask} + ' - ' + ${account.currency}">
+                                                    </option>
+                                                </select>
+                                                <span class="invalid-feedback">Please select a settlement account</span>
+                                                <!-- Hidden currency, populated from selected account's data-currency. Used by submit payload. -->
+                                                <input type="hidden" id="currencyInput">
+                                            </div>
+                                        </div>
+                                        <div class="row mb-4">
+                                            <label for="invoiceNumberInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Invoice Number <span class="text-danger">*</span>
+                                            </label>
+                                            <div class="col-sm-6">
                                                 <input type="text" class="form-control" id="invoiceNumberInput"
                                                        placeholder="e.g. INV-2026-001" required maxlength="50"
                                                        aria-label="Invoice Number">
                                                 <span class="invalid-feedback">Please enter an invoice number</span>
                                             </div>
-                                            <div class="col-md-6">
-                                                <label class="form-label" for="amountInput">Amount <span class="text-danger">*</span></label>
+                                        </div>
+                                        <div class="row mb-4">
+                                            <label for="amountInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Amount <span class="text-danger">*</span>
+                                            </label>
+                                            <div class="col-sm-6">
                                                 <input type="text" class="form-control" id="amountInput"
                                                        placeholder="e.g. 50000.00" required
                                                        pattern="^\d+(\.\d{1,2})?$" aria-label="Amount">
                                                 <span class="invalid-feedback">Please enter a valid amount (e.g. 50000.00)</span>
                                             </div>
                                         </div>
-                                        <div class="row mb-3">
-                                            <div class="col-md-6">
-                                                <label class="form-label" for="settlementAccountInput">Settlement Account <span class="text-danger">*</span></label>
-                                                <div class="tom-select-custom">
-                                                    <select class="js-select form-select" id="settlementAccountInput" required
-                                                            data-hs-tom-select-options='{"placeholder": "Select settlement account..."}'>
-                                                        <option value="">Select settlement account...</option>
-                                                        <option th:each="account : ${accounts}"
-                                                                th:value="${account.accountNumber}"
-                                                                th:data-currency="${account.currency}"
-                                                                th:text="${account.mask} + ' - ' + ${account.currency}">
-                                                        </option>
-                                                    </select>
-                                                    <span class="invalid-feedback">Please select a settlement account</span>
-                                                </div>
-                                            </div>
-                                            <div class="col-md-6">
-                                                <label class="form-label" for="currencyDisplay">Currency</label>
-                                                <input type="text" class="form-control" id="currencyDisplay" readonly
-                                                       placeholder="Select a settlement account first">
-                                                <input type="hidden" id="currencyInput">
-                                            </div>
-                                        </div>
-                                        <div class="row mb-3">
-                                            <div class="col-md-6">
-                                                <label class="form-label" for="issueDateInput">Issue Date <span class="text-danger">*</span></label>
-                                                <input type="date" class="form-control" id="issueDateInput" required
-                                                       aria-label="Issue Date">
-                                                <span class="invalid-feedback">Please select an issue date</span>
-                                            </div>
-                                            <div class="col-md-6">
-                                                <label class="form-label" for="dueDateInput">Due Date <span class="text-danger">*</span></label>
-                                                <input type="date" class="form-control" id="dueDateInput" required
-                                                       aria-label="Due Date">
-                                                <span class="invalid-feedback">Please select a due date</span>
-                                            </div>
-                                        </div>
-
-                                        <hr class="my-4">
-                                        <h5 class="mb-3">Anchor (Debtor)</h5>
-                                        <div class="row mb-3">
-                                            <div class="col-12">
-                                                <label class="form-label" for="anchorInput">Select Anchor <span class="text-danger">*</span></label>
-                                                <div class="tom-select-custom">
-                                                    <select class="js-select form-select" id="anchorInput" required
-                                                            data-hs-tom-select-options='{"placeholder": "Search for an anchor company..."}'>
-                                                        <option value="">Search for an anchor company...</option>
-                                                    </select>
-                                                    <span class="invalid-feedback">Please select an anchor</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div class="d-none" id="anchorDetailsDiv">
-                                            <div class="alert alert-soft-info" role="alert">
-                                                <div class="d-flex">
-                                                    <div class="flex-shrink-0">
-                                                        <i class="bi-building"></i>
-                                                    </div>
-                                                    <div class="flex-grow-1 ms-2">
-                                                        <h6 class="alert-heading mb-1" id="anchorNameDisplay"></h6>
-                                                        <small id="anchorRegDisplay"></small><br>
-                                                        <small id="anchorAddressDisplay"></small><br>
-                                                        <small id="anchorEmailDisplay"></small>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <hr class="my-4">
-                                        <h5 class="mb-3">Issuer (Supplier) Details</h5>
-                                        <div class="row mb-3">
-                                            <div class="col-md-6">
-                                                <label class="form-label" for="issuerNameInput">Company Name <span class="text-danger">*</span></label>
-                                                <input type="text" class="form-control" id="issuerNameInput"
-                                                       required maxlength="100" aria-label="Company Name"
-                                                       th:value="${participant?.name}">
-                                                <span class="invalid-feedback">Please enter the issuer company name</span>
-                                            </div>
-                                            <div class="col-md-6">
-                                                <label class="form-label" for="issuerRegInput">Registration Number</label>
-                                                <input type="text" class="form-control" id="issuerRegInput"
-                                                       maxlength="50" aria-label="Registration Number">
-                                            </div>
-                                        </div>
-                                        <div class="row mb-3">
-                                            <div class="col-md-6">
-                                                <label class="form-label" for="issuerEmailInput">Contact Email</label>
-                                                <input type="email" class="form-control" id="issuerEmailInput"
-                                                       maxlength="100" aria-label="Contact Email"
-                                                       th:value="${participant?.email}">
-                                            </div>
-                                            <div class="col-md-6">
-                                                <label class="form-label" for="issuerPhoneInput">Contact Phone</label>
-                                                <input type="tel" class="form-control" id="issuerPhoneInput"
-                                                       maxlength="20" aria-label="Contact Phone">
-                                            </div>
-                                        </div>
-                                        <div class="row mb-3">
-                                            <div class="col-12">
-                                                <label class="form-label" for="issuerAddressInput">Address</label>
-                                                <textarea class="form-control" id="issuerAddressInput"
-                                                          rows="2" maxlength="250" aria-label="Address"></textarea>
-                                            </div>
-                                        </div>
-
-                                        <hr class="my-4">
-                                        <h5 class="mb-3">Additional Information</h5>
-                                        <div class="row mb-3">
-                                            <div class="col-12">
-                                                <label class="form-label" for="narrationInput">Narration</label>
-                                                <textarea class="form-control" id="narrationInput"
-                                                          rows="2" maxlength="250" aria-label="Narration"
-                                                          placeholder="Optional notes or description"></textarea>
-                                            </div>
-                                        </div>
                                     </div>
-                                    <!-- End Body -->
                                 </div>
-                                <!-- End Card -->
 
-                                <!-- Footer -->
                                 <div class="d-flex align-items-center">
                                     <a class="btn btn-ghost-secondary" th:href="@{/invoice-discounting}">
                                         <i class="bi-chevron-left"></i> Cancel
                                     </a>
                                     <div class="ms-auto">
                                         <button class="btn btn-primary" data-hs-step-form-next-options='{
-                          "targetSelector": "#invoiceSummaryStep"
-                        }'
-                                                type="button">
+                                              "targetSelector": "#invoiceScheduleStep"}' type="button">
                                             Continue <i class="bi-chevron-right"></i>
                                         </button>
                                     </div>
                                 </div>
-                                <!-- End Footer -->
+                            </div>
+
+                            <!-- Step 2: Dates & document -->
+                            <div id="invoiceScheduleStep" style="display: none;">
+                                <div class="card mb-3 mb-lg-5">
+                                    <div class="card-header">
+                                        <h4 class="card-header-title">Dates &amp; document</h4>
+                                    </div>
+                                    <div class="card-body">
+                                        <div class="row mb-4">
+                                            <label for="issueDateInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Issue Date <span class="text-danger">*</span>
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <input type="date" class="form-control" id="issueDateInput" required
+                                                       th:max="${today}" aria-label="Issue Date">
+                                                <span class="invalid-feedback">Issue date cannot be in the future</span>
+                                            </div>
+                                        </div>
+                                        <div class="row mb-4">
+                                            <label for="dueDateInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Due Date <span class="text-danger">*</span>
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <input type="date" class="form-control" id="dueDateInput" required
+                                                       th:min="${minDueDate}" aria-label="Due Date">
+                                                <span class="invalid-feedback">Due date must allow at least the minimum tenor</span>
+                                            </div>
+                                        </div>
+                                        <div class="row mb-4">
+                                            <label for="invoiceDocumentInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Supporting Document
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <input type="file" class="form-control form-control-light" id="invoiceDocumentInput"
+                                                       accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+                                                <small class="form-text text-muted">
+                                                    PDF or image, up to 5MB.
+                                                </small>
+                                            </div>
+                                        </div>
+                                        <div class="row mb-4">
+                                            <label for="narrationInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Narration
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <textarea class="form-control" id="narrationInput"
+                                                          rows="2" maxlength="250" aria-label="Narration"
+                                                          placeholder="Optional notes or description"></textarea>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex align-items-center">
+                                    <button class="btn btn-ghost-secondary" data-hs-step-form-prev-options='{
+                                                "targetSelector": "#invoiceDetailsStep"}' type="button">
+                                        <i class="bi-chevron-left"></i> Return to Invoice Details
+                                    </button>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary" data-hs-step-form-next-options='{
+                                              "targetSelector": "#invoiceSummaryStep"}' type="button">
+                                            Continue <i class="bi-chevron-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
 
                             <!-- Step 2: Summary & Review -->
@@ -235,7 +223,7 @@
                                 <div class="card mb-3 mb-lg-5">
                                     <!-- Header -->
                                     <div class="card-header">
-                                        <h4 class="card-header-title">Review Invoice</h4>
+                                        <h4 class="card-header-title">Invoice Summary</h4>
                                     </div>
                                     <!-- End Header -->
 
@@ -250,19 +238,16 @@
                                                             <span id="summaryInvoiceNumber"></span>
                                                         </div>
                                                     </li>
-                                                    <li class="list-group-item list-group-item-light text-dark">
-                                                        <div class="d-flex justify-content-between align-items-center">
-                                                            <strong>Amount</strong>
-                                                            <strong>
-                                                                <span id="summaryCurrency"></span>
-                                                                <span id="summaryAmount"></span>
-                                                            </strong>
-                                                        </div>
-                                                    </li>
                                                     <li class="list-group-item text-dark">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Settlement Account</span>
                                                             <span id="summarySettlementAccount"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Debtor</span>
+                                                            <span id="summaryAnchorName"></span>
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark">
@@ -277,52 +262,69 @@
                                                             <span id="summaryDueDate"></span>
                                                         </div>
                                                     </li>
-                                                    <li class="list-group-item text-dark">
-                                                        <div class="d-flex justify-content-between align-items-center">
-                                                            <span>Anchor (Debtor)</span>
-                                                            <span id="summaryAnchorName"></span>
-                                                        </div>
-                                                    </li>
-                                                    <li class="list-group-item text-dark">
-                                                        <div class="d-flex justify-content-between align-items-center">
-                                                            <span>Issuer (Supplier)</span>
-                                                            <span id="summaryIssuerName"></span>
-                                                        </div>
-                                                    </li>
                                                     <li class="list-group-item text-dark d-none" id="summaryNarrationRow">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Narration</span>
                                                             <span id="summaryNarration"></span>
                                                         </div>
                                                     </li>
+                                                    <li class="list-group-item text-dark d-none" id="summaryDocumentRow">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Document</span>
+                                                            <span id="summaryDocument"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item list-group-item-light text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <strong>Amount</strong>
+                                                            <strong>
+                                                                <span id="summaryCurrency"></span>
+                                                                <span id="summaryAmount"></span>
+                                                            </strong>
+                                                        </div>
+                                                    </li>
                                                 </ul>
 
-                                                <!-- Indicative Pricing -->
-                                                <div class="alert alert-soft-info mb-4" id="indicativePricingDiv">
-                                                    <h6 class="alert-heading"><i class="bi-calculator me-1"></i>Indicative Pricing</h6>
-                                                    <ul class="list-unstyled mb-1">
-                                                        <li class="d-flex justify-content-between">
-                                                            <span>Tenor</span>
-                                                            <span id="pricingTenor"></span>
+                                                <!-- Estimated pricing (indicative — actual figures come back from the bank) -->
+                                                <div class="mb-4" id="indicativePricingDiv">
+                                                    <h6 class="text-cap mb-2">Estimated pricing</h6>
+                                                    <ul class="list-group">
+                                                        <li class="list-group-item text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Tenor</span>
+                                                                <span id="pricingTenor"></span>
+                                                            </div>
                                                         </li>
-                                                        <li class="d-flex justify-content-between">
-                                                            <span>Discount Rate</span>
-                                                            <span id="pricingDiscountRate"></span>
+                                                        <li class="list-group-item text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Discount rate</span>
+                                                                <span id="pricingDiscountRate"></span>
+                                                            </div>
                                                         </li>
-                                                        <li class="d-flex justify-content-between">
-                                                            <span>Est. Discount</span>
-                                                            <span id="pricingDiscountAmount"></span>
+                                                        <li class="list-group-item text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Discount</span>
+                                                                <span id="pricingDiscountAmount"></span>
+                                                            </div>
                                                         </li>
-                                                        <li class="d-flex justify-content-between">
-                                                            <span>Est. Fee</span>
-                                                            <span id="pricingFeeAmount"></span>
+                                                        <li class="list-group-item text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <span>Processing fee</span>
+                                                                <span id="pricingFeeAmount"></span>
+                                                            </div>
                                                         </li>
-                                                        <li class="d-flex justify-content-between fw-semibold border-top pt-1 mt-1">
-                                                            <span>Est. Net Amount</span>
-                                                            <span id="pricingNetAmount"></span>
+                                                        <li class="list-group-item list-group-item-light text-dark">
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <strong>You'll receive</strong>
+                                                                <strong><span id="pricingNetAmount"></span></strong>
+                                                            </div>
                                                         </li>
                                                     </ul>
-                                                    <small class="text-muted fst-italic">Rates are indicative and subject to final approval</small>
+                                                    <small class="text-info d-block mt-3">
+                                                        <i class="bi-info-circle-fill me-1"></i>
+                                                        <strong>Indicative only.</strong>
+                                                        Final figures are confirmed by the bank during review.
+                                                    </small>
                                                 </div>
 
                                                 <div class="js-form-message form-check form-switch mb-4"
@@ -346,9 +348,9 @@
                                 <!-- Footer -->
                                 <div class="d-flex align-items-center">
                                     <button class="btn btn-ghost-secondary" data-hs-step-form-prev-options='{
-                                                "targetSelector": "#invoiceDetailsStep"}'
+                                                "targetSelector": "#invoiceScheduleStep"}'
                                             type="button">
-                                        <i class="bi-chevron-left"></i> Return to Invoice Details
+                                        <i class="bi-chevron-left"></i> Back
                                     </button>
                                     <div class="ms-auto">
                                         <button class="btn btn-primary" data-hs-step-form-next-options='{
@@ -362,7 +364,7 @@
                                 <!-- End Footer -->
                             </div>
 
-                            <!-- Step 3: Authorization -->
+                            <!-- Step 4: Authorization -->
                             <div id="invoiceAuthorizationStep" style="display: none;">
                                 <div class="mx-auto" style="max-width: 35rem;">
                                     <!-- Card -->
