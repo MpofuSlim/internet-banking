@@ -169,6 +169,22 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
             </span>`;
 }
 
+/**
+ * Render a humanised status label inside a Bootstrap soft-badge.
+ * Used by getBeneficiaryStatusBadge / getStandingOrderStatusBadge below — and
+ * by any future feature that needs the same status → badge mapping.
+ *
+ * @param statusMap object mapping status enum strings to bootstrap badge classes
+ *                  (e.g. {ACTIVE: 'bg-soft-success text-success'})
+ * @param status    the raw enum string from the server (e.g. 'PARTIALLY_APPROVED')
+ */
+function getStatusBadge(statusMap, status) {
+    if (!status) return '<span class="badge bg-soft-secondary text-secondary">- - -</span>';
+    var badgeClass = statusMap[status] || 'bg-soft-secondary text-secondary';
+    var label = $('<span>').text(status.replaceAll('_', ' ')).html();
+    return '<span class="badge ' + badgeClass + '">' + label + '</span>';
+}
+
 const beneficiaryStatusMap = {
     'INITIATED': 'bg-soft-primary text-primary',
     'PARTIALLY_APPROVED': 'bg-soft-info text-info',
@@ -178,10 +194,7 @@ const beneficiaryStatusMap = {
 };
 
 function getBeneficiaryStatusBadge(status) {
-    if (!status) return '<span class="badge bg-soft-secondary text-secondary">- - -</span>';
-    var badgeClass = beneficiaryStatusMap[status] || 'bg-soft-secondary text-secondary';
-    var label = $('<span>').text(status.replaceAll('_', ' ')).html();
-    return '<span class="badge ' + badgeClass + '">' + label + '</span>';
+    return getStatusBadge(beneficiaryStatusMap, status);
 }
 
 const standingOrderStatusMap = {
@@ -197,10 +210,7 @@ const standingOrderStatusMap = {
 };
 
 function getStandingOrderStatusBadge(status) {
-    if (!status) return '<span class="badge bg-soft-secondary text-secondary">- - -</span>';
-    var badgeClass = standingOrderStatusMap[status] || 'bg-soft-secondary text-secondary';
-    var label = $('<span>').text(status.replaceAll('_', ' ')).html();
-    return '<span class="badge ' + badgeClass + '">' + label + '</span>';
+    return getStatusBadge(standingOrderStatusMap, status);
 }
 
 function getDisplayText(text) {
