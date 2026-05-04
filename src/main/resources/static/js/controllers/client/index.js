@@ -50,7 +50,6 @@ const helper = {
             {src: "pension-loans.jpg", alt: "Pension Loans", styled: true},
             {src: "click-send-now-remit-v2.jpg", alt: "ClickSendNow", styled: true},
             {src: "salary-switch.png", alt: "Salary Switch", styled: true},
-            {src: "ka-one-v2.jpg", alt: "Ka ONE", styled: true},
             {src: "swipe-card-v2.jpg", alt: "Swipe Card", styled: true},
             {src: "mobile-app.png", alt: "Mobile App", styled: true}
         ];
