@@ -31,14 +31,14 @@ import java.util.List;
 @Table(name = "invoices",
 		indexes = {
 				@Index(name = "invoices_client_id_index", columnList = "clientId"),
-				@Index(name = "invoices_anchor_id_index", columnList = "anchorId"),
+				@Index(name = "invoices_debtor_id_index", columnList = "debtorId"),
 				@Index(name = "invoices_status_index", columnList = "status"),
 				@Index(name = "invoices_created_index", columnList = "created"),
 				@Index(name = "invoices_deleted_index", columnList = "deleted")
 		},
 		uniqueConstraints = {
-				@UniqueConstraint(name = "uk_invoice_number_anchor_client",
-						columnNames = {"invoiceNumber", "anchorId", "clientId"})
+				@UniqueConstraint(name = "uk_invoice_number_debtor_client",
+						columnNames = {"invoiceNumber", "debtorId", "clientId"})
 		})
 @Where(clause = "deleted is null")
 public class Invoice extends AbstractEntity {
@@ -65,22 +65,17 @@ public class Invoice extends AbstractEntity {
 	@Column(nullable = false)
 	private String settlementAccount;
 
-	// --- Issuer (Supplier) Details — issuerName denormalized from Participant at initiation time ---
+	// --- Supplier — name denormalized from Participant at initiation time for emails / spoofing prevention.
+	//     Other supplier details (address, contact, reg number) live on Participant — fetch on demand. ---
 	@Column(nullable = false)
-	private String issuerName;
-	private String issuerAddress;
-	private String issuerContactEmail;
-	private String issuerContactPhone;
-	private String issuerRegistrationNumber;
+	private String supplierName;
 
-	// --- Debtor (Anchor) — denormalized from Anchor entity at initiation time ---
+	// --- Debtor — id + name denormalized at initiation time.
+	//     Other debtor details (address, contact, reg number) live on Debtor entity — fetch on demand. ---
 	@Column(nullable = false)
-	private String anchorId;
+	private String debtorId;
 	@Column(nullable = false)
-	private String anchorName;
-	private String anchorRegistrationNumber;
-	private String anchorAddress;
-	private String anchorContactEmail;
+	private String debtorName;
 
 	// --- Status & Workflow ---
 	@Enumerated(EnumType.STRING)
@@ -103,10 +98,15 @@ public class Invoice extends AbstractEntity {
 	private String boRejectedBy;
 	private String boRejectedByName;
 	private String boRejectedReason;
-	private boolean anchorVerified;
 	private BigDecimal approvedAmount;
 	@Column(columnDefinition = "TEXT")
 	private String adjustmentReason;
+
+	// --- Back Office Hold ---
+	private String heldBy;
+	private String heldByName;
+	@Column(columnDefinition = "TEXT")
+	private String holdReason;
 
 	// --- Seven Labs Integration ---
 	private String externalInvoiceId;

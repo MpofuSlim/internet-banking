@@ -3,9 +3,11 @@
  */
 
 let reviewForm, reviewModal, reviewSubmitBtn, reviewCancelBtn;
-let approvedAmountInput, adjustmentReasonInput, anchorVerifiedInput;
+let approvedAmountInput, adjustmentReasonInput;
 let approveModal, approveConfirmBtn, approveCancelBtn;
 let rejectForm, rejectModal, rejectSubmitBtn, rejectCancelBtn, rejectReasonInput;
+let holdForm, holdModal, holdSubmitBtn, holdCancelBtn, holdReasonInput;
+let releaseHoldModal, releaseHoldConfirmBtn, releaseHoldCancelBtn;
 
 const setup = {
     bindUI: () => {
@@ -15,7 +17,6 @@ const setup = {
         reviewCancelBtn = $('#reviewCancelBtn');
         approvedAmountInput = $('#approvedAmountInput');
         adjustmentReasonInput = $('#adjustmentReasonInput');
-        anchorVerifiedInput = $('#anchorVerifiedInput');
         approveModal = $('#approveModal');
         approveConfirmBtn = $('#approveConfirmBtn');
         approveCancelBtn = $('#approveCancelBtn');
@@ -24,6 +25,14 @@ const setup = {
         rejectSubmitBtn = $('#rejectSubmitBtn');
         rejectCancelBtn = $('#rejectCancelBtn');
         rejectReasonInput = $('#rejectReasonInput');
+        holdForm = $('#holdForm');
+        holdModal = $('#holdModal');
+        holdSubmitBtn = $('#holdSubmitBtn');
+        holdCancelBtn = $('#holdCancelBtn');
+        holdReasonInput = $('#holdReasonInput');
+        releaseHoldModal = $('#releaseHoldModal');
+        releaseHoldConfirmBtn = $('#releaseHoldConfirmBtn');
+        releaseHoldCancelBtn = $('#releaseHoldCancelBtn');
     },
     bindEvents: () => {
         reviewForm.on('submit', function (e) {
@@ -51,6 +60,19 @@ const setup = {
             }
         });
 
+        holdForm.on('submit', function (e) {
+            e.preventDefault();
+            if (e.target.checkValidity()) {
+                events.holdInvoice();
+            } else {
+                $(this).addClass('was-validated');
+            }
+        });
+
+        releaseHoldConfirmBtn.on('click', function () {
+            events.releaseHoldInvoice();
+        });
+
         // Dynamic validation: require adjustment reason when amount differs
         approvedAmountInput.on('input', function () {
             helper.updateAdjustmentReasonRequirement();
@@ -65,8 +87,7 @@ const events = {
     submitReview: () => {
         const reviewData = {
             approvedAmount: parseFloat(approvedAmountInput.val()),
-            adjustmentReason: adjustmentReasonInput.val().trim(),
-            anchorVerified: anchorVerifiedInput.is(':checked')
+            adjustmentReason: adjustmentReasonInput.val().trim()
         };
 
         disableFormSubmit(true, reviewSubmitBtn);
@@ -145,6 +166,61 @@ const events = {
             complete: function () {
                 disableFormSubmit(false, rejectSubmitBtn);
                 disableFormSubmit(false, rejectCancelBtn);
+            }
+        });
+    },
+
+    holdInvoice: () => {
+        const holdData = {
+            reason: holdReasonInput.val().trim()
+        };
+
+        disableFormSubmit(true, holdSubmitBtn);
+        disableFormSubmit(true, holdCancelBtn);
+
+        $.ajax({
+            type: 'POST',
+            url: '/api/back-office/invoice-discounting/' + invoiceId + '/hold',
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify(holdData),
+            success: function () {
+                holdModal.modal('hide');
+                displayToaster('Invoice On Hold', 'Invoice has been placed on hold', 'success');
+                reloadPage();
+            },
+            error: function (xhr) {
+                holdModal.modal('hide');
+                const message = getSafeErrorMessage(xhr, 'Failed to put invoice on hold');
+                displayToaster('Hold Failed', message, 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, holdSubmitBtn);
+                disableFormSubmit(false, holdCancelBtn);
+            }
+        });
+    },
+
+    releaseHoldInvoice: () => {
+        disableFormSubmit(true, releaseHoldConfirmBtn);
+        disableFormSubmit(true, releaseHoldCancelBtn);
+
+        $.ajax({
+            type: 'POST',
+            url: '/api/back-office/invoice-discounting/' + invoiceId + '/release-hold',
+            contentType: 'application/json; charset=utf-8',
+            success: function () {
+                releaseHoldModal.modal('hide');
+                displayToaster('Hold Released', 'Invoice has been released from hold', 'success');
+                reloadPage();
+            },
+            error: function (xhr) {
+                releaseHoldModal.modal('hide');
+                const message = getSafeErrorMessage(xhr, 'Failed to release invoice from hold');
+                displayToaster('Release Failed', message, 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, releaseHoldConfirmBtn);
+                disableFormSubmit(false, releaseHoldCancelBtn);
             }
         });
     }

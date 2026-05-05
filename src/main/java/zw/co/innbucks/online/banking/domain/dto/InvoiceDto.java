@@ -1,9 +1,11 @@
 package zw.co.innbucks.online.banking.domain.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -33,9 +35,11 @@ public class InvoiceDto extends BaseDto {
 
 	// --- Invoice Details ---
 	@NotBlank(message = "Invoice number is required")
+	@Size(max = 255, message = "Invoice number must not exceed 255 characters")
 	private String invoiceNumber;
 	@NotNull(message = "Amount is required")
 	@Positive(message = "Amount must be greater than zero")
+	@Digits(integer = 17, fraction = 2, message = "Amount must have at most 2 decimal places")
 	private BigDecimal amount;
 	@NotNull(message = "Currency is required")
 	private Currency currency;
@@ -48,21 +52,13 @@ public class InvoiceDto extends BaseDto {
 	@NotBlank(message = "Settlement account is required")
 	private String settlementAccount;
 
-	// --- Issuer (Supplier) Details ---
-	@NotBlank(message = "Issuer name is required")
-	private String issuerName;
-	private String issuerAddress;
-	private String issuerContactEmail;
-	private String issuerContactPhone;
-	private String issuerRegistrationNumber;
+	// --- Supplier — name denormalized server-side from current participant ---
+	private String supplierName;
 
-	// --- Debtor (Anchor) ---
-	@NotBlank(message = "Anchor is required")
-	private String anchorId;
-	private String anchorName;
-	private String anchorRegistrationNumber;
-	private String anchorAddress;
-	private String anchorContactEmail;
+	// --- Debtor ---
+	@NotBlank(message = "Debtor is required")
+	private String debtorId;
+	private String debtorName;
 
 	// --- Status & Workflow ---
 	private InvoiceStatus status;
@@ -81,9 +77,13 @@ public class InvoiceDto extends BaseDto {
 	private String boRejectedBy;
 	private String boRejectedByName;
 	private String boRejectedReason;
-	private boolean anchorVerified;
 	private BigDecimal approvedAmount;
 	private String adjustmentReason;
+
+	// --- Back Office Hold ---
+	private String heldBy;
+	private String heldByName;
+	private String holdReason;
 
 	// --- Seven Labs Integration ---
 	private String externalInvoiceId;
@@ -100,6 +100,7 @@ public class InvoiceDto extends BaseDto {
 	private String responseDescription;
 
 	// --- Supporting Documents ---
+	@Size(max = 1000, message = "Narration must not exceed 1000 characters")
 	private String narration;
 	private String documentPath;
 	private String documentName;

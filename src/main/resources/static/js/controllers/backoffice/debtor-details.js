@@ -1,65 +1,59 @@
 /**
- * Anchor Details Page - Update Anchor Details and Status Handler
+ * Debtor Details Page - Update Debtor Details and Status Handler
  */
 
-let anchorDetailsForm, saveDetailsBtn;
-let contactEmailInput, contactPhoneInput, anchorAddressInput, anchorNotesInput;
+let debtorDetailsForm, saveDetailsBtn;
+let debtorNotesInput;
 let activateBtn, deactivateBtn;
 
 const setup = {
     bindUI: () => {
-        anchorDetailsForm = $('#anchorDetailsForm');
+        debtorDetailsForm = $('#debtorDetailsForm');
         saveDetailsBtn = $('#saveDetailsBtn');
-        contactEmailInput = $('#contactEmail');
-        contactPhoneInput = $('#contactPhone');
-        anchorAddressInput = $('#anchorAddress');
-        anchorNotesInput = $('#anchorNotes');
+        debtorNotesInput = $('#debtorNotes');
         activateBtn = $('#activateBtn');
         deactivateBtn = $('#deactivateBtn');
     },
 
     attachListeners: () => {
-        anchorDetailsForm.on('submit', function (e) {
+        debtorDetailsForm.on('submit', function (e) {
             e.preventDefault();
-            events.updateAnchorDetails();
+            events.updateDebtorDetails();
         });
 
         if (activateBtn.length) {
             activateBtn.on('click', function () {
-                events.updateAnchorStatus('activate');
+                events.updateDebtorStatus('activate');
             });
         }
 
         if (deactivateBtn.length) {
             deactivateBtn.on('click', function () {
-                events.updateAnchorStatus('deactivate');
+                events.updateDebtorStatus('deactivate');
             });
         }
     }
 };
 
 const events = {
-    updateAnchorDetails: () => {
+    updateDebtorDetails: () => {
         const formData = {
-            contactEmail: contactEmailInput.val().trim(),
-            contactPhone: contactPhoneInput.val().trim(),
-            address: anchorAddressInput.val().trim(),
-            notes: anchorNotesInput.val().trim()
+            notes: debtorNotesInput.val().trim()
         };
 
         disableFormSubmit(true, saveDetailsBtn);
 
         $.ajax({
             type: 'PUT',
-            url: '/api/back-office/anchors/' + anchorId,
+            url: '/api/back-office/debtors/' + debtorId,
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify(formData),
             success: function () {
-                displayToaster('Success', 'Anchor details updated successfully', 'success');
+                displayToaster('Success', 'Debtor details updated successfully', 'success');
                 reloadPage();
             },
             error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Failed to update anchor details');
+                const message = getSafeErrorMessage(xhr, 'Failed to update debtor details');
                 displayToaster('Error', message, 'error');
             },
             complete: function () {
@@ -68,21 +62,21 @@ const events = {
         });
     },
 
-    updateAnchorStatus: (action) => {
+    updateDebtorStatus: (action) => {
         const successNote = action === 'activate'
-            ? 'Anchor has been successfully activated'
-            : 'Anchor has been successfully deactivated';
+            ? 'Debtor has been successfully activated'
+            : 'Debtor has been successfully deactivated';
 
         $.ajax({
             type: 'POST',
-            url: '/api/back-office/anchors/' + anchorId + '/' + action,
+            url: '/api/back-office/debtors/' + debtorId + '/' + action,
             contentType: 'application/json; charset=utf-8',
             success: function () {
                 displayToaster('Request processed', successNote, 'success');
                 reloadPage();
             },
             error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Failed to update anchor status');
+                const message = getSafeErrorMessage(xhr, 'Failed to update debtor status');
                 displayToaster('Request failed', message, 'error');
             }
         });

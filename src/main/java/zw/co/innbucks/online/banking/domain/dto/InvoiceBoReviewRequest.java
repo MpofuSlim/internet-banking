@@ -22,6 +22,4 @@ public class InvoiceBoReviewRequest {
 
 	@Size(max = 500, message = "Adjustment reason must not exceed 500 characters")
 	private String adjustmentReason;
-
-	private boolean anchorVerified;
 }

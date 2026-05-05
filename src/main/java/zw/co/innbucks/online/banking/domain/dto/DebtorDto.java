@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import zw.co.innbucks.core.dto.BaseDto;
-import zw.co.innbucks.online.banking.domain.enums.AnchorStatus;
+import zw.co.innbucks.online.banking.domain.enums.DebtorStatus;
 
 @Getter
 @Setter
@@ -16,18 +16,14 @@ import zw.co.innbucks.online.banking.domain.enums.AnchorStatus;
 @AllArgsConstructor
 @SuperBuilder(toBuilder = true)
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class AnchorDto extends BaseDto {
+public class DebtorDto extends BaseDto {
 
 	@NotBlank(message = "Corporate client is required")
 	private String       participantId;
 
 	private String       name;
-	private String       registrationNumber;
-	private String       address;
-	private String       contactEmail;
-	private String       contactPhone;
 
-	private AnchorStatus status;
+	private DebtorStatus status;
 
 	private String       createdByName;
 	private String       notes;

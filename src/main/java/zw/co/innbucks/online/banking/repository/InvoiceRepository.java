@@ -18,7 +18,7 @@ public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 
 	Optional<Invoice> findFirstByIdAndClientId(String id, String clientId);
 
-	boolean existsByInvoiceNumberAndAnchorIdAndClientId(String invoiceNumber, String anchorId, String clientId);
+	boolean existsByInvoiceNumberAndDebtorIdAndClientId(String invoiceNumber, String debtorId, String clientId);
 
 	@Query("SELECT COALESCE(SUM(i.amount), 0) FROM Invoice i WHERE i.clientId = :clientId " +
 			"AND i.status NOT IN :terminalStatuses")
@@ -33,7 +33,7 @@ public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 
 	long countByStatus(InvoiceStatus status);
 
-	long countByAnchorIdAndStatusNotIn(String anchorId, List<InvoiceStatus> terminalStatuses);
+	long countByDebtorIdAndStatusNotIn(String debtorId, List<InvoiceStatus> terminalStatuses);
 
 	// --- Paginated queries ---
 
@@ -45,22 +45,22 @@ public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 
 	@Query("SELECT i FROM Invoice i WHERE i.clientId = :clientId " +
 			"AND (LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(i.anchorName) LIKE LOWER(CONCAT('%', :search, '%')) " +
+			"OR LOWER(i.debtorName) LIKE LOWER(CONCAT('%', :search, '%')) " +
 			"OR LOWER(i.reference) LIKE LOWER(CONCAT('%', :search, '%')))")
 	Page<Invoice> searchByClientId(@Param("clientId") String clientId,
 			@Param("search") String search, Pageable pageable);
 
 	@Query("SELECT i FROM Invoice i WHERE " +
 			"LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(i.anchorName) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(i.issuerName) LIKE LOWER(CONCAT('%', :search, '%')) " +
+			"OR LOWER(i.debtorName) LIKE LOWER(CONCAT('%', :search, '%')) " +
+			"OR LOWER(i.supplierName) LIKE LOWER(CONCAT('%', :search, '%')) " +
 			"OR LOWER(i.reference) LIKE LOWER(CONCAT('%', :search, '%'))")
 	Page<Invoice> searchAll(@Param("search") String search, Pageable pageable);
 
 	@Query("SELECT i FROM Invoice i WHERE i.status = :status AND (" +
 			"LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(i.anchorName) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(i.issuerName) LIKE LOWER(CONCAT('%', :search, '%')) " +
+			"OR LOWER(i.debtorName) LIKE LOWER(CONCAT('%', :search, '%')) " +
+			"OR LOWER(i.supplierName) LIKE LOWER(CONCAT('%', :search, '%')) " +
 			"OR LOWER(i.reference) LIKE LOWER(CONCAT('%', :search, '%')))")
 	Page<Invoice> searchByStatus(@Param("status") InvoiceStatus status,
 			@Param("search") String search, Pageable pageable);

@@ -40,4 +40,8 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 	Invoice boApprove(String invoiceId);
 
 	Invoice boReject(String invoiceId, String reason);
+
+	Invoice boHold(String invoiceId, String reason);
+
+	Invoice boReleaseHold(String invoiceId);
 }

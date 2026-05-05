@@ -1,37 +1,37 @@
-let anchorForm, newAnchorModal, formResetBtn, formSubmitBtn;
-let corporateSelect, anchorNotesInput;
+let debtorForm, newDebtorModal, formResetBtn, formSubmitBtn;
+let corporateSelect, debtorNotesInput;
 
 const setup = {
     bindUI: () => {
-        newAnchorModal = $('#newAnchorModal');
-        anchorForm = $('#anchorForm');
+        newDebtorModal = $('#newDebtorModal');
+        debtorForm = $('#debtorForm');
         corporateSelect = $('#corporateSelect');
-        anchorNotesInput = $('#anchorNotes');
+        debtorNotesInput = $('#debtorNotes');
         formResetBtn = $('#formResetBtn');
         formSubmitBtn = $('#formSubmitBtn');
     },
     onFormSubmit: () => {
-        anchorForm.submit(function (event) {
+        debtorForm.submit(function (event) {
             event.preventDefault();
 
             if (event.target.checkValidity()) {
-                events.saveAnchor();
+                events.saveDebtor();
             } else {
                 $(this).addClass('was-validated');
             }
         });
     },
     modalEvents: () => {
-        newAnchorModal.on('hidden.bs.modal', function () {
-            anchorForm.removeClass('was-validated');
-            anchorForm[0].reset();
+        newDebtorModal.on('hidden.bs.modal', function () {
+            debtorForm.removeClass('was-validated');
+            debtorForm[0].reset();
             const tomSelectInstance = corporateSelect[0]?.tomselect;
             if (tomSelectInstance) {
                 tomSelectInstance.clear();
             }
         });
 
-        newAnchorModal.on('shown.bs.modal', function () {
+        newDebtorModal.on('shown.bs.modal', function () {
             events.loadAvailableCorporates();
         });
     },
@@ -47,9 +47,9 @@ const events = {
     loadTableData: () => {
         $.ajax({
             type: 'GET',
-            url: '/api/back-office/anchors',
+            url: '/api/back-office/debtors',
             success: function (data) {
-                $('#anchorCount').text(data.length);
+                $('#debtorCount').text(data.length);
 
                 const customOptions = {
                     data: data,
@@ -85,7 +85,7 @@ const events = {
                         {
                             data: "id",
                             render: function (data) {
-                                return "<a class='btn btn-white btn-sm' href='/back-office/anchors/" +
+                                return "<a class='btn btn-white btn-sm' href='/back-office/debtors/" +
                                     data + "'><i class='bi-eye'></i> View</a>";
                             }
                         }
@@ -93,11 +93,11 @@ const events = {
                 };
 
                 const dataTableOptions = $.extend(true, {}, getDefaultDatatableOptions(), customOptions);
-                HSCore.components.HSDatatables.init($('#anchorsDataTable'), dataTableOptions);
+                HSCore.components.HSDatatables.init($('#debtorsDataTable'), dataTableOptions);
             },
             error: function (xhr) {
-                HSCore.components.HSDatatables.init($('#anchorsDataTable'), {});
-                const message = getSafeErrorMessage(xhr, 'Failed to load anchors');
+                HSCore.components.HSDatatables.init($('#debtorsDataTable'), {});
+                const message = getSafeErrorMessage(xhr, 'Failed to load debtors');
                 displayToaster('Error', message, 'error');
             }
         });
@@ -107,7 +107,7 @@ const events = {
 
         $.ajax({
             type: 'GET',
-            url: '/api/back-office/anchors/corporates',
+            url: '/api/back-office/debtors/corporates',
             success: function (data) {
                 if (tomSelectInstance) {
                     tomSelectInstance.clearOptions();
@@ -126,29 +126,29 @@ const events = {
             }
         });
     },
-    saveAnchor: () => {
-        const anchor = {
+    saveDebtor: () => {
+        const debtor = {
             participantId: corporateSelect.val(),
-            notes: anchorNotesInput.val()
+            notes: debtorNotesInput.val()
         };
 
         $.ajax({
             type: 'POST',
-            url: '/api/back-office/anchors',
+            url: '/api/back-office/debtors',
             contentType: "application/json; charset=utf-8",
-            data: JSON.stringify(anchor),
+            data: JSON.stringify(debtor),
             beforeSend: function () {
                 disableFormSubmit(true, formSubmitBtn);
                 disableFormSubmit(true, formResetBtn);
             },
             success: function () {
-                newAnchorModal.modal('hide');
-                displayToaster('Request processed', 'Anchor registered successfully', 'success');
+                newDebtorModal.modal('hide');
+                displayToaster('Request processed', 'Debtor registered successfully', 'success');
                 events.loadTableData();
             },
             error: function (xhr) {
-                newAnchorModal.modal('hide');
-                const message = getSafeErrorMessage(xhr, 'Failed to register anchor');
+                newDebtorModal.modal('hide');
+                const message = getSafeErrorMessage(xhr, 'Failed to register debtor');
                 displayToaster('Request failed', message, 'error');
             },
             complete: function () {

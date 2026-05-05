@@ -158,6 +158,10 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
     } else if (state === 'APPROVED') {
         legendColor = 'bg-info';
         badgeColor = 'bg-soft-info text-info';
+    } else if (state === 'ON_HOLD') {
+        displayText = 'ON HOLD';
+        legendColor = 'bg-warning';
+        badgeColor = 'bg-soft-warning text-warning';
     } else if (state === 'PENDING_BO_APPROVAL') {
         displayText = 'PENDING BANK APPROVAL';
         legendColor = 'bg-info';

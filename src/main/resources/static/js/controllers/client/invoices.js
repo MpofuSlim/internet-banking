@@ -19,7 +19,7 @@ const events = {
             },
             { data: "invoiceNumber" },
             {
-                data: "anchorName",
+                data: "debtorName",
                 render: function (data) {
                     return truncateString(data || '-', 25);
                 }

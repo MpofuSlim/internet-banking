@@ -74,6 +74,11 @@ public class BackOfficeInvoiceDiscountingApiController {
 		return ResponseEntity.ok(invoiceRepository.countByStatus(InvoiceStatus.PENDING_BO_APPROVAL));
 	}
 
+	@GetMapping("/on-hold/count")
+	ResponseEntity<Long> getOnHoldCount() {
+		return ResponseEntity.ok(invoiceRepository.countByStatus(InvoiceStatus.ON_HOLD));
+	}
+
 	@SneakyThrows
 	@GetMapping("/{invoiceId}")
 	ResponseEntity<InvoiceDto> getInvoice(@PathVariable String invoiceId) {
@@ -107,6 +112,21 @@ public class BackOfficeInvoiceDiscountingApiController {
 		return ResponseEntity.ok(mapper.mapFromDomain(invoice));
 	}
 
+	@PostMapping("/{invoiceId}/hold")
+	ResponseEntity<InvoiceDto> hold(@PathVariable String invoiceId,
+			@RequestBody Map<String, String> body) {
+
+		var invoice = service.boHold(invoiceId, body.get("reason"));
+		return ResponseEntity.ok(mapper.mapFromDomain(invoice));
+	}
+
+	@PostMapping("/{invoiceId}/release-hold")
+	ResponseEntity<InvoiceDto> releaseHold(@PathVariable String invoiceId) {
+
+		var invoice = service.boReleaseHold(invoiceId);
+		return ResponseEntity.ok(mapper.mapFromDomain(invoice));
+	}
+
 	private InvoiceStatus parseStatus(String status) {
 		try {
 			return InvoiceStatus.valueOf(status);
@@ -116,3 +136,4 @@ public class BackOfficeInvoiceDiscountingApiController {
 		}
 	}
 }
+

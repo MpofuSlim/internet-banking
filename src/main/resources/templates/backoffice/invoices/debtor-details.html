@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title th:text="${anchor.name + ' - Debtor Details'}">Debtor Details</title>
+    <title th:text="${debtor.name + ' - Debtor Details'}">Debtor Details</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -19,15 +19,15 @@
                                 <a class="breadcrumb-link" href="#">Back Office</a>
                             </li>
                             <li class="breadcrumb-item">
-                                <a class="breadcrumb-link" th:href="@{/back-office/anchors}">Debtors</a>
+                                <a class="breadcrumb-link" th:href="@{/back-office/debtors}">Debtors</a>
                             </li>
-                            <li class="breadcrumb-item active" aria-current="page" th:text="${anchor.name}">Debtor</li>
+                            <li class="breadcrumb-item active" aria-current="page" th:text="${debtor.name}">Debtor</li>
                         </ol>
                     </nav>
-                    <h1 class="page-header-title" th:text="${anchor.name}">Debtor Name</h1>
+                    <h1 class="page-header-title" th:text="${debtor.name}">Debtor Name</h1>
                     <span class="badge"
-                          th:classappend="${anchor.status.name() == 'ACTIVE' ? 'bg-soft-success text-success' : 'bg-soft-danger text-danger'}"
-                          th:text="${anchor.status}">ACTIVE</span>
+                          th:classappend="${debtor.status.name() == 'ACTIVE' ? 'bg-soft-success text-success' : 'bg-soft-danger text-danger'}"
+                          th:text="${debtor.status}">ACTIVE</span>
                 </div>
             </div>
         </div>
@@ -91,71 +91,32 @@
                             <h2 class="card-title h4">Debtor Details</h2>
                         </div>
                         <div class="card-body">
-                            <form id="anchorDetailsForm" class="needs-validation" novalidate>
-                                <!-- Name (read-only) -->
+                            <form id="debtorDetailsForm" class="needs-validation" novalidate>
+                                <!-- Name (read-only — sourced from corporate profile) -->
                                 <div class="row mb-4">
                                     <label class="col-sm-3 col-form-label form-label">Company Name</label>
                                     <div class="col-sm-9">
                                         <input type="text" class="form-control" readonly
-                                               th:value="${anchor.name}">
+                                               th:value="${debtor.name}">
                                     </div>
                                 </div>
 
-                                <!-- Registration Number (read-only) -->
+                                <!-- Notes — debtor-specific, editable -->
                                 <div class="row mb-4">
-                                    <label class="col-sm-3 col-form-label form-label">Registration No.</label>
-                                    <div class="col-sm-9">
-                                        <input type="text" class="form-control" readonly
-                                               th:value="${anchor.registrationNumber}">
-                                    </div>
-                                </div>
-
-                                <!-- Contact Email -->
-                                <div class="row mb-4">
-                                    <label class="col-sm-3 col-form-label form-label" for="contactEmail">Contact Email</label>
-                                    <div class="col-sm-9">
-                                        <input type="email" class="form-control" name="contactEmail"
-                                               id="contactEmail" aria-label="Contact email"
-                                               th:value="${anchor.contactEmail}">
-                                    </div>
-                                </div>
-
-                                <!-- Contact Phone -->
-                                <div class="row mb-4">
-                                    <label class="col-sm-3 col-form-label form-label" for="contactPhone">Contact Phone</label>
-                                    <div class="col-sm-9">
-                                        <input type="text" class="form-control" name="contactPhone"
-                                               id="contactPhone" aria-label="Contact phone"
-                                               th:value="${anchor.contactPhone}">
-                                    </div>
-                                </div>
-
-                                <!-- Address -->
-                                <div class="row mb-4">
-                                    <label class="col-sm-3 col-form-label form-label" for="anchorAddress">Address</label>
-                                    <div class="col-sm-9">
-                                        <textarea class="form-control" name="address"
-                                                  id="anchorAddress" rows="3"
-                                                  th:text="${anchor.address}"></textarea>
-                                    </div>
-                                </div>
-
-                                <!-- Notes -->
-                                <div class="row mb-4">
-                                    <label class="col-sm-3 col-form-label form-label" for="anchorNotes">Notes</label>
+                                    <label class="col-sm-3 col-form-label form-label" for="debtorNotes">Notes</label>
                                     <div class="col-sm-9">
                                         <textarea class="form-control" name="notes"
-                                                  id="anchorNotes" rows="3"
-                                                  th:text="${anchor.notes}"></textarea>
+                                                  id="debtorNotes" rows="3"
+                                                  th:text="${debtor.notes}"></textarea>
                                     </div>
                                 </div>
 
-                                <!-- Created By -->
+                                <!-- Created By (read-only audit) -->
                                 <div class="row mb-4">
                                     <label class="col-sm-3 col-form-label form-label">Created By</label>
                                     <div class="col-sm-9">
                                         <input type="text" class="form-control" readonly
-                                               th:value="${anchor.createdByName}">
+                                               th:value="${debtor.createdByName}">
                                     </div>
                                 </div>
 
@@ -175,12 +136,12 @@
                         <div class="card-body">
                             <div class="d-flex justify-content-center">
                                 <a href="javascript:;" id="activateBtn" class="btn btn-sm btn-soft-success m-2"
-                                   th:classappend="${anchor.status.name() == 'ACTIVE' ? 'd-none' : ''}">
+                                   th:classappend="${debtor.status.name() == 'ACTIVE' ? 'd-none' : ''}">
                                     <i class="bi bi-check-circle me-2"></i>
                                     Activate Debtor
                                 </a>
                                 <a href="javascript:;" id="deactivateBtn" class="btn btn-sm btn-soft-danger m-2"
-                                   th:classappend="${anchor.status.name() == 'INACTIVE' ? 'd-none' : ''}">
+                                   th:classappend="${debtor.status.name() == 'INACTIVE' ? 'd-none' : ''}">
                                     <i class="bi bi-x-circle me-2"></i>
                                     Deactivate Debtor
                                 </a>
@@ -203,11 +164,11 @@
 
     <script th:inline="javascript">
         /*<![CDATA[*/
-        var anchorId = /*[[${anchor.id}]]*/ '';
+        var debtorId = /*[[${debtor.id}]]*/ '';
         /*]]>*/
     </script>
 
-    <script th:src="@{/js/controllers/backoffice/anchor-details.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/debtor-details.js}"></script>
 
     <script>
         (function () {

@@ -3,6 +3,8 @@ package zw.co.innbucks.online.banking.service.impl;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -17,25 +19,22 @@ import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
-import zw.co.innbucks.online.banking.domain.model.Anchor;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.InvoiceRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
-import zw.co.innbucks.online.banking.service.AnchorService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.DebtorService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
-
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -58,7 +57,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	protected final ServiceConfig        serviceConfig;
 	protected final UserService          userService;
 	protected final ActionService        actionService;
-	protected final AnchorService        anchorService;
+	protected final DebtorService debtorService;
 	protected final ClientAccountService accountService;
 	protected final ParticipantService   participantService;
 	protected final NotificationService  notificationService;
@@ -96,29 +95,29 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					.build();
 		}
 
-		// validate anchor exists and is active
-		var anchorOptional = anchorService.get(invoice.getAnchorId());
+		// validate debtor exists and is active
+		var debtorOptional = debtorService.get(invoice.getDebtorId());
 
-		if (anchorOptional.isEmpty()) {
-			log.warn("Failed to locate anchor with id: {}, requestedBy: {}",
-					invoice.getAnchorId(), WebUtil.getUserFullName());
+		if (debtorOptional.isEmpty()) {
+			log.warn("Failed to locate debtor with id: {}, requestedBy: {}",
+					invoice.getDebtorId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("Failed to locate selected anchor")
+					.responseDescription("Failed to locate selected debtor")
 					.build();
 		}
 
-		var anchor = anchorOptional.get();
+		var debtor = debtorOptional.get();
 
-		if (anchor.getStatus() != zw.co.innbucks.online.banking.domain.enums.AnchorStatus.ACTIVE) {
+		if (debtor.getStatus() != zw.co.innbucks.online.banking.domain.enums.DebtorStatus.ACTIVE) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("Selected anchor is not active")
+					.responseDescription("Selected debtor is not active")
 					.build();
 		}
 
-		// self-anchoring prevention
-		if (invoice.getClientId().equals(anchor.getParticipantId())) {
+		// prevent self-debtor (client invoicing themselves)
+		if (invoice.getClientId().equals(debtor.getParticipantId())) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("You cannot submit an invoice where your organisation is the debtor")
@@ -188,11 +187,11 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		}
 
 		// duplicate check
-		if (repository.existsByInvoiceNumberAndAnchorIdAndClientId(
-				invoice.getInvoiceNumber(), invoice.getAnchorId(), invoice.getClientId())) {
+		if (repository.existsByInvoiceNumberAndDebtorIdAndClientId(
+				invoice.getInvoiceNumber(), invoice.getDebtorId(), invoice.getClientId())) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("An invoice with this number has already been submitted against this anchor")
+					.responseDescription("An invoice with this number has already been submitted against this debtor")
 					.build();
 		}
 
@@ -209,12 +208,12 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			}
 		}
 
-		// denormalize issuer details from participant (prevents client-side spoofing)
-		invoice.setIssuerName(participant.getName());
-		invoice.setIssuerContactEmail(participant.getEmail());
+		// denormalize supplier name (prevents client-side spoofing); other supplier details fetch from Participant on
+		// demand
+		invoice.setSupplierName(participant.getName());
 
-		// denormalize anchor details onto invoice
-		denormalizeAnchor(invoice, anchor);
+		// denormalize debtor name onto invoice; other debtor details fetch from Debtor entity on demand
+		invoice.setDebtorName(debtor.getName());
 
 		// set settlement account number
 		invoice.setSettlementAccount(settlementAccount.getAccountNumber());
@@ -258,10 +257,20 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		invoice.setResponseDescription("Invoice submitted and is now pending authorization");
 		put(invoice);
 
+		// SIMPLE auth: chain into initiateActionApproval so the wizard's authorize step has a token reference
+		// (and OTP fired if 2FA is on). Mirrors TransactionServiceImpl.initiate.
+		if (AuthType.SIMPLE == participant.getAuthType()) {
+			return authorizationService.initiateActionApproval(queuedAction);
+		}
+
+		// BASIC/EXTENDED: initiator can't self-approve. Return responseCode "003" so the wizard JS
+		// treats this as the "submitted, awaiting approval" success path (matching transfers).
 		return ActionResponseDto.builder()
-				.responseCode("00")
-				.responseDescription("Invoice has been submitted and is pending approval")
 				.resourceId(invoice.getId())
+				.responseCode(invoice.getResponseCode())
+				.twoFactorAuthEnabled(actionResponse.isTwoFactorAuthEnabled())
+				.responseDescription("Your invoice has been successfully submitted and is now pending "
+						+ "authorization from another user.")
 				.build();
 	}
 
@@ -505,14 +514,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		invoice.setApprovedAmount(request.getApprovedAmount());
 		invoice.setAdjustmentReason(request.getAdjustmentReason());
-		invoice.setAnchorVerified(request.isAnchorVerified());
 		invoice.setBoReviewedBy(WebUtil.getUserId());
 		invoice.setBoReviewedByName(WebUtil.getUserFullName());
 		invoice.setStatus(InvoiceStatus.PENDING_BO_APPROVAL);
 
-		log.info("Invoice {} reviewed by {} — approvedAmount: {}, anchorVerified: {}",
+		log.info("Invoice {} reviewed by {} — approvedAmount: {}",
 				invoice.getReference(), WebUtil.getUserFullName(),
-				request.getApprovedAmount(), request.isAnchorVerified());
+				request.getApprovedAmount());
 
 		return put(invoice);
 	}
@@ -576,8 +584,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		var invoice = get(invoiceId)
 				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
 
-		// can reject from APPROVED or PENDING_BO_APPROVAL
+		// can reject from APPROVED, ON_HOLD, or PENDING_BO_APPROVAL
 		if (invoice.getStatus() != InvoiceStatus.APPROVED
+				&& invoice.getStatus() != InvoiceStatus.ON_HOLD
 				&& invoice.getStatus() != InvoiceStatus.PENDING_BO_APPROVAL) {
 			throw new ValidationException(
 					"Invoice is not eligible for rejection. Current status: " + invoice.getStatus());
@@ -597,6 +606,59 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		return put(invoice);
 	}
 
+	@Override
+	@SneakyThrows
+	public Invoice boHold(String invoiceId, String reason) {
+
+		if (!StringUtils.hasText(reason)) {
+			throw new ValidationException("Hold reason is required");
+		}
+
+		var invoice = get(invoiceId)
+				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
+
+		// hold only from APPROVED — before BO review picks up the invoice
+		if (invoice.getStatus() != InvoiceStatus.APPROVED) {
+			throw new ValidationException(
+					"Invoice is not eligible for hold. Current status: " + invoice.getStatus());
+		}
+
+		invoice.setHeldBy(WebUtil.getUserId());
+		invoice.setHeldByName(WebUtil.getUserFullName());
+		invoice.setHoldReason(reason);
+		invoice.setStatus(InvoiceStatus.ON_HOLD);
+
+		log.info("Invoice {} placed on hold by {} — reason: {}",
+				invoice.getReference(), WebUtil.getUserFullName(), reason);
+
+		notifyClientOfHold(invoice);
+
+		return put(invoice);
+	}
+
+	@Override
+	@SneakyThrows
+	public Invoice boReleaseHold(String invoiceId) {
+
+		var invoice = get(invoiceId)
+				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
+
+		if (invoice.getStatus() != InvoiceStatus.ON_HOLD) {
+			throw new ValidationException(
+					"Invoice is not on hold. Current status: " + invoice.getStatus());
+		}
+
+		// return to APPROVED so BO review can pick it up again
+		invoice.setStatus(InvoiceStatus.APPROVED);
+
+		log.info("Invoice {} released from hold by {}",
+				invoice.getReference(), WebUtil.getUserFullName());
+
+		notifyClientOfHoldRelease(invoice);
+
+		return put(invoice);
+	}
+
 	// --- Private helpers ---
 
 	@SneakyThrows
@@ -611,13 +673,6 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		}
 
 		return invoiceOptional.get();
-	}
-
-	private void denormalizeAnchor(Invoice invoice, Anchor anchor) {
-		invoice.setAnchorName(anchor.getName());
-		invoice.setAnchorRegistrationNumber(anchor.getRegistrationNumber());
-		invoice.setAnchorAddress(anchor.getAddress());
-		invoice.setAnchorContactEmail(anchor.getContactEmail());
 	}
 
 	private void sendBoReviewNotification(Invoice invoice) {
@@ -680,6 +735,32 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		}
 	}
 
+	private void notifyClientOfHold(Invoice invoice) {
+
+		var initiatorOptional = userService.get(invoice.getInitiatedBy());
+
+		if (initiatorOptional.isPresent()) {
+			var subject = String.format("Your Invoice Has Been Placed On Hold | %s",
+					invoice.getReference());
+			var content = getHoldEmailBody(invoice);
+			notificationService.sendEmail(
+					new String[]{initiatorOptional.get().getEmail()}, subject, content, true);
+		}
+	}
+
+	private void notifyClientOfHoldRelease(Invoice invoice) {
+
+		var initiatorOptional = userService.get(invoice.getInitiatedBy());
+
+		if (initiatorOptional.isPresent()) {
+			var subject = String.format("Your Invoice Has Been Released From Hold | %s",
+					invoice.getReference());
+			var content = getHoldReleaseEmailBody(invoice);
+			notificationService.sendEmail(
+					new String[]{initiatorOptional.get().getEmail()}, subject, content, true);
+		}
+	}
+
 	private void notifyInitiatorOfRejection(Invoice invoice) {
 
 		var initiatorOptional = userService.get(invoice.getInitiatedBy());
@@ -705,7 +786,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
-				String.format("<h4>Anchor (Debtor): %s</h4>", invoice.getAnchorName()) +
+				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
 				String.format("<h4>Due Date: %s</h4>", invoice.getDueDate()) +
 				"<br/><p>Please login to the online banking portal to approve or reject this request.</p>" +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
@@ -721,13 +802,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
 				"font-family:Verdana'>Good day,<br/><br/>" +
 				"An invoice discounting request has been approved by the client and requires back office review:" +
-				String.format("<h4>Corporate: %s</h4>", invoice.getIssuerName()) +
+				String.format("<h4>Corporate: %s</h4>", invoice.getSupplierName()) +
 				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
 				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
 				String.format("<h4>Currency: %s</h4>", invoice.getCurrency()) +
-				String.format("<h4>Anchor (Debtor): %s</h4>", invoice.getAnchorName()) +
+				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
 				String.format("<h4>Due Date: %s</h4>", invoice.getDueDate()) +
 				"<br/><p>Please login to the back office portal to review this invoice.</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
@@ -744,7 +825,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
-				String.format("<h4>Anchor (Debtor): %s</h4>", invoice.getAnchorName()) +
+				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
 				String.format("<h4>Reason for Rejection: %s</h4>",
 						StringUtils.hasText(invoice.getRejectedReason()) ? invoice.getRejectedReason() : "No reason provided") +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
@@ -766,7 +847,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 						String.valueOf(invoice.getCurrency()))) +
 				String.format("<h4>Approved Amount: %s</h4>", WebUtil.formatAmount(invoice.getApprovedAmount(),
 						String.valueOf(invoice.getCurrency()))) +
-				String.format("<h4>Anchor (Debtor): %s</h4>", invoice.getAnchorName()) +
+				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
 				"<br/><p>The invoice will now proceed to the next stage of processing.</p>" +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
@@ -785,11 +866,52 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
-				String.format("<h4>Anchor (Debtor): %s</h4>", invoice.getAnchorName()) +
+				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
 				String.format("<h4>Reason for Rejection: %s</h4>",
 						StringUtils.hasText(invoice.getBoRejectedReason()) ? invoice.getBoRejectedReason() : "No reason provided") +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	private String getHoldEmailBody(Invoice invoice) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				"Your invoice discounting request has been placed on hold by the back office. " +
+				"Additional documentation or clarification may be required before the review can proceed:" +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
+				String.format("<h4>Reason for Hold: %s</h4>",
+						StringUtils.hasText(invoice.getHoldReason()) ? invoice.getHoldReason() : "No reason " +
+								"provided") +
+				"<br/><p>Please contact your relationship manager for the next steps. " +
+				"You will receive a follow-up notification once the review resumes.</p>" +
+				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	private String getHoldReleaseEmailBody(Invoice invoice) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				"Your invoice discounting request has been released from hold and is now back in review:" +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
+				"<br/><p>You will be notified once the review is complete.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +

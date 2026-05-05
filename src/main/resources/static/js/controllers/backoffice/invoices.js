@@ -29,13 +29,13 @@ const events = {
             },
             { data: "invoiceNumber" },
             {
-                data: "issuerName",
+                data: "supplierName",
                 render: function (data) {
                     return data || '<span class="text-muted">-</span>';
                 }
             },
             {
-                data: "anchorName",
+                data: "debtorName",
                 render: function (data) {
                     return data || '<span class="text-muted">-</span>';
                 }
@@ -108,6 +108,17 @@ const events = {
             },
             error: function () {
                 $('#pendingApprovalBadge').text('-');
+            }
+        });
+
+        $.ajax({
+            type: 'GET',
+            url: '/api/back-office/invoice-discounting/on-hold/count',
+            success: function (count) {
+                $('#onHoldBadge').text(count);
+            },
+            error: function () {
+                $('#onHoldBadge').text('-');
             }
         });
     }

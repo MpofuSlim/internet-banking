@@ -1,7 +1,7 @@
 let invoiceForm, invoiceNumberInput, amountInput, settlementAccountInput, currencyInput;
-let issueDateInput, dueDateInput, anchorInput, narrationInput, invoiceDocumentInput, invoiceDocumentDisplay;
+let issueDateInput, dueDateInput, debtorInput, narrationInput, invoiceDocumentInput, invoiceDocumentDisplay;
 let summaryInvoiceNumber, summaryAmount, summaryCurrency, summarySettlementAccount;
-let summaryIssueDate, summaryDueDate, summaryAnchorName;
+let summaryIssueDate, summaryDueDate, summaryDebtorName;
 let summaryNarration, summaryNarrationRow;
 let pricingTenor, pricingDiscountRate, pricingDiscountAmount, pricingFeeAmount, pricingNetAmount;
 let confirmationSwitch, summaryContinueBtn;
@@ -13,7 +13,7 @@ let invoiceFinishFooter, viewInvoiceBtn, deferAuthBtn, invoiceAuthorizeDiv, invo
 let invoiceProcessingDisplayDiv, invoiceResponseDisplayDiv;
 let invoiceSuccessImageDiv, invoiceErrorImageDiv, invoiceResponseMessageHeader, viewInvoiceResultBtn;
 
-let anchors = [];
+let debtors = [];
 let readyToInitiate = false;
 
 const setup = {
@@ -27,7 +27,7 @@ const setup = {
         invoiceDocumentDisplay = $('#summaryDocument');
         issueDateInput = $('#issueDateInput');
         dueDateInput = $('#dueDateInput');
-        anchorInput = $('#anchorInput');
+        debtorInput = $('#debtorInput');
         narrationInput = $('#narrationInput');
         summaryInvoiceNumber = $('#summaryInvoiceNumber');
         summaryAmount = $('#summaryAmount');
@@ -35,7 +35,7 @@ const setup = {
         summarySettlementAccount = $('#summarySettlementAccount');
         summaryIssueDate = $('#summaryIssueDate');
         summaryDueDate = $('#summaryDueDate');
-        summaryAnchorName = $('#summaryAnchorName');
+        summaryDebtorName = $('#summaryDebtorName');
         summaryNarration = $('#summaryNarration');
         summaryNarrationRow = $('#summaryNarrationRow');
         pricingTenor = $('#pricingTenor');
@@ -106,19 +106,19 @@ const setup = {
             }, 1500);
         });
     },
-    loadAnchors: () => {
+    loadDebtors: () => {
         $.ajax({
             type: "GET",
-            url: "/api/client/invoice-discounting/anchors",
+            url: "/api/client/invoice-discounting/debtors",
             success: function (response) {
                 if (!isNullOrUndefined(response)) {
-                    anchors = response;
-                    var tomSelectInstance = anchorInput[0] ? anchorInput[0].tomselect : null;
+                    debtors = response;
+                    var tomSelectInstance = debtorInput[0] ? debtorInput[0].tomselect : null;
                     if (tomSelectInstance) {
-                        response.forEach(function (anchor) {
+                        response.forEach(function (debtor) {
                             tomSelectInstance.addOption({
-                                value: anchor.id,
-                                text: anchor.name + (anchor.registrationNumber ? ' (' + anchor.registrationNumber + ')' : '')
+                                value: debtor.id,
+                                text: debtor.name
                             });
                         });
                         tomSelectInstance.refreshOptions(false);
@@ -126,7 +126,7 @@ const setup = {
                 }
             },
             error: function (xhr) {
-                displayToaster('Error', getSafeErrorMessage(xhr, 'Failed to load anchors'), 'error');
+                displayToaster('Error', getSafeErrorMessage(xhr, 'Failed to load debtors'), 'error');
             }
         });
     },
@@ -186,6 +186,8 @@ const events = {
             beforeSend: function () { disableFormSubmit(true, submitBtn); },
             success: function (response) {
                 if (isSuccessfulResponse(response)) {
+                    // SIMPLE auth: server chained into initiateActionApproval and returned a token reference.
+                    // Initiator self-approves inline (mirrors transfer's "00" branch).
                     actionIdHiddenInput.val(response.actionId);
                     invoiceIdHiddenInput.val(response.resourceId);
                     tokenReferenceHiddenInput.val(response.reference);
@@ -207,11 +209,15 @@ const events = {
                         toggleElementsVisibility(['noAuthDisplayDiv'], true);
                     }
                 } else {
-                    authHeader.text("Failed to submit invoice");
-                    toggleElementVisibility('authSpinnerDiv');
-                    manageElementClass(authSpinnerText, 'text-primary');
-                    manageElementClass(authSpinnerText, 'text-danger', true);
-                    authSpinnerText.text(response.responseDescription || 'Submission failed');
+                    // BASIC/EXTENDED responseCode "003" (or any other non-"00" outcome). Approval handled
+                    // by another user via the details page (mirrors transfer's else branch line for line).
+                    authHeader.text("Invoice Initiated");
+                    invoiceIdHiddenInput.val(response.resourceId);
+                    viewInvoiceBtn.attr('href', '/invoice-discounting/' + response.resourceId);
+                    viewInvoiceResultBtn.attr('href', '/invoice-discounting/' + response.resourceId);
+                    toggleElementsVisibility(['authSpinnerDiv', 'invoiceErrorImageDiv']);
+                    toggleElementsVisibility(['viewInvoiceBtn', 'invoiceFinishFooter', 'invoiceSuccessImageDiv'], true);
+                    authSpinnerText.text(response.responseDescription);
                 }
             },
             error: function (xhr) {
@@ -293,8 +299,8 @@ const events = {
 
 const helper = {
     getInvoiceRequest: () => {
-        // Issuer details (name + email) are denormalised server-side from the logged-in
-        // participant — we don't collect them on the form.
+        // Supplier name is denormalised server-side from the logged-in participant —
+        // we don't collect it on the form.
         return {
             invoiceNumber: invoiceNumberInput.val(),
             amount: amountInput.val(),
@@ -302,7 +308,7 @@ const helper = {
             settlementAccount: settlementAccountInput.val(),
             issueDate: issueDateInput.val(),
             dueDate: dueDateInput.val(),
-            anchorId: anchorInput.val(),
+            debtorId: debtorInput.val(),
             narration: narrationInput.val()
         };
     },
@@ -317,9 +323,9 @@ const helper = {
         summaryIssueDate.text(moment(issueDateInput.val()).format("DD MMM YYYY"));
         summaryDueDate.text(moment(dueDateInput.val()).format("DD MMM YYYY"));
 
-        // Anchor name
-        var selectedAnchor = anchors.find(a => a.id === anchorInput.val());
-        summaryAnchorName.text(selectedAnchor ? selectedAnchor.name : anchorInput.val());
+        // Debtor name
+        var selectedDebtor = debtors.find(d => d.id === debtorInput.val());
+        summaryDebtorName.text(selectedDebtor ? selectedDebtor.name : debtorInput.val());
 
         // Narration
         var narration = narrationInput.val();
@@ -399,7 +405,7 @@ $(document).ready(function () {
     setup.bindUI();
     setup.initializeComponents();
     setup.bindEvents();
-    setup.loadAnchors();
+    setup.loadDebtors();
     setup.initializeStepForm();
     initializeCsrf();
     initializeOtpEvents();

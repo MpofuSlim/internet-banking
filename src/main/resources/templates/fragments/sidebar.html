@@ -202,9 +202,9 @@
             <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR')">
               <a class="nav-link dropdown-toggle" href="#navbarBackOfficeInvoiceDiscountingMenu" role="button"
                  data-bs-toggle="collapse" data-bs-target="#navbarBackOfficeInvoiceDiscountingMenu"
-                 th:attr="aria-expanded=${#strings.contains(servletPath, '/back-office/anchors') || #strings.contains(servletPath, '/back-office/invoice-discounting')
+                 th:attr="aria-expanded=${#strings.contains(servletPath, '/back-office/debtors') || #strings.contains(servletPath, '/back-office/invoice-discounting')
                  ? 'true' : 'false'}"
-                 th:classappend="${#strings.contains(servletPath, '/back-office/anchors') || #strings.contains(servletPath, '/back-office/invoice-discounting')
+                 th:classappend="${#strings.contains(servletPath, '/back-office/debtors') || #strings.contains(servletPath, '/back-office/invoice-discounting')
                     ? 'active':'collapsed'}"
                  aria-controls="navbarBackOfficeInvoiceDiscountingMenu">
                 <i class="bi bi-receipt nav-icon"></i>
@@ -212,10 +212,10 @@
               </a>
               <div class="nav-collapse collapse" data-bs-parent="#navbarBackOfficeInvoiceDiscountingMenu"
                    id="navbarBackOfficeInvoiceDiscountingMenu"
-                   th:classappend="${#strings.contains(servletPath, '/back-office/anchors') || #strings.contains(servletPath, '/back-office/invoice-discounting') ? 'show':''}">
+                   th:classappend="${#strings.contains(servletPath, '/back-office/debtors') || #strings.contains(servletPath, '/back-office/invoice-discounting') ? 'show':''}">
                 <a class="nav-link "
-                   th:classappend="${#strings.contains(servletPath, '/back-office/anchors') ? 'active':''}"
-                   th:href="@{/back-office/anchors}">Debtors</a>
+                   th:classappend="${#strings.contains(servletPath, '/back-office/debtors') ? 'active':''}"
+                   th:href="@{/back-office/debtors}">Debtors</a>
                 <a class="nav-link "
                    th:classappend="${#strings.contains(servletPath, '/back-office/invoice-discounting') ? 'active':''}"
                    th:href="@{/back-office/invoice-discounting}">Invoices</a>

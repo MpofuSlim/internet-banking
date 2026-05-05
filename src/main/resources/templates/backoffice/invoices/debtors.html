@@ -22,7 +22,7 @@
                         </ol>
                     </nav>
                     <h1 class="page-header-title">Debtors
-                        <span id="anchorCount" class="badge bg-soft-dark text-dark ms-2">0</span></h1>
+                        <span id="debtorCount" class="badge bg-soft-dark text-dark ms-2">0</span></h1>
                 </div>
             </div>
         </div>
@@ -48,7 +48,7 @@
 
                 <div class="d-grid d-sm-flex gap-2">
                     <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
-                       data-bs-target="#newAnchorModal">
+                       data-bs-target="#newDebtorModal">
                         <i class="bi bi-plus-circle me-2"></i>Add Debtor
                     </a>
                 </div>
@@ -57,7 +57,7 @@
 
             <!-- Table -->
             <div class="table-responsive datatable-custom">
-                <table id="anchorsDataTable"
+                <table id="debtorsDataTable"
                        class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
                     <thead class="thead-light">
                     <tr>
@@ -120,14 +120,14 @@
         <!-- End Card -->
     </div>
 
-    <!-- Create Anchor Modal -->
-    <div class="modal fade" id="newAnchorModal" tabindex="-1" aria-labelledby="newAnchorModalLabel"
+    <!-- Create Debtor Modal -->
+    <div class="modal fade" id="newDebtorModal" tabindex="-1" aria-labelledby="newDebtorModalLabel"
          aria-hidden="true">
         <div class="modal-dialog">
             <div class="modal-content">
-                <form id="anchorForm" class="js-validate needs-validation" novalidate method="POST" th:action="@{/}">
+                <form id="debtorForm" class="js-validate needs-validation" novalidate method="POST" th:action="@{/}">
                     <div class="modal-header">
-                        <h4 class="modal-title" id="newAnchorModalLabel">Register Debtor</h4>
+                        <h4 class="modal-title" id="newDebtorModalLabel">Register Debtor</h4>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <!-- Body -->
@@ -143,9 +143,9 @@
                             </div>
                         </div>
                         <div class="mb-4">
-                            <label class="form-label" for="anchorNotes">Notes (optional)</label>
-                            <textarea class="form-control form-control-light" name="anchorNotes"
-                                      id="anchorNotes" placeholder="Optional notes about this debtor"
+                            <label class="form-label" for="debtorNotes">Notes (optional)</label>
+                            <textarea class="form-control form-control-light" name="debtorNotes"
+                                      id="debtorNotes" placeholder="Optional notes about this debtor"
                                       rows="3"></textarea>
                         </div>
                     </div>
@@ -176,7 +176,7 @@
             HSCore.components.HSTomSelect.init('.js-select')
         })();
     </script>
-    <script th:src="@{/js/controllers/backoffice/anchors.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/debtors.js}"></script>
 </section>
 </body>
 </html>
