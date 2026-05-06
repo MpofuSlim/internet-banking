@@ -163,6 +163,20 @@
                                         <span th:text="${standingOrder.requireAuthPerExecution ? 'Required' : 'Not required'}">-</span>
                                     </div>
                                 </li>
+                                <li class="list-group-item text-dark"
+                                    th:if="${standingOrder.imttWaived}">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span>IMT Tax Waiver</span>
+                                        <span>Yes</span>
+                                    </div>
+                                </li>
+                                <li class="list-group-item text-dark"
+                                    th:if="${standingOrder.imttWaived and standingOrder.imttWaiverReason != null}">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span>IMT Tax Waiver Reason</span>
+                                        <span th:text="${standingOrder.imttWaiverReason}">-</span>
+                                    </div>
+                                </li>
                                 <li class="list-group-item text-dark">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Initiated On</span>

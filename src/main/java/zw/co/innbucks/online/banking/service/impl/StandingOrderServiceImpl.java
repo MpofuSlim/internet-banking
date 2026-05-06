@@ -437,6 +437,11 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			throw new ValidationException("Start date must be at least the next business day");
 		}
 
+		DayOfWeek startDow = order.getStartDate().getDayOfWeek();
+		if (startDow == DayOfWeek.SATURDAY || startDow == DayOfWeek.SUNDAY) {
+			throw new ValidationException("Start date must fall on a business day (no weekends)");
+		}
+
 		if (order.getEndDate() == null && order.getTotalOccurrences() == null) {
 			throw new ValidationException("Either an end date or total occurrences must be provided");
 		}

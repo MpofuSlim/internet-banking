@@ -4,6 +4,7 @@ let soBeneficiaryType, soBeneficiaryBank, soBeneficiaryBankDiv;
 let soBeneficiaryAccount, soBeneficiaryName, soBeneficiaryNameDiv, soBeneficiaryNameHidden;
 let soStartDate, soEndCondition, soTotalOccurrences, soTotalOccurrencesDiv, soEndDate, soEndDateDiv;
 let soNarration, soRequireAuthPerExecutionSwitch, soBeneficiaryDetailsOnStatementSwitch;
+let soImttWaiverSwitch, soImttWaiverReason;
 let soConfirmationSwitch;
 
 let soSourceAccountSpan, soBeneficiaryTypeSpan, soBeneficiaryBankSpan, soBeneficiaryBankSpanDiv;
@@ -11,6 +12,7 @@ let soBeneficiaryAccountSpan, soBeneficiaryNameSpan;
 let soStartDateSpan, soEndConditionLabelSpan, soEndConditionValueSpan;
 let soNarrationSpan, soNarrationSpanDiv;
 let soRequireAuthPerExecutionSpan, soBeneficiaryDetailsOnStatementSpan;
+let soImttWaivedSpan, soImttWaiverReasonSpan;
 let soCurrencySpan, soAmountSpan;
 
 let soAlertHeader, soAlertText;
@@ -42,6 +44,8 @@ const setup = {
         soNarration = $('#soNarration');
         soRequireAuthPerExecutionSwitch = $('#soRequireAuthPerExecutionSwitch');
         soBeneficiaryDetailsOnStatementSwitch = $('#soBeneficiaryDetailsOnStatementSwitch');
+        soImttWaiverSwitch = $('#soImttWaiverSwitch');
+        soImttWaiverReason = $('#soImttWaiverReason');
         soConfirmationSwitch = $('#soConfirmationSwitch');
 
         soSourceAccountSpan = $('#soSourceAccountSpan');
@@ -57,6 +61,8 @@ const setup = {
         soNarrationSpanDiv = $('#soNarrationSpanDiv');
         soRequireAuthPerExecutionSpan = $('#soRequireAuthPerExecutionSpan');
         soBeneficiaryDetailsOnStatementSpan = $('#soBeneficiaryDetailsOnStatementSpan');
+        soImttWaivedSpan = $('#soImttWaivedSpan');
+        soImttWaiverReasonSpan = $('#soImttWaiverReasonSpan');
         soCurrencySpan = $('#soCurrencySpan');
         soAmountSpan = $('#soAmountSpan');
 
@@ -134,12 +140,10 @@ const setup = {
                 soBeneficiaryName.attr('required', false);
                 soBeneficiaryName.val('');
                 soBeneficiaryNameHidden.val('');
-                const tomInstance = soBeneficiaryBank[0] && soBeneficiaryBank[0].tomselect;
-                if (tomInstance) tomInstance.setValue('', true);
             }
         });
 
-        // End condition
+        // End condition — only reveal the matching input once the user picks one
         soEndCondition.on('change', function () {
             const value = $(this).val();
             if (value === 'DATE') {
@@ -147,12 +151,48 @@ const setup = {
                 toggleElementVisibility('soEndDateDiv', true);
                 soTotalOccurrences.attr('required', false);
                 soEndDate.attr('required', true);
-            } else {
+            } else if (value === 'OCCURRENCES') {
                 toggleElementVisibility('soEndDateDiv');
                 toggleElementVisibility('soTotalOccurrencesDiv', true);
                 soEndDate.attr('required', false);
                 soTotalOccurrences.attr('required', true);
+            } else {
+                toggleElementsVisibility(['soTotalOccurrencesDiv', 'soEndDateDiv']);
+                soEndDate.attr('required', false);
+                soTotalOccurrences.attr('required', false);
             }
+        });
+
+        // Earliest start is tomorrow (server requires next business day);
+        // end date must be after start date
+        const tomorrowIso = moment().add(1, 'day').format('YYYY-MM-DD');
+        soStartDate.attr('min', tomorrowIso);
+        soEndDate.attr('min', tomorrowIso);
+
+        soStartDate.on('change', function () {
+            const startVal = $(this).val();
+            if (!startVal) return;
+
+            const start = moment(startVal);
+            const dow = start.day(); // 0 = Sunday, 6 = Saturday
+            if (dow === 0 || dow === 6) {
+                $(this).val('');
+                soEndDate.attr('min', tomorrowIso);
+                displayToaster('Invalid start date',
+                    'Payments do not run on weekends. Please pick a weekday.', 'error');
+                return;
+            }
+
+            const minEnd = start.clone().add(1, 'day').format('YYYY-MM-DD');
+            soEndDate.attr('min', minEnd);
+            if (soEndDate.val() && soEndDate.val() <= startVal) {
+                soEndDate.val('');
+            }
+        });
+
+        // IMTT waiver — reveal reason dropdown only when toggled on
+        soImttWaiverSwitch.on('change', function () {
+            toggleElementVisibility('soImttWaiverReasonDiv', this.checked);
         });
 
         // Amount real-time validity
@@ -404,8 +444,37 @@ const helper = {
         soRequireAuthPerExecutionSpan.text(soRequireAuthPerExecutionSwitch.is(':checked') ? 'Yes' : 'No');
         soBeneficiaryDetailsOnStatementSpan.text(soBeneficiaryDetailsOnStatementSwitch.is(':checked') ? 'Yes' : 'No');
 
+        const imttWaived = soImttWaiverSwitch.is(':checked');
+        soImttWaivedSpan.text(imttWaived ? 'Yes' : 'No');
+        if (imttWaived) {
+            soImttWaiverReasonSpan.text(soImttWaiverReason.find('option:selected').text());
+            toggleElementVisibility('soImttWaiverReasonSpanDiv', true);
+        } else {
+            toggleElementVisibility('soImttWaiverReasonSpanDiv');
+        }
+
         soCurrencySpan.text(sourceOption.data('currency') || '');
         soAmountSpan.text(formatAmount(soAmount.val()));
+
+        // "What to expect" — execution day-of-month (capped at 28 to mirror the server)
+        // and a friendly date range derived from the chosen end condition.
+        if (startDate) {
+            const startMoment = moment(startDate);
+            const cappedDay = Math.min(startMoment.date(), 28);
+            $('#soWtxDayOfMonth').text(helper.ordinal(cappedDay));
+            if (endValue === 'DATE' && soEndDate.val()) {
+                $('#soWtxDateRange').text(' from ' + startMoment.format('MMMM YYYY') +
+                    ' until ' + moment(soEndDate.val()).format('MMMM YYYY'));
+            } else if (endValue === 'OCCURRENCES' && soTotalOccurrences.val()) {
+                $('#soWtxDateRange').text(' for ' + soTotalOccurrences.val() +
+                    ' payments starting ' + startMoment.format('MMMM YYYY'));
+            } else {
+                $('#soWtxDateRange').text('');
+            }
+        } else {
+            $('#soWtxDayOfMonth').text('—');
+            $('#soWtxDateRange').text('');
+        }
 
         // For Internal, verify the beneficiary account exists and currency matches before allowing continue.
         // For RTGS we cannot inquire on external banks, so reveal directly.
@@ -414,6 +483,12 @@ const helper = {
         } else {
             toggleElementsVisibility(['soConfirmationSwitchDiv', 'soSummaryContinueBtn'], true);
         }
+    },
+
+    ordinal: (n) => {
+        const s = ['th', 'st', 'nd', 'rd'];
+        const v = n % 100;
+        return n + (s[(v - 20) % 10] || s[v] || s[0]);
     },
 
     scrollToTop: (el = '.js-step-form') => {
@@ -441,13 +516,18 @@ const helper = {
             beneficiaryAccount: soBeneficiaryAccount.val(),
             beneficiaryName: type === 'RTGS' ? soBeneficiaryName.val() : soBeneficiaryNameHidden.val(),
             beneficiaryBankId: type === 'RTGS' ? soBeneficiaryBank.val() : null,
+            beneficiaryBankName: type === 'RTGS' ? soBeneficiaryBank.find('option:selected').text() : null,
             frequency: 'MONTHLY',
             startDate: soStartDate.val(),
             endDate: endValue === 'DATE' ? soEndDate.val() : null,
             totalOccurrences: endValue === 'OCCURRENCES' ? Number(soTotalOccurrences.val()) : null,
             narration: soNarration.val() || null,
             requireAuthPerExecution: soRequireAuthPerExecutionSwitch.is(':checked'),
-            beneficiaryDetailsOnStatement: soBeneficiaryDetailsOnStatementSwitch.is(':checked')
+            beneficiaryDetailsOnStatement: soBeneficiaryDetailsOnStatementSwitch.is(':checked'),
+            imttWaived: soImttWaiverSwitch.is(':checked'),
+            imttWaiverReason: soImttWaiverSwitch.is(':checked')
+                ? soImttWaiverReason.find('option:selected').text()
+                : null
         };
     },
 
@@ -462,7 +542,7 @@ const helper = {
 
     isStandingOrderReady: () => {
         const fields = [soSourceAccount, soAmount, soBeneficiaryType, soBeneficiaryAccount,
-            soStartDate, soConfirmationSwitch];
+            soStartDate, soEndCondition, soConfirmationSwitch];
 
         if (soBeneficiaryType.val() === 'RTGS') {
             fields.push(soBeneficiaryBank);
@@ -472,10 +552,13 @@ const helper = {
             if (!soBeneficiaryNameHidden.val()) return false;
         }
 
-        if (soEndCondition.val() === 'DATE') {
+        const endValue = soEndCondition.val();
+        if (endValue === 'DATE') {
             fields.push(soEndDate);
-        } else {
+        } else if (endValue === 'OCCURRENCES') {
             fields.push(soTotalOccurrences);
+        } else {
+            return false;
         }
 
         return areInputsValid(fields);

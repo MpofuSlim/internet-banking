@@ -43,7 +43,7 @@ public class ClientStandingOrderController {
 		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
 		modelView.addObject("rtgsBanks", rtgsBanks);
 
-		var accounts = clientAccountService.getClientAccounts(WebUtil.getParticipantId(), false);
+		var accounts = clientAccountService.getClientAccounts(WebUtil.getParticipantId(), true);
 		modelView.addObject("accounts", accounts);
 
 		return modelView;
