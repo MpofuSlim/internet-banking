@@ -62,6 +62,7 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderCo
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderExecutionFailureEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderExecutionRetryEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderRejectedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.mapTransferType;
 
 @Slf4j
 @Service
@@ -519,6 +520,19 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 				.initiatorName(order.getInitiatorName())
 				.approvedBy(new ArrayList<>(order.getApprovedBy()))
 				.build();
+
+		// Mirror the canonical transfer flow (TransactionServiceImpl.initiate): resolve the
+		// source account so we can flip INTERNAL → WALLET_TO_BANK / BANK_TO_WALLET and populate
+		// sourceMsisdn when the source is a wallet. Without this, processApprovedTransaction
+		// would dispatch every spawned payment as a plain bank-to-bank request, missing the
+		// veengu leg required for wallet routing.
+		clientAccountService.getClientAccount(order.getClientId(), order.getSourceAccountId())
+				.ifPresent(account -> {
+					if ("WALLET".equalsIgnoreCase(account.getAccountType())) {
+						transaction.setSourceMsisdn(account.getMobileNumber());
+					}
+					mapTransferType(transaction, account.getAccountType());
+				});
 
 		return transaction;
 	}
