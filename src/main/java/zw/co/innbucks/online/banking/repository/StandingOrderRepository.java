@@ -25,7 +25,7 @@ public interface StandingOrderRepository extends JpaCrudRepository<StandingOrder
 			"LOWER(b.narration) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
 			"LOWER(b.beneficiaryName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
 			"LOWER(b.beneficiaryAccount) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
-			"LOWER(b.sourceAccount) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\')")
+			"LOWER(b.beneficiaryBankName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\')")
 	Page<StandingOrder> searchClientStandingOrders(
 			@Param("clientId") String clientId,
 			@Param("search") String search,

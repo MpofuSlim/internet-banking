@@ -423,7 +423,6 @@ public class ServiceUtils {
 				"Good day,<br/><br/>" +
 				"A standing order has been initiated and requires your approval. Please review the details below:");
 
-		emailBuilder.append(String.format("<h4>Beneficiary: %s</h4>", order.getBeneficiaryName()));
 		emailBuilder.append(String.format("<h4>Amount: %s</h4>",
 				WebUtil.formatAmount(order.getAmount(), String.valueOf(order.getCurrency()))));
 		emailBuilder.append(String.format("<h4>Frequency: %s</h4>", getDisplayText(String.valueOf(order.getFrequency()))));
@@ -455,7 +454,6 @@ public class ServiceUtils {
 				String.format("Hi %s,<br/><br/>", order.getInitiatorName()) +
 				"We regret to inform you that the following standing order has been rejected:");
 
-		emailBuilder.append(String.format("<h4>Beneficiary: %s</h4>", order.getBeneficiaryName()));
 		emailBuilder.append(String.format("<h4>Amount: %s</h4>",
 				WebUtil.formatAmount(order.getAmount(), String.valueOf(order.getCurrency()))));
 

@@ -30,12 +30,6 @@ const setup = {
                 }
             },
             {
-                data: 'frequency',
-                render: function (data) {
-                    return data ? data.replaceAll('_', ' ') : '-';
-                }
-            },
-            {
                 data: 'nextExecutionDate',
                 render: function (data) {
                     return data ? moment(data).format('DD MMM YYYY') : '-';

@@ -110,23 +110,6 @@
                                         </div>
 
                                         <div class="row mb-4">
-                                            <label for="soAmount"
-                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
-                                                Amount
-                                            </label>
-                                            <div class="col-sm-6">
-                                                <div class="input-group">
-                                                    <span class="input-group-text" id="soAmountCurrencyAddon">—</span>
-                                                    <input type="text" class="form-control" id="soAmount"
-                                                           placeholder="Amount (e.g. 123.45)"
-                                                           pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$"
-                                                           required aria-label="Amount">
-                                                    <span class="invalid-feedback">Please enter a valid amount greater than 0</span>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div class="row mb-4">
                                             <label for="soBeneficiaryType"
                                                    class="col-sm-3 offset-sm-1 col-form-label form-label">
                                                 Beneficiary Type
@@ -195,6 +178,23 @@
                                         </div>
 
                                         <div class="row mb-4">
+                                            <label for="soAmount"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Amount
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <div class="input-group">
+                                                    <span class="input-group-text" id="soAmountCurrencyAddon">—</span>
+                                                    <input type="text" class="form-control" id="soAmount"
+                                                           placeholder="Amount (e.g. 123.45)"
+                                                           pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$"
+                                                           required aria-label="Amount">
+                                                    <span class="invalid-feedback">Please enter a valid amount greater than 0</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4">
                                             <label for="soNarration"
                                                    class="col-sm-3 offset-sm-1 col-form-label form-label">
                                                 Narration
@@ -203,6 +203,43 @@
                                                 <input type="text" class="form-control" id="soNarration"
                                                        maxlength="100" placeholder="e.g. Monthly rent, school fees"
                                                        aria-label="Narration">
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4 form-check form-switch">
+                                            <label for="soImttWaiverSwitch"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                IMT Tax Waiver
+                                                <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                                                   title="If you provide false or inaccurate information regarding the IMT Tax waiver, you will be held fully liable for any penalties, fines or legal actions imposed by ZIMRA as a result of such falsification."></i>
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <input class="form-check-input is-valid" id="soImttWaiverSwitch" type="checkbox">
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4 d-none" id="soImttWaiverReasonDiv">
+                                            <label for="soImttWaiverReason"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                IMT Tax Waiver Reason
+                                            </label>
+                                            <div class="col-sm-6 tom-select-custom">
+                                                <div class="js-form-message">
+                                                    <select class="js-select form-select" id="soImttWaiverReason"
+                                                            data-hs-tom-select-options='{"placeholder": "Select IMTT waiver reason..."}'>
+                                                        <option value="Foreign Currency Payment">Foreign Currency Payment</option>
+                                                        <option value="Government Payment">Government Payment</option>
+                                                        <option value="Intermediary Account Transfer">Intermediary Account Transfer</option>
+                                                        <option value="Money Market Instruments">Money Market Instruments</option>
+                                                        <option selected value="Own Account Transfer">Own Account Transfer</option>
+                                                        <option value="Pension Funds">Pension Funds</option>
+                                                        <option value="Salaries Payment">Salaries Payment</option>
+                                                        <option value="Tax Payment">Tax Payment</option>
+                                                        <option value="Trading Stocks or Investments">Trading Stocks or Investments</option>
+                                                        <option value="Trust Account Transfer">Trust Account Transfer</option>
+                                                    </select>
+                                                    <span class="invalid-feedback">Please select IMTT waiver reason</span>
+                                                </div>
                                             </div>
                                         </div>
 
@@ -253,12 +290,14 @@
                                             <label for="soStartDate"
                                                    class="col-sm-3 offset-sm-1 col-form-label form-label">
                                                 Start Date
+                                                <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                                                   title="All future payments run on this same day-of-month. The 29th–31st are capped to the 28th to handle short months like February."></i>
                                             </label>
                                             <div class="col-sm-6">
                                                 <div class="js-form-message">
                                                     <input type="date" class="form-control" id="soStartDate" required>
-                                                    <small class="text-secondary">Next business day or later</small>
-                                                    <span class="invalid-feedback">Please select a start date</span>
+                                                    <small class="text-secondary">First payment runs on this date</small>
+                                                    <span class="invalid-feedback">Start date cannot be in the past</span>
                                                 </div>
                                             </div>
                                         </div>
@@ -270,16 +309,18 @@
                                             </label>
                                             <div class="col-sm-6 tom-select-custom">
                                                 <div class="js-form-message">
-                                                    <select class="js-select form-select" id="soEndCondition"
-                                                            data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
-                                                        <option value="OCCURRENCES" selected>Number of payments</option>
+                                                    <select class="js-select form-select" id="soEndCondition" required
+                                                            data-hs-tom-select-options='{"placeholder": "Select end condition...", "searchInDropdown": false, "hideSearch": true}'>
+                                                        <option value="">Select end condition...</option>
+                                                        <option value="OCCURRENCES">Number of payments</option>
                                                         <option value="DATE">End date</option>
                                                     </select>
+                                                    <span class="invalid-feedback">Please select an end condition</span>
                                                 </div>
                                             </div>
                                         </div>
 
-                                        <div class="row mb-4" id="soTotalOccurrencesDiv">
+                                        <div class="row mb-4 d-none" id="soTotalOccurrencesDiv">
                                             <label for="soTotalOccurrences"
                                                    class="col-sm-3 offset-sm-1 col-form-label form-label">
                                                 Number of Payments
@@ -287,7 +328,7 @@
                                             <div class="col-sm-6">
                                                 <div class="js-form-message">
                                                     <input type="number" class="form-control" id="soTotalOccurrences"
-                                                           min="2" max="12" step="1" value="12" required>
+                                                           min="2" max="12" step="1" value="2">
                                                     <small class="text-secondary">Between 2 and 12</small>
                                                     <span class="invalid-feedback">Enter a number between 2 and 12</span>
                                                 </div>
@@ -401,6 +442,12 @@
                                                             <span id="soBeneficiaryNameSpan"></span>
                                                         </div>
                                                     </li>
+                                                    <li class="list-group-item text-dark d-none" id="soNarrationSpanDiv">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Narration</span>
+                                                            <span id="soNarrationSpan"></span>
+                                                        </div>
+                                                    </li>
                                                     <li class="list-group-item text-dark">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Frequency</span>
@@ -419,16 +466,22 @@
                                                             <span id="soEndConditionValueSpan"></span>
                                                         </div>
                                                     </li>
-                                                    <li class="list-group-item text-dark d-none" id="soNarrationSpanDiv">
-                                                        <div class="d-flex justify-content-between align-items-center">
-                                                            <span>Narration</span>
-                                                            <span id="soNarrationSpan"></span>
-                                                        </div>
-                                                    </li>
                                                     <li class="list-group-item text-dark">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Approval per payment</span>
                                                             <span id="soRequireAuthPerExecutionSpan">No</span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>IMT Tax Waiver</span>
+                                                            <span id="soImttWaivedSpan">No</span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark d-none" id="soImttWaiverReasonSpanDiv">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>IMT Tax Waiver Reason</span>
+                                                            <span id="soImttWaiverReasonSpan"></span>
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark">
@@ -447,6 +500,38 @@
                                                         </div>
                                                     </li>
                                                 </ul>
+
+                                                <div class="card bg-soft-info border-0 mb-4" id="soWhatToExpectCard">
+                                                    <div class="card-body p-3">
+                                                        <h5 class="card-title mb-3">
+                                                            <i class="bi-info-circle me-1"></i>What to expect
+                                                        </h5>
+                                                        <ul class="list-unstyled mb-0 small">
+                                                            <li class="d-flex mb-2">
+                                                                <i class="bi-calendar3 text-info me-2 mt-1"></i>
+                                                                <span>
+                                                                    Payments will be processed on the
+                                                                    <strong id="soWtxDayOfMonth">—</strong>
+                                                                    of each month
+                                                                    <span id="soWtxDateRange"></span>.
+                                                                </span>
+                                                            </li>
+                                                            <li class="d-flex mb-2">
+                                                                <i class="bi-arrow-repeat text-info me-2 mt-1"></i>
+                                                                <span>
+                                                                    If a payment fails, we'll retry it up to 3 times on the next business days.
+                                                                    After 3 consecutive failures the schedule will auto-pause and you'll be notified.
+                                                                </span>
+                                                            </li>
+                                                            <li class="d-flex">
+                                                                <i class="bi-pause-circle text-info me-2 mt-1"></i>
+                                                                <span>
+                                                                    You can pause, resume, or cancel anytime from the standing order's detail page.
+                                                                </span>
+                                                            </li>
+                                                        </ul>
+                                                    </div>
+                                                </div>
 
                                                 <div class="js-form-message form-check form-switch mb-4 d-none"
                                                      id="soConfirmationSwitchDiv">

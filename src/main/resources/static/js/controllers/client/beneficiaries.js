@@ -67,11 +67,11 @@ const setup = {
                 }
             },
             {data: 'name'},
-            {data: 'accountNumber'},
             {
-                data: 'currency',
-                render: function (data) {
-                    return data ? data : '-';
+                data: 'accountNumber',
+                render: function (data, type, row) {
+                    if (!data) return '-';
+                    return data + (row.currency ? ' (' + row.currency + ')' : '');
                 }
             },
             {
@@ -216,6 +216,16 @@ const setup = {
         // Reset modal on close
         $('#createBeneficiaryModal').on('hidden.bs.modal', function () {
             resetCreateModal();
+        });
+
+        // TomSelect can render an empty/stale dropdown if its value was cleared while the modal
+        // was hidden (Bootstrap sets display:none on close). Sync each instance when the modal
+        // re-opens so options are visible on the next interaction.
+        $('#createBeneficiaryModal').on('shown.bs.modal', function () {
+            [beneficiaryType, beneficiaryBankSelect, beneficiaryCurrency].forEach(function ($el) {
+                var ts = $el && $el[0] && $el[0].tomselect;
+                if (ts) ts.sync();
+            });
         });
     }
 };

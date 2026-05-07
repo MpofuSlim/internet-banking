@@ -23,7 +23,11 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "credentials",
 		indexes = {
-				@Index(name = "credentials_username_index", columnList = "username", unique = true),
+				// Username uniqueness is enforced by a partial unique index in the DB
+				// (WHERE deleted IS NULL) so soft-deleted credentials free up the username.
+				// Do not add unique = true here — JPA cannot express a partial unique index.
+				// See src/main/resources/schema.sql for the DDL and deployment notes.
+				@Index(name = "credentials_username_index", columnList = "username"),
 				@Index(name = "credentials_active_index", columnList = "active")
 		})
 @Where(clause = "deleted is null")
