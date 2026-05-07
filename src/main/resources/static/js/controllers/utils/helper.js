@@ -201,7 +201,7 @@ const standingOrderStatusMap = {
     'INITIATED':          'bg-soft-primary text-primary',
     'PARTIALLY_APPROVED': 'bg-soft-info text-info',
     'ACTIVE':             'bg-soft-success text-success',
-    'RETRYING':           'bg-soft-warning text-warning',
+    'RETRYING':           'bg-soft-warning text-dark',
     'PAUSED':             'bg-soft-secondary text-secondary',
     'CANCELLED':          'bg-soft-secondary text-secondary',
     'REJECTED':           'bg-soft-danger text-danger',
