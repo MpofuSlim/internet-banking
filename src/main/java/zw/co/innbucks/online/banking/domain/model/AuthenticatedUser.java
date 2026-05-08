@@ -38,7 +38,7 @@ public class AuthenticatedUser implements UserDetails {
 	private boolean                      isTermsAccepted;
 	private LocalDateTime                termsAcceptedDate;
 	private boolean                      isCredentialsNonExpired;
-	private boolean                      invoiceDiscountingEnabled;
+	private boolean                      invoiceDiscountingSupplierEnabled;
 	private List<SimpleGrantedAuthority> authorities;
 	private TokenDeliveryChannel         preferedTokenDeliveryChannel;
 

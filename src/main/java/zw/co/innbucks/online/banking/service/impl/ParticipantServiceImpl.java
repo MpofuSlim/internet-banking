@@ -8,15 +8,18 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.dto.UpdateClientDetailsDto;
+import zw.co.innbucks.online.banking.domain.dto.UpdateInvoiceDiscountingDto;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.ArrayList;
@@ -151,24 +154,6 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 			participant.setRtgsStpEnabled(request.getRtgsStpEnabled());
 		}
 
-		// Check and track invoiceDiscountingEnabled change
-		if (request.getInvoiceDiscountingEnabled() != null
-				&& participant.isInvoiceDiscountingEnabled() != request.getInvoiceDiscountingEnabled()) {
-			changes.add(String.format("invoiceDiscountingEnabled: '%s' -> '%s'",
-					participant.isInvoiceDiscountingEnabled(), request.getInvoiceDiscountingEnabled()));
-			participant.setInvoiceDiscountingEnabled(request.getInvoiceDiscountingEnabled());
-		}
-
-		// Check and track discountingFacilityLimit change (BigDecimal compare via compareTo to ignore scale)
-		var existingLimit = participant.getDiscountingFacilityLimit();
-		var requestedLimit = request.getDiscountingFacilityLimit();
-		boolean limitChanged = (existingLimit == null) != (requestedLimit == null)
-				|| (existingLimit != null && requestedLimit != null && existingLimit.compareTo(requestedLimit) != 0);
-		if (limitChanged) {
-			changes.add(String.format("discountingFacilityLimit: '%s' -> '%s'", existingLimit, requestedLimit));
-			participant.setDiscountingFacilityLimit(requestedLimit);
-		}
-
 		// If no changes were made, throw validation exception
 		if (changes.isEmpty()) {
 			throw new ValidationException("No changes detected");
@@ -178,6 +163,94 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 				WebUtil.getUserFullName(), clientId, String.join(", ", changes));
 
 		return repository.saveAndFlush(participant);
+	}
+
+	@Override
+	@SneakyThrows
+	public Participant updateInvoiceDiscountingConfig(String clientId, UpdateInvoiceDiscountingDto request) {
+
+		Participant participant = getParticipant(clientId);
+
+		List<String> changes = new ArrayList<>();
+
+		if (request.getInvoiceDiscountingSupplierEnabled() != null
+				&& participant.isInvoiceDiscountingSupplierEnabled()
+						!= request.getInvoiceDiscountingSupplierEnabled()) {
+			changes.add(String.format("invoiceDiscountingSupplierEnabled: '%s' -> '%s'",
+					participant.isInvoiceDiscountingSupplierEnabled(),
+					request.getInvoiceDiscountingSupplierEnabled()));
+			participant.setInvoiceDiscountingSupplierEnabled(request.getInvoiceDiscountingSupplierEnabled());
+		}
+
+		if (request.getInvoiceDiscountingDebtorEnabled() != null
+				&& participant.isInvoiceDiscountingDebtorEnabled() != request.getInvoiceDiscountingDebtorEnabled()) {
+			changes.add(String.format("invoiceDiscountingDebtorEnabled: '%s' -> '%s'",
+					participant.isInvoiceDiscountingDebtorEnabled(),
+					request.getInvoiceDiscountingDebtorEnabled()));
+			participant.setInvoiceDiscountingDebtorEnabled(request.getInvoiceDiscountingDebtorEnabled());
+		}
+
+		var existingSupplierLimit = participant.getDiscountingSupplierLimit();
+		var requestedSupplierLimit = request.getDiscountingSupplierLimit();
+		boolean supplierLimitChanged = (existingSupplierLimit == null) != (requestedSupplierLimit == null)
+				|| (existingSupplierLimit != null && requestedSupplierLimit != null
+						&& existingSupplierLimit.compareTo(requestedSupplierLimit) != 0);
+		if (supplierLimitChanged) {
+			changes.add(String.format("discountingSupplierLimit: '%s' -> '%s'",
+					existingSupplierLimit, requestedSupplierLimit));
+			participant.setDiscountingSupplierLimit(requestedSupplierLimit);
+		}
+
+		var existingDebtorLimit = participant.getDiscountingDebtorLimit();
+		var requestedDebtorLimit = request.getDiscountingDebtorLimit();
+		boolean debtorLimitChanged = (existingDebtorLimit == null) != (requestedDebtorLimit == null)
+				|| (existingDebtorLimit != null && requestedDebtorLimit != null
+						&& existingDebtorLimit.compareTo(requestedDebtorLimit) != 0);
+		if (debtorLimitChanged) {
+			changes.add(String.format("discountingDebtorLimit: '%s' -> '%s'",
+					existingDebtorLimit, requestedDebtorLimit));
+			participant.setDiscountingDebtorLimit(requestedDebtorLimit);
+		}
+
+		if (changes.isEmpty()) {
+			throw new ValidationException("No changes detected");
+		}
+
+		log.info("User [{}] updating invoice discounting config for participant [{}] with changes: {}",
+				WebUtil.getUserFullName(), clientId, String.join(", ", changes));
+
+		return repository.saveAndFlush(participant);
+	}
+
+	@Override
+	public List<Participant> getEnabledDebtors() {
+		return repository.findAllByInvoiceDiscountingDebtorEnabledTrueOrderByNameAsc();
+	}
+
+	@Override
+	public List<Participant> getEnabledDebtorsForClient(String currentClientId) {
+		return repository.findAllByInvoiceDiscountingDebtorEnabledTrueAndIdNotOrderByNameAsc(currentClientId);
+	}
+
+	@Override
+	public List<Participant> getEnabledSuppliers() {
+		return repository.findAllByInvoiceDiscountingSupplierEnabledTrueOrderByNameAsc();
+	}
+
+	@Override
+	public Page<Participant> getEnabledSuppliers(String search, Pageable pageable) {
+		if (StringUtils.hasText(search)) {
+			return repository.searchSuppliers(ServiceUtils.escapeLikeWildcards(search), pageable);
+		}
+		return repository.findAllByInvoiceDiscountingSupplierEnabledTrue(pageable);
+	}
+
+	@Override
+	public Page<Participant> getEnabledDebtors(String search, Pageable pageable) {
+		if (StringUtils.hasText(search)) {
+			return repository.searchDebtors(ServiceUtils.escapeLikeWildcards(search), pageable);
+		}
+		return repository.findAllByInvoiceDiscountingDebtorEnabledTrue(pageable);
 	}
 
 	private Participant getParticipant(String participantId) {

@@ -5,11 +5,10 @@ import org.springframework.data.domain.Pageable;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.FacilityHeadroomDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
-
-import java.util.List;
 
 public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 
@@ -21,15 +20,11 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 
 	Invoice cancel(String invoiceId);
 
-	List<Invoice> getClientInvoices(String clientId);
-
 	Page<Invoice> getClientInvoices(String clientId, String search, Pageable pageable);
 
+	FacilityHeadroomDto getFacilityHeadroom(String clientId);
+
 	// --- Back Office ---
-
-	List<Invoice> getAllInvoices();
-
-	List<Invoice> getInvoicesByStatus(InvoiceStatus status);
 
 	Page<Invoice> getAllInvoices(String search, Pageable pageable);
 

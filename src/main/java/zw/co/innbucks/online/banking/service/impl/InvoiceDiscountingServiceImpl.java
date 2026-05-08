@@ -15,6 +15,7 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.FacilityHeadroomDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
@@ -29,10 +30,10 @@ import zw.co.innbucks.online.banking.repository.InvoiceRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
-import zw.co.innbucks.online.banking.service.DebtorService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -55,9 +56,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 	protected final InvoiceRepository    repository;
 	protected final ServiceConfig        serviceConfig;
+	protected final SystemSettingService systemSettingService;
 	protected final UserService          userService;
 	protected final ActionService        actionService;
-	protected final DebtorService debtorService;
 	protected final ClientAccountService accountService;
 	protected final ParticipantService   participantService;
 	protected final NotificationService  notificationService;
@@ -86,7 +87,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		var participant = participantOptional.get();
 
 		// validate invoice discounting is enabled for this client
-		if (!participant.isInvoiceDiscountingEnabled()) {
+		if (!participant.isInvoiceDiscountingSupplierEnabled()) {
 			log.warn("Invoice discounting not enabled for clientId: {}, requestedBy: {}",
 					participant.getId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
@@ -95,21 +96,21 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					.build();
 		}
 
-		// validate debtor exists and is active
-		var debtorOptional = debtorService.get(invoice.getDebtorId());
+		// validate debtor (linked Participant) exists and is enabled as a debtor
+		var debtorParticipantOptional = participantService.get(invoice.getDebtorParticipantId());
 
-		if (debtorOptional.isEmpty()) {
-			log.warn("Failed to locate debtor with id: {}, requestedBy: {}",
-					invoice.getDebtorId(), WebUtil.getUserFullName());
+		if (debtorParticipantOptional.isEmpty()) {
+			log.warn("Failed to locate debtor participant with id: {}, requestedBy: {}",
+					invoice.getDebtorParticipantId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("Failed to locate selected debtor")
 					.build();
 		}
 
-		var debtor = debtorOptional.get();
+		var debtorParticipant = debtorParticipantOptional.get();
 
-		if (debtor.getStatus() != zw.co.innbucks.online.banking.domain.enums.DebtorStatus.ACTIVE) {
+		if (!debtorParticipant.isInvoiceDiscountingDebtorEnabled()) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("Selected debtor is not active")
@@ -117,7 +118,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		}
 
 		// prevent self-debtor (client invoicing themselves)
-		if (invoice.getClientId().equals(debtor.getParticipantId())) {
+		if (invoice.getClientId().equals(debtorParticipant.getId())) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("You cannot submit an invoice where your organisation is the debtor")
@@ -155,6 +156,16 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					.build();
 		}
 
+		// per-invoice cap (system setting, nullable = no cap)
+		var maxInvoiceAmount = systemSettingService.getInvoiceDiscountingMaxInvoiceAmount();
+		if (maxInvoiceAmount != null && invoice.getAmount().compareTo(maxInvoiceAmount) > 0) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription(String.format("Invoice amount exceeds the maximum allowed of %s",
+							maxInvoiceAmount.toPlainString()))
+					.build();
+		}
+
 		// validate dates
 		if (invoice.getIssueDate() == null || invoice.getDueDate() == null) {
 			return ActionResponseDto.builder()
@@ -170,6 +181,20 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					.build();
 		}
 
+		// max invoice age / seasoning (system setting, nullable = no limit)
+		var maxInvoiceAgeDays = systemSettingService.getInvoiceDiscountingMaxInvoiceAgeDays();
+		if (maxInvoiceAgeDays != null) {
+			var oldestAllowedIssueDate = LocalDate.now().minusDays(maxInvoiceAgeDays);
+			if (invoice.getIssueDate().isBefore(oldestAllowedIssueDate)) {
+				return ActionResponseDto.builder()
+						.responseCode("06")
+						.responseDescription(String.format(
+								"Invoice issue date is older than the maximum allowed age of %d days",
+								maxInvoiceAgeDays))
+						.build();
+			}
+		}
+
 		if (!invoice.getDueDate().isAfter(invoice.getIssueDate())) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
@@ -177,43 +202,59 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					.build();
 		}
 
-		var minDueDate = LocalDate.now().plusDays(serviceConfig.getMinTenorDays());
+		var minTenorDays = systemSettingService.getInvoiceDiscountingMinTenorDays();
+		var minDueDate = LocalDate.now().plusDays(minTenorDays);
 		if (invoice.getDueDate().isBefore(minDueDate)) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription(String.format("Due date must be at least %d days from today",
-							serviceConfig.getMinTenorDays()))
+					.responseDescription(String.format("Due date must be at least %d days from today", minTenorDays))
 					.build();
 		}
 
-		// duplicate check
-		if (repository.existsByInvoiceNumberAndDebtorIdAndClientId(
-				invoice.getInvoiceNumber(), invoice.getDebtorId(), invoice.getClientId())) {
+		// duplicate check — only blocks if a non-terminal invoice already exists for the same
+		// (invoiceNumber, debtor, client) tuple. REJECTED / CANCELLED / COMPLETED / ERROR records can
+		// be reused so a corrected resubmit isn't blocked by a stale record.
+		if (repository.existsActiveByInvoiceNumberAndDebtorParticipantIdAndClientId(
+				invoice.getInvoiceNumber(), invoice.getDebtorParticipantId(), invoice.getClientId(),
+				TERMINAL_STATUSES)) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("An invoice with this number has already been submitted against this debtor")
+					.responseDescription("An invoice with this number is already in flight against this debtor")
 					.build();
 		}
 
-		// facility limit check
-		if (participant.getDiscountingFacilityLimit() != null) {
+		// supplier-side limit (caps total exposure per supplier)
+		if (participant.getDiscountingSupplierLimit() != null) {
 			var outstanding = repository.sumOutstandingAmountByClientId(
 					invoice.getClientId(), TERMINAL_STATUSES);
 			var projectedTotal = outstanding.add(invoice.getAmount());
-			if (projectedTotal.compareTo(participant.getDiscountingFacilityLimit()) > 0) {
+			if (projectedTotal.compareTo(participant.getDiscountingSupplierLimit()) > 0) {
 				return ActionResponseDto.builder()
 						.responseCode("06")
-						.responseDescription("Facility limit exceeded. Outstanding invoices plus this amount exceed your approved limit")
+						.responseDescription("Supplier limit exceeded. Outstanding invoices plus this amount exceed your approved limit")
 						.build();
 			}
 		}
 
-		// denormalize supplier name (prevents client-side spoofing); other supplier details fetch from Participant on
-		// demand
+		// debtor-side limit (caps what the bank will be owed by this debtor across all suppliers)
+		if (debtorParticipant.getDiscountingDebtorLimit() != null) {
+			var debtorOutstanding = repository.sumOutstandingAmountByDebtorParticipantId(
+					invoice.getDebtorParticipantId(), TERMINAL_STATUSES);
+			var projectedDebtorTotal = debtorOutstanding.add(invoice.getAmount());
+			if (projectedDebtorTotal.compareTo(debtorParticipant.getDiscountingDebtorLimit()) > 0) {
+				return ActionResponseDto.builder()
+						.responseCode("06")
+						.responseDescription(
+								"Debtor exposure limit exceeded. Outstanding invoices against this debtor plus this amount exceed the bank's approved limit for the debtor")
+						.build();
+			}
+		}
+
+		// denormalize supplier name (prevents client-side spoofing); other supplier details fetch from Participant on demand
 		invoice.setSupplierName(participant.getName());
 
-		// denormalize debtor name onto invoice; other debtor details fetch from Debtor entity on demand
-		invoice.setDebtorName(debtor.getName());
+		// denormalize debtor name onto invoice; other debtor details fetch from the linked Participant on demand
+		invoice.setDebtorName(debtorParticipant.getName());
 
 		// set settlement account number
 		invoice.setSettlementAccount(settlementAccount.getAccountNumber());
@@ -450,11 +491,6 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	}
 
 	@Override
-	public List<Invoice> getClientInvoices(String clientId) {
-		return repository.findAllByClientIdOrderByCreatedDesc(clientId);
-	}
-
-	@Override
 	public Page<Invoice> getClientInvoices(String clientId, String search, Pageable pageable) {
 		if (StringUtils.hasText(search)) {
 			return repository.searchByClientId(clientId, ServiceUtils.escapeLikeWildcards(search), pageable);
@@ -462,17 +498,21 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		return repository.findAllByClientId(clientId, pageable);
 	}
 
+	@Override
+	public FacilityHeadroomDto getFacilityHeadroom(String clientId) {
+		var supplierLimit = participantService.get(clientId)
+				.map(p -> p.getDiscountingSupplierLimit())
+				.orElse(null);
+		var outstanding = repository.sumOutstandingAmountByClientId(clientId, TERMINAL_STATUSES);
+		var available = supplierLimit == null ? null : supplierLimit.subtract(outstanding);
+		return FacilityHeadroomDto.builder()
+				.supplierLimit(supplierLimit)
+				.outstanding(outstanding)
+				.available(available)
+				.build();
+	}
+
 	// --- Back Office ---
-
-	@Override
-	public List<Invoice> getAllInvoices() {
-		return repository.findAllByOrderByCreatedDesc();
-	}
-
-	@Override
-	public List<Invoice> getInvoicesByStatus(InvoiceStatus status) {
-		return repository.findAllByStatusOrderByCreatedDesc(status);
-	}
 
 	@Override
 	public Page<Invoice> getAllInvoices(String search, Pageable pageable) {
@@ -542,22 +582,37 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			throw new ValidationException("The same user cannot both review and approve an invoice");
 		}
 
-		// re-validate facility limit at approval time (amount may have changed since initiation)
+		// re-validate facility limits at approval time (amount may have changed since initiation)
 		var amountToCheck = invoice.getApprovedAmount() != null ? invoice.getApprovedAmount() : invoice.getAmount();
 		var participantOptional = participantService.get(invoice.getClientId());
 
 		if (participantOptional.isPresent()) {
 			var participant = participantOptional.get();
-			if (participant.getDiscountingFacilityLimit() != null) {
+			if (participant.getDiscountingSupplierLimit() != null) {
 				var outstanding = repository.sumOutstandingAmountByClientId(
 						invoice.getClientId(), TERMINAL_STATUSES);
 				// exclude this invoice's own amount from outstanding (it's already counted)
 				var outstandingExcludingSelf = outstanding.subtract(invoice.getAmount());
 				var projectedTotal = outstandingExcludingSelf.add(amountToCheck);
-				if (projectedTotal.compareTo(participant.getDiscountingFacilityLimit()) > 0) {
+				if (projectedTotal.compareTo(participant.getDiscountingSupplierLimit()) > 0) {
 					throw new ValidationException(
-							"Facility limit exceeded. Outstanding invoices plus the approved amount exceed the client's approved limit");
+							"Supplier limit exceeded. Outstanding invoices plus the approved amount exceed the client's approved limit");
 				}
+			}
+		}
+
+		// re-validate debtor exposure limit at approval time (amount may have changed since initiation)
+		var debtorParticipantOptional = participantService.get(invoice.getDebtorParticipantId());
+		if (debtorParticipantOptional.isPresent()
+				&& debtorParticipantOptional.get().getDiscountingDebtorLimit() != null) {
+			var debtorLimit = debtorParticipantOptional.get().getDiscountingDebtorLimit();
+			var debtorOutstanding = repository.sumOutstandingAmountByDebtorParticipantId(
+					invoice.getDebtorParticipantId(), TERMINAL_STATUSES);
+			var debtorOutstandingExcludingSelf = debtorOutstanding.subtract(invoice.getAmount());
+			var projectedDebtorTotal = debtorOutstandingExcludingSelf.add(amountToCheck);
+			if (projectedDebtorTotal.compareTo(debtorLimit) > 0) {
+				throw new ValidationException(
+						"Debtor exposure limit exceeded. Outstanding invoices against this debtor plus the approved amount exceed the bank's approved limit for the debtor");
 			}
 		}
 

@@ -50,7 +50,12 @@ public class Participant extends AbstractEntity {
 	private String  taxpayerName;
 
 	@Column(nullable = false)
-	private boolean invoiceDiscountingEnabled = false;
+	private boolean invoiceDiscountingSupplierEnabled = false;
 
-	private BigDecimal discountingFacilityLimit;
+	@Column(nullable = false)
+	private boolean invoiceDiscountingDebtorEnabled = false;
+
+	private BigDecimal discountingSupplierLimit;
+
+	private BigDecimal discountingDebtorLimit;
 }

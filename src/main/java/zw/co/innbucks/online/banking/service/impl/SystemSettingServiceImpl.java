@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.model.SystemSetting;
 import zw.co.innbucks.online.banking.repository.SystemSettingRepository;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -29,6 +30,15 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 
 	private static final String RTGS_STP_THRESHOLDS_KEY = "RTGS_STP_THRESHOLDS";
 	private static final String BRANCH_CODES_KEY        = "BRANCH_CODES";
+
+	// Invoice discounting keys — runtime-tunable risk + pricing parameters
+	private static final String ID_MIN_TENOR_DAYS_KEY        = "INVOICE_DISCOUNTING_MIN_TENOR_DAYS";
+	private static final String ID_DEFAULT_DISCOUNT_RATE_KEY = "INVOICE_DISCOUNTING_DEFAULT_DISCOUNT_RATE";
+	private static final String ID_DEFAULT_FEE_RATE_KEY      = "INVOICE_DISCOUNTING_DEFAULT_FEE_RATE";
+	private static final String ID_MAX_INVOICE_AMOUNT_KEY    = "INVOICE_DISCOUNTING_MAX_INVOICE_AMOUNT";
+	private static final String ID_MAX_INVOICE_AGE_DAYS_KEY  = "INVOICE_DISCOUNTING_MAX_INVOICE_AGE_DAYS";
+
+	private static final int ID_MIN_TENOR_DAYS_DEFAULT = 7;
 
 	final SystemSettingRepository repository;
 
@@ -148,6 +158,68 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 		var known = getAccountBranches().stream().anyMatch(b -> branchCode.equals(b.getCode()));
 		if (!known) {
 			throw new ValidationException("Unknown source branch code: " + branchCode);
+		}
+	}
+
+	@Override
+	public int getInvoiceDiscountingMinTenorDays() {
+		return readInt(ID_MIN_TENOR_DAYS_KEY, ID_MIN_TENOR_DAYS_DEFAULT);
+	}
+
+	@Override
+	public BigDecimal getInvoiceDiscountingDefaultDiscountRate() {
+		return readBigDecimal(ID_DEFAULT_DISCOUNT_RATE_KEY);
+	}
+
+	@Override
+	public BigDecimal getInvoiceDiscountingDefaultFeeRate() {
+		return readBigDecimal(ID_DEFAULT_FEE_RATE_KEY);
+	}
+
+	@Override
+	public BigDecimal getInvoiceDiscountingMaxInvoiceAmount() {
+		return readBigDecimal(ID_MAX_INVOICE_AMOUNT_KEY);
+	}
+
+	@Override
+	public Integer getInvoiceDiscountingMaxInvoiceAgeDays() {
+		var raw = readEnabledValue(ID_MAX_INVOICE_AGE_DAYS_KEY);
+		if (raw == null) return null;
+		try {
+			return Integer.parseInt(raw.trim());
+		} catch (NumberFormatException e) {
+			log.error("Setting {} has non-integer value '{}'", ID_MAX_INVOICE_AGE_DAYS_KEY, raw);
+			return null;
+		}
+	}
+
+	private String readEnabledValue(String key) {
+		var settingOptional = repository.findByKey(key);
+		if (settingOptional.isEmpty()) return null;
+		var setting = settingOptional.get();
+		if (!setting.isEnabled()) return null;
+		return StringUtils.hasText(setting.getValue()) ? setting.getValue() : null;
+	}
+
+	private int readInt(String key, int defaultValue) {
+		var raw = readEnabledValue(key);
+		if (raw == null) return defaultValue;
+		try {
+			return Integer.parseInt(raw.trim());
+		} catch (NumberFormatException e) {
+			log.error("Setting {} has non-integer value '{}', falling back to default {}", key, raw, defaultValue);
+			return defaultValue;
+		}
+	}
+
+	private BigDecimal readBigDecimal(String key) {
+		var raw = readEnabledValue(key);
+		if (raw == null) return null;
+		try {
+			return new BigDecimal(raw.trim());
+		} catch (NumberFormatException e) {
+			log.error("Setting {} has non-numeric value '{}'", key, raw);
+			return null;
 		}
 	}
 

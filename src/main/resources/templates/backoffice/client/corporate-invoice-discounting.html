@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title th:text="${client.name + ' - Invoice Discounting'}">Corporate Invoice Discounting</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+
+        <div th:replace="~{fragments/corporate-client :: corporateClient (activeClientPage='invoice-discounting')}"></div>
+
+        <div class="row justify-content-center">
+            <div class="col-lg-8">
+                <div class="card">
+                    <div class="card-header">
+                        <h4 class="card-title">Invoice Discounting Configuration</h4>
+                        <p class="text-muted mb-0 small">
+                            Controls whether this corporate can submit invoices for discounting (as a supplier) or have
+                            invoices submitted against them (as a debtor), and the bank's exposure caps for each role.
+                        </p>
+                    </div>
+                    <div class="card-body">
+                        <form id="invoiceDiscountingForm" class="needs-validation" novalidate>
+
+                            <!-- Supplier toggle -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="invoiceDiscountingSupplierEnabled">
+                                    Enabled as Supplier
+                                </label>
+                                <div class="col-sm-8">
+                                    <div class="form-check form-switch mt-2">
+                                        <input class="form-check-input" type="checkbox"
+                                               id="invoiceDiscountingSupplierEnabled"
+                                               th:checked="${client.invoiceDiscountingSupplierEnabled}">
+                                        <label class="form-check-label toggle-label"
+                                               for="invoiceDiscountingSupplierEnabled"
+                                               th:text="${client.invoiceDiscountingSupplierEnabled ? 'Enabled' : 'Disabled'}">
+                                            Disabled
+                                        </label>
+                                    </div>
+                                    <small class="form-text text-muted">
+                                        When enabled, this corporate can submit invoices for discounting against approved debtors.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <!-- Supplier limit -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="discountingSupplierLimit">
+                                    Supplier Limit
+                                </label>
+                                <div class="col-sm-8">
+                                    <input class="form-control" type="number" min="0" step="0.01"
+                                           id="discountingSupplierLimit" placeholder="Leave blank for no limit"
+                                           th:value="${client.discountingSupplierLimit}">
+                                    <small class="form-text text-muted">
+                                        Maximum total outstanding amount the bank will fund when this corporate is the supplier.
+                                        Leave blank for no limit.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <hr/>
+
+                            <!-- Debtor toggle -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="invoiceDiscountingDebtorEnabled">
+                                    Enabled as Debtor
+                                </label>
+                                <div class="col-sm-8">
+                                    <div class="form-check form-switch mt-2">
+                                        <input class="form-check-input" type="checkbox"
+                                               id="invoiceDiscountingDebtorEnabled"
+                                               th:checked="${client.invoiceDiscountingDebtorEnabled}">
+                                        <label class="form-check-label toggle-label"
+                                               for="invoiceDiscountingDebtorEnabled"
+                                               th:text="${client.invoiceDiscountingDebtorEnabled ? 'Enabled' : 'Disabled'}">
+                                            Disabled
+                                        </label>
+                                    </div>
+                                    <small class="form-text text-muted">
+                                        When enabled, suppliers can submit invoices for discounting against this corporate as the debtor.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <!-- Debtor limit -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="discountingDebtorLimit">
+                                    Debtor Limit
+                                </label>
+                                <div class="col-sm-8">
+                                    <input class="form-control" type="number" min="0" step="0.01"
+                                           id="discountingDebtorLimit" placeholder="Leave blank for no limit"
+                                           th:value="${client.discountingDebtorLimit}">
+                                    <small class="form-text text-muted">
+                                        Maximum total outstanding amount the bank will be owed by this corporate when it acts as a debtor,
+                                        summed across all suppliers. Leave blank for no limit.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <div class="d-flex justify-content-end">
+                                <button type="submit" id="saveInvoiceDiscountingBtn" class="btn btn-primary">
+                                    Save changes
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:inline="javascript">
+        var clientId = /*[[${client.id}]]*/ '';
+    </script>
+    <script th:src="@{/js/controllers/backoffice/corporate-invoice-discounting.js}"></script>
+</section>
+</body>
+</html>

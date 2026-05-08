@@ -118,7 +118,7 @@
                 <span class="nav-link-title">Service Requests</span>
               </a>
             </div>
-            <div class="nav-item" th:if="${#authentication?.principal?.invoiceDiscountingEnabled}"
+            <div class="nav-item" th:if="${#authentication?.principal?.invoiceDiscountingSupplierEnabled}"
                  sec:authorize="hasAnyRole('ROLE_CLIENT_INITIATE_TRANSACTION', 'ROLE_CLIENT_APPROVE_TRANSACTION')">
               <a class="nav-link" th:href="@{/invoice-discounting}" data-placement="left"
                  th:classappend="${#strings.startsWith(servletPath, '/invoice-discounting') ? 'active':''}">

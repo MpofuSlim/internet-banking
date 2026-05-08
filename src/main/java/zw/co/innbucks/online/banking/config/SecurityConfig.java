@@ -44,6 +44,11 @@ public class SecurityConfig {
 						.requestMatchers("/back-office/transactions/rtgs/**", "/api/back-office/transactions/rtgs/**")
 							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
 									"BACK_OFFICE_OPERATIONS_OFFICER", "BACK_OFFICE_OPERATIONS_SUPERVISOR", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
+						// Invoice discounting config (toggles + limits) - credit team + admin only
+						.requestMatchers(
+								"/back-office/clients/corporates/*/invoice-discounting",
+								"/api/back-office/client/*/invoice-discounting")
+							.hasAnyRole("ADMIN", "BACK_OFFICE_CREDIT_OFFICER", "BACK_OFFICE_CREDIT_SUPERVISOR")
 						.requestMatchers("/back-office/**","/api/back-office/**")
 							.hasAnyRole("ADMIN", "BACK_OFFICE", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
 						.requestMatchers("/admin/**","/api/admin/**")

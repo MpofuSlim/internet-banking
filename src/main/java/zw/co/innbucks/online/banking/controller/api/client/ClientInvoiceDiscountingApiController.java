@@ -19,14 +19,14 @@ import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
-import zw.co.innbucks.online.banking.domain.dto.DebtorDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceDto;
+import zw.co.innbucks.online.banking.domain.dto.ParticipantDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
-import zw.co.innbucks.online.banking.domain.mapper.DebtorMapper;
 import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
-import zw.co.innbucks.online.banking.service.DebtorService;
+import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.List;
@@ -41,9 +41,9 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 public class ClientInvoiceDiscountingApiController {
 
 	protected final InvoiceMapper              invoiceMapper;
-	protected final DebtorMapper               debtorMapper;
-	protected final InvoiceDiscountingService   service;
-	protected final DebtorService              debtorService;
+	protected final ParticipantMapper          participantMapper;
+	protected final InvoiceDiscountingService  service;
+	protected final ParticipantService         participantService;
 	protected final AuthorizationService       authorizationService;
 
 	@PostMapping(value = "initiate")
@@ -127,9 +127,10 @@ public class ClientInvoiceDiscountingApiController {
 	}
 
 	@GetMapping("debtors")
-	ResponseEntity<List<DebtorDto>> getActiveDebtors() {
+	ResponseEntity<List<ParticipantDto>> getActiveDebtors() {
 
-		var debtors = debtorService.getActiveDebtorsForClient(WebUtil.getParticipantId());
-		return ResponseEntity.ok(debtorMapper.mapFromDomainList(debtors));
+		var debtors = participantService.getEnabledDebtorsForClient(WebUtil.getParticipantId());
+		return ResponseEntity.ok(participantMapper.mapFromDomainList(debtors));
 	}
+
 }

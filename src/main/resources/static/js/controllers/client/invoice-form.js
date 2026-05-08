@@ -122,6 +122,11 @@ const setup = {
                             });
                         });
                         tomSelectInstance.refreshOptions(false);
+
+                        // resubmit prefill: apply debtor selection now that the list is populated
+                        if (typeof prefill !== 'undefined' && prefill && prefill.debtorParticipantId) {
+                            tomSelectInstance.setValue(prefill.debtorParticipantId);
+                        }
                     }
                 }
             },
@@ -129,6 +134,24 @@ const setup = {
                 displayToaster('Error', getSafeErrorMessage(xhr, 'Failed to load debtors'), 'error');
             }
         });
+    },
+    applyPrefill: () => {
+        // Resubmit flow: pre-populate scalar fields from a previously rejected/cancelled invoice.
+        // Debtor selection is applied separately after loadDebtors completes (TomSelect needs the
+        // option to exist before setValue). Settlement account and document are intentionally NOT
+        // prefilled — settlement re-pick re-confirms the currency, and there's no document storage
+        // backend to carry the upload.
+        if (typeof prefill === 'undefined' || !prefill) return;
+
+        if (prefill.invoiceNumber) invoiceNumberInput.val(prefill.invoiceNumber);
+        if (prefill.amount) amountInput.val(prefill.amount);
+        if (prefill.issueDate) issueDateInput.val(prefill.issueDate);
+        if (prefill.dueDate) dueDateInput.val(prefill.dueDate);
+        if (prefill.narration) narrationInput.val(prefill.narration);
+
+        displayToaster('Resubmitting',
+            'Form pre-filled from your previous invoice — re-select the settlement account and re-upload the document.',
+            'info');
     },
     initializeComponents: () => {
         HSCore.components.HSTomSelect.init('.js-select');
@@ -308,7 +331,7 @@ const helper = {
             settlementAccount: settlementAccountInput.val(),
             issueDate: issueDateInput.val(),
             dueDate: dueDateInput.val(),
-            debtorId: debtorInput.val(),
+            debtorParticipantId: debtorInput.val(),
             narration: narrationInput.val()
         };
     },
@@ -407,6 +430,7 @@ $(document).ready(function () {
     setup.bindEvents();
     setup.loadDebtors();
     setup.initializeStepForm();
+    setup.applyPrefill();
     initializeCsrf();
     initializeOtpEvents();
 });

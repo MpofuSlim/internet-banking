@@ -35,8 +35,10 @@ public class ParticipantDto extends BaseDto {
 	private AuthType        authType;
 	private boolean         twoFactorAuthEnabled;
 	private boolean         rtgsStpEnabled;
-	private boolean         invoiceDiscountingEnabled;
-	private BigDecimal      discountingFacilityLimit;
+	private boolean         invoiceDiscountingSupplierEnabled;
+	private boolean         invoiceDiscountingDebtorEnabled;
+	private BigDecimal      discountingSupplierLimit;
+	private BigDecimal      discountingDebtorLimit;
 	private String          tin;
 	private String          taxpayerName;
 }

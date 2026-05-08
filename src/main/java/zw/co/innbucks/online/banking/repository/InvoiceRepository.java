@@ -14,26 +14,28 @@ import java.util.Optional;
 
 public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 
-	List<Invoice> findAllByClientIdOrderByCreatedDesc(String clientId);
-
 	Optional<Invoice> findFirstByIdAndClientId(String id, String clientId);
 
-	boolean existsByInvoiceNumberAndDebtorIdAndClientId(String invoiceNumber, String debtorId, String clientId);
+	@Query("SELECT (COUNT(i) > 0) FROM Invoice i WHERE i.invoiceNumber = :invoiceNumber " +
+			"AND i.debtorParticipantId = :debtorParticipantId AND i.clientId = :clientId " +
+			"AND i.status NOT IN :terminalStatuses")
+	boolean existsActiveByInvoiceNumberAndDebtorParticipantIdAndClientId(
+			@Param("invoiceNumber") String invoiceNumber,
+			@Param("debtorParticipantId") String debtorParticipantId,
+			@Param("clientId") String clientId,
+			@Param("terminalStatuses") List<InvoiceStatus> terminalStatuses);
 
 	@Query("SELECT COALESCE(SUM(i.amount), 0) FROM Invoice i WHERE i.clientId = :clientId " +
 			"AND i.status NOT IN :terminalStatuses")
 	BigDecimal sumOutstandingAmountByClientId(@Param("clientId") String clientId,
 			@Param("terminalStatuses") List<InvoiceStatus> terminalStatuses);
 
-	List<Invoice> findAllByOrderByCreatedDesc();
-
-	List<Invoice> findAllByStatusOrderByCreatedDesc(InvoiceStatus status);
-
-	List<Invoice> findAllByStatusInOrderByCreatedDesc(List<InvoiceStatus> statuses);
+	@Query("SELECT COALESCE(SUM(i.amount), 0) FROM Invoice i WHERE i.debtorParticipantId = :debtorParticipantId " +
+			"AND i.status NOT IN :terminalStatuses")
+	BigDecimal sumOutstandingAmountByDebtorParticipantId(@Param("debtorParticipantId") String debtorParticipantId,
+			@Param("terminalStatuses") List<InvoiceStatus> terminalStatuses);
 
 	long countByStatus(InvoiceStatus status);
-
-	long countByDebtorIdAndStatusNotIn(String debtorId, List<InvoiceStatus> terminalStatuses);
 
 	// --- Paginated queries ---
 

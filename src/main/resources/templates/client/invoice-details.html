@@ -311,6 +311,19 @@
                                "stickyOffsetTop": 20
                              }'>
                             <div id="requestOptionsDiv">
+                                <!-- Resubmit (rejected/cancelled invoices) -->
+                                <div id="resubmitDiv"
+                                     th:if="${invoice.status.name() eq 'REJECTED' or invoice.status.name() eq 'CANCELLED'}"
+                                     sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')">
+                                    <hr class="my-4">
+                                    <div class="d-grid">
+                                        <a class="btn btn-soft-success"
+                                           th:href="@{/invoice-discounting/new(from=${invoice.id})}">
+                                            <i class="bi-arrow-clockwise"></i> Resubmit as new invoice
+                                        </a>
+                                    </div>
+                                    <hr class="my-4">
+                                </div>
                                 <div id="approvalDiv"
                                      th:if="${invoice.status.name() eq 'INITIATED' or invoice.status.name() eq 'PARTIALLY_APPROVED'}">
                                     <hr class="my-4">
