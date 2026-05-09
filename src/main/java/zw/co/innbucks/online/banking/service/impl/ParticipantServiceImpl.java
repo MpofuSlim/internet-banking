@@ -151,6 +151,24 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 			participant.setRtgsStpEnabled(request.getRtgsStpEnabled());
 		}
 
+		// Check and track invoiceDiscountingEnabled change
+		if (request.getInvoiceDiscountingEnabled() != null
+				&& participant.isInvoiceDiscountingEnabled() != request.getInvoiceDiscountingEnabled()) {
+			changes.add(String.format("invoiceDiscountingEnabled: '%s' -> '%s'",
+					participant.isInvoiceDiscountingEnabled(), request.getInvoiceDiscountingEnabled()));
+			participant.setInvoiceDiscountingEnabled(request.getInvoiceDiscountingEnabled());
+		}
+
+		// Check and track discountingFacilityLimit change (BigDecimal compare via compareTo to ignore scale)
+		var existingLimit = participant.getDiscountingFacilityLimit();
+		var requestedLimit = request.getDiscountingFacilityLimit();
+		boolean limitChanged = (existingLimit == null) != (requestedLimit == null)
+				|| (existingLimit != null && requestedLimit != null && existingLimit.compareTo(requestedLimit) != 0);
+		if (limitChanged) {
+			changes.add(String.format("discountingFacilityLimit: '%s' -> '%s'", existingLimit, requestedLimit));
+			participant.setDiscountingFacilityLimit(requestedLimit);
+		}
+
 		// If no changes were made, throw validation exception
 		if (changes.isEmpty()) {
 			throw new ValidationException("No changes detected");

@@ -155,6 +155,33 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
         displayText = 'PARTIALLY APPROVED';
         legendColor = 'bg-primary';
         badgeColor = 'bg-soft-primary text-primary';
+    } else if (state === 'APPROVED') {
+        legendColor = 'bg-info';
+        badgeColor = 'bg-soft-info text-info';
+    } else if (state === 'ON_HOLD') {
+        displayText = 'ON HOLD';
+        legendColor = 'bg-warning';
+        badgeColor = 'bg-soft-warning text-warning';
+    } else if (state === 'PENDING_BO_APPROVAL') {
+        displayText = 'PENDING BANK APPROVAL';
+        legendColor = 'bg-info';
+        badgeColor = 'bg-soft-info text-info';
+    } else if (state === 'BO_APPROVED') {
+        displayText = 'BANK APPROVED';
+        legendColor = 'bg-success';
+        badgeColor = 'bg-soft-success text-success';
+    } else if (state === 'SUBMITTED') {
+        legendColor = 'bg-success';
+        badgeColor = 'bg-soft-success text-success';
+    } else if (state === 'DISBURSED') {
+        legendColor = 'bg-success';
+        badgeColor = 'bg-soft-success text-success';
+    } else if (state === 'MATURED') {
+        legendColor = 'bg-warning';
+        badgeColor = 'bg-soft-warning text-warning';
+    } else if (state === 'OVERDUE') {
+        legendColor = 'bg-danger';
+        badgeColor = 'bg-soft-danger text-danger';
     } else if (state === 'CANCELLED') {
         legendColor = 'bg-secondary';
         badgeColor = 'bg-soft-secondary text-secondary';

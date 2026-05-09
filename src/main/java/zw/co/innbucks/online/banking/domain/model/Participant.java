@@ -16,6 +16,8 @@ import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 
+import java.math.BigDecimal;
+
 @Getter
 @Setter
 @Builder
@@ -47,4 +49,8 @@ public class Participant extends AbstractEntity {
 	private String  tin;
 	private String  taxpayerName;
 
+	@Column(nullable = false)
+	private boolean invoiceDiscountingEnabled = false;
+
+	private BigDecimal discountingFacilityLimit;
 }

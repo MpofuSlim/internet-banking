@@ -4,6 +4,7 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -97,4 +98,11 @@ public class ServiceConfig {
 	private int standingOrderExecutionDayCap     = 28;  // cap day-of-month to dodge Feb / short months
 	private int standingOrderProcessorThreads    = 5;   // parallelism for due-order execution; lower than batchProcessorThreads since SO load is monthly
 	private int standingOrderPollerLimit         = 200; // cap on getDueOrders result per tick — defends against RETRYING backlog growth
+
+	// Invoice discounting
+	private int          minTenorDays                                    = 7;
+	private List<String> invoiceReviewNotificationRecipients             = List.of();
+	private List<String> invoiceReviewNotificationCcRecipients           = List.of();
+	private BigDecimal defaultDiscountRate;
+	private BigDecimal defaultFeeRate;
 }

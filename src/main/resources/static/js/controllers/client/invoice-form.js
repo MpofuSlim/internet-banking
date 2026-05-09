@@ -1,0 +1,412 @@
+let invoiceForm, invoiceNumberInput, amountInput, settlementAccountInput, currencyInput;
+let issueDateInput, dueDateInput, debtorInput, narrationInput, invoiceDocumentInput, invoiceDocumentDisplay;
+let summaryInvoiceNumber, summaryAmount, summaryCurrency, summarySettlementAccount;
+let summaryIssueDate, summaryDueDate, summaryDebtorName;
+let summaryNarration, summaryNarrationRow;
+let pricingTenor, pricingDiscountRate, pricingDiscountAmount, pricingFeeAmount, pricingNetAmount;
+let confirmationSwitch, summaryContinueBtn;
+let authHeader, authSpinnerDiv, authSpinnerText, authProcessingDisplayDiv;
+let authReferenceDisplayDiv, authInputDisplayDiv, noAuthDisplayDiv;
+let deliveryChannelSpan, verificationCodeSpan, authCodeInput;
+let actionIdHiddenInput, invoiceIdHiddenInput, tokenReferenceHiddenInput;
+let invoiceFinishFooter, viewInvoiceBtn, deferAuthBtn, invoiceAuthorizeDiv, invoiceAuthorizeBtn;
+let invoiceProcessingDisplayDiv, invoiceResponseDisplayDiv;
+let invoiceSuccessImageDiv, invoiceErrorImageDiv, invoiceResponseMessageHeader, viewInvoiceResultBtn;
+
+let debtors = [];
+let readyToInitiate = false;
+
+const setup = {
+    bindUI: () => {
+        invoiceForm = $('#invoiceForm');
+        invoiceNumberInput = $('#invoiceNumberInput');
+        amountInput = $('#amountInput');
+        settlementAccountInput = $('#settlementAccountInput');
+        currencyInput = $('#currencyInput');
+        invoiceDocumentInput = $('#invoiceDocumentInput');
+        invoiceDocumentDisplay = $('#summaryDocument');
+        issueDateInput = $('#issueDateInput');
+        dueDateInput = $('#dueDateInput');
+        debtorInput = $('#debtorInput');
+        narrationInput = $('#narrationInput');
+        summaryInvoiceNumber = $('#summaryInvoiceNumber');
+        summaryAmount = $('#summaryAmount');
+        summaryCurrency = $('#summaryCurrency');
+        summarySettlementAccount = $('#summarySettlementAccount');
+        summaryIssueDate = $('#summaryIssueDate');
+        summaryDueDate = $('#summaryDueDate');
+        summaryDebtorName = $('#summaryDebtorName');
+        summaryNarration = $('#summaryNarration');
+        summaryNarrationRow = $('#summaryNarrationRow');
+        pricingTenor = $('#pricingTenor');
+        pricingDiscountRate = $('#pricingDiscountRate');
+        pricingDiscountAmount = $('#pricingDiscountAmount');
+        pricingFeeAmount = $('#pricingFeeAmount');
+        pricingNetAmount = $('#pricingNetAmount');
+        confirmationSwitch = $('#confirmationSwitch');
+        summaryContinueBtn = $('#summaryContinueBtn');
+        authHeader = $('#authHeader');
+        authSpinnerDiv = $('#authSpinnerDiv');
+        authSpinnerText = $('#authSpinnerText');
+        authProcessingDisplayDiv = $('#authProcessingDisplayDiv');
+        authReferenceDisplayDiv = $('#authReferenceDisplayDiv');
+        authInputDisplayDiv = $('#authInputDisplayDiv');
+        noAuthDisplayDiv = $('#noAuthDisplayDiv');
+        deliveryChannelSpan = $('#deliveryChannelSpan');
+        verificationCodeSpan = $('#verificationCodeSpan');
+        authCodeInput = $('#authCodeInput');
+        actionIdHiddenInput = $('#actionIdHiddenInput');
+        invoiceIdHiddenInput = $('#invoiceIdHiddenInput');
+        tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
+        invoiceFinishFooter = $('#invoiceFinishFooter');
+        viewInvoiceBtn = $('#viewInvoiceBtn');
+        deferAuthBtn = $('#deferAuthBtn');
+        invoiceAuthorizeDiv = $('#invoiceAuthorizeDiv');
+        invoiceAuthorizeBtn = $('#invoiceAuthorizeBtn');
+        invoiceProcessingDisplayDiv = $('#invoiceProcessingDisplayDiv');
+        invoiceResponseDisplayDiv = $('#invoiceResponseDisplayDiv');
+        invoiceSuccessImageDiv = $('#invoiceSuccessImageDiv');
+        invoiceErrorImageDiv = $('#invoiceErrorImageDiv');
+        invoiceResponseMessageHeader = $('#invoiceResponseMessageHeader');
+        viewInvoiceResultBtn = $('#viewInvoiceResultBtn');
+    },
+    bindEvents: () => {
+        // Settlement account change → update currency (held in hidden input only)
+        settlementAccountInput.on('change', function () {
+            var selected = $(this).find(':selected');
+            var currency = selected.data('currency') || '';
+            currencyInput.val(currency);
+        });
+
+        // Amount validation
+        amountInput.on('input', function () {
+            var value = $(this).val();
+            var regex = /^\d+(\.\d{0,2})?$/;
+            if (regex.test(value)) {
+                $(this).removeClass('is-invalid').addClass('is-valid');
+            } else {
+                $(this).removeClass('is-valid').addClass('is-invalid');
+            }
+        });
+
+        // Resend token buttons
+        $('.resendTokenBtn').click(function () {
+            events.resendToken(false);
+        });
+
+        $('.resendTokenAlternateChannelBtn').click(function () {
+            events.resendToken(true);
+        });
+
+        // Defer authorization
+        deferAuthBtn.click(function () {
+            displayToaster('Invoice Submitted', 'Invoice submitted. You can authorize it later.', 'success');
+            setTimeout(function () {
+                window.location.href = '/invoice-discounting/' + invoiceIdHiddenInput.val();
+            }, 1500);
+        });
+    },
+    loadDebtors: () => {
+        $.ajax({
+            type: "GET",
+            url: "/api/client/invoice-discounting/debtors",
+            success: function (response) {
+                if (!isNullOrUndefined(response)) {
+                    debtors = response;
+                    var tomSelectInstance = debtorInput[0] ? debtorInput[0].tomselect : null;
+                    if (tomSelectInstance) {
+                        response.forEach(function (debtor) {
+                            tomSelectInstance.addOption({
+                                value: debtor.id,
+                                text: debtor.name
+                            });
+                        });
+                        tomSelectInstance.refreshOptions(false);
+                    }
+                }
+            },
+            error: function (xhr) {
+                displayToaster('Error', getSafeErrorMessage(xhr, 'Failed to load debtors'), 'error');
+            }
+        });
+    },
+    initializeComponents: () => {
+        HSCore.components.HSTomSelect.init('.js-select');
+        HSBsValidation.init('.js-validate');
+    },
+    initializeStepForm: () => {
+        new HSStepForm('.js-step-form', {
+            validator: HSBsValidation.init('.js-validate'),
+            finish: () => {
+                document.getElementById("invoiceStepFormProgress").style.display = 'none';
+                document.getElementById("invoiceStepFormContent").style.display = 'none';
+                document.getElementById("invoiceStepSuccessMessage").style.display = 'block';
+                events.approveInvoice();
+            },
+            onNextStep: function () {
+                if (readyToInitiate) {
+                    events.initiateInvoice();
+                    helper.scrollToTop();
+                    return;
+                }
+                // Only populate the summary when we are now ON the summary step.
+                // With 4 steps (details -> schedule -> summary -> auth), onNextStep fires
+                // for every transition; summary should only fill when arriving at it.
+                var summaryEl = document.getElementById('invoiceSummaryStep');
+                if (summaryEl && getComputedStyle(summaryEl).display !== 'none') {
+                    helper.populateSummary();
+                }
+                helper.scrollToTop();
+            },
+            onPrevStep: function () {
+                // Reset authorization step state
+                authHeader.text("Processing Request");
+                confirmationSwitch.prop('checked', false);
+                toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'invoiceFinishFooter'], false);
+                toggleElementVisibility('authProcessingDisplayDiv', true);
+                manageElementClass(authSpinnerText, 'text-danger');
+                manageElementClass(authSpinnerText, 'text-primary', true);
+                authSpinnerText.text('');
+                readyToInitiate = false;
+            }
+        });
+    }
+}
+
+const events = {
+    initiateInvoice: () => {
+        const invoiceRequest = helper.getInvoiceRequest();
+        const submitBtn = $('#summaryContinueBtn');
+
+        $.ajax({
+            type: 'POST',
+            url: '/api/client/invoice-discounting/initiate',
+            contentType: "application/json; charset=utf-8",
+            data: JSON.stringify(invoiceRequest),
+            beforeSend: function () { disableFormSubmit(true, submitBtn); },
+            success: function (response) {
+                if (isSuccessfulResponse(response)) {
+                    // SIMPLE auth: server chained into initiateActionApproval and returned a token reference.
+                    // Initiator self-approves inline (mirrors transfer's "00" branch).
+                    actionIdHiddenInput.val(response.actionId);
+                    invoiceIdHiddenInput.val(response.resourceId);
+                    tokenReferenceHiddenInput.val(response.reference);
+                    viewInvoiceBtn.attr('href', '/invoice-discounting/' + response.resourceId);
+                    viewInvoiceResultBtn.attr('href', '/invoice-discounting/' + response.resourceId);
+
+                    toggleElementsVisibility(['deferAuthBtn', 'invoiceAuthorizeBtn', 'invoiceAuthorizeDiv'], true);
+                    toggleElementsVisibility(['invoiceFinishFooter'], true);
+                    toggleElementVisibility('authProcessingDisplayDiv');
+
+                    if (response.twoFactorAuthEnabled) {
+                        authHeader.text("2-Step Authorization");
+                        verificationCodeSpan.text(response.reference);
+                        deliveryChannelSpan.text(response.deliveryChannel);
+                        toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                        $('#twoStepCodeInput1').focus();
+                    } else {
+                        authHeader.text("Invoice Authorization");
+                        toggleElementsVisibility(['noAuthDisplayDiv'], true);
+                    }
+                } else {
+                    // BASIC/EXTENDED responseCode "003" (or any other non-"00" outcome). Approval handled
+                    // by another user via the details page (mirrors transfer's else branch line for line).
+                    authHeader.text("Invoice Initiated");
+                    invoiceIdHiddenInput.val(response.resourceId);
+                    viewInvoiceBtn.attr('href', '/invoice-discounting/' + response.resourceId);
+                    viewInvoiceResultBtn.attr('href', '/invoice-discounting/' + response.resourceId);
+                    toggleElementsVisibility(['authSpinnerDiv', 'invoiceErrorImageDiv']);
+                    toggleElementsVisibility(['viewInvoiceBtn', 'invoiceFinishFooter', 'invoiceSuccessImageDiv'], true);
+                    authSpinnerText.text(response.responseDescription);
+                }
+            },
+            error: function (xhr) {
+                authHeader.text("Failed to submit invoice");
+                toggleElementVisibility('authSpinnerDiv');
+                manageElementClass(authSpinnerText, 'text-primary');
+                manageElementClass(authSpinnerText, 'text-danger', true);
+                var message = getSafeErrorMessage(xhr, 'Failed to submit invoice. Please try again.');
+                authSpinnerText.text(message);
+            },
+            complete: function () {
+                disableFormSubmit(false, submitBtn);
+            }
+        });
+    },
+
+    approveInvoice: () => {
+        var authCode = authCodeInput.val();
+
+        $.ajax({
+            type: 'POST',
+            url: '/api/client/invoice-discounting/approve',
+            contentType: "application/json; charset=utf-8",
+            data: JSON.stringify({
+                resourceId: invoiceIdHiddenInput.val(),
+                actionId: actionIdHiddenInput.val(),
+                token: authCode,
+                reference: tokenReferenceHiddenInput.val()
+            }),
+            success: function (response) {
+                if (isSuccessfulResponse(response)) {
+                    invoiceResponseMessageHeader.text("Your invoice has been submitted successfully!");
+                    toggleElementsVisibility(['invoiceResponseDisplayDiv', 'invoiceSuccessImageDiv'], true);
+                    toggleElementsVisibility(['invoiceProcessingDisplayDiv', 'invoiceErrorImageDiv']);
+                } else {
+                    invoiceResponseMessageHeader.text('Request failed: ' + (response.responseDescription || 'Unknown error'));
+                    toggleElementVisibility('invoiceResponseDisplayDiv', true);
+                    toggleElementVisibility('invoiceProcessingDisplayDiv');
+                }
+            },
+            error: function (xhr) {
+                toggleElementsVisibility(['invoiceResponseDisplayDiv'], true);
+                toggleElementVisibility('invoiceProcessingDisplayDiv');
+                var message = getSafeErrorMessage(xhr, 'Invoice approval failed. Please try again.');
+                invoiceResponseMessageHeader.text('Request failed: ' + message);
+            }
+        });
+    },
+
+    resendToken: (useAlternateChannel) => {
+        var url = useAlternateChannel
+            ? '/api/client/invoice-discounting/resendToken/alternateChannel'
+            : '/api/client/invoice-discounting/resendToken';
+
+        $.ajax({
+            url: url,
+            type: 'POST',
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify({
+                actionId: actionIdHiddenInput.val(),
+                tokenReference: tokenReferenceHiddenInput.val()
+            }),
+            success: function (response) {
+                if (isSuccessfulResponse(response)) {
+                    tokenReferenceHiddenInput.val(response.tokenReference);
+                    verificationCodeSpan.text(response.tokenReference);
+                    deliveryChannelSpan.text(response.deliveryChannel || 'email');
+                    displayToaster('Code Sent', 'A new verification code has been sent', 'success');
+                } else {
+                    displayToaster('Error', response.responseDescription || 'Failed to resend code', 'error');
+                }
+            },
+            error: function (xhr) {
+                displayToaster('Error', getSafeErrorMessage(xhr, 'Failed to resend code'), 'error');
+            }
+        });
+    }
+}
+
+const helper = {
+    getInvoiceRequest: () => {
+        // Supplier name is denormalised server-side from the logged-in participant —
+        // we don't collect it on the form.
+        return {
+            invoiceNumber: invoiceNumberInput.val(),
+            amount: amountInput.val(),
+            currency: currencyInput.val(),
+            settlementAccount: settlementAccountInput.val(),
+            issueDate: issueDateInput.val(),
+            dueDate: dueDateInput.val(),
+            debtorId: debtorInput.val(),
+            narration: narrationInput.val()
+        };
+    },
+
+    populateSummary: () => {
+        summaryInvoiceNumber.text(invoiceNumberInput.val());
+        summaryAmount.text(formatAmount(amountInput.val()));
+        summaryCurrency.text(currencyInput.val());
+        // Display the masked option label (e.g. "0153*****2001 - USD"), never the UUID or raw number
+        var settlementOption = settlementAccountInput.find(':selected');
+        summarySettlementAccount.text(settlementOption.length ? settlementOption.text() : '');
+        summaryIssueDate.text(moment(issueDateInput.val()).format("DD MMM YYYY"));
+        summaryDueDate.text(moment(dueDateInput.val()).format("DD MMM YYYY"));
+
+        // Debtor name
+        var selectedDebtor = debtors.find(d => d.id === debtorInput.val());
+        summaryDebtorName.text(selectedDebtor ? selectedDebtor.name : debtorInput.val());
+
+        // Narration
+        var narration = narrationInput.val();
+        if (narration && narration.trim() !== '') {
+            summaryNarration.text(narration);
+            toggleElementVisibility('summaryNarrationRow', true);
+        } else {
+            toggleElementVisibility('summaryNarrationRow', false);
+        }
+
+        // Supporting document filename (UI-only for now; backend persistence in Phase 6)
+        var fileEl = invoiceDocumentInput && invoiceDocumentInput[0];
+        if (fileEl && fileEl.files && fileEl.files.length > 0) {
+            invoiceDocumentDisplay.text(fileEl.files[0].name);
+            toggleElementVisibility('summaryDocumentRow', true);
+        } else {
+            toggleElementVisibility('summaryDocumentRow', false);
+        }
+
+        // Indicative pricing
+        helper.calculateIndicativePricing();
+
+        // Mark that the next "Continue" should trigger initiation
+        readyToInitiate = true;
+    },
+
+    calculateIndicativePricing: () => {
+        var amount = parseFloat(amountInput.val()) || 0;
+        var dueDate = dueDateInput.val();
+        var today = new Date();
+        var due = new Date(dueDate);
+        var tenorDays = Math.ceil((due - today) / (1000 * 60 * 60 * 24));
+
+        if (tenorDays < 1) tenorDays = 0;
+
+        // Indicative rates from server config (replaced with Seven Labs in Phase 6)
+        var discountRate = (typeof defaultDiscountRate !== 'undefined' && defaultDiscountRate) ? defaultDiscountRate : 12.0;
+        var feeRate = (typeof defaultFeeRate !== 'undefined' && defaultFeeRate) ? defaultFeeRate : 1.5;
+
+        var discountAmount = (amount * discountRate / 100) * (tenorDays / 365);
+        var feeAmount = amount * feeRate / 100;
+        var netAmount = amount - discountAmount - feeAmount;
+
+        var currency = currencyInput.val() || '';
+
+        pricingTenor.text(tenorDays + ' days');
+        pricingDiscountRate.text(discountRate.toFixed(2) + '% p.a.');
+        pricingDiscountAmount.text(formatAmount(discountAmount, currency + ' '));
+        pricingFeeAmount.text(formatAmount(feeAmount, currency + ' '));
+        pricingNetAmount.text(formatAmount(netAmount, currency + ' '));
+    },
+
+    updateAuthCode: () => {
+        var code = '';
+        $('.code-input').each(function () {
+            code += $(this).val();
+        });
+        authCodeInput.val(code);
+
+        if (code.length === 6) {
+            invoiceAuthorizeBtn.prop('disabled', false);
+        }
+    },
+
+    scrollToTop: (el) => {
+        el = el || '.js-step-form';
+        el = document.querySelector(el);
+        window.scrollTo({
+            top: (el.getBoundingClientRect().top + window.scrollY) - 30,
+            left: 0,
+            behavior: 'smooth'
+        });
+    }
+}
+
+$(document).ready(function () {
+    setup.bindUI();
+    setup.initializeComponents();
+    setup.bindEvents();
+    setup.loadDebtors();
+    setup.initializeStepForm();
+    initializeCsrf();
+    initializeOtpEvents();
+});

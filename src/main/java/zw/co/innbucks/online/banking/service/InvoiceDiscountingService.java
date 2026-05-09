@@ -1,0 +1,47 @@
+package zw.co.innbucks.online.banking.service;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import zw.co.innbucks.core.jpa.JpaCrudService;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
+import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
+import zw.co.innbucks.online.banking.domain.model.Invoice;
+
+import java.util.List;
+
+public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
+
+	ActionResponseDto initiate(Invoice invoice);
+
+	ActionResponseDto initiateApproval(String invoiceId);
+
+	Invoice processClientApproval(ActionApprovalRequest request);
+
+	Invoice cancel(String invoiceId);
+
+	List<Invoice> getClientInvoices(String clientId);
+
+	Page<Invoice> getClientInvoices(String clientId, String search, Pageable pageable);
+
+	// --- Back Office ---
+
+	List<Invoice> getAllInvoices();
+
+	List<Invoice> getInvoicesByStatus(InvoiceStatus status);
+
+	Page<Invoice> getAllInvoices(String search, Pageable pageable);
+
+	Page<Invoice> getInvoicesByStatus(InvoiceStatus status, String search, Pageable pageable);
+
+	Invoice boReview(String invoiceId, InvoiceBoReviewRequest request);
+
+	Invoice boApprove(String invoiceId);
+
+	Invoice boReject(String invoiceId, String reason);
+
+	Invoice boHold(String invoiceId, String reason);
+
+	Invoice boReleaseHold(String invoiceId);
+}

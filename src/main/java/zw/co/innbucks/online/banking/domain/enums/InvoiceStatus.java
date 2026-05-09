@@ -1,0 +1,18 @@
+package zw.co.innbucks.online.banking.domain.enums;
+
+public enum InvoiceStatus {
+	INITIATED,
+	PARTIALLY_APPROVED,
+	APPROVED,
+	ON_HOLD,
+	PENDING_BO_APPROVAL,
+	BO_APPROVED,
+	SUBMITTED,
+	DISBURSED,
+	MATURED,
+	COMPLETED,
+	OVERDUE,
+	REJECTED,
+	CANCELLED,
+	ERROR
+}
