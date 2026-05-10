@@ -974,3 +974,144 @@ function displayServerValidationErrors(errorResponse, fieldMap = {}) {
         });
     }
 }
+
+function uploadAttachment(file, ownerType, ownerId, category, options) {
+
+    options = options || {};
+    const basePath       = options.basePath       || '/api/client/attachments';
+    const onProgress     = options.onProgress     || function () {};
+    const deferComplete  = options.deferComplete  === true;
+
+    const fingerprint = `attach:${ownerType || ''}:${ownerId || ''}:${category}:${file.name}:${file.size}:${file.lastModified}`;
+    const stored      = localStorage.getItem(fingerprint);
+
+    return openOrResumeSession(stored).then(function (sessionInfo) {
+        if (sessionInfo.fresh) {
+            localStorage.setItem(fingerprint, sessionInfo.sessionId);
+        }
+        return uploadAllChunks(sessionInfo).then(function () {
+            if (deferComplete) {
+                return { sessionId: sessionInfo.sessionId, fingerprint: fingerprint };
+            }
+            return finaliseSession(sessionInfo.sessionId).then(function (result) {
+                localStorage.removeItem(fingerprint);
+                return result;
+            });
+        });
+    });
+
+    function openOrResumeSession(existingSessionId) {
+
+        if (!existingSessionId) {
+            return openNewSession();
+        }
+        return $.ajax({
+            url: `${basePath}/sessions/${existingSessionId}`,
+            type: 'GET'
+        }).then(function (status) {
+            if (status.status !== 'OPEN') {
+                localStorage.removeItem(fingerprint);
+                return openNewSession();
+            }
+            return {
+                sessionId:      existingSessionId,
+                chunkSize:      Math.ceil(file.size / status.totalChunks),
+                totalChunks:    status.totalChunks,
+                receivedChunks: status.receivedChunks || [],
+                fresh:          false
+            };
+        }).catch(function () {
+            localStorage.removeItem(fingerprint);
+            return openNewSession();
+        });
+    }
+
+    function openNewSession() {
+        return $.ajax({
+            url:         `${basePath}/sessions`,
+            type:        'POST',
+            contentType: 'application/json; charset=utf-8',
+            data:        JSON.stringify({
+                ownerType:           ownerType,
+                ownerId:             ownerId,
+                category:            category,
+                originalFileName:    file.name,
+                declaredContentType: file.type,
+                totalSizeBytes:      file.size
+            })
+        }).then(function (response) {
+            return {
+                sessionId:      response.sessionId,
+                chunkSize:      response.chunkSize,
+                totalChunks:    response.totalChunks,
+                receivedChunks: [],
+                fresh:          true
+            };
+        });
+    }
+
+    function uploadAllChunks(sessionInfo) {
+
+        const received = new Set(sessionInfo.receivedChunks);
+        let promise    = Promise.resolve();
+
+        for (let i = 0; i < sessionInfo.totalChunks; i++) {
+            const chunkNumber = i;
+            promise = promise.then(function () {
+                if (received.has(chunkNumber)) {
+                    onProgress(((chunkNumber + 1) / sessionInfo.totalChunks) * 100,
+                        chunkNumber + 1, sessionInfo.totalChunks);
+                    return;
+                }
+                const start = chunkNumber * sessionInfo.chunkSize;
+                const end   = Math.min(start + sessionInfo.chunkSize, file.size);
+                const blob  = file.slice(start, end);
+                return putChunkWithRetry(sessionInfo.sessionId, chunkNumber, blob, 0).then(function () {
+                    onProgress(((chunkNumber + 1) / sessionInfo.totalChunks) * 100,
+                        chunkNumber + 1, sessionInfo.totalChunks);
+                });
+            });
+        }
+        return promise;
+    }
+
+    function putChunkWithRetry(sessionId, chunkNumber, blob, attempt) {
+        return $.ajax({
+            url:         `${basePath}/sessions/${sessionId}/chunks/${chunkNumber}`,
+            type:        'PUT',
+            contentType: 'application/octet-stream',
+            processData: false,
+            data:        blob
+        }).catch(function (xhr) {
+            // Retry only on transient transport failures, not 4xx validation rejections.
+            const transient = xhr.status === 0 || (xhr.status >= 500 && xhr.status < 600);
+            if (transient && attempt < 3) {
+                return new Promise(function (resolve) {
+                    setTimeout(resolve, Math.pow(2, attempt) * 500);
+                }).then(function () {
+                    return putChunkWithRetry(sessionId, chunkNumber, blob, attempt + 1);
+                });
+            }
+            throw xhr;
+        });
+    }
+
+    function finaliseSession(sessionId) {
+        return $.ajax({
+            url:  `${basePath}/sessions/${sessionId}/complete`,
+            type: 'POST'
+        });
+    }
+}
+
+function cancelAttachmentUpload(sessionId, fingerprint, basePath) {
+    basePath = basePath || '/api/client/attachments';
+    return $.ajax({
+        url:  `${basePath}/sessions/${sessionId}`,
+        type: 'DELETE'
+    }).always(function () {
+        if (fingerprint) {
+            localStorage.removeItem(fingerprint);
+        }
+    });
+}

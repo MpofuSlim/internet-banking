@@ -1,0 +1,60 @@
+package zw.co.innbucks.online.banking.service.attachment;
+
+import zw.co.innbucks.online.banking.domain.enums.AttachmentCategory;
+import zw.co.innbucks.online.banking.domain.enums.OwnerType;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+public final class AttachmentPolicies {
+
+	private static final Set<String> DEFAULT_MIME_TYPES = Set.of(
+			"application/pdf", "image/jpeg", "image/png");
+
+	private static final long MB                = 1024L * 1024L;
+	private static final long DEFAULT_FILE_CAP  = 50 * MB;
+	private static final long DEFAULT_TOTAL_CAP = 200 * MB;
+
+	public static final CategoryPolicy INVOICE_POLICY = CategoryPolicy.builder()
+			.ownerType(OwnerType.INVOICE)
+			.category(AttachmentCategory.INVOICE)
+			.required(true).minCount(1).maxCount(1)
+			.maxSizeBytes(DEFAULT_FILE_CAP)
+			.maxTotalSizeBytes(DEFAULT_FILE_CAP)
+			.allowedMimeTypes(DEFAULT_MIME_TYPES)
+			.build();
+
+	public static final CategoryPolicy TT_SUPPORTING_POLICY = CategoryPolicy.builder()
+			.ownerType(OwnerType.TRANSACTION)
+			.category(AttachmentCategory.TT_SUPPORTING)
+			.required(true).minCount(1).maxCount(10)
+			.maxSizeBytes(DEFAULT_FILE_CAP)
+			.maxTotalSizeBytes(DEFAULT_TOTAL_CAP)
+			.allowedMimeTypes(DEFAULT_MIME_TYPES)
+			.build();
+
+	public static final CategoryPolicy TT_RESPONSE_POLICY = CategoryPolicy.builder()
+			.ownerType(OwnerType.TRANSACTION)
+			.category(AttachmentCategory.TT_RESPONSE)
+			.required(false).maxCount(10)
+			.maxSizeBytes(DEFAULT_FILE_CAP)
+			.maxTotalSizeBytes(DEFAULT_TOTAL_CAP)
+			.allowedMimeTypes(DEFAULT_MIME_TYPES)
+			.build();
+
+	private static final List<CategoryPolicy> ALL = List.of(
+			INVOICE_POLICY, TT_SUPPORTING_POLICY, TT_RESPONSE_POLICY);
+
+	private AttachmentPolicies() {}
+
+	public static Optional<CategoryPolicy> find(OwnerType ownerType, AttachmentCategory category) {
+		return ALL.stream()
+				.filter(p -> p.getOwnerType() == ownerType && p.getCategory() == category)
+				.findFirst();
+	}
+
+	public static List<CategoryPolicy> all() {
+		return ALL;
+	}
+}
