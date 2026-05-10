@@ -106,6 +106,5 @@ public class InvoiceDto extends BaseDto {
 	// --- Supporting Documents ---
 	@Size(max = 1000, message = "Narration must not exceed 1000 characters")
 	private String narration;
-	private String documentPath;
-	private String documentName;
+	private String attachmentSessionId;
 }

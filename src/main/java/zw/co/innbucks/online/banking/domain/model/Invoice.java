@@ -123,9 +123,9 @@ public class Invoice extends AbstractEntity {
 	private String responseCode;
 	private String responseDescription;
 
-	// --- Supporting Documents ---
 	@Column(columnDefinition = "TEXT")
 	private String narration;
-	private String documentPath;
-	private String documentName;
+
+	@jakarta.persistence.Transient
+	private String attachmentSessionId;
 }

@@ -262,12 +262,81 @@ const helper = {
             adjustmentReasonInput.removeClass('is-invalid');
             adjustmentReasonInput.attr('placeholder', 'Optional — provide additional notes if needed');
         }
+    },
+
+    loadAttachments: () => {
+        $.ajax({
+            type: 'GET',
+            url: '/api/back-office/attachments?ownerType=INVOICE&ownerId=' + invoiceId,
+            success: function (response) {
+                helper.renderAttachments(response || []);
+            },
+            error: function (xhr) {
+                displayToaster('Error',
+                    getSafeErrorMessage(xhr, 'Failed to load supporting documents'), 'error');
+            }
+        });
+    },
+
+    renderAttachments: (attachments) => {
+        var list = $('#attachmentsList');
+        list.empty();
+        if (!attachments.length) {
+            toggleElementVisibility('attachmentsEmpty', true);
+            return;
+        }
+        toggleElementVisibility('attachmentsEmpty');
+        attachments.forEach(function (a, idx) {
+            var preview  = '/api/back-office/attachments/' + a.id + '/download?preview=true';
+            var download = '/api/back-office/attachments/' + a.id + '/download';
+            var icon     = a.contentType === 'application/pdf'
+                ? 'bi-file-earmark-pdf-fill text-danger'
+                : 'bi-file-earmark-image text-primary';
+            var size     = formatBytes(a.sizeBytes);
+            var name     = $('<p class="mt-2 mb-1 fw-semi-bold text-dark"></p>').text(a.originalFileName);
+            var meta     = $('<p class="text-muted small mb-3"></p>')
+                .text(humaniseContentType(a.contentType) + ' — ' + size);
+            var actions  = $(
+                '<div class="d-grid gap-2">' +
+                '  <a class="btn btn-soft-info btn-sm" target="_blank" href="' + preview + '">' +
+                '    <i class="bi-eye me-1"></i> Preview' +
+                '  </a>' +
+                '  <a class="btn btn-soft-success btn-sm" href="' + download + '">' +
+                '    <i class="bi-download me-1"></i> Download' +
+                '  </a>' +
+                '</div>');
+            var block = $('<div class="text-center"></div>')
+                .append('<i class="' + icon + '" style="font-size: 3rem;"></i>')
+                .append(name)
+                .append(meta)
+                .append(actions);
+            if (idx > 0) list.append('<hr class="my-3">');
+            list.append(block);
+        });
     }
 };
+
+function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    var units = ['B', 'KB', 'MB', 'GB'];
+    var i = 0;
+    while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
+    return bytes.toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+}
+
+function humaniseContentType(ct) {
+    switch (ct) {
+        case 'application/pdf': return 'PDF';
+        case 'image/jpeg':      return 'JPEG';
+        case 'image/png':       return 'PNG';
+        default:                return ct;
+    }
+}
 
 $(document).ready(function () {
     setup.bindUI();
     setup.bindEvents();
     setup.initializeComponents();
     initializeCsrf();
+    helper.loadAttachments();
 });

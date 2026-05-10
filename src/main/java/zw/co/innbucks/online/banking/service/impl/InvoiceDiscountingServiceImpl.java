@@ -22,12 +22,14 @@ import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
+import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.InvoiceRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
@@ -63,6 +65,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	protected final ParticipantService   participantService;
 	protected final NotificationService  notificationService;
 	protected final AuthorizationService authorizationService;
+	protected final AttachmentService    attachmentService;
 
 	@Override
 	public JpaCrudRepository<Invoice> getRepository() {
@@ -71,6 +74,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 	@Override
 	public ActionResponseDto initiate(Invoice invoice) {
+
+		if (!StringUtils.hasText(invoice.getAttachmentSessionId())) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("A supporting document is required")
+					.build();
+		}
 
 		// validate client
 		var participantOptional = participantService.get(invoice.getClientId());
@@ -261,6 +271,11 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		// save invoice
 		invoice = this.post(invoice);
+
+		// bind the staged upload to this invoice — atomic with the invoice creation
+		// because we're inside the @Transactional boundary
+		attachmentService.completeSession(invoice.getAttachmentSessionId(),
+				OwnerType.INVOICE, invoice.getId());
 
 		// create queued action for client approval workflow
 		var queuedAction = QueuedAction.builder()

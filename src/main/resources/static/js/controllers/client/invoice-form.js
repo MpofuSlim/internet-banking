@@ -198,62 +198,59 @@ const setup = {
 
 const events = {
     initiateInvoice: () => {
-        const invoiceRequest = helper.getInvoiceRequest();
         const submitBtn = $('#summaryContinueBtn');
 
-        $.ajax({
-            type: 'POST',
-            url: '/api/client/invoice-discounting/initiate',
-            contentType: "application/json; charset=utf-8",
-            data: JSON.stringify(invoiceRequest),
-            beforeSend: function () { disableFormSubmit(true, submitBtn); },
-            success: function (response) {
-                if (isSuccessfulResponse(response)) {
-                    // SIMPLE auth: server chained into initiateActionApproval and returned a token reference.
-                    // Initiator self-approves inline (mirrors transfer's "00" branch).
-                    actionIdHiddenInput.val(response.actionId);
-                    invoiceIdHiddenInput.val(response.resourceId);
-                    tokenReferenceHiddenInput.val(response.reference);
-                    viewInvoiceBtn.attr('href', '/invoice-discounting/' + response.resourceId);
-                    viewInvoiceResultBtn.attr('href', '/invoice-discounting/' + response.resourceId);
+        const fileEl = invoiceDocumentInput && invoiceDocumentInput[0];
+        const file   = fileEl && fileEl.files && fileEl.files[0];
+        if (!file) {
+            displayToaster('Document required', 'Please attach a supporting document before submitting.', 'error');
+            return;
+        }
 
-                    toggleElementsVisibility(['deferAuthBtn', 'invoiceAuthorizeBtn', 'invoiceAuthorizeDiv'], true);
-                    toggleElementsVisibility(['invoiceFinishFooter'], true);
-                    toggleElementVisibility('authProcessingDisplayDiv');
+        disableFormSubmit(true, submitBtn);
+        authHeader.text('Uploading supporting document');
+        authSpinnerText.text('');
 
-                    if (response.twoFactorAuthEnabled) {
-                        authHeader.text("2-Step Authorization");
-                        verificationCodeSpan.text(response.reference);
-                        deliveryChannelSpan.text(response.deliveryChannel);
-                        toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
-                        $('#twoStepCodeInput1').focus();
-                    } else {
-                        authHeader.text("Invoice Authorization");
-                        toggleElementsVisibility(['noAuthDisplayDiv'], true);
-                    }
-                } else {
-                    // BASIC/EXTENDED responseCode "003" (or any other non-"00" outcome). Approval handled
-                    // by another user via the details page (mirrors transfer's else branch line for line).
-                    authHeader.text("Invoice Initiated");
-                    invoiceIdHiddenInput.val(response.resourceId);
-                    viewInvoiceBtn.attr('href', '/invoice-discounting/' + response.resourceId);
-                    viewInvoiceResultBtn.attr('href', '/invoice-discounting/' + response.resourceId);
-                    toggleElementsVisibility(['authSpinnerDiv', 'invoiceErrorImageDiv']);
-                    toggleElementsVisibility(['viewInvoiceBtn', 'invoiceFinishFooter', 'invoiceSuccessImageDiv'], true);
-                    authSpinnerText.text(response.responseDescription);
-                }
-            },
-            error: function (xhr) {
-                authHeader.text("Failed to submit invoice");
-                toggleElementVisibility('authSpinnerDiv');
-                manageElementClass(authSpinnerText, 'text-primary');
-                manageElementClass(authSpinnerText, 'text-danger', true);
-                var message = getSafeErrorMessage(xhr, 'Failed to submit invoice. Please try again.');
-                authSpinnerText.text(message);
-            },
-            complete: function () {
-                disableFormSubmit(false, submitBtn);
+        uploadAttachment(file, 'INVOICE', null, 'INVOICE', {
+            deferComplete: true,
+            onProgress: function (percent) {
+                authSpinnerText.text(Math.round(percent) + '% uploaded');
             }
+        }).then(function (staged) {
+            authHeader.text('Submitting invoice');
+            authSpinnerText.text('');
+
+            const invoiceRequest = helper.getInvoiceRequest();
+            invoiceRequest.attachmentSessionId = staged.sessionId;
+
+            $.ajax({
+                type: 'POST',
+                url: '/api/client/invoice-discounting/initiate',
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(invoiceRequest),
+                success: function (response) {
+                    localStorage.removeItem(staged.fingerprint);
+                    invoiceIdHiddenInput.val(response.resourceId);
+                    viewInvoiceBtn.attr('href', '/invoice-discounting/' + response.resourceId);
+                    viewInvoiceResultBtn.attr('href', '/invoice-discounting/' + response.resourceId);
+                    helper.showAuthStep(response);
+                },
+                error: function (xhr) {
+                    authHeader.text("Failed to submit invoice");
+                    toggleElementVisibility('authSpinnerDiv');
+                    manageElementClass(authSpinnerText, 'text-primary');
+                    manageElementClass(authSpinnerText, 'text-danger', true);
+                    authSpinnerText.text(getSafeErrorMessage(xhr, 'Failed to submit invoice. Please try again.'));
+                },
+                complete: function () { disableFormSubmit(false, submitBtn); }
+            });
+        }, function (xhr) {
+            disableFormSubmit(false, submitBtn);
+            authHeader.text('Document upload failed');
+            manageElementClass(authSpinnerText, 'text-primary');
+            manageElementClass(authSpinnerText, 'text-danger', true);
+            authSpinnerText.text(getSafeErrorMessage(xhr, 'Upload failed. Please try again.'));
+            toggleElementVisibility('authSpinnerDiv');
         });
     },
 
@@ -373,6 +370,36 @@ const helper = {
 
         // Mark that the next "Continue" should trigger initiation
         readyToInitiate = true;
+    },
+
+    showAuthStep: (response) => {
+        // Promote the wizard to the appropriate auth display once invoice + attachment
+        // have both landed. SIMPLE auth gets inline self-approval; BASIC/EXTENDED ends
+        // here and approval is handled from the details page by the next user.
+        if (isSuccessfulResponse(response)) {
+            actionIdHiddenInput.val(response.actionId);
+            tokenReferenceHiddenInput.val(response.reference);
+
+            toggleElementsVisibility(['deferAuthBtn', 'invoiceAuthorizeBtn', 'invoiceAuthorizeDiv'], true);
+            toggleElementsVisibility(['invoiceFinishFooter'], true);
+            toggleElementVisibility('authProcessingDisplayDiv');
+
+            if (response.twoFactorAuthEnabled) {
+                authHeader.text("2-Step Authorization");
+                verificationCodeSpan.text(response.reference);
+                deliveryChannelSpan.text(response.deliveryChannel);
+                toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                $('#twoStepCodeInput1').focus();
+            } else {
+                authHeader.text("Invoice Authorization");
+                toggleElementsVisibility(['noAuthDisplayDiv'], true);
+            }
+        } else {
+            authHeader.text("Invoice Initiated");
+            toggleElementsVisibility(['authSpinnerDiv', 'invoiceErrorImageDiv']);
+            toggleElementsVisibility(['viewInvoiceBtn', 'invoiceFinishFooter', 'invoiceSuccessImageDiv'], true);
+            authSpinnerText.text(response.responseDescription);
+        }
     },
 
     calculateIndicativePricing: () => {

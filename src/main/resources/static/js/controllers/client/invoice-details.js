@@ -285,8 +285,56 @@ const helper = {
         manageElementClass(authSpinnerText, 'text-danger', true);
         authSpinnerText.text(message);
         toggleElementVisibility('authSpinnerText', true);
+    },
+
+    loadAttachments: () => {
+        $.ajax({
+            type: 'GET',
+            url: '/api/client/attachments?ownerType=INVOICE&ownerId=' + invoiceId,
+            success: function (response) {
+                helper.renderAttachments(response || []);
+            },
+            error: function (xhr) {
+                displayToaster('Error',
+                    getSafeErrorMessage(xhr, 'Failed to load supporting documents'), 'error');
+            }
+        });
+    },
+
+    renderAttachments: (attachments) => {
+        var list = $('#attachmentsList');
+        list.empty();
+        if (!attachments.length) {
+            toggleElementVisibility('attachmentsEmpty', true);
+            return;
+        }
+        toggleElementVisibility('attachmentsEmpty');
+        attachments.forEach(function (a) {
+            var preview  = '/api/client/attachments/' + a.id + '/download?preview=true';
+            var download = '/api/client/attachments/' + a.id + '/download';
+            // jQuery .text() escapes the filename to prevent XSS via originalFileName.
+            var nameSpan = $('<span class="text-dark"></span>').text(a.originalFileName);
+            var size     = formatBytes(a.sizeBytes);
+            var meta     = $('<small class="text-muted ms-2"></small>')
+                .text(size + ' · ' + a.contentType);
+            var actions  = $('<div></div>')
+                .append('<a class="btn btn-soft-info btn-sm me-2" target="_blank" href="' + preview + '">Preview</a>')
+                .append('<a class="btn btn-soft-success btn-sm" href="' + download + '">Download</a>');
+            var row = $('<li class="list-group-item d-flex justify-content-between align-items-center"></li>')
+                .append($('<div></div>').append(nameSpan).append(meta))
+                .append(actions);
+            list.append(row);
+        });
     }
 };
+
+function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    var units = ['B', 'KB', 'MB', 'GB'];
+    var i = 0;
+    while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
+    return bytes.toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+}
 
 $(document).ready(function () {
     setup.bindUI();
@@ -294,4 +342,5 @@ $(document).ready(function () {
     setup.initializeComponents();
     initializeCsrf();
     initializeOtpEvents();
+    helper.loadAttachments();
 });

@@ -281,6 +281,7 @@
                                 </div>
                             </div>
                         </div>
+
                     </div>
 
                     <div class="col-md-4">
@@ -345,21 +346,16 @@
                                     </div>
                                 </div>
 
-                                <!-- Supporting Document — placeholder UI -->
+                                <!-- Supporting Document — populated from /api/back-office/attachments -->
                                 <div class="card mb-3">
                                     <div class="card-header">
                                         <h5 class="card-header-title">Supporting Document</h5>
                                     </div>
-                                    <div class="card-body text-center">
-                                        <i class="bi-file-earmark-pdf-fill text-danger" style="font-size: 3rem;"></i>
-                                        <p class="mt-2 mb-1 fw-semi-bold"
-                                           th:text="${'invoice-' + invoice.invoiceNumber + '.pdf'}">invoice.pdf</p>
-                                        <p class="text-muted small mb-3">PDF — 248 KB</p>
-                                        <div class="d-grid">
-                                            <a class="btn btn-soft-primary" href="javascript:void(0);">
-                                                <i class="bi-download me-1"></i> Download
-                                            </a>
+                                    <div class="card-body">
+                                        <div id="attachmentsEmpty" class="text-muted small text-center d-none">
+                                            No supporting document uploaded by the client.
                                         </div>
+                                        <div id="attachmentsList"></div>
                                     </div>
                                 </div>
 
