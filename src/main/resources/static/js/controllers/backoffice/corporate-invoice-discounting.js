@@ -62,18 +62,10 @@ const events = {
                 }, 1000);
             },
             error: function (xhr) {
-                if (xhr.status === 400 && xhr.responseJSON) {
-                    const message = xhr.responseJSON.message || '';
-                    if (message.includes('No changes detected')) {
-                        displayToaster('No Changes', 'No changes were made', 'warning');
-                    } else {
-                        displayServerValidationErrors(xhr.responseJSON, fieldMap);
-                        displayToaster('Validation Error', 'Please correct the highlighted fields', 'error');
-                    }
-                } else if (xhr.status === 403) {
-                    displayToaster('Error', 'You do not have permission to perform this action', 'error');
+                const message = getSafeErrorMessage(xhr, 'Failed to update invoice discounting configuration');
+                if (message.toLowerCase().includes('no changes')) {
+                    displayToaster('No Changes', 'No changes were made', 'warning');
                 } else {
-                    const message = getSafeErrorMessage(xhr, 'Failed to update invoice discounting configuration');
                     displayToaster('Error', message, 'error');
                 }
             },
