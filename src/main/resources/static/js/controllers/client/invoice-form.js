@@ -394,11 +394,22 @@ const helper = {
                 authHeader.text("Invoice Authorization");
                 toggleElementsVisibility(['noAuthDisplayDiv'], true);
             }
-        } else {
+        } else if (isResponseCode(response, '003')) {
+            // BASIC/EXTENDED: invoice was created and queued for another approver.
+            // Mirror transfer's "Transaction Initiated" success state.
             authHeader.text("Invoice Initiated");
-            toggleElementsVisibility(['authSpinnerDiv', 'invoiceErrorImageDiv']);
-            toggleElementsVisibility(['viewInvoiceBtn', 'invoiceFinishFooter', 'invoiceSuccessImageDiv'], true);
+            toggleElementsVisibility(['authSpinnerDiv', 'authImageDiv']);
+            toggleElementsVisibility(['viewInvoiceBtn', 'invoiceFinishFooter', 'invoiceInitiatedImageDiv'], true);
             authSpinnerText.text(response.responseDescription);
+        } else {
+            // Server-side rejection (cap, age, debtor limit, duplicate, etc.). No invoice
+            // exists — staged upload session is left on the server and is GC'd after 24h.
+            authHeader.text("Request failed");
+            toggleElementsVisibility(['authSpinnerDiv', 'authImageDiv']);
+            toggleElementsVisibility(['invoiceFinishFooter', 'invoiceAuthErrorImageDiv'], true);
+            manageElementClass(authSpinnerText, 'text-primary');
+            manageElementClass(authSpinnerText, 'text-danger', true);
+            authSpinnerText.text(response.responseDescription || 'Unknown error');
         }
     },
 
