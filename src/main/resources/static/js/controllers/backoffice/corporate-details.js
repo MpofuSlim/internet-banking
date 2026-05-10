@@ -6,7 +6,6 @@
 // DOM element references
 let clientDetailsForm, saveDetailsBtn;
 let clientNameInput, clientEmailInput, authTypeSelect, twoFactorAuthEnabledCheckbox, rtgsStpEnabledCheckbox;
-let invoiceDiscountingEnabledCheckbox, discountingFacilityLimitInput;
 let activateBtn, deactivateBtn;
 
 // Field mapping: DTO field names to HTML element IDs
@@ -15,9 +14,7 @@ const fieldMap = {
     'email': 'clientEmail',
     'authType': 'authType',
     'twoFactorAuthEnabled': 'twoFactorAuthEnabled',
-    'rtgsStpEnabled': 'rtgsStpEnabled',
-    'invoiceDiscountingEnabled': 'invoiceDiscountingEnabled',
-    'discountingFacilityLimit': 'discountingFacilityLimit'
+    'rtgsStpEnabled': 'rtgsStpEnabled'
 };
 
 // Setup object - initialization
@@ -30,8 +27,6 @@ const setup = {
         authTypeSelect = $('#authType');
         twoFactorAuthEnabledCheckbox = $('#twoFactorAuthEnabled');
         rtgsStpEnabledCheckbox = $('#rtgsStpEnabled');
-        invoiceDiscountingEnabledCheckbox = $('#invoiceDiscountingEnabled');
-        discountingFacilityLimitInput = $('#discountingFacilityLimit');
         activateBtn = $('#activateBtn');
         deactivateBtn = $('#deactivateBtn');
     },
@@ -63,11 +58,6 @@ const setup = {
             const label = $(this).siblings('.toggle-label');
             label.text(this.checked ? 'Automatic processing enabled' : 'Manual review required');
         });
-
-        invoiceDiscountingEnabledCheckbox.on('change', function () {
-            const label = $(this).siblings('.toggle-label');
-            label.text(this.checked ? 'Enabled' : 'Disabled');
-        });
     }
 };
 
@@ -76,18 +66,12 @@ const events = {
     updateClientDetails: () => {
         clearValidationErrors();
 
-        const limitRaw = discountingFacilityLimitInput.val();
-        const limitValue = (limitRaw === null || limitRaw === undefined || String(limitRaw).trim() === '')
-            ? null : Number(limitRaw);
-
         const formData = {
             name: clientNameInput.val().trim(),
             email: clientEmailInput.val().trim(),
             authType: authTypeSelect.val(),
             twoFactorAuthEnabled: twoFactorAuthEnabledCheckbox.is(':checked'),
-            rtgsStpEnabled: rtgsStpEnabledCheckbox.is(':checked'),
-            invoiceDiscountingEnabled: invoiceDiscountingEnabledCheckbox.is(':checked'),
-            discountingFacilityLimit: limitValue
+            rtgsStpEnabled: rtgsStpEnabledCheckbox.is(':checked')
         };
 
         if (!helpers.validateForm(formData)) {

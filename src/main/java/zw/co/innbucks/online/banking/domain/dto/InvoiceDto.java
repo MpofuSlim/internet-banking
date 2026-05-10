@@ -55,9 +55,9 @@ public class InvoiceDto extends BaseDto {
 	// --- Supplier — name denormalized server-side from current participant ---
 	private String supplierName;
 
-	// --- Debtor ---
+	// --- Debtor (linked Participant) ---
 	@NotBlank(message = "Debtor is required")
-	private String debtorId;
+	private String debtorParticipantId;
 	private String debtorName;
 
 	// --- Status & Workflow ---
@@ -85,15 +85,19 @@ public class InvoiceDto extends BaseDto {
 	private String heldByName;
 	private String holdReason;
 
-	// --- Seven Labs Integration ---
-	private String externalInvoiceId;
-	private String externalDealId;
+	// --- External integration (loan / discounting reference returned by the integrated system) ---
+	private String externalReference;
 	private String externalStatus;
 	private BigDecimal discountRate;
 	private BigDecimal discountAmount;
 	private BigDecimal netAmount;
 	private BigDecimal feeAmount;
 	private Integer tenorDays;
+
+	// --- Disbursement audit ---
+	private java.time.LocalDateTime disbursedAt;
+	private BigDecimal disbursedAmount;
+	private String disbursementReference;
 
 	// --- Response ---
 	private String responseCode;

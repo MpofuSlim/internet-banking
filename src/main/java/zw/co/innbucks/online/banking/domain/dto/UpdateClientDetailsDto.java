@@ -6,12 +6,9 @@ import jakarta.persistence.Enumerated;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
-
-import java.math.BigDecimal;
 
 @Data
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -34,10 +31,5 @@ public class UpdateClientDetailsDto {
 
 	@NotNull(message = "RTGS STP enabled is required")
 	private Boolean rtgsStpEnabled;
-
-	private Boolean invoiceDiscountingEnabled;
-
-	@PositiveOrZero(message = "Discounting facility limit cannot be negative")
-	private BigDecimal discountingFacilityLimit;
 
 }

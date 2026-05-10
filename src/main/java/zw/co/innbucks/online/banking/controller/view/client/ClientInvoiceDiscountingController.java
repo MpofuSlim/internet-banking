@@ -3,16 +3,19 @@ package zw.co.innbucks.online.banking.controller.view.client;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Controller;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
-import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 @Slf4j
@@ -21,7 +24,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 @RequestMapping(path = "/invoice-discounting")
 public class ClientInvoiceDiscountingController {
 
-	protected final ServiceConfig              serviceConfig;
+	protected final SystemSettingService       systemSettingService;
 	protected final InvoiceMapper              invoiceMapper;
 	protected final ClientAccountMapper        accountMapper;
 	protected final ClientAccountService       accountService;
@@ -41,7 +44,7 @@ public class ClientInvoiceDiscountingController {
 	}
 
 	@GetMapping("/new")
-	public ModelAndView newInvoice() {
+	public ModelAndView newInvoice(@RequestParam(value = "from", required = false) String fromInvoiceId) {
 
 		if (!isInvoiceDiscountingEnabled()) {
 			return new ModelAndView("error/access-denied");
@@ -49,6 +52,17 @@ public class ClientInvoiceDiscountingController {
 
 		var modelView = new ModelAndView("client/invoice-form");
 		modelView.addObject("clientId", WebUtil.getParticipantId());
+
+		// optional resubmit prefill — load source invoice if it belongs to current client and is in a
+		// terminal status that allows reuse (REJECTED / CANCELLED). Other statuses are ignored silently
+		// so a tampered URL can't bypass the check or leak invoice data.
+		if (StringUtils.hasText(fromInvoiceId)) {
+			invoiceService.get(fromInvoiceId)
+					.filter(inv -> WebUtil.getParticipantId().equals(inv.getClientId()))
+					.filter(inv -> inv.getStatus() == InvoiceStatus.REJECTED
+							|| inv.getStatus() == InvoiceStatus.CANCELLED)
+					.ifPresent(inv -> modelView.addObject("prefill", invoiceMapper.mapFromDomain(inv)));
+		}
 
 		// load client accounts for settlement account dropdown
 		var accounts = accountService.getClientAccounts(WebUtil.getParticipantId(), false);
@@ -58,15 +72,20 @@ public class ClientInvoiceDiscountingController {
 		var participantOptional = participantService.get(WebUtil.getParticipantId());
 		participantOptional.ifPresent(p -> modelView.addObject("participant", p));
 
-		// indicative pricing rates from config
-		modelView.addObject("defaultDiscountRate", serviceConfig.getDefaultDiscountRate());
-		modelView.addObject("defaultFeeRate", serviceConfig.getDefaultFeeRate());
+		// indicative pricing rates from system settings
+		modelView.addObject("defaultDiscountRate", systemSettingService.getInvoiceDiscountingDefaultDiscountRate());
+		modelView.addObject("defaultFeeRate", systemSettingService.getInvoiceDiscountingDefaultFeeRate());
 
 		// date pickers: today as upper bound for issue date,
 		// today + minTenorDays as lower bound for due date
 		var today = java.time.LocalDate.now();
 		modelView.addObject("today", today.toString());
-		modelView.addObject("minDueDate", today.plusDays(serviceConfig.getMinTenorDays()).toString());
+		modelView.addObject("minDueDate",
+				today.plusDays(systemSettingService.getInvoiceDiscountingMinTenorDays()).toString());
+
+		// supplier facility headroom — shown above the wizard so initiator sees capacity before submitting
+		modelView.addObject("facilityHeadroom",
+				invoiceService.getFacilityHeadroom(WebUtil.getParticipantId()));
 
 		return modelView;
 	}
@@ -100,7 +119,7 @@ public class ClientInvoiceDiscountingController {
 
 	private boolean isInvoiceDiscountingEnabled() {
 		return participantService.get(WebUtil.getParticipantId())
-				.map(p -> p.isInvoiceDiscountingEnabled())
+				.map(p -> p.isInvoiceDiscountingSupplierEnabled())
 				.orElse(false);
 	}
 }

@@ -23,6 +23,9 @@
                     </nav>
                     <h1 class="page-header-title">Debtors
                         <span id="debtorCount" class="badge bg-soft-dark text-dark ms-2">0</span></h1>
+                    <p class="text-muted mb-0">
+                        Corporates enabled to be invoiced as debtors. Toggle the debtor flag from the corporate details page.
+                    </p>
                 </div>
             </div>
         </div>
@@ -45,13 +48,6 @@
                         <!-- End Search -->
                     </form>
                 </div>
-
-                <div class="d-grid d-sm-flex gap-2">
-                    <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
-                       data-bs-target="#newDebtorModal">
-                        <i class="bi bi-plus-circle me-2"></i>Add Debtor
-                    </a>
-                </div>
             </div>
             <!-- End Header -->
 
@@ -62,8 +58,8 @@
                     <thead class="thead-light">
                     <tr>
                         <th class="table-column-pe-0">Name</th>
-                        <th>Contact Email</th>
-                        <th>Status</th>
+                        <th>Email</th>
+                        <th>Debtor Limit</th>
                         <th>Created</th>
                         <th></th>
                     </tr>
@@ -118,51 +114,6 @@
             <!-- End Footer -->
         </div>
         <!-- End Card -->
-    </div>
-
-    <!-- Create Debtor Modal -->
-    <div class="modal fade" id="newDebtorModal" tabindex="-1" aria-labelledby="newDebtorModalLabel"
-         aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <form id="debtorForm" class="js-validate needs-validation" novalidate method="POST" th:action="@{/}">
-                    <div class="modal-header">
-                        <h4 class="modal-title" id="newDebtorModalLabel">Register Debtor</h4>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <!-- Body -->
-                    <div class="modal-body">
-                        <div class="mb-4">
-                            <label class="form-label" for="corporateSelect">Corporate Client</label>
-                            <div class="tom-select-custom">
-                                <select class="js-select form-select" required id="corporateSelect"
-                                        autocomplete="off"
-                                        data-hs-tom-select-options='{"placeholder": "Select a corporate client ..."}'>
-                                </select>
-                                <span class="invalid-feedback">Please select a corporate client.</span>
-                            </div>
-                        </div>
-                        <div class="mb-4">
-                            <label class="form-label" for="debtorNotes">Notes (optional)</label>
-                            <textarea class="form-control form-control-light" name="debtorNotes"
-                                      id="debtorNotes" placeholder="Optional notes about this debtor"
-                                      rows="3"></textarea>
-                        </div>
-                    </div>
-                    <div class="modal-footer">
-                        <div class="d-flex justify-content-end gap-3 ms-auto">
-                            <button id="formResetBtn" type="button" class="btn btn-white" data-bs-dismiss="modal"
-                                    aria-label="Close">
-                                Cancel
-                            </button>
-                            <button id="formSubmitBtn" type="submit" class="btn btn-primary">
-                                Register Debtor
-                            </button>
-                        </div>
-                    </div>
-                </form>
-            </div>
-        </div>
     </div>
 </div>
 

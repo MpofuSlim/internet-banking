@@ -7,7 +7,6 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -20,6 +19,7 @@ import zw.co.innbucks.online.banking.util.StringListConverter;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,14 +31,11 @@ import java.util.List;
 @Table(name = "invoices",
 		indexes = {
 				@Index(name = "invoices_client_id_index", columnList = "clientId"),
-				@Index(name = "invoices_debtor_id_index", columnList = "debtorId"),
+				@Index(name = "invoices_debtor_participant_id_index", columnList = "debtorParticipantId"),
 				@Index(name = "invoices_status_index", columnList = "status"),
 				@Index(name = "invoices_created_index", columnList = "created"),
-				@Index(name = "invoices_deleted_index", columnList = "deleted")
-		},
-		uniqueConstraints = {
-				@UniqueConstraint(name = "uk_invoice_number_debtor_client",
-						columnNames = {"invoiceNumber", "debtorId", "clientId"})
+				@Index(name = "invoices_deleted_index", columnList = "deleted"),
+				@Index(name = "invoices_invoice_number_index", columnList = "invoiceNumber")
 		})
 @Where(clause = "deleted is null")
 public class Invoice extends AbstractEntity {
@@ -70,10 +67,10 @@ public class Invoice extends AbstractEntity {
 	@Column(nullable = false)
 	private String supplierName;
 
-	// --- Debtor — id + name denormalized at initiation time.
-	//     Other debtor details (address, contact, reg number) live on Debtor entity — fetch on demand. ---
+	// --- Debtor (linked Participant) — id + name denormalized at initiation time.
+	//     Other debtor details live on the Participant — fetch on demand. ---
 	@Column(nullable = false)
-	private String debtorId;
+	private String debtorParticipantId;
 	@Column(nullable = false)
 	private String debtorName;
 
@@ -108,15 +105,19 @@ public class Invoice extends AbstractEntity {
 	@Column(columnDefinition = "TEXT")
 	private String holdReason;
 
-	// --- Seven Labs Integration ---
-	private String externalInvoiceId;
-	private String externalDealId;
+	// --- External integration (loan / discounting reference returned by the integrated system) ---
+	private String externalReference;
 	private String externalStatus;
 	private BigDecimal discountRate;
 	private BigDecimal discountAmount;
 	private BigDecimal netAmount;
 	private BigDecimal feeAmount;
 	private Integer tenorDays;
+
+	// --- Disbursement audit (set when funds are credited to the supplier's settlement account) ---
+	private LocalDateTime disbursedAt;
+	private BigDecimal disbursedAmount;
+	private String disbursementReference;
 
 	// --- Response ---
 	private String responseCode;

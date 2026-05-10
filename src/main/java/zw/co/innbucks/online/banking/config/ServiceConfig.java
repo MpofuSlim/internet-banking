@@ -99,10 +99,8 @@ public class ServiceConfig {
 	private int standingOrderProcessorThreads    = 5;   // parallelism for due-order execution; lower than batchProcessorThreads since SO load is monthly
 	private int standingOrderPollerLimit         = 200; // cap on getDueOrders result per tick — defends against RETRYING backlog growth
 
-	// Invoice discounting
-	private int          minTenorDays                                    = 7;
-	private List<String> invoiceReviewNotificationRecipients             = List.of();
-	private List<String> invoiceReviewNotificationCcRecipients           = List.of();
-	private BigDecimal defaultDiscountRate;
-	private BigDecimal defaultFeeRate;
+	// Invoice discounting — numeric/risk parameters live in SystemSetting (runtime-tunable);
+	// only the email recipient lists stay in config-server.
+	private List<String> invoiceReviewNotificationRecipients   = List.of();
+	private List<String> invoiceReviewNotificationCcRecipients = List.of();
 }
