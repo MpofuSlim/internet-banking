@@ -480,9 +480,15 @@ function getSafeErrorMessage(xhr, defaultMessage = 'We are unable to process the
             return response.errors.join('. ');
         }
     } catch (e) {
-        // Not JSON - likely HTML error page (Cloudflare, nginx, etc.)
-        // All backend exceptions return JSON, so non-JSON means gateway/proxy error
-        console.debug('Response is not JSON, using status-based message');
+        // Not JSON. core's DefaultExceptionHandler returns ValidationException.getMessage() and
+        // TransactionNotSupportedException.getMessage() as plain-text bodies, so service-layer
+        // rejects ("No changes detected", "Insufficient funds", etc.) land here. Pass them through
+        // when the body looks like a human message; otherwise fall through to the status-code map.
+        const text = (xhr.responseText || '').trim();
+        if (text && text.length <= 500 && !text.startsWith('<')) {
+            return text;
+        }
+        console.debug('Response is not JSON or plain-text error, using status-based message');
     }
 
     // Handle specific HTTP status codes with user-friendly messages
