@@ -524,7 +524,23 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				.supplierLimit(supplierLimit)
 				.outstanding(outstanding)
 				.available(available)
+				.state(deriveHeadroomState(supplierLimit, available))
 				.build();
+	}
+
+	private FacilityHeadroomDto.State deriveHeadroomState(BigDecimal supplierLimit, BigDecimal available) {
+		if (supplierLimit == null || available == null) {
+			return FacilityHeadroomDto.State.HEALTHY;
+		}
+		if (available.signum() < 0) {
+			return FacilityHeadroomDto.State.EXCEEDED;
+		}
+		// Warning when available is 20% or less of the configured limit.
+		var warningThreshold = supplierLimit.multiply(new BigDecimal("0.20"));
+		if (available.compareTo(warningThreshold) <= 0) {
+			return FacilityHeadroomDto.State.WARNING;
+		}
+		return FacilityHeadroomDto.State.HEALTHY;
 	}
 
 	// --- Back Office ---

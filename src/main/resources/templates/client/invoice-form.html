@@ -17,18 +17,39 @@
     </div>
     <!-- End Page Header -->
 
-    <!-- Facility Headroom — only rendered when the bank has set a supplier limit -->
+    <!-- Facility Headroom — only rendered when the bank has set a supplier limit.
+         State drives the card colour + heading + actionable copy:
+           HEALTHY  → neutral card, plain heading
+           WARNING  → bg-soft-warning + warning icon + "approval may take longer" note
+           EXCEEDED → bg-soft-danger + danger icon + "submissions will be rejected" note -->
     <div class="row justify-content-lg-center mb-3" th:if="${facilityHeadroom != null and facilityHeadroom.supplierLimit != null}">
         <div class="col-lg-8">
-            <div class="card">
+            <div th:class="${facilityHeadroom.state.name() == 'EXCEEDED'} ? 'card bg-soft-danger border-danger'
+                                : (${facilityHeadroom.state.name() == 'WARNING'} ? 'card bg-soft-warning border-warning' : 'card')">
                 <div class="card-body py-3">
                     <div class="row align-items-center">
                         <div class="col">
-                            <small class="text-muted d-block">Available Discounting Facility</small>
+                            <small class="d-block"
+                                   th:classappend="${facilityHeadroom.state.name() == 'EXCEEDED'} ? 'text-danger fw-semibold'
+                                                       : (${facilityHeadroom.state.name() == 'WARNING'} ? 'text-warning fw-semibold' : 'text-muted')">
+                                <i th:if="${facilityHeadroom.state.name() == 'EXCEEDED'}" class="bi-x-octagon me-1"></i>
+                                <i th:if="${facilityHeadroom.state.name() == 'WARNING'}" class="bi-exclamation-triangle me-1"></i>
+                                <span th:text="${facilityHeadroom.state.name() == 'EXCEEDED'} ? 'Discounting Facility Exceeded' : 'Available Discounting Facility'">Available Discounting Facility</span>
+                            </small>
                             <span class="h5 mb-0"
+                                  th:classappend="${facilityHeadroom.state.name() == 'EXCEEDED'} ? 'text-danger'
+                                                      : (${facilityHeadroom.state.name() == 'WARNING'} ? 'text-warning' : '')"
                                   th:text="${#numbers.formatDecimal(facilityHeadroom.available, 1, 'COMMA', 2, 'POINT')}">—</span>
                             <small class="text-muted ms-2"
                                    th:text="'of ' + ${#numbers.formatDecimal(facilityHeadroom.supplierLimit, 1, 'COMMA', 2, 'POINT')} + ' (' + ${#numbers.formatDecimal(facilityHeadroom.outstanding, 1, 'COMMA', 2, 'POINT')} + ' currently outstanding)'">
+                            </small>
+                            <small th:if="${facilityHeadroom.state.name() == 'WARNING'}"
+                                   class="d-block text-warning mt-1">
+                                You're nearing your facility limit. Approval may take longer.
+                            </small>
+                            <small th:if="${facilityHeadroom.state.name() == 'EXCEEDED'}"
+                                   class="d-block text-danger mt-1">
+                                New submissions will be rejected until outstanding amount falls below your facility limit. Contact the bank to request an increase.
                             </small>
                         </div>
                     </div>

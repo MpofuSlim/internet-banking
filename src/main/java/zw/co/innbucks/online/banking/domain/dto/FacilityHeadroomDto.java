@@ -21,4 +21,16 @@ public class FacilityHeadroomDto {
 
 	/** supplierLimit - outstanding (or null if no limit). */
 	private BigDecimal available;
+
+	/** Drives the headroom card colour + copy. Derived in the service. */
+	private State state;
+
+	public enum State {
+		/** Available > 20% of supplier limit. Neutral card. */
+		HEALTHY,
+		/** Available ≤ 20% of supplier limit, still positive. Soft-warning card. */
+		WARNING,
+		/** Available negative (outstanding exceeds limit). Soft-danger card. */
+		EXCEEDED
+	}
 }
