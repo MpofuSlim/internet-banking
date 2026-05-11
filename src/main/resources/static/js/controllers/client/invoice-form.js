@@ -236,21 +236,13 @@ const events = {
                     helper.showAuthStep(response);
                 },
                 error: function (xhr) {
-                    authHeader.text("Failed to submit invoice");
-                    toggleElementVisibility('authSpinnerDiv');
-                    manageElementClass(authSpinnerText, 'text-primary');
-                    manageElementClass(authSpinnerText, 'text-danger', true);
-                    authSpinnerText.text(getSafeErrorMessage(xhr, 'Failed to submit invoice. Please try again.'));
+                    helper.showRequestFailed(getSafeErrorMessage(xhr, 'Failed to submit invoice. Please try again.'));
                 },
                 complete: function () { disableFormSubmit(false, submitBtn); }
             });
         }, function (xhr) {
             disableFormSubmit(false, submitBtn);
-            authHeader.text('Document upload failed');
-            manageElementClass(authSpinnerText, 'text-primary');
-            manageElementClass(authSpinnerText, 'text-danger', true);
-            authSpinnerText.text(getSafeErrorMessage(xhr, 'Upload failed. Please try again.'));
-            toggleElementVisibility('authSpinnerDiv');
+            helper.showRequestFailed(getSafeErrorMessage(xhr, 'Upload failed. Please try again.'));
         });
     },
 
@@ -402,15 +394,23 @@ const helper = {
             toggleElementsVisibility(['viewInvoiceBtn', 'invoiceFinishFooter', 'invoiceInitiatedImageDiv'], true);
             authSpinnerText.text(response.responseDescription);
         } else {
-            // Server-side rejection (cap, age, debtor limit, duplicate, etc.). No invoice
-            // exists — staged upload session is left on the server and is GC'd after 24h.
-            authHeader.text("Request failed");
-            toggleElementsVisibility(['authSpinnerDiv', 'authImageDiv']);
-            toggleElementsVisibility(['invoiceFinishFooter', 'invoiceAuthErrorImageDiv'], true);
-            manageElementClass(authSpinnerText, 'text-primary');
-            manageElementClass(authSpinnerText, 'text-danger', true);
-            authSpinnerText.text(response.responseDescription || 'Unknown error');
+            // Server-side rejection (cap, age, debtor limit, duplicate, etc.).
+            helper.showRequestFailed(response.responseDescription || 'Unknown error');
         }
+    },
+
+    showRequestFailed: (message) => {
+        // Unified rejection display for every failure point in the wizard:
+        // upload session creation, chunk PUT, /initiate HTTP error, /initiate responseCode != "000".
+        // Mirrors transfer's "Request failed" pattern — error illustration, red text, no view button.
+        // Staged upload session (if any) is left server-side and GC'd after 24h.
+        authHeader.text("Request failed");
+        toggleElementsVisibility(['authSpinnerDiv', 'authImageDiv', 'invoiceInitiatedImageDiv',
+                'viewInvoiceBtn']);
+        toggleElementsVisibility(['invoiceFinishFooter', 'invoiceAuthErrorImageDiv'], true);
+        manageElementClass(authSpinnerText, 'text-primary');
+        manageElementClass(authSpinnerText, 'text-danger', true);
+        authSpinnerText.text(message);
     },
 
     calculateIndicativePricing: () => {
