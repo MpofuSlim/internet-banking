@@ -16,8 +16,11 @@ import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -295,6 +298,14 @@ public class WebUtil {
         value = org.apache.commons.lang3.StringUtils.replace(value, "_", " ");
 
         return WordUtils.capitalizeFully(value);
+    }
+
+    private static final DateTimeFormatter EMAIL_DATE_FORMAT =
+            DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH);
+
+    public static String formatEmailDate(LocalDate date) {
+
+        return Objects.isNull(date) ? "" : date.format(EMAIL_DATE_FORMAT);
     }
 
     public static String formatAmount(BigDecimal amount, String currency) {
