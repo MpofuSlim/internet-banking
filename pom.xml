@@ -113,6 +113,18 @@
         </dependencies>
     </dependencyManagement>
 
+    <!-- core (innbucks.co.zw:core) is published to GitHub Packages, not Maven
+         Central. Auth: a <server id="github-innbucks"> in ~/.m2/settings.xml. -->
+    <repositories>
+        <repository>
+            <id>github-innbucks</id>
+            <url>https://maven.pkg.github.com/innbucks/core-platform</url>
+            <snapshots>
+                <enabled>true</enabled>
+            </snapshots>
+        </repository>
+    </repositories>
+
     <build>
         <finalName>${project.artifactId}</finalName>
         <resources>
