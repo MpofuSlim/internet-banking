@@ -12,7 +12,7 @@ on:
 
 jobs:
   ci:
-    uses: innbucks/ci-workflows/.github/workflows/client-service-ci.yml@1
+    uses: innbucks/ci-workflows/.github/workflows/client-service-ci.yml@1.0.0
     with:
       java-version: '17'
       service-name: online-banking
