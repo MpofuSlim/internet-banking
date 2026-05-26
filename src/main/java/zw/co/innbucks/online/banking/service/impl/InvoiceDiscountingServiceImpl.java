@@ -514,6 +514,16 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	}
 
 	@Override
+	public BigDecimal getSupplierOutstanding(String clientId) {
+		return repository.sumOutstandingAmountByClientId(clientId, TERMINAL_STATUSES);
+	}
+
+	@Override
+	public BigDecimal getDebtorOutstanding(String debtorParticipantId) {
+		return repository.sumOutstandingAmountByDebtorParticipantId(debtorParticipantId, TERMINAL_STATUSES);
+	}
+
+	@Override
 	public FacilityHeadroomDto getFacilityHeadroom(String clientId) {
 		var supplierLimit = participantService.get(clientId)
 				.map(p -> p.getDiscountingSupplierLimit())

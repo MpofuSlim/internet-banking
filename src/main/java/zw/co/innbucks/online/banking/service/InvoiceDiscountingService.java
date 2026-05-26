@@ -10,6 +10,8 @@ import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 
+import java.math.BigDecimal;
+
 public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 
 	ActionResponseDto initiate(Invoice invoice);
@@ -23,6 +25,10 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 	Page<Invoice> getClientInvoices(String clientId, String search, Pageable pageable);
 
 	FacilityHeadroomDto getFacilityHeadroom(String clientId);
+
+	BigDecimal getSupplierOutstanding(String clientId);
+
+	BigDecimal getDebtorOutstanding(String debtorParticipantId);
 
 	// --- Back Office ---
 

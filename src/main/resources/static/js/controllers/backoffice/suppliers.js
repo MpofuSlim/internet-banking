@@ -25,6 +25,29 @@ const events = {
                 }
             },
             {
+                data: "outstandingAmount",
+                render: function (data) {
+                    return (data === null || data === undefined)
+                        ? '<span class="text-muted">-</span>'
+                        : Number(data).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                }
+            },
+            {
+                data: null,
+                orderable: false,
+                render: function (_data, _type, row) {
+                    if (row.discountingSupplierLimit === null || row.discountingSupplierLimit === undefined) {
+                        return '<span class="text-muted">-</span>';
+                    }
+                    var limit = Number(row.discountingSupplierLimit);
+                    var outstanding = Number(row.outstandingAmount || 0);
+                    if (limit <= 0) return '<span class="text-muted">-</span>';
+                    var pct = (outstanding / limit) * 100;
+                    var cls = pct > 100 ? 'text-danger' : (pct >= 80 ? 'text-warning' : 'text-success');
+                    return '<span class="' + cls + '">' + pct.toFixed(1) + '%</span>';
+                }
+            },
+            {
                 data: "created",
                 render: function (data, type) {
                     if (type === "sort" || type === "type") return data;
@@ -36,7 +59,7 @@ const events = {
                 orderable: false,
                 render: function (data) {
                     return "<a class='btn btn-white btn-sm' href='/back-office/clients/corporates/" +
-                        data + "/details'><i class='bi-eye'></i> View</a>";
+                        data + "/invoice-discounting'><i class='bi-eye'></i> View</a>";
                 }
             }
         ];

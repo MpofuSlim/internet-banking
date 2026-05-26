@@ -11,6 +11,7 @@ import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.util.PageUtil;
 import zw.co.innbucks.online.banking.domain.dto.ParticipantDto;
 import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
+import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
@@ -21,8 +22,9 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RequestMapping(BASE_URI + "/back-office/suppliers")
 public class BackOfficeSupplierApiController {
 
-	private final ParticipantService participantService;
-	private final ParticipantMapper  participantMapper;
+	private final ParticipantService          participantService;
+	private final ParticipantMapper           participantMapper;
+	private final InvoiceDiscountingService   invoiceDiscountingService;
 
 	@GetMapping
 	ResponseEntity<DataTableDto<ParticipantDto>> getSuppliers(
@@ -34,12 +36,16 @@ public class BackOfficeSupplierApiController {
 		var pageable = PageUtil.toPageable(start, length, "name");
 		var page = participantService.getEnabledSuppliers(search, pageable);
 
+		var dtos = participantMapper.mapFromDomainList(page.getContent());
+		// populate per-supplier outstanding for the utilisation column
+		dtos.forEach(dto -> dto.setOutstandingAmount(invoiceDiscountingService.getSupplierOutstanding(dto.getId())));
+
 		var dataTable = DataTableDto.<ParticipantDto>builder()
 				.draw(draw)
 				.start(start)
 				.recordsTotal(page.getTotalElements())
 				.recordsFiltered(page.getTotalElements())
-				.data(participantMapper.mapFromDomainList(page.getContent()))
+				.data(dtos)
 				.build();
 
 		return ResponseEntity.ok(dataTable);
