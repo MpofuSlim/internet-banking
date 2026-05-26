@@ -49,12 +49,6 @@ const events = {
                 }
             },
             {
-                data: "reference",
-                render: function (data) {
-                    return data || '<span class="text-muted">-</span>';
-                }
-            },
-            {
                 data: "status",
                 render: function (data) {
                     return getTranDisplayBadge(data.replaceAll('_', ' '), data, '');
