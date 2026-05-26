@@ -414,6 +414,12 @@ const helper = {
     },
 
     calculateIndicativePricing: () => {
+        // Rates come from system settings; if either is unset the pricing card
+        // is omitted server-side via th:if, so there's nothing to populate.
+        if (defaultDiscountRate == null || defaultFeeRate == null) {
+            return;
+        }
+
         var amount = parseFloat(amountInput.val()) || 0;
         var dueDate = dueDateInput.val();
         var today = new Date();
@@ -422,18 +428,14 @@ const helper = {
 
         if (tenorDays < 1) tenorDays = 0;
 
-        // Indicative rates from server config (replaced with Seven Labs in Phase 6)
-        var discountRate = (typeof defaultDiscountRate !== 'undefined' && defaultDiscountRate) ? defaultDiscountRate : 12.0;
-        var feeRate = (typeof defaultFeeRate !== 'undefined' && defaultFeeRate) ? defaultFeeRate : 1.5;
-
-        var discountAmount = (amount * discountRate / 100) * (tenorDays / 365);
-        var feeAmount = amount * feeRate / 100;
+        var discountAmount = (amount * defaultDiscountRate / 100) * (tenorDays / 365);
+        var feeAmount = amount * defaultFeeRate / 100;
         var netAmount = amount - discountAmount - feeAmount;
 
         var currency = currencyInput.val() || '';
 
         pricingTenor.text(tenorDays + ' days');
-        pricingDiscountRate.text(discountRate.toFixed(2) + '% p.a.');
+        pricingDiscountRate.text(Number(defaultDiscountRate).toFixed(2) + '% p.a.');
         pricingDiscountAmount.text(formatAmount(discountAmount, currency + ' '));
         pricingFeeAmount.text(formatAmount(feeAmount, currency + ' '));
         pricingNetAmount.text(formatAmount(netAmount, currency + ' '));

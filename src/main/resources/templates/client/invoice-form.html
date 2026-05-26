@@ -328,8 +328,10 @@
                                                     </li>
                                                 </ul>
 
-                                                <!-- Estimated pricing (indicative — actual figures come back from the bank) -->
-                                                <div class="mb-4" id="indicativePricingDiv">
+                                                <!-- Estimated pricing (indicative — actual figures come back from the bank).
+                                                     Card is omitted entirely when either rate setting is unset; no client-side fallback. -->
+                                                <div class="mb-4" id="indicativePricingDiv"
+                                                     th:if="${defaultDiscountRate != null and defaultFeeRate != null}">
                                                     <h6 class="text-cap mb-2">Estimated pricing</h6>
                                                     <ul class="list-group">
                                                         <li class="list-group-item text-dark">
@@ -637,8 +639,8 @@
         /*<![CDATA[*/
         var clientId = /*[[${clientId}]]*/ 'default';
         var accounts = /*[[${accounts}]]*/ [];
-        var defaultDiscountRate = /*[[${defaultDiscountRate}]]*/ 12.0;
-        var defaultFeeRate = /*[[${defaultFeeRate}]]*/ 1.5;
+        var defaultDiscountRate = /*[[${defaultDiscountRate}]]*/ null;
+        var defaultFeeRate = /*[[${defaultFeeRate}]]*/ null;
         var prefill = /*[[${prefill}]]*/ null;
         /*]]>*/
     </script>
