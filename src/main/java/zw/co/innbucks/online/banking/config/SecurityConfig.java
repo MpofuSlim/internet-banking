@@ -40,15 +40,54 @@ public class SecurityConfig {
 						.requestMatchers("/auth/**",  "/api/auth/**", "/actuator/**","/css/**", "/js/**",
 								"/img/**","/svg/**", "/vendor/**")
 							.permitAll()
-						// RTGS Review - accessible by tellers and operations
-						.requestMatchers("/back-office/transactions/rtgs/**", "/api/back-office/transactions/rtgs/**")
-							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
-									"BACK_OFFICE_OPERATIONS_OFFICER", "BACK_OFFICE_OPERATIONS_SUPERVISOR", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
-						// Invoice discounting config (toggles + limits) - credit team + admin only
+						// Per-corporate IDC tab - credit + admin only (must come before sibling tab rule)
 						.requestMatchers(
 								"/back-office/clients/corporates/*/invoice-discounting",
 								"/api/back-office/client/*/invoice-discounting")
 							.hasAnyRole("ADMIN", "BACK_OFFICE_CREDIT_OFFICER", "BACK_OFFICE_CREDIT_SUPERVISOR")
+						// Other per-corporate tabs - admin + system support only
+						.requestMatchers(
+								"/back-office/clients/corporates/*/accounts/**",
+								"/back-office/clients/corporates/*/users/**",
+								"/back-office/clients/corporates/*/beneficiaries/**",
+								"/back-office/clients/corporates/*/standing-orders/**",
+								"/back-office/clients/corporates/*/zimra/**",
+								"/back-office/clients/corporates/*/details/**")
+							.hasAnyRole("ADMIN", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
+						// Corporates list + bare corporate landing - admin + system support + credit
+						.requestMatchers(
+								"/back-office/clients/corporates",
+								"/back-office/clients/corporates/*")
+							.hasAnyRole("ADMIN", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR",
+									"BACK_OFFICE_CREDIT_OFFICER", "BACK_OFFICE_CREDIT_SUPERVISOR")
+						// RTGS Review - tellers + operations + system support (must come before /transactions)
+						.requestMatchers("/back-office/transactions/rtgs/**", "/api/back-office/transactions/rtgs/**")
+							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
+									"BACK_OFFICE_OPERATIONS_OFFICER", "BACK_OFFICE_OPERATIONS_SUPERVISOR",
+									"BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
+						// Transactions (non-RTGS) - tellers + operations
+						.requestMatchers("/back-office/transactions/**", "/api/back-office/transactions/**")
+							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
+									"BACK_OFFICE_OPERATIONS_OFFICER", "BACK_OFFICE_OPERATIONS_SUPERVISOR")
+						// Batch payments - tellers + operations
+						.requestMatchers("/back-office/batch-payments/**", "/api/back-office/batch-payments/**")
+							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
+									"BACK_OFFICE_OPERATIONS_OFFICER", "BACK_OFFICE_OPERATIONS_SUPERVISOR")
+						// ZIMRA - tellers + system support
+						.requestMatchers("/back-office/zimra/**", "/api/back-office/zimra/**")
+							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
+									"BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
+						// Invoice discounting list pages - credit + system support
+						.requestMatchers(
+								"/back-office/suppliers/**", "/api/back-office/suppliers/**",
+								"/back-office/debtors/**", "/api/back-office/debtors/**",
+								"/back-office/invoice-discounting/**", "/api/back-office/invoice-discounting/**")
+							.hasAnyRole("ADMIN", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR",
+									"BACK_OFFICE_CREDIT_OFFICER", "BACK_OFFICE_CREDIT_SUPERVISOR")
+						// RTGS Transfer initiation - tellers + operations officers
+						.requestMatchers("/back-office/transfer/**", "/api/back-office/transfer/**")
+							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_OPERATIONS_OFFICER")
+						// Back office fallback - any BO user (kept loose for unenumerated paths)
 						.requestMatchers("/back-office/**","/api/back-office/**")
 							.hasAnyRole("ADMIN", "BACK_OFFICE", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
 						.requestMatchers("/admin/**","/api/admin/**")

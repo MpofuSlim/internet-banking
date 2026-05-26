@@ -139,7 +139,7 @@
             <span class="dropdown-header mt-4">Back Office</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
-            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR', 'ROLE_BACK_OFFICE_CREDIT_OFFICER', 'ROLE_BACK_OFFICE_CREDIT_SUPERVISOR')">
               <a class="nav-link" th:href="@{/back-office/clients/corporates}" data-placement="left"
                  th:classappend="${servletPath == '/back-office/clients/corporates' ? 'active':''}">
                 <i class="bi-buildings nav-icon"></i>
@@ -193,7 +193,7 @@
                 <span class="nav-link-title">ZIMRA TIN Verification</span>
               </a>
             </div>
-            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR')">
+            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR', 'ROLE_BACK_OFFICE_CREDIT_OFFICER', 'ROLE_BACK_OFFICE_CREDIT_SUPERVISOR')">
               <a class="nav-link dropdown-toggle" href="#navbarBackOfficeInvoiceDiscountingMenu" role="button"
                  data-bs-toggle="collapse" data-bs-target="#navbarBackOfficeInvoiceDiscountingMenu"
                  th:attr="aria-expanded=${#strings.contains(servletPath, '/back-office/suppliers') || #strings.contains(servletPath, '/back-office/debtors') || #strings.contains(servletPath, '/back-office/invoice-discounting')

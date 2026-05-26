@@ -58,28 +58,32 @@
             </a>
           </span>
     <ul class="nav nav-tabs page-header-tabs" id="projectsTab" role="tablist">
-      <li class="nav-item">
+      <li class="nav-item"
+          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_SYSTEM_SUPPORT', 'BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'accounts' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/accounts(corporateId=${client.id})}">
           Accounts
         </a>
       </li>
-      <li class="nav-item">
+      <li class="nav-item"
+          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_SYSTEM_SUPPORT', 'BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'users' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/users(corporateId=${client.id})}">
           Users
         </a>
       </li>
-      <li class="nav-item">
+      <li class="nav-item"
+          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_SYSTEM_SUPPORT', 'BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'beneficiaries' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/beneficiaries(corporateId=${client.id})}">
           Beneficiaries
         </a>
       </li>
-      <li class="nav-item">
+      <li class="nav-item"
+          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_SYSTEM_SUPPORT', 'BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'standing-orders' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/standing-orders(corporateId=${client.id})}">
@@ -94,14 +98,16 @@
           Invoice Discounting
         </a>
       </li>
-      <li class="nav-item">
+      <li class="nav-item"
+          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_SYSTEM_SUPPORT', 'BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'zimra' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/zimra(corporateId=${client.id})}">
           ZIMRA Registration
         </a>
       </li>
-      <li class="nav-item">
+      <li class="nav-item"
+          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_SYSTEM_SUPPORT', 'BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'details' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/details(corporateId=${client.id})}">
