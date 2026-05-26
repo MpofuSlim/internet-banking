@@ -64,8 +64,12 @@ public class ClientInvoiceDiscountingController {
 					.ifPresent(inv -> modelView.addObject("prefill", invoiceMapper.mapFromDomain(inv)));
 		}
 
-		// load client accounts for settlement account dropdown
-		var accounts = accountService.getClientAccounts(WebUtil.getParticipantId(), false);
+		// load bank accounts for settlement account dropdown — wallets cannot
+		// receive discounted funds, so they're filtered out here.
+		var accounts = accountService.getClientAccounts(WebUtil.getParticipantId(), false)
+				.stream()
+				.filter(a -> !"WALLET".equalsIgnoreCase(a.getAccountType()))
+				.toList();
 		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
 
 		// load participant details for auto-populating issuer fields
