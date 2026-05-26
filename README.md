@@ -1,5 +1,7 @@
 # Online Banking - Project Overview
 
+[![CI](https://github.com/innbucks/online-banking/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/innbucks/online-banking/actions/workflows/ci.yml)
+
 **Version:** 1.0.5-SNAPSHOT
 **Ecosystem:** InnBucks Middleware
 **Project:** Online Banking
