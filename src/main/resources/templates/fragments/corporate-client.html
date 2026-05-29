@@ -92,6 +92,14 @@
           ZIMRA Registration
         </a>
       </li>
+      <li class="nav-item"
+          th:if="${client.authType != null and (client.authType.name() == 'TIERED' or clientHasApprovalTiers)}">
+        <a class="nav-link"
+           th:classappend="${activeClientPage == 'approval-tiers' ? 'active' : ''}"
+           th:href="@{/back-office/clients/corporates/{corporateId}/approval-tiers(corporateId=${client.id})}">
+          Approval Tiers
+        </a>
+      </li>
       <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'details' ? 'active' : ''}"
