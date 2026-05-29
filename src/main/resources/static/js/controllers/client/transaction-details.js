@@ -192,18 +192,20 @@ const events = {
                             toggleElementsVisibility(['noAuthDisplayDiv'], true);
                         }
                     } else {
-                        toggleElementVisibility('authSpinnerDiv');
+                        toggleElementVisibility('authSpinnerDiv', true);
                         manageElementClass(authSpinnerText, 'text-primary');
                         manageElementClass(authSpinnerText, 'text-danger', true);
                         authSpinnerText.text(response.responseDescription);
+                        displayToaster('Request failed', response.responseDescription, 'error');
                     }
                 },
                 error: function (xhr) {
-                    toggleElementVisibility('authSpinnerDiv');
+                    toggleElementVisibility('authSpinnerDiv', true);
                     manageElementClass(authSpinnerText, 'text-primary');
                     manageElementClass(authSpinnerText, 'text-danger', true);
                     const message = getSafeErrorMessage(xhr, 'Failed to initiate approval.');
                     authSpinnerText.text(message);
+                    displayToaster('Request failed', message, 'error');
                 }
             });
         }
@@ -377,6 +379,93 @@ const helper = {
     }
 }
 
+// Tier-progression stepper for TIERED transactions. Fetched on page load; null context
+// means the action is non-TIERED (silently hides the wrapper).
+function loadTierContext() {
+
+    $.ajax({
+        url: '/api/client/approval-tiers/resource/' + transactionId + '/context',
+        method: 'GET',
+        success: function (ctx) {
+            if (!ctx || !ctx.tiers || !ctx.tiers.length) return;
+            renderTierStepper(ctx);
+            toggleElementVisibility('tierStepperWrapper', true);
+        }
+    });
+}
+
+function renderTierStepper(ctx) {
+
+    var $stepper = $('#tierStepper').empty();
+    if (ctx.parallel) {
+        $stepper.append($('<div class="alert alert-soft-info small py-2 mb-3"/>').html(
+                '<i class="bi-arrow-left-right me-1"></i> ' +
+                'This client uses <strong>parallel approval</strong> — all tiers can approve concurrently.'));
+    }
+
+    var $ul = $('<ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-inline step-item-between mb-3"/>');
+    ctx.tiers.forEach(function (slot) {
+        var done = slot.approvedCount >= slot.requiredApprovals;
+        var current = !done && (ctx.parallel || ctx.currentTier === slot.tierLevel);
+        var stateClass = done ? 'is-valid' : current ? 'is-active' : '';
+        var iconClass = done ? 'step-icon-success'
+                : current ? 'step-icon-primary' : 'step-icon-soft-dark';
+        var iconBody = done ? '<i class="bi-check-lg"></i>' : slot.tierLevel;
+
+        var $li = $('<li class="step-item"/>').addClass(stateClass);
+        var $wrap = $('<div class="step-content-wrapper"/>');
+        $wrap.append($('<span class="step-icon"/>').addClass(iconClass).html(iconBody));
+
+        var $content = $('<div class="step-content"/>');
+        $content.append($('<span class="step-title d-block"/>').text(
+                'Tier ' + slot.tierLevel + ' — ' + (slot.name || '')));
+        $content.append($('<span class="step-text small text-muted d-block"/>').text(
+                slot.approvedCount + ' of ' + slot.requiredApprovals + ' approved'));
+
+        if (slot.memberNames && slot.memberNames.length) {
+            var $stack = $('<div class="avatar-group avatar-group-xs avatar-circle mt-2"/>');
+            slot.memberNames.slice(0, 4).forEach(function (n) {
+                $stack.append($('<span class="avatar avatar-soft-info avatar-circle"/>')
+                        .attr('title', n)
+                        .append($('<span class="avatar-initials"/>').text(initials(n))));
+            });
+            if (slot.memberNames.length > 4) {
+                $stack.append($('<span class="avatar avatar-soft-secondary avatar-circle"/>')
+                        .append($('<span class="avatar-initials"/>').text('+' + (slot.memberNames.length - 4))));
+            }
+            $content.append($stack);
+        }
+
+        $wrap.append($content);
+        $li.append($wrap);
+        $ul.append($li);
+    });
+    $stepper.append($ul);
+
+    var $events = $('#tierEventsList').empty();
+    if (!ctx.events || !ctx.events.length) {
+        $events.append($('<div class="small text-muted text-center py-2"/>').text('Awaiting first approval.'));
+    }
+    (ctx.events || []).forEach(function (e) {
+        var ts = e.timestamp ? formatDate(e.timestamp) : '';
+        var statusLabel = e.status.toLowerCase().replaceAll('_', ' ');
+        var statusIcon = e.status === 'APPROVED' ? 'bi-check-circle-fill text-success'
+                : e.status === 'REJECTED' ? 'bi-x-circle-fill text-danger'
+                : 'bi-clock-history text-muted';
+        var $row = $('<div class="d-flex align-items-start py-2 border-bottom"/>');
+        $row.append($('<div class="me-2 pt-1"/>').html('<i class="bi ' + statusIcon + '"></i>'));
+        var $body = $('<div class="flex-grow-1 small"/>');
+        $body.append($('<div/>').html(
+                '<span class="fw-semibold">Tier ' + e.tierLevel + '</span> ' +
+                '<span class="text-muted">' + statusLabel + ' by</span> ' +
+                $('<span/>').text(e.actorName || '?').prop('outerHTML')));
+        if (ts) $body.append($('<div class="text-muted"/>').text(ts));
+        $row.append($body);
+        $events.append($row);
+    });
+}
+
+
 $(document).ready(function () {
     setup.bindUI();
     initializeCsrf();
@@ -386,4 +475,5 @@ $(document).ready(function () {
     setup.onClickEvents();
     setup.initializeUtils();
     setup.initializeStickyBlock();
+    loadTierContext();
 });
