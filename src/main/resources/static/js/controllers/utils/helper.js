@@ -453,8 +453,14 @@ function getSafeErrorMessage(xhr, defaultMessage = 'We are unable to process the
             return response.errors.join('. ');
         }
     } catch (e) {
-        // Not JSON - likely HTML error page (Cloudflare, nginx, etc.)
-        // All backend exceptions return JSON, so non-JSON means gateway/proxy error
+        // Not JSON. Some backend handlers (e.g. ValidationException from JpaCrudService) return
+        // the message as a short text/plain body — surface that to the user instead of swallowing
+        // it under a generic status message. Skip HTML error pages (gateway/proxy 502/503 etc.).
+        const body = (xhr.responseText || '').trim();
+        const looksLikeHtml = body.startsWith('<');
+        if (body && !looksLikeHtml && body.length <= 500) {
+            return body;
+        }
         console.debug('Response is not JSON, using status-based message');
     }
 
@@ -485,6 +491,16 @@ function getSafeErrorMessage(xhr, defaultMessage = 'We are unable to process the
         default:
             return defaultMessage;
     }
+}
+
+// Returns the upper-case initials for a person's name. Used by the avatar-circle pattern
+// throughout the project — keep here so both client and back-office controllers share it.
+function initials(name) {
+    if (!name) return '?';
+    const parts = name.trim().split(/\s+/);
+    let i = parts[0].charAt(0);
+    if (parts.length > 1) i += parts[parts.length - 1].charAt(0);
+    return i.toUpperCase();
 }
 
 function toggleElementsVisibility(elementIds, showHidden = false) {
