@@ -97,4 +97,8 @@ public class ServiceConfig {
 	private int standingOrderExecutionDayCap     = 28;  // cap day-of-month to dodge Feb / short months
 	private int standingOrderProcessorThreads    = 5;   // parallelism for due-order execution; lower than batchProcessorThreads since SO load is monthly
 	private int standingOrderPollerLimit         = 200; // cap on getDueOrders result per tick — defends against RETRYING backlog growth
+
+	// Tiered approval — whether the initiator's transaction-detail page exposes the names of
+	// pending-tier approvers. Per-participant override may follow if a large corporate requires anonymity.
+	private boolean showApproverNamesToInitiator = true;
 }

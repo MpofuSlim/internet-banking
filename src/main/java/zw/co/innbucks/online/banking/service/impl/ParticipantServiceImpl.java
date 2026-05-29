@@ -81,6 +81,14 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	}
 
 	@Override
+	public Participant setParallelApproval(String participantId, boolean parallelApproval) {
+
+		Participant participant = getParticipant(participantId);
+		participant.setParallelApproval(parallelApproval);
+		return repository.saveAndFlush(participant);
+	}
+
+	@Override
 	public List<Participant> getParticipants() {
 
 		return repository.findAll();

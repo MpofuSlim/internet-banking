@@ -154,7 +154,8 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 				.clientId(serviceRequest.getClientId())
 				.build();
 
-		var actionResponse = authorizationService.initiateAction(queuedAction);
+		var actionResponse = authorizationService.initiateAction(
+				queuedAction, serviceRequest.getAmount(), serviceRequest.getCurrency());
 
 		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 			serviceRequest.setStatus(TranStatus.ERROR);

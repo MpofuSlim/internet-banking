@@ -328,7 +328,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.clientId(WebUtil.getParticipantId())
 				.build();
 
-		var actionResponse = authorizationService.initiateAction(queuedAction);
+		var actionResponse = authorizationService.initiateAction(
+				queuedAction, transaction.getAmount(), transaction.getCurrency());
 
 		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 

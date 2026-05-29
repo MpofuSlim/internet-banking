@@ -353,7 +353,10 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 						.clientId(order.getClientId())
 						.createdBy(order.getInitiatedBy())
 						.build();
-				authorizationService.initiateAction(queuedAction);
+				// Per-execution tier is determined by the actual execution amount + currency,
+				// not the standing order's setup-time tier. A $15k monthly rent payment routes
+				// through whatever tier applies to $15k each month it executes.
+				authorizationService.initiateAction(queuedAction, transaction.getAmount(), transaction.getCurrency());
 			} else {
 				Transaction processed = transactionService.processApprovedTransaction(transaction);
 				// Treat upstream-rejected payments (non-"000" responseCode) as failures so
