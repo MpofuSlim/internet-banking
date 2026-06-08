@@ -486,16 +486,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
 			//approved
-			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(transaction.getApprovedBy());
-			transaction.setApprovedBy(approvedBy);
+			transaction.setApprovedBy(WebUtil.prependCurrentUser(transaction.getApprovedBy()));
 			put(transaction);
 			return processApprovedTransaction(transaction);
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
 			//partially approved
-			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(transaction.getApprovedBy());
-			transaction.setApprovedBy(approvedBy);
+			transaction.setApprovedBy(WebUtil.prependCurrentUser(transaction.getApprovedBy()));
+			// Reflect the partial state on the resource itself — siblings (Beneficiary/StandingOrder/
+			// ServiceRequest) already do this. Without it the transaction sat in INITIATED through
+			// every partial approval, so status-based queries/jobs/UI badges misread it. Already an
+			// approvable resting status (see eligibility checks above).
+			transaction.setStatus(TranStatus.PARTIALLY_APPROVED);
 			transaction.setResponseCode(authResponse.getResponseCode());
 			transaction.setResponseDescription(authResponse.getResponseDescription());
 			put(transaction);
@@ -504,9 +505,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			return transaction;
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
 			//rejected
-			List<String> rejectedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			rejectedBy.addAll(transaction.getApprovedBy());
-			transaction.setRejectedBy(rejectedBy);
+			transaction.setRejectedBy(WebUtil.prependCurrentUser(transaction.getRejectedBy()));
 			transaction.setStatus(REJECTED);
 			transaction.setRejectedReason(request.getMessage());
 			transaction.setProcessed(LocalDateTime.now());

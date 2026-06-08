@@ -50,7 +50,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -174,23 +173,17 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 		var authResponse = authorizationService.authorizeAction(request, queuedAction);
 
 		if ("00".equals(authResponse.getResponseCode())) {
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(order.getApprovedBy());
-			order.setApprovedBy(approvedBy);
+			order.setApprovedBy(WebUtil.prependCurrentUser(order.getApprovedBy()));
 			order.setStatus(StandingOrderStatus.ACTIVE);
 			put(order);
 			notifyInitiator(order, "Your Standing Order Is Active",
 					getStandingOrderActivatedEmailNotification(order));
 		} else if ("01".equals(authResponse.getResponseCode())) {
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(order.getApprovedBy());
-			order.setApprovedBy(approvedBy);
+			order.setApprovedBy(WebUtil.prependCurrentUser(order.getApprovedBy()));
 			order.setStatus(StandingOrderStatus.PARTIALLY_APPROVED);
 			put(order);
 		} else if ("02".equals(authResponse.getResponseCode())) {
-			List<String> rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			rejectedBy.addAll(order.getRejectedBy());
-			order.setRejectedBy(rejectedBy);
+			order.setRejectedBy(WebUtil.prependCurrentUser(order.getRejectedBy()));
 			order.setRejectedReason(request.getMessage());
 			order.setStatus(StandingOrderStatus.REJECTED);
 			put(order);

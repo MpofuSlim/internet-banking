@@ -180,9 +180,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
 			//batch approved
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(batch.getApprovedBy());
-			batch.setApprovedBy(approvedBy);
+			batch.setApprovedBy(WebUtil.prependCurrentUser(batch.getApprovedBy()));
 
 			//set appropriate status based on debit mode selected
 			if (DebitMode.BULK == batch.getDebitMode()) {
@@ -195,9 +193,10 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			transactionService.syncBatchApproval(batch);
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
 			//batch partially approved
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(batch.getApprovedBy());
-			batch.setApprovedBy(approvedBy);
+			batch.setApprovedBy(WebUtil.prependCurrentUser(batch.getApprovedBy()));
+			// Mark the batch itself partially approved — matches Transaction and the other resource
+			// services, so status-based queries/UI don't keep seeing it as INITIATED mid-approval.
+			batch.setStatus(TranStatus.PARTIALLY_APPROVED);
 			batch.setResponseCode(authResponse.getResponseCode());
 			batch.setResponseDescription(authResponse.getResponseDescription());
 			put(batch);
