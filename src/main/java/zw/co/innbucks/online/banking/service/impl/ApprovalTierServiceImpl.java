@@ -281,6 +281,15 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 	}
 
 	@Override
+	public Map<Integer, Integer> captureQuorumSnapshot(String participantId, int requiredTier) {
+		Map<Integer, Integer> snapshot = new HashMap<>();
+		getTiers(participantId).stream()
+				.filter(t -> t.getTierLevel() <= requiredTier)
+				.forEach(t -> snapshot.put(t.getTierLevel(), t.getRequiredApprovals()));
+		return snapshot;
+	}
+
+	@Override
 	public boolean isEligibleApproverForAnyTier(String participantId, String userId) {
 		return resolveTierForApprover(participantId, userId) != null;
 	}
@@ -310,10 +319,15 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 	@Override
 	public boolean isParallelComplete(QueuedAction queuedAction) {
 		if (queuedAction == null || queuedAction.getRequiredTier() == null) return false;
-		String participantId = queuedAction.getClientId();
 		int requiredTier = queuedAction.getRequiredTier();
+		Map<Integer, Integer> quorum = queuedAction.getTierQuorumSnapshot();
 		for (int level = 1; level <= requiredTier; level++) {
-			int needed = getRequiredApprovals(participantId, level);
+			// Quorum from the action's creation-time snapshot, not live config. Fall back to live
+			// only for legacy actions created before snapshots existed (defensive — new actions
+			// always carry one).
+			int needed = (quorum != null && quorum.get(level) != null)
+					? quorum.get(level)
+					: getRequiredApprovals(queuedAction.getClientId(), level);
 			final int currentLevel = level;
 			long approvedAtLevel = queuedAction.getActionEvents().stream()
 					.filter(e -> ApprovalStatus.APPROVED == e.getStatus())
@@ -361,12 +375,17 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 					.filter(e -> Integer.valueOf(tier.getTierLevel()).equals(e.getTierLevel()))
 					.count();
 			List<String> memberNames = null;
+			List<TierContextDto.TierMember> members = null;
 			int memberCount = tier.getMembers() == null ? 0 : tier.getMembers().size();
 			if (exposeNames && tier.getMembers() != null) {
-				memberNames = tier.getMembers().stream()
-						.map(u -> ((u.getFirstName() == null ? "" : u.getFirstName()) + " "
-								+ (u.getLastName() == null ? "" : u.getLastName())).trim())
+				int level = tier.getTierLevel();
+				members = tier.getMembers().stream()
+						.map(u -> TierContextDto.TierMember.builder()
+								.name(memberDisplayName(u))
+								.status(memberStatusOnAction(queuedAction, u.getId(), level))
+								.build())
 						.toList();
+				memberNames = members.stream().map(TierContextDto.TierMember::getName).toList();
 			}
 			slots.add(TierContextDto.TierSlot.builder()
 					.tierLevel(tier.getTierLevel())
@@ -375,6 +394,7 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 					.requiredApprovals(tier.getRequiredApprovals())
 					.memberCount(memberCount)
 					.memberNames(memberNames)
+					.members(members)
 					.approvedCount(approvedAtTier)
 					.build());
 		}
@@ -408,6 +428,26 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 				.events(events)
 				.currentUserCanApprove(canApprove)
 				.build();
+	}
+
+	private static String memberDisplayName(User u) {
+		return ((u.getFirstName() == null ? "" : u.getFirstName()) + " "
+				+ (u.getLastName() == null ? "" : u.getLastName())).trim();
+	}
+
+	// This member's state on the action, matched by user id at the given tier: APPROVED / REJECTED
+	// if they have an event there, else PENDING. Id-based so same-name users aren't conflated.
+	private static String memberStatusOnAction(QueuedAction action, String userId, int tierLevel) {
+		if (userId == null || action.getActionEvents() == null) {
+			return "PENDING";
+		}
+		return action.getActionEvents().stream()
+				.filter(e -> e.getStatus() != null && e.getTierLevel() != null)
+				.filter(e -> tierLevel == e.getTierLevel())
+				.filter(e -> userId.equalsIgnoreCase(e.getCreatedBy()))
+				.map(e -> e.getStatus().name())
+				.findFirst()
+				.orElse("PENDING");
 	}
 
 	private String displayName(String userId) {

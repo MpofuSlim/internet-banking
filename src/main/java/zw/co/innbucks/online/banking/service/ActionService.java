@@ -16,6 +16,11 @@ public interface ActionService extends JpaCrudService<QueuedAction> {
 
 	Optional<QueuedAction> getActionByResource(String resourceId, String clientId);
 
+	// Re-fetch an action under a pessimistic write lock for the approval flow, so concurrent
+	// approvals of the same action serialise (the second waits for the first to commit, then reads
+	// its result). Must be called inside the approval transaction.
+	Optional<QueuedAction> lockForApproval(String actionId);
+
 	void clearPendingAuthActions(String userId);
 
 }

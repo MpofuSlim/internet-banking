@@ -486,6 +486,25 @@ public class ServiceUtils {
 		return emailBuilder.toString();
 	}
 
+	// Tier-advance notification to the next tier's approver group. Uses the same branded wrapper,
+	// security disclaimer and footer as every other notification so tiered emails don't diverge
+	// visually from the rest of the platform.
+	public static String getTierApprovalNeededEmailNotification(String participantName, int tier) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>" +
+				"Hello,<br/><br/>" +
+				String.format("A request at <strong>%s</strong> requires <strong>Tier %d</strong> approval.",
+						participantName, tier) +
+				"<br/><br/>Please review and action it via your online banking dashboard." +
+				"<br/><br/><p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
 	public static String getStandingOrderActivatedEmailNotification(StandingOrder order) {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +

@@ -26,10 +26,12 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TokenService;
+import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -138,6 +140,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				// Sequential mode advances currentTier as tiers complete; parallel mode leaves
 				// currentTier null because no single tier is "current" — all are open at once.
 				actionRequest.setCurrentTier(actionRequest.isParallelApproval() ? null : 1);
+
+				// Snapshot each tier's required-approval count now. Progression reads quorum from
+				// this snapshot, never live tier config, so a later back-office edit can't change
+				// (or auto-complete) an action already in flight — point-in-time policy binding.
+				actionRequest.setTierQuorumSnapshot(approvalTierService.captureQuorumSnapshot(
+						actionRequest.getClientId(), actionRequest.getRequiredTier()));
 			}
 		}
 
@@ -239,10 +247,27 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	@Override
 	public ActionResponseDto authorizeAction(ActionApprovalRequest request, QueuedAction queuedAction) {
 
-		//validate if queued action is still valid
-		if ((Objects.nonNull(request.getResourceEntryId()) && queuedAction.getStatus() != ActionStatus.PENDING)
-				|| (queuedAction.getStatus() != ActionStatus.PENDING &&
-				queuedAction.getStatus() != ActionStatus.PARTIALLY_APPROVED)) {
+		// Serialize concurrent approvals of the SAME action with a pessimistic row lock: a second
+		// approver waits for the first to commit, then decides on the committed state — so two
+		// approvers can't both count as "the Nth approval" and double-advance a tier. @Version alone
+		// isn't reliable here: AbstractJpaCrudService.put() re-reads and copies the stale version
+		// back. Fall back to the passed instance if the lock fetch finds nothing (defensive).
+		QueuedAction passedAction = queuedAction;
+		queuedAction = actionService.lockForApproval(passedAction.getId()).orElse(passedAction);
+		// isResourceEntry is a @Transient flag the caller sets (batch-entry approvals); the locked
+		// re-read wouldn't carry it, so preserve it on the instance we now work with.
+		queuedAction.setResourceEntry(passedAction.isResourceEntry());
+
+		//validate if queued action is still valid. Resource-entry actions are only approvable
+		// while PENDING. Everything else is approvable while in any non-terminal state — which for
+		// TIERED includes the per-tier intermediate states (TIER_*_PARTIAL / TIER_*_APPROVED), not
+		// just PARTIALLY_APPROVED. Sequential tiered progression never sets PARTIALLY_APPROVED, so
+		// omitting the tiered states here rejected every approval after the first.
+		boolean resourceEntry = Objects.nonNull(request.getResourceEntryId());
+		boolean approvable = resourceEntry
+				? queuedAction.getStatus() == ActionStatus.PENDING
+				: isApprovableStatus(queuedAction.getStatus());
+		if (!approvable) {
 			return ActionResponseDto.builder()
 					.responseCode(RESPONSE_STATE_INVALID)
 					.responseDescription(String.format("Operation not allowed, requested is already: %s",
@@ -543,8 +568,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 						.filter(e -> Objects.equals(currentTier, e.getTierLevel()))
 						.count();
 
-				int requiredAtCurrentTier = approvalTierService.getRequiredApprovals(
-						queuedAction.getClientId(), currentTier);
+				int requiredAtCurrentTier = requiredApprovalsFor(queuedAction, currentTier);
 
 				if (approvedAtCurrentTier >= requiredAtCurrentTier) {
 					// Tier complete — either advance or finalise
@@ -737,10 +761,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					: queuedAction.getId().substring(0, Math.min(queuedAction.getId().length(), 4));
 			String subject = String.format("Tier %d Approval Needed | %s [%s]",
 					tier, participantName, actionRef);
-			String body = String.format(
-					"<p>A request at <strong>%s</strong> requires Tier %d approval.</p>" +
-					"<p>Please review and action it via your online banking dashboard.</p>",
-					participantName, tier);
+			String body = ServiceUtils.getTierApprovalNeededEmailNotification(participantName, tier);
 			notificationService.sendEmail(emails.toArray(new String[0]), subject, body, true);
 		} catch (Exception ex) {
 			log.warn("Failed to send tier-advance notification for action {}: {}",
@@ -769,5 +790,38 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case 5 -> ActionStatus.TIER_5_PARTIAL;
 			default -> ActionStatus.PENDING;
 		};
+	}
+
+	// A queued action is still approvable in any non-terminal state. For TIERED this includes the
+	// per-tier intermediate states; terminal states (APPROVED / REJECTED / CANCELLED / EXPIRED) are
+	// never approvable.
+	private static boolean isApprovableStatus(ActionStatus status) {
+		return status == ActionStatus.PENDING
+				|| status == ActionStatus.PARTIALLY_APPROVED
+				|| isTierIntermediateStatus(status);
+	}
+
+	private static boolean isTierIntermediateStatus(ActionStatus status) {
+		return switch (status) {
+			case TIER_1_PARTIAL, TIER_1_APPROVED,
+					TIER_2_PARTIAL, TIER_2_APPROVED,
+					TIER_3_PARTIAL, TIER_3_APPROVED,
+					TIER_4_PARTIAL, TIER_4_APPROVED,
+					TIER_5_PARTIAL -> true;
+			default -> false;
+		};
+	}
+
+	// Required approvals for a tier, read from the action's creation-time quorum snapshot so an
+	// in-flight action's quorum can't move when back office edits tiers afterwards. Falls back to
+	// live config only for legacy actions with no snapshot (defensive — new actions always carry one).
+	private int requiredApprovalsFor(QueuedAction queuedAction, int tier) {
+		Map<Integer, Integer> snapshot = queuedAction.getTierQuorumSnapshot();
+		if (snapshot != null && snapshot.get(tier) != null) {
+			return snapshot.get(tier);
+		}
+		log.warn("Action {} has no quorum snapshot for tier {}; falling back to live tier config",
+				queuedAction.getId(), tier);
+		return approvalTierService.getRequiredApprovals(queuedAction.getClientId(), tier);
 	}
 }

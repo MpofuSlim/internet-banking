@@ -1,13 +1,16 @@
 package zw.co.innbucks.online.banking.domain.model;
 
 import jakarta.persistence.CascadeType;
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.MapKeyColumn;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
@@ -25,7 +28,9 @@ import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Getter
 @Setter
@@ -68,6 +73,21 @@ public class QueuedAction extends AbstractEntity {
 	@Column(nullable = false)
 	@ColumnDefault("false")
 	private boolean                 parallelApproval = false;
+
+	// Quorum snapshot captured at creation for TIERED actions: tierLevel -> requiredApprovals for
+	// tiers 1..requiredTier. Progression reads quorum from HERE, not live tier config, so a
+	// mid-flight back-office edit (or a tier deletion) cannot shrink/auto-complete or deadlock an
+	// action already in progress — the same point-in-time-policy binding the authType snapshot uses.
+	// LAZY: only read during TIERED approval progression (inside the approval transaction), so it
+	// must not tax the far more common non-TIERED QueuedAction loads. New table, so no ddl-auto
+	// CHECK/NOT-NULL migration trap.
+	@ElementCollection(fetch = FetchType.LAZY)
+	@CollectionTable(name = "queued_action_tier_quorum",
+			joinColumns = @JoinColumn(name = "queued_action_id"))
+	@MapKeyColumn(name = "tier_level")
+	@Column(name = "required_approvals")
+	@Builder.Default
+	private Map<Integer, Integer>   tierQuorumSnapshot = new HashMap<>();
 
 	@JoinColumn(name = "actionId")
 	@OneToMany(cascade = CascadeType.ALL, fetch = FetchType.LAZY)

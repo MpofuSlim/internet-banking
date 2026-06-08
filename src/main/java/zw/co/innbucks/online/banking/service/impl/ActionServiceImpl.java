@@ -53,6 +53,12 @@ public class ActionServiceImpl extends AbstractJpaCrudService<QueuedAction> impl
 	}
 
 	@Override
+	public Optional<QueuedAction> lockForApproval(String actionId) {
+
+		return repository.lockById(actionId);
+	}
+
+	@Override
 	public void clearPendingAuthActions(String userId) {
 
 		repository.deleteAllByCreatedByAndActionAndStatus(userId, Action.AUTH, ActionStatus.PENDING);

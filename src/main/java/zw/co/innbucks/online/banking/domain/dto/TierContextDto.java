@@ -36,8 +36,20 @@ public class TierContextDto {
 		private String  approverGroupName;    // e.g. "Finance Officers"
 		private int     requiredApprovals;
 		private int     memberCount;
-		private List<String> memberNames;     // null if disabled via config
+		private List<String> memberNames;     // null if disabled via config (kept for compatibility)
+		private List<TierMember> members;     // per-member approval state; null if names disabled
 		private long    approvedCount;
+	}
+
+	// A tier's approver with their state on THIS action, matched by user id (not name) so the
+	// stepper can mark who has approved / rejected vs who is still pending.
+	@Data
+	@NoArgsConstructor
+	@AllArgsConstructor
+	@Builder(toBuilder = true)
+	public static class TierMember {
+		private String name;
+		private String status;                // APPROVED / REJECTED / PENDING
 	}
 
 	@Data

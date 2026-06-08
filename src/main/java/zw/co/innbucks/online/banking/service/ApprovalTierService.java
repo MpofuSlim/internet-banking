@@ -41,6 +41,11 @@ public interface ApprovalTierService extends JpaCrudService<ApprovalTier> {
 
 	int getRequiredApprovals(String participantId, int tierLevel);
 
+	// Point-in-time quorum snapshot for tiers 1..requiredTier: tierLevel -> requiredApprovals.
+	// Captured onto the QueuedAction at initiation so in-flight progression never re-reads live
+	// tier config (which back office may edit afterwards).
+	java.util.Map<Integer, Integer> captureQuorumSnapshot(String participantId, int requiredTier);
+
 	// Count APPROVED events at the action's currentTier. Used to decide whether the current
 	// tier is complete and the action should advance / be finalised.
 	long countApprovedAtCurrentTier(QueuedAction queuedAction);
