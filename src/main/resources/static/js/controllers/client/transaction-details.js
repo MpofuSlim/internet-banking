@@ -397,43 +397,65 @@ function loadTierContext() {
 function renderTierStepper(ctx) {
 
     var $stepper = $('#tierStepper').empty();
-    if (ctx.parallel) {
-        $stepper.append($('<div class="alert alert-soft-info small py-2 mb-3"/>').html(
-                '<i class="bi-arrow-left-right me-1"></i> ' +
-                'This client uses <strong>parallel approval</strong> — all tiers can approve concurrently.'));
-    }
 
-    var $ul = $('<ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-inline step-item-between mb-3"/>');
+    var totalTiers = ctx.tiers.length;
+    var doneTiers = ctx.tiers.filter(function (s) { return s.approvedCount >= s.requiredApprovals; }).length;
+
+    // Mode badge on its own line — an informative label ("Parallel approval"), not a bare
+    // "Parallel", and never crowding the progress count in the narrow sidebar.
+    var $mode = $('<div class="mb-2"/>');
+    if (ctx.parallel) {
+        $mode.append($('<span class="badge bg-soft-info text-info"/>').html(
+                '<i class="bi-arrow-left-right me-1"></i>Parallel approval'));
+    } else {
+        $mode.append($('<span class="badge bg-soft-secondary text-secondary"/>').html(
+                '<i class="bi-sort-down me-1"></i>Sequential approval'));
+    }
+    $stepper.append($mode);
+
+    // Plain-language note addressed to the signed-in user (who is part of this organisation),
+    // not "this client" — and no "concurrently" jargon.
+    $stepper.append($('<div class="small text-muted mb-3"/>').text(ctx.parallel
+            ? 'Any tier can approve at the same time, in any order.'
+            : 'Tiers approve in order — each tier opens once the one before it is complete.'));
+
+    // Overall progress count, sitting directly above the stepper as its header.
+    $stepper.append($('<div class="small fw-semibold text-dark mb-2"/>').text(
+            doneTiers + ' of ' + totalTiers + ' tier' + (totalTiers === 1 ? '' : 's') + ' approved'));
+
+    // Vertical stepper — stacks cleanly inside the narrow sidebar and scales to all 5 tiers.
+    var $ul = $('<ul class="step step-icon-sm mb-0"/>');
     ctx.tiers.forEach(function (slot) {
         var done = slot.approvedCount >= slot.requiredApprovals;
-        var current = !done && (ctx.parallel || ctx.currentTier === slot.tierLevel);
-        var stateClass = done ? 'is-valid' : current ? 'is-active' : '';
+        var started = slot.approvedCount > 0;
+        var current = !ctx.parallel && ctx.currentTier === slot.tierLevel;
         var iconClass = done ? 'step-icon-success'
-                : current ? 'step-icon-primary' : 'step-icon-soft-dark';
+                : (started || current) ? 'step-icon-primary'
+                : 'step-icon-soft-dark';
         var iconBody = done ? '<i class="bi-check-lg"></i>' : slot.tierLevel;
 
-        var $li = $('<li class="step-item"/>').addClass(stateClass);
+        var $li = $('<li class="step-item"/>');
         var $wrap = $('<div class="step-content-wrapper"/>');
         $wrap.append($('<span class="step-icon"/>').addClass(iconClass).html(iconBody));
 
         var $content = $('<div class="step-content"/>');
         $content.append($('<span class="step-title d-block"/>').text(
-                'Tier ' + slot.tierLevel + ' — ' + (slot.name || '')));
-        $content.append($('<span class="step-text small text-muted d-block"/>').text(
-                slot.approvedCount + ' of ' + slot.requiredApprovals + ' approved'));
+                'Tier ' + slot.tierLevel + (slot.name ? ' — ' + slot.name : '')));
+        $content.append($('<span class="step-text small d-block mb-2"/>')
+                .addClass(done ? 'text-success' : 'text-muted')
+                .text(slot.approvedCount + ' of ' + slot.requiredApprovals
+                        + ' approval' + (slot.requiredApprovals === 1 ? '' : 's')));
 
-        if (slot.memberNames && slot.memberNames.length) {
-            var $stack = $('<div class="avatar-group avatar-group-xs avatar-circle mt-2"/>');
-            slot.memberNames.slice(0, 4).forEach(function (n) {
-                $stack.append($('<span class="avatar avatar-soft-info avatar-circle"/>')
-                        .attr('title', n)
-                        .append($('<span class="avatar-initials"/>').text(initials(n))));
-            });
-            if (slot.memberNames.length > 4) {
-                $stack.append($('<span class="avatar avatar-soft-secondary avatar-circle"/>')
-                        .append($('<span class="avatar-initials"/>').text('+' + (slot.memberNames.length - 4))));
-            }
-            $content.append($stack);
+        // Named, non-overlapping approver chips so the customer can read exactly who signs off,
+        // each tinted by state (approved/rejected/pending) so it's clear WHO has acted. Prefer the
+        // per-member list (carries status); fall back to plain names for older payloads.
+        var memberList = (slot.members && slot.members.length)
+                ? slot.members
+                : (slot.memberNames || []).map(function (n) { return {name: n, status: 'PENDING'}; });
+        if (memberList.length) {
+            var $chips = $('<div class="d-flex flex-wrap gap-2"/>');
+            memberList.forEach(function (m) { $chips.append(approverChip(m.name, m.status)); });
+            $content.append($chips);
         }
 
         $wrap.append($content);

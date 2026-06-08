@@ -503,6 +503,28 @@ function initials(name) {
     return i.toUpperCase();
 }
 
+// Approver pill: an avatar circle (initials) + the person's name. Shared by the back-office tier
+// config and the client approval stepper so the chip styling lives in one place. Optional `status`
+// ("APPROVED" / "REJECTED" / "PENDING") tints the avatar and appends a state icon so you can see
+// at a glance who has signed off; omit it for a plain (pending-style) chip.
+// NOTE: bg-soft-* goes on the avatar itself — avatar-soft-* only tints the inner initials and
+// leaves the circle white.
+function approverChip(name, status) {
+    var avatarTint = status === 'APPROVED' ? 'bg-soft-success text-success'
+            : status === 'REJECTED' ? 'bg-soft-danger text-danger'
+            : 'bg-soft-info text-info';
+    var $chip = $('<span class="d-inline-flex align-items-center bg-light rounded-pill ps-1 pe-2 py-1"/>')
+            .append($('<span class="avatar avatar-circle avatar-xss me-2"/>').addClass(avatarTint)
+                    .append($('<span class="avatar-initials"/>').text(initials(name))))
+            .append($('<span class="small text-dark"/>').text(name));
+    if (status === 'APPROVED') {
+        $chip.append($('<i class="bi-check-circle-fill text-success ms-1"/>').attr('title', 'Approved'));
+    } else if (status === 'REJECTED') {
+        $chip.append($('<i class="bi-x-circle-fill text-danger ms-1"/>').attr('title', 'Rejected'));
+    }
+    return $chip;
+}
+
 function toggleElementsVisibility(elementIds, showHidden = false) {
     if (!Array.isArray(elementIds)) {
         console.error("Element IDs must be provided as an array.");

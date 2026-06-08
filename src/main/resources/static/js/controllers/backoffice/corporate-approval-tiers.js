@@ -8,6 +8,26 @@
     var currencies = ['USD', 'ZWG'];
     var clientUsersCache = [];                // [{id, firstName, lastName, email}]
     var tierCardSeq = 0;                      // monotonic id source for per-card view/edit body IDs
+    var dirty = false;                        // unsaved tier edits pending the Save button
+
+    // --- unsaved-changes tracking --------------------------------------------
+    // Tier edits/adds/deletes only touch the DOM; nothing persists until "Save
+    // Configuration". Track that gap so ops get a visible badge + a navigate-away guard.
+
+    function markDirty() {
+        if (dirty) return;
+        dirty = true;
+        toggleElementVisibility('unsavedTiersBadge', true);
+    }
+
+    function clearDirty() {
+        dirty = false;
+        toggleElementVisibility('unsavedTiersBadge');
+    }
+
+    $(window).on('beforeunload', function () {
+        if (dirty) return 'You have unsaved approval-tier changes. Leave without saving?';
+    });
 
     // --- bootstrap -----------------------------------------------------------
 
@@ -24,7 +44,7 @@
     });
 
     function wireEvents() {
-        $('#addTierRowBtn').on('click', function () { addTierRow(null); });
+        $('#addTierRowBtn').on('click', function () { addTierRow(null); markDirty(); });
         $('#saveTiersBtn').on('click', saveTiers);
         $('#parallelApprovalToggle').on('change', saveSettings);
     }
@@ -105,6 +125,7 @@
                 (tiers || []).forEach(function (t) { addTierRow(t); });
                 if (!(tiers || []).length) addTierRow(null);
                 refreshModeSummary();
+                clearDirty();   // freshly loaded state is the saved baseline
             },
             error: function (xhr) {
                 displayToaster('Request failed',
@@ -144,10 +165,16 @@
         $headerRight.append($('<span class="badge bg-soft-secondary text-secondary me-2 tier-status-pill"/>').text('—'));
         $headerRight.append($('<button class="btn btn-soft-secondary btn-sm me-1 tier-edit-toggle" type="button"/>')
                 .html('<i class="bi-pencil"></i> Edit'));
-        $headerRight.append($('<button class="btn btn-ghost-danger btn-sm" type="button"/>')
-                .html('<i class="bi-trash"></i>')
+        $headerRight.append($('<button class="btn btn-soft-danger btn-sm" type="button"/>')
+                .html('<i class="bi-trash me-1"></i> Remove')
                 .attr('title', 'Remove tier')
-                .on('click', function () { $card.remove(); renumberTiers(); }));
+                .on('click', function () {
+                    confirmationPrompt(function () {
+                        $card.remove();
+                        renumberTiers();
+                        markDirty();
+                    }, 'Remove tier', 'Remove this tier? It is deleted once you click Save Configuration.');
+                }));
         $header.append($headerRight);
         $card.append($header);
 
@@ -184,6 +211,7 @@
 
         $('#tiersContainer').append($card);
         updateTierStatusPill($card);
+        refreshModeSummary();   // keep the "X of 5" badge in step with the actual card count
         // New (no tier id) opens in edit mode straight away
         if (!tier) toggleTierEdit($card);
     }
@@ -194,90 +222,83 @@
         var $btn   = $card.find('.tier-edit-toggle');
         var entering = !isElementVisible(editId);
         if (entering) {
-            // entering edit mode: refresh form from hidden state
+            // entering edit mode: refresh form from hidden state. The toggle only expands/
+            // collapses the card — it never persists. "Collapse" (not "Done") so ops don't
+            // mistake it for a save; persistence is the explicit "Save Configuration" button.
             $card.find('.tier-edit-body').empty().append(buildEditForm($card));
             toggleElementVisibility(viewId);
             toggleElementVisibility(editId, true);
-            $btn.html('<i class="bi-check2"></i> Done').removeClass('btn-soft-secondary').addClass('btn-soft-success');
+            $btn.html('<i class="bi-chevron-up"></i> Collapse');
         } else {
             toggleElementVisibility(editId);
             toggleElementVisibility(viewId, true);
             $card.find('.tier-view-body').empty().append(buildViewSummary($card));
-            $btn.html('<i class="bi-pencil"></i> Edit').removeClass('btn-soft-success').addClass('btn-soft-secondary');
+            $btn.html('<i class="bi-pencil"></i> Edit');
         }
     }
 
+    // Compact view summary: left-aligned approver chips + a 3-column stat row. The old
+    // full-width list-group rows (label far-left, value far-right) left a huge dead gap
+    // across the wide back-office card — this keeps the eye-travel short.
     function buildViewSummary($card) {
-        var $list = $('<ul class="list-group list-group-flush"/>');
+        var $wrap = $('<div/>');
 
-        // Approvers row — avatar chips of the currently checked members
+        // Approvers — chips sit immediately under the label, left-aligned
         var checkedIds = new Set();
         $card.find('.tier-member-check:checked').each(function () { checkedIds.add($(this).val()); });
-        var $approverRow = $('<li class="list-group-item text-dark py-2"/>');
-        var $approverFlex = $('<div class="d-flex justify-content-between align-items-start"/>');
-        $approverFlex.append($('<span class="me-3 text-muted small mt-1"/>').text('Approvers'));
-        var $chips = $('<div class="d-flex flex-wrap gap-2 justify-content-end"/>');
+        var $approvers = $('<div class="mb-3"/>');
+        $approvers.append($('<div class="text-muted small mb-1"/>').text('Approvers'));
+        var $chips = $('<div class="d-flex flex-wrap gap-2"/>');
         if (!checkedIds.size) {
             $chips.append($('<span class="badge bg-soft-danger text-danger"/>').text('None'));
         } else {
             clientUsersCache.forEach(function (u) {
                 if (!checkedIds.has(u.id)) return;
-                var name = userFullName(u);
-                $chips.append($('<span class="d-inline-flex align-items-center bg-light rounded-pill px-2 py-1"/>')
-                        .append($('<span class="avatar avatar-soft-info avatar-circle avatar-xss me-2"/>')
-                                .append($('<span class="avatar-initials"/>').text(initials(name))))
-                        .append($('<span class="small text-dark"/>').text(name)));
+                $chips.append(approverChip(userFullName(u)));
             });
         }
-        $approverFlex.append($chips);
-        $approverRow.append($approverFlex);
-        $list.append($approverRow);
+        $approvers.append($chips);
+        $wrap.append($approvers);
 
-        // Approvals required
+        // Stats — Approvals required + per-currency limits in a tight column row
         var required = parseInt($card.find('.tier-required').val(), 10) || 1;
-        $list.append(rowKV('Approvals Required', required + (required === 1 ? ' approval' : ' approvals')));
-
-        // Limits
+        var $stats = $('<div class="row g-3"/>');
+        $stats.append(statCol('Approvals required', required + (required === 1 ? ' approval' : ' approvals')));
         currencies.forEach(function (cur) {
             var v = $card.find('.tier-limit[data-currency="' + cur + '"]').val();
-            $list.append(rowKV(cur + ' max amount', v ? formatMoney(cur, v) : '—'));
+            $stats.append(statCol(cur + ' max amount', v ? formatMoney(cur, v) : '—'));
         });
+        $wrap.append($stats);
 
-        return $list;
+        return $wrap;
+    }
+
+    function statCol(label, value) {
+        return $('<div class="col-sm-4"/>')
+                .append($('<div class="text-muted small"/>').text(label))
+                .append($('<div class="fw-semibold"/>').text(value));
     }
 
     function buildEditForm($card) {
         var rowKey = $card.attr('data-tier-id') || ('new-' + $card.index());
         var $wrap = $('<div/>');
 
-        // Tier name + approvals required (compact, form-control-sm)
-        var $row1 = $('<div class="row align-items-end mb-3 g-2"/>');
-        $row1.append($('<div class="col-md-7"/>')
+        // Tier definition — name + the three short numeric fields in ONE dense row (none need half
+        // the card). align-items-end keeps inputs aligned even where a narrow label wraps. Mirrors
+        // the read-only summary's stat columns, so edit and view read the same.
+        var $defRow = $('<div class="row g-2 align-items-end mb-3"/>');
+        $defRow.append($('<div class="col-md-4"/>')
                 .append($('<label class="form-label form-label-sm small text-muted"/>').text('Tier Name'))
                 .append($('<input type="text" class="form-control form-control-sm tier-name-edit" maxlength="100"/>')
-                        .attr('placeholder', 'e.g. Operations / Management / Executive')
+                        .attr('placeholder', 'e.g. Operations / Executive')
                         .val($card.find('.tier-name').val())));
-        $row1.append($('<div class="col-md-5"/>')
+        $defRow.append($('<div class="col-md-2"/>')
                 .append($('<label class="form-label form-label-sm small text-muted"/>').text('Approvals Required'))
                 .append($('<input type="number" class="form-control form-control-sm tier-required-edit" min="1"/>')
                         .val($card.find('.tier-required').val())));
-        $wrap.append($row1);
-
-        // Approvers: chip row + add-approver dropdown
-        $wrap.append($('<label class="form-label form-label-sm small text-muted mb-1"/>').text('Approvers'));
-        var $chipRow = $('<div class="tier-chip-row d-flex flex-wrap gap-2 mb-2"/>');
-        $wrap.append($chipRow);
-        var $pickerWrap = $('<div class="d-flex gap-2 align-items-center mb-3"/>');
-        var $picker = $('<select class="form-select form-select-sm tier-approver-picker" style="max-width:300px;"/>');
-        $picker.append('<option value="">+ Add approver…</option>');
-        $pickerWrap.append($picker);
-        $wrap.append($pickerWrap);
-
-        // Limits — compact input-group
-        var $limitRow = $('<div class="row mt-2 g-2"/>');
         currencies.forEach(function (cur) {
             var v = $card.find('.tier-limit[data-currency="' + cur + '"]').val();
-            var $col = $('<div class="col-md-6"/>');
+            var $col = $('<div class="col-md-3"/>');
             $col.append($('<label class="form-label form-label-sm small text-muted"/>').text(cur + ' max amount'));
             var $ig = $('<div class="input-group input-group-sm"/>');
             $ig.append($('<span class="input-group-text"/>').text(cur));
@@ -285,23 +306,37 @@
                     .attr('data-currency', cur)
                     .val(v));
             $col.append($ig);
-            $limitRow.append($col);
+            $defRow.append($col);
         });
-        $wrap.append($limitRow);
+        $wrap.append($defRow);
+
+        // Approvers (who can sign off) — full-width at the end: the chip list is variable-height and
+        // wraps, so it belongs below the compact definition row rather than pushing it around.
+        $wrap.append($('<label class="form-label form-label-sm small text-muted mb-1"/>').text('Approvers'));
+        var $chipRow = $('<div class="tier-chip-row d-flex flex-wrap gap-2 mb-2"/>');
+        $wrap.append($chipRow);
+        var $pickerWrap = $('<div class="d-flex gap-2 align-items-center"/>');
+        var $picker = $('<select class="form-select form-select-sm tier-approver-picker" style="max-width:300px;"/>');
+        $picker.append('<option value="">+ Add approver…</option>');
+        $pickerWrap.append($picker);
+        $wrap.append($pickerWrap);
 
         // Wire edit inputs back to hidden state on change so save reads the right values
         $wrap.find('.tier-name-edit').on('input', function () {
             $card.find('.tier-name').val($(this).val());
             $card.find('.tier-title-text').text($(this).val() || 'New tier');
+            markDirty();
         });
         $wrap.find('.tier-required-edit').on('change input', function () {
             $card.find('.tier-required').val($(this).val());
             updateTierStatusPill($card);
             refreshChipRow($card, $chipRow, $picker);
+            markDirty();
         });
         $wrap.find('.tier-limit-edit').on('change input', function () {
             var $i = $(this);
             $card.find('.tier-limit[data-currency="' + $i.attr('data-currency') + '"]').val($i.val());
+            markDirty();
         });
         $picker.on('change', function () {
             var uid = $(this).val();
@@ -309,6 +344,7 @@
             $card.find('.tier-member-check[value="' + uid + '"]').prop('checked', true);
             refreshChipRow($card, $chipRow, $picker);
             updateTierStatusPill($card);
+            markDirty();
             $(this).val('');
         });
 
@@ -326,16 +362,14 @@
             clientUsersCache.forEach(function (u) {
                 if (!checked.has(u.id)) return;
                 var name = userFullName(u);
-                var $chip = $('<span class="d-inline-flex align-items-center bg-light rounded-pill px-2 py-1"/>');
-                $chip.append($('<span class="avatar avatar-soft-info avatar-circle avatar-xss me-2"/>')
-                        .append($('<span class="avatar-initials"/>').text(initials(name))));
-                $chip.append($('<span class="small text-dark me-1"/>').text(name));
+                var $chip = approverChip(name);   // shared chip; append the remove-X for edit mode
                 var $x = $('<button class="btn btn-sm btn-ghost-danger p-0 ms-1" type="button" style="line-height:1;"/>')
                         .html('<i class="bi-x"></i>')
                         .on('click', function () {
                             $card.find('.tier-member-check[value="' + u.id + '"]').prop('checked', false);
                             refreshChipRow($card, $chipRow, $picker);
                             updateTierStatusPill($card);
+                            markDirty();
                         });
                 $chip.append($x);
                 $chipRow.append($chip);
@@ -347,13 +381,6 @@
             if (checked.has(u.id)) return;
             $picker.append($('<option/>').val(u.id).text(userFullName(u) + (u.email ? ' (' + u.email + ')' : '')));
         });
-    }
-
-    function rowKV(label, value) {
-        return $('<li class="list-group-item text-dark py-2"/>')
-                .append($('<div class="d-flex justify-content-between align-items-center"/>')
-                        .append($('<span class="me-3 text-muted small"/>').text(label))
-                        .append($('<span class="fw-semibold"/>').text(value)));
     }
 
     function userFullName(u) {
@@ -370,11 +397,13 @@
         var memberCount = $card.find('.tier-member-check:checked').length;
         var required = parseInt($card.find('.tier-required').val(), 10) || 0;
         var $pill = $card.find('.tier-status-pill');
-        $pill.removeClass('bg-soft-success text-success bg-soft-warning text-warning bg-soft-danger text-danger bg-soft-secondary text-secondary');
+        // text-warning (#f5ca99, light) is unreadable on light backgrounds — use the theme's
+        // own warning treatment (dark text on solid amber, per .text-bg-warning) for UNDER-STAFFED.
+        $pill.removeClass('bg-soft-success text-success bg-warning text-dark bg-soft-danger text-danger bg-soft-secondary text-secondary');
         if (memberCount === 0) {
             $pill.addClass('bg-soft-danger text-danger').text('NEEDS APPROVERS');
         } else if (required > memberCount) {
-            $pill.addClass('bg-soft-warning text-warning').text('UNDER-STAFFED');
+            $pill.addClass('bg-warning text-dark').text('UNDER-STAFFED');
         } else {
             $pill.addClass('bg-soft-success text-success').text('READY');
         }
@@ -424,6 +453,7 @@
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({tiers: tiers}),
             success: function () {
+                clearDirty();
                 displayToaster('Saved', 'Approval tier configuration saved', 'success');
                 loadTiers();
                 reloadHistoryTable();
