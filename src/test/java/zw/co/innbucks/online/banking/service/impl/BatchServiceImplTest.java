@@ -169,8 +169,10 @@ class BatchServiceImplTest {
 			assertThat(b.getStatus()).isEqualTo(TranStatus.AUTH_APPROVED);
 		}
 
+		// H2: a partial ("01") approval marks the batch PARTIALLY_APPROVED — it must NOT advance to a
+		// processing status (AUTH_APPROVED / PENDING_BULK_DEBIT) nor sync to the child transactions yet.
 		@Test
-		void partialApprovalDoesNotAdvanceStatus() {
+		void partialApprovalMarksBatchPartiallyApprovedAndDoesNotSync() {
 			Batch b = batchWithStatus(TranStatus.INITIATED, DebitMode.BULK);
 			QueuedAction qa = batchAction(b);
 
@@ -183,7 +185,7 @@ class BatchServiceImplTest {
 
 			ActionResponseDto result = service.processApproval(approveBatch(b));
 
-			assertThat(b.getStatus()).isEqualTo(TranStatus.INITIATED);
+			assertThat(b.getStatus()).isEqualTo(TranStatus.PARTIALLY_APPROVED);
 			assertThat(result.getResponseCode()).isEqualTo("01");
 			verify(transactionService, never()).syncBatchApproval(any());
 		}
@@ -303,7 +305,7 @@ class BatchServiceImplTest {
 			when(repository.saveAndFlush(any(Batch.class)))
 					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
 
-			when(authorizationService.initiateAction(any()))
+			when(authorizationService.initiateAction(any(), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 
 			ActionResponseDto result = service.processBatchUpload(csv, "REF", account.getId(), "Main", null,
@@ -323,7 +325,7 @@ class BatchServiceImplTest {
 
 			when(repository.saveAndFlush(any(Batch.class)))
 					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
-			when(authorizationService.initiateAction(any()))
+			when(authorizationService.initiateAction(any(), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 
 			service.processBatchUpload(csv, "REF", "1000000001", "Main", null,

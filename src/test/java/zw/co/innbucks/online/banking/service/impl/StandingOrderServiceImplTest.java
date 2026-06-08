@@ -729,14 +729,17 @@ class StandingOrderServiceImplTest {
 
 			when(repository.findById(order.getId())).thenReturn(Optional.of(order));
 			when(transactionRepository.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
-			when(authorizationService.initiateAction(any()))
+			// Per-execution auth dispatches via the amount-bearing initiateAction(action, amount, currency)
+			// overload (so TIERED routing can pick a tier by amount).
+			when(authorizationService.initiateAction(any(), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
 
 			service.executeOrder(order);
 
 			verify(authorizationService, times(1)).initiateAction(
-					org.mockito.ArgumentMatchers.argThat(qa -> qa != null && qa.getAction() == Action.TRANSACTION));
+					org.mockito.ArgumentMatchers.argThat(qa -> qa != null && qa.getAction() == Action.TRANSACTION),
+					any(), any());
 			verify(transactionService, never()).processApprovedTransaction(any());
 			// Schedule still advances (occurrence counted at dispatch under auth-per-execution)
 			assertThat(order.getCompletedOccurrences()).isEqualTo(1);
