@@ -169,7 +169,7 @@ class BatchServiceImplTest {
 			assertThat(b.getStatus()).isEqualTo(TranStatus.AUTH_APPROVED);
 		}
 
-		// H2: a partial ("01") approval marks the batch PARTIALLY_APPROVED — it must NOT advance to a
+		// REGRESSION: a partial ("01") approval marks the batch PARTIALLY_APPROVED — it must NOT advance to a
 		// processing status (AUTH_APPROVED / PENDING_BULK_DEBIT) nor sync to the child transactions yet.
 		@Test
 		void partialApprovalMarksBatchPartiallyApprovedAndDoesNotSync() {

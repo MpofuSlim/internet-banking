@@ -118,6 +118,28 @@ class TransactionServiceImplTest {
 			assertThat(result.getStatus()).isEqualTo(TranStatus.CANCELLED);
 		}
 
+		// REGRESSION: partial approvals now park the transaction in PARTIALLY_APPROVED (it used
+		// to stay INITIATED), which silently removed the initiator's long-standing ability to
+		// withdraw a transaction mid-approval. Batch/Beneficiary/ServiceRequest all allow it;
+		// the linked queued action is cancelled too, so prior approvals cannot be replayed.
+		@Test
+		void partiallyApprovedTransactionCanBeCancelled() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.PARTIALLY_APPROVED);
+
+			when(repository.findFirstByIdAndClientId(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(tx));
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(actionService.getActionByResource(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.empty());
+
+			Transaction result = service.cancelTransaction(tx.getId());
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.CANCELLED);
+			assertThat(result.getResponseCode()).isEqualTo("02");
+		}
+
 		@Test
 		void approvedTransactionCannotBeCancelled() {
 			Transaction tx = TestFixtures.transferTransaction();
@@ -274,7 +296,7 @@ class TransactionServiceImplTest {
 	@DisplayName("processApproval() — partial approval")
 	class ProcessApproval {
 
-		// H2: a partial ("01") approval must move the transaction itself to PARTIALLY_APPROVED, not
+		// REGRESSION: a partial ("01") approval must move the transaction itself to PARTIALLY_APPROVED, not
 		// leave it sitting in INITIATED. Applies to every multi-approval auth type (EXTENDED, TIERED).
 		@Test
 		void partialApprovalMarksTransactionPartiallyApproved() {
@@ -296,6 +318,10 @@ class TransactionServiceImplTest {
 
 			assertThat(result.getStatus()).isEqualTo(TranStatus.PARTIALLY_APPROVED);
 			assertThat(result.getResponseCode()).isEqualTo("01");
+			// Viewer-neutral: stored and shown to every viewer of the details page, so it must
+			// not address the acting approver ("from another user" misleads the final approver).
+			assertThat(result.getResponseDescription())
+					.isEqualTo("Transaction partially approved and pending final authorization");
 		}
 
 		// Guards the rejectedBy bug: a rejection must record only the rejecter, NOT carry over prior

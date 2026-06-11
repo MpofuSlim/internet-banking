@@ -80,7 +80,7 @@ class StandingOrderServiceImplTest {
 
 	@BeforeEach
 	void setUp() {
-		// Real TransactionTemplate over a mocked manager — its executeWithoutResult
+		// Real TransactionTemplate over a mocked manager â€” its executeWithoutResult
 		// invokes the callback synchronously, exercising executeOrderLocked end-to-end
 		// without needing to stub each callsite. Lenient because some tests never
 		// reach executeOrder and would otherwise fail strict-stub verification.
@@ -116,7 +116,7 @@ class StandingOrderServiceImplTest {
 	}
 
 	@Nested
-	@DisplayName("initiate() — approval routing by AuthType")
+	@DisplayName("initiate() â€” approval routing by AuthType")
 	class Initiate {
 
 		@Test
@@ -135,7 +135,7 @@ class StandingOrderServiceImplTest {
 			stubAccountLookup();
 			when(repository.saveAndFlush(any(StandingOrder.class)))
 					.thenAnswer(TestFixtures.assignIdOnSave("so-generated"));
-			when(authorizationService.initiateAction(any()))
+			when(authorizationService.initiateAction(any(), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 			ActionResponseDto simpleApproval = ActionResponseDto.builder()
 					.responseCode("00").responseDescription("OTP requested").build();
@@ -154,7 +154,7 @@ class StandingOrderServiceImplTest {
 			stubAccountLookup();
 			when(repository.saveAndFlush(any(StandingOrder.class)))
 					.thenAnswer(TestFixtures.assignIdOnSave("so-generated"));
-			when(authorizationService.initiateAction(any()))
+			when(authorizationService.initiateAction(any(), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").twoFactorAuthEnabled(true).build());
 			when(userService.getClientUsersByPermission(anyString(), any())).thenReturn(List.of());
 
@@ -164,6 +164,26 @@ class StandingOrderServiceImplTest {
 			verify(authorizationService, never()).initiateActionApproval(any());
 		}
 
+		// REGRESSION: setup must be tiered by the order's per-run amount. As an
+		// amount-less action it routed to tier 1 — and with per-execution approval off, that
+		// single tier-1 approval authorised an unbounded recurring payment.
+		@Test
+		void setupApprovalRoutesByOrderAmountAndCurrency() {
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.BASIC)));
+			stubAccountLookup();
+			when(repository.saveAndFlush(any(StandingOrder.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("so-generated"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").twoFactorAuthEnabled(true).build());
+			when(userService.getClientUsersByPermission(anyString(), any())).thenReturn(List.of());
+
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.INITIATED);
+			service.initiate(order);
+
+			verify(authorizationService).initiateAction(any(), eq(order.getAmount()), eq(order.getCurrency()));
+		}
+
 		@Test
 		void requireAuthPerExecutionTrueBypassesParticipantAuthTypeAtCreation() {
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
@@ -171,7 +191,7 @@ class StandingOrderServiceImplTest {
 			stubAccountLookup();
 			when(repository.saveAndFlush(any(StandingOrder.class)))
 					.thenAnswer(TestFixtures.assignIdOnSave("so-generated"));
-			when(authorizationService.initiateAction(any()))
+			when(authorizationService.initiateAction(any(), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 			ActionResponseDto simpleApproval = ActionResponseDto.builder()
 					.responseCode("00").responseDescription("OTP requested").build();
@@ -200,7 +220,7 @@ class StandingOrderServiceImplTest {
 				return Optional.of(o);
 			});
 			ActionResponseDto failure = ActionResponseDto.builder().responseCode("06").responseDescription("Limit").build();
-			when(authorizationService.initiateAction(any())).thenReturn(failure);
+			when(authorizationService.initiateAction(any(), any(), any())).thenReturn(failure);
 
 			ActionResponseDto result = service.initiate(TestFixtures.standingOrder(StandingOrderStatus.INITIATED));
 
@@ -272,7 +292,7 @@ class StandingOrderServiceImplTest {
 		void endDateBeforeStartDateThrows() {
 			// Pins the lower-bound guard. Without this check, a schedule with
 			// endDate < startDate passes validation, fires one occurrence, then
-			// markCompletedIfTerminal flags it COMPLETED — surprising the user.
+			// markCompletedIfTerminal flags it COMPLETED â€” surprising the user.
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
 
@@ -481,7 +501,7 @@ class StandingOrderServiceImplTest {
 		@Test
 		void cancelAlsoCancelsAnyPendingQueuedAction() {
 			// If a schedule is cancelled while still awaiting approval, the QueuedAction
-			// must be stamped CANCELLED too — otherwise an approver could still tap the
+			// must be stamped CANCELLED too â€” otherwise an approver could still tap the
 			// notification and approve a now-dead schedule.
 			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.INITIATED);
 			QueuedAction queuedAction = TestFixtures.queuedAction(
@@ -600,7 +620,7 @@ class StandingOrderServiceImplTest {
 	}
 
 	@Nested
-	@DisplayName("executeOrder() — happy path / retry / auto-pause")
+	@DisplayName("executeOrder() â€” happy path / retry / auto-pause")
 	class ExecuteOrder {
 
 		@Test
@@ -745,6 +765,33 @@ class StandingOrderServiceImplTest {
 			assertThat(order.getCompletedOccurrences()).isEqualTo(1);
 		}
 
+		// REGRESSION: a failed per-execution initiation (e.g. execution amount
+		// above the top tier's ceiling) comes back as a non-"00" RESPONSE, not an exception.
+		// Ignoring it silently advanced the schedule with an unapprovable execution — it must
+		// fire the same retry / auto-pause path as an upstream rejection.
+		@Test
+		void perExecutionInitiationFailureTriggersRetryPath() {
+			stubLockAcquired();
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
+			order.setRequireAuthPerExecution(true);
+
+			when(repository.findById(order.getId())).thenReturn(Optional.of(order));
+			when(transactionRepository.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder()
+							.responseCode("06")
+							.responseDescription("Amount exceeds the configured approval tiers")
+							.build());
+			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
+			when(userService.get(anyString())).thenReturn(Optional.of(TestFixtures.user()));
+
+			service.executeOrder(order);
+
+			assertThat(order.getCompletedOccurrences()).isZero();
+			assertThat(order.getCurrentRetryCount()).isEqualTo(1);
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.RETRYING);
+		}
+
 		@Test
 		void endDateBasedCompletionFiresWhenNextMonthlyExceedsEndDate() {
 			// Covers the second branch of markCompletedIfTerminal:
@@ -820,46 +867,46 @@ class StandingOrderServiceImplTest {
 			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
 			when(userService.get(anyString())).thenReturn(Optional.of(TestFixtures.user()));
 
-			// attempt 1 → RETRYING (currentRetryCount=1, cf=0)
+			// attempt 1 â†’ RETRYING (currentRetryCount=1, cf=0)
 			service.executeOrder(order);
 			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.RETRYING);
 			assertThat(order.getCurrentRetryCount()).isEqualTo(1);
 			assertThat(order.getConsecutiveFailures()).isZero();
 
-			// attempt 2 → RETRYING (currentRetryCount=2, cf=0)
+			// attempt 2 â†’ RETRYING (currentRetryCount=2, cf=0)
 			service.executeOrder(order);
 			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.RETRYING);
 			assertThat(order.getCurrentRetryCount()).isEqualTo(2);
 			assertThat(order.getConsecutiveFailures()).isZero();
 
-			// attempt 3 → exhausted retries → ACTIVE (currentRetryCount=0, cf=1, monthly++)
+			// attempt 3 â†’ exhausted retries â†’ ACTIVE (currentRetryCount=0, cf=1, monthly++)
 			service.executeOrder(order);
 			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.ACTIVE);
 			assertThat(order.getCurrentRetryCount()).isZero();
 			assertThat(order.getConsecutiveFailures()).isEqualTo(1);
 			assertThat(order.getNextMonthlyDate()).isEqualTo(originalMonthly.plusMonths(1));
 
-			// attempts 4-5 → RETRYING (cf still 1)
+			// attempts 4-5 â†’ RETRYING (cf still 1)
 			service.executeOrder(order);
 			service.executeOrder(order);
 			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.RETRYING);
 			assertThat(order.getCurrentRetryCount()).isEqualTo(2);
 			assertThat(order.getConsecutiveFailures()).isEqualTo(1);
 
-			// attempt 6 → exhausted → ACTIVE (cf=2, monthly++)
+			// attempt 6 â†’ exhausted â†’ ACTIVE (cf=2, monthly++)
 			service.executeOrder(order);
 			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.ACTIVE);
 			assertThat(order.getConsecutiveFailures()).isEqualTo(2);
 			assertThat(order.getNextMonthlyDate()).isEqualTo(originalMonthly.plusMonths(2));
 
-			// attempts 7-8 → RETRYING
+			// attempts 7-8 â†’ RETRYING
 			service.executeOrder(order);
 			service.executeOrder(order);
 			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.RETRYING);
 			assertThat(order.getCurrentRetryCount()).isEqualTo(2);
 			assertThat(order.getConsecutiveFailures()).isEqualTo(2);
 
-			// attempt 9 → exhausted → cf hits threshold → PAUSED
+			// attempt 9 â†’ exhausted â†’ cf hits threshold â†’ PAUSED
 			service.executeOrder(order);
 			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.PAUSED);
 			assertThat(order.getConsecutiveFailures())
