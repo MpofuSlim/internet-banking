@@ -13,7 +13,12 @@ import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.UtilityAggregatorClient;
 import zw.co.innbucks.core.rest.client.VeenguClient;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
@@ -111,6 +116,28 @@ class TransactionServiceImplTest {
 			Transaction result = service.cancelTransaction(tx.getId());
 
 			assertThat(result.getStatus()).isEqualTo(TranStatus.CANCELLED);
+		}
+
+		// REGRESSION: partial approvals now park the transaction in PARTIALLY_APPROVED (it used
+		// to stay INITIATED), which silently removed the initiator's long-standing ability to
+		// withdraw a transaction mid-approval. Batch/Beneficiary/ServiceRequest all allow it;
+		// the linked queued action is cancelled too, so prior approvals cannot be replayed.
+		@Test
+		void partiallyApprovedTransactionCanBeCancelled() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.PARTIALLY_APPROVED);
+
+			when(repository.findFirstByIdAndClientId(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(tx));
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(actionService.getActionByResource(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.empty());
+
+			Transaction result = service.cancelTransaction(tx.getId());
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.CANCELLED);
+			assertThat(result.getResponseCode()).isEqualTo("02");
 		}
 
 		@Test
@@ -262,6 +289,71 @@ class TransactionServiceImplTest {
 		void delegatesToRepository() {
 			service.cancelBatchTransactions("batch-1");
 			verify(repository).cancelBatchTransactions("batch-1");
+		}
+	}
+
+	@Nested
+	@DisplayName("processApproval() — partial approval")
+	class ProcessApproval {
+
+		// REGRESSION: a partial ("01") approval must move the transaction itself to PARTIALLY_APPROVED, not
+		// leave it sitting in INITIATED. Applies to every multi-approval auth type (EXTENDED, TIERED).
+		@Test
+		void partialApprovalMarksTransactionPartiallyApproved() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.INITIATED);
+			tx.setApprovedBy(new java.util.ArrayList<>());
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.TIERED, "initiator-user");
+
+			when(actionService.get(any())).thenReturn(Optional.of(qa));
+			when(repository.findFirstByIdAndClientId(any(), any())).thenReturn(Optional.of(tx));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("01")
+							.responseDescription("Request is partially approved").build());
+			when(repository.findById(any())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+
+			Transaction result = service.processApproval(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED));
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.PARTIALLY_APPROVED);
+			assertThat(result.getResponseCode()).isEqualTo("01");
+			// Viewer-neutral: stored and shown to every viewer of the details page, so it must
+			// not address the acting approver ("from another user" misleads the final approver).
+			assertThat(result.getResponseDescription())
+					.isEqualTo("Transaction partially approved and pending final authorization");
+		}
+
+		// Guards the rejectedBy bug: a rejection must record only the rejecter, NOT carry over prior
+		// approvers (the old code did rejectedBy.addAll(getApprovedBy())). Red before the fix.
+		@Test
+		void rejectionRecordsOnlyTheRejecterNotPriorApprovers() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.PARTIALLY_APPROVED);
+			tx.setApprovedBy(new java.util.ArrayList<>(java.util.List.of("Prior Approver")));
+			tx.setRejectedBy(new java.util.ArrayList<>());
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.EXTENDED, "initiator-user");
+
+			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.REJECTED);
+			req.setResourceId(tx.getId());
+			req.setMessage("Wrong beneficiary");
+
+			when(actionService.getActionByResource(any(), any())).thenReturn(Optional.of(qa));
+			when(repository.findFirstByIdAndClientId(any(), any())).thenReturn(Optional.of(tx));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("02")
+							.responseDescription("Request was rejected").build());
+			when(repository.findById(any())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(userService.get(any())).thenReturn(Optional.empty());   // skip rejection email
+
+			service.processApproval(req);
+
+			assertThat(tx.getStatus()).isEqualTo(TranStatus.REJECTED);
+			assertThat(tx.getRejectedBy())
+					.as("rejectedBy must contain only the rejecter, not prior approvers")
+					.hasSize(1)
+					.doesNotContain("Prior Approver");
 		}
 	}
 }

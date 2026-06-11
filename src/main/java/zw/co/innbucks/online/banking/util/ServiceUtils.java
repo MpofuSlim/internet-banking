@@ -25,6 +25,7 @@ import zw.co.innbucks.online.banking.domain.model.StandingOrder;
 import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.domain.model.User;
 
 import java.security.SecureRandom;
 import java.time.LocalDate;
@@ -51,6 +52,18 @@ public class ServiceUtils {
 	public static String escapeLikeWildcards(String input) {
 		if (input == null) return "";
 		return input.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+	}
+
+	// Friendly display label for a User — full name when available, falls back to email,
+	// finally the raw id. Used wherever the user is shown to operations staff (audit logs,
+	// tier configuration, etc.) so the fallback rules stay consistent.
+	public static String displayName(User u) {
+		if (u == null) return "?";
+		String first = u.getFirstName() == null ? "" : u.getFirstName();
+		String last = u.getLastName() == null ? "" : u.getLastName();
+		String name = (first + " " + last).trim();
+		if (!name.isEmpty()) return name;
+		return u.getEmail() == null ? u.getId() : u.getEmail();
 	}
 
 	public static List<SimpleGrantedAuthority> getAuthorities(Set<Permission> permissions) {

@@ -337,7 +337,9 @@ function disableFormSubmit(shouldDisable, buttonElement) {
     if (!isNullOrUndefined(shouldDisable) && !isNullOrUndefined(buttonElement)) {
         if (shouldDisable === true) {
             buttonElement.addClass('disabled');
-            buttonElement.attr('data-original-text', buttonElement.text());
+            // Store html() not text(): action buttons carry icon markup (<i class="bi-...">)
+            // that a text-only restore would silently strip on re-enable.
+            buttonElement.attr('data-original-text', buttonElement.html());
             buttonElement.html('Processing...');
         } else {
             let text = buttonElement.attr('data-original-text');
@@ -483,12 +485,14 @@ function getSafeErrorMessage(xhr, defaultMessage = 'We are unable to process the
         // Not JSON. core's DefaultExceptionHandler returns ValidationException.getMessage() and
         // TransactionNotSupportedException.getMessage() as plain-text bodies, so service-layer
         // rejects ("No changes detected", "Insufficient funds", etc.) land here. Pass them through
-        // when the body looks like a human message; otherwise fall through to the status-code map.
-        const text = (xhr.responseText || '').trim();
-        if (text && text.length <= 500 && !text.startsWith('<')) {
-            return text;
+        // when the body looks like a human message; skip HTML error pages (gateway/proxy 502/503)
+        // and fall through to the status-code map.
+        const body = (xhr.responseText || '').trim();
+        const looksLikeHtml = body.startsWith('<');
+        if (body && !looksLikeHtml && body.length <= 500) {
+            return body;
         }
-        console.debug('Response is not JSON or plain-text error, using status-based message');
+        console.debug('Response is not JSON, using status-based message');
     }
 
     // Handle specific HTTP status codes with user-friendly messages
@@ -518,6 +522,38 @@ function getSafeErrorMessage(xhr, defaultMessage = 'We are unable to process the
         default:
             return defaultMessage;
     }
+}
+
+// Returns the upper-case initials for a person's name. Used by the avatar-circle pattern
+// throughout the project — keep here so both client and back-office controllers share it.
+function initials(name) {
+    if (!name) return '?';
+    const parts = name.trim().split(/\s+/);
+    let i = parts[0].charAt(0);
+    if (parts.length > 1) i += parts[parts.length - 1].charAt(0);
+    return i.toUpperCase();
+}
+
+// Approver pill: an avatar circle (initials) + the person's name. Shared by the back-office tier
+// config and the client approval stepper so the chip styling lives in one place. Optional `status`
+// ("APPROVED" / "REJECTED" / "PENDING") tints the avatar and appends a state icon so you can see
+// at a glance who has signed off; omit it for a plain (pending-style) chip.
+// NOTE: bg-soft-* goes on the avatar itself — avatar-soft-* only tints the inner initials and
+// leaves the circle white.
+function approverChip(name, status) {
+    var avatarTint = status === 'APPROVED' ? 'bg-soft-success text-success'
+            : status === 'REJECTED' ? 'bg-soft-danger text-danger'
+            : 'bg-soft-info text-info';
+    var $chip = $('<span class="d-inline-flex align-items-center bg-light rounded-pill ps-1 pe-2 py-1"/>')
+            .append($('<span class="avatar avatar-circle avatar-xss me-2"/>').addClass(avatarTint)
+                    .append($('<span class="avatar-initials"/>').text(initials(name))))
+            .append($('<span class="small text-dark"/>').text(name));
+    if (status === 'APPROVED') {
+        $chip.append($('<i class="bi-check-circle-fill text-success ms-1"/>').attr('title', 'Approved'));
+    } else if (status === 'REJECTED') {
+        $chip.append($('<i class="bi-x-circle-fill text-danger ms-1"/>').attr('title', 'Rejected'));
+    }
+    return $chip;
 }
 
 function toggleElementsVisibility(elementIds, showHidden = false) {

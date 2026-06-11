@@ -44,7 +44,6 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.escapeLikeWildcard
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getBeneficiaryApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getBeneficiaryRejectedEmailNotification;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -214,27 +213,21 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 
 		if ("00".equals(authResponse.getResponseCode())) {
 			// Fully approved
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(beneficiary.getApprovedBy());
-			beneficiary.setApprovedBy(approvedBy);
+			beneficiary.setApprovedBy(WebUtil.prependCurrentUser(beneficiary.getApprovedBy()));
 			beneficiary.setStatus(BeneficiaryStatus.ACTIVE);
 			beneficiary.setResponseCode(authResponse.getResponseCode());
 			beneficiary.setResponseDescription(authResponse.getResponseDescription());
 			put(beneficiary);
 		} else if ("01".equals(authResponse.getResponseCode())) {
 			// Partially approved (EXTENDED auth)
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(beneficiary.getApprovedBy());
-			beneficiary.setApprovedBy(approvedBy);
+			beneficiary.setApprovedBy(WebUtil.prependCurrentUser(beneficiary.getApprovedBy()));
 			beneficiary.setStatus(BeneficiaryStatus.PARTIALLY_APPROVED);
 			beneficiary.setResponseCode(authResponse.getResponseCode());
 			beneficiary.setResponseDescription(authResponse.getResponseDescription());
 			put(beneficiary);
 		} else if ("02".equals(authResponse.getResponseCode())) {
 			// Rejected
-			List<String> rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			rejectedBy.addAll(beneficiary.getRejectedBy());
-			beneficiary.setRejectedBy(rejectedBy);
+			beneficiary.setRejectedBy(WebUtil.prependCurrentUser(beneficiary.getRejectedBy()));
 			beneficiary.setRejectedReason(request.getMessage());
 			beneficiary.setStatus(BeneficiaryStatus.REJECTED);
 			beneficiary.setResponseCode(authResponse.getResponseCode());

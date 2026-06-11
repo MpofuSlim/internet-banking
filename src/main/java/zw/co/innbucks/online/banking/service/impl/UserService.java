@@ -34,6 +34,8 @@ import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.online.banking.domain.model.PasswordResetToken;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.User;
+import zw.co.innbucks.online.banking.domain.model.ApprovalTier;
+import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.CredentialRepository;
 import zw.co.innbucks.online.banking.repository.PasswordResetTokenRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
@@ -69,6 +71,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	final PasswordResetTokenRepository resetTokenRepository;
 	final ServiceConfig                serviceConfig;
 	final BCryptPasswordEncoder        bCryptPasswordEncoder;
+	final ApprovalTierRepository       approvalTierRepository;
 
 	// Pre-computed BCrypt hash for timing normalization (prevents username enumeration)
 	// Uses strength 12 to match SecurityConfig.bCryptPasswordEncoder()
@@ -90,7 +93,8 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	                   NotificationService notificationService,
 	                   ParticipantService participantService,
 	                   PasswordResetTokenRepository resetTokenRepository, ServiceConfig serviceConfig,
-	                   @Lazy BCryptPasswordEncoder bCryptPasswordEncoder) {
+	                   @Lazy BCryptPasswordEncoder bCryptPasswordEncoder,
+	                   ApprovalTierRepository approvalTierRepository) {
 
 		this.userRepository = userRepository;
 		this.permissionService = permissionService;
@@ -101,6 +105,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		this.resetTokenRepository = resetTokenRepository;
 		this.serviceConfig = serviceConfig;
 		this.bCryptPasswordEncoder = bCryptPasswordEncoder;
+		this.approvalTierRepository = approvalTierRepository;
 	}
 
 	public void acceptTerms(String clientId, String userId) {
@@ -704,7 +709,9 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	 * @param clientId The participant ID (corporate/retail client)
 	 * @param userId The user ID to delete
 	 * @throws ResponseStatusException 404 if user not found, 403 if trying to delete self
+	 * @throws ValidationException if deleting the user would break an approval level's quorum
 	 */
+	@SneakyThrows
 	@Transactional
 	public void deleteUser(String clientId, String userId) {
 		// 1. Fetch user and validate ownership
@@ -718,12 +725,49 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				"Cannot delete yourself. Please have another administrator perform this action.");
 		}
 
-		// 3. Get current user details for audit log
+		// 3. Approval-authority guard: approvals for a level come from users AT OR ABOVE it, so
+		// deleting an approver shrinks the qualifying pool of every level at or below theirs.
+		// Block when any level's quorum would exceed its remaining pool — actions routed there
+		// would stall with no UI signal. Direct back office to update the levels first.
+		List<ApprovalTier> tiers = approvalTierRepository.findAllByParticipantIdOrderByTierLevelAsc(clientId);
+		int userLevel = tiers.stream()
+				.filter(t -> t.getMembers() != null && t.getMembers().stream()
+						.anyMatch(m -> userId.equals(m.getId())))
+				.mapToInt(ApprovalTier::getTierLevel)
+				.max().orElse(0);
+		if (userLevel > 0) {
+			for (ApprovalTier tier : tiers) {
+				if (tier.getTierLevel() > userLevel) {
+					continue;   // pools above the user's level are unaffected by their removal
+				}
+				int level = tier.getTierLevel();
+				long remaining = tiers.stream()
+						.filter(t -> t.getTierLevel() >= level && t.getMembers() != null)
+						.flatMap(t -> t.getMembers().stream())
+						.map(User::getId)
+						.distinct()
+						.filter(id -> !userId.equals(id))
+						.count();
+				if (tier.getRequiredApprovals() > remaining) {
+					// ValidationException (not ResponseStatusException): the core advice returns
+					// the message as a plain-text 400 body the delete toaster can display. A
+					// status-only error would error-dispatch to /error and the explanation would
+					// never reach the back office.
+					throw new ValidationException(String.format(
+							"User is an approver with approval level %d; deleting them would leave "
+									+ "level %d ('%s') with only %d qualifying approver(s) for its %d "
+									+ "required approval(s). Update the approval levels before deleting this user.",
+							userLevel, level, tier.getName(), remaining, tier.getRequiredApprovals()));
+				}
+			}
+		}
+
+		// 4. Get current user details for audit log
 		String deletedBy = WebUtil.getCurrentUser().getFullName();
 		String fullName = user.getFirstName() + " " + user.getLastName();
 		String loginUsername = user.getCredential() != null ? user.getCredential().getUsername() : "N/A";
 
-		// 4. Soft delete - set deleted timestamp on both user and credential
+		// 5. Soft delete - set deleted timestamp on both user and credential
 		LocalDateTime now = LocalDateTime.now();
 		user.setDeleted(now);
 		if (user.getCredential() != null) {
@@ -731,7 +775,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		}
 		userRepository.saveAndFlush(user);
 
-		// 5. Audit log
+		// 6. Audit log
 		log.info("Permanently deleted user: userId={}, fullName={}, email={}, loginUsername={}, clientId={}, deletedBy={}",
 			userId, fullName, user.getEmail(), loginUsername, clientId, deletedBy);
 	}

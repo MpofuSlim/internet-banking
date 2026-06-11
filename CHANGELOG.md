@@ -28,6 +28,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On the transaction list, payments that came from a standing order are tagged with a "Standing Order" badge so you can spot them at a glance
   - On a transaction's details page, a "View Standing Order" button takes you to the schedule that produced it
   - Source account numbers on the standing-order screens are masked the same way they are on regular transactions
+- Tiered approvals — payments are routed to the right level of approver based on the amount, mirroring how organisations delegate spending authority
+  - Back office can set up one to five authority levels for a corporate client from a new "Approval Authority Levels" tab — each level has a name, its members, the number of approvals it needs, and a maximum amount per currency (USD and ZWG)
+  - Each user holds exactly one authority level
+  - A payment automatically goes to the level matching its amount and needs that level's number of approvals — approvers from higher levels can also sign it off, so a director can approve anything a supervisor can
+  - Amounts above the highest level's limit are not accepted — nothing can be submitted that no level is able to sign off
+  - Requests without an amount, like adding a beneficiary, go to the first level
+  - Standing orders are routed by the monthly payment amount, and batch payments by their total value — batches are approved or rejected as a whole
+  - Approvers see a progress tracker on the request details page showing the authority level the request needs, who can approve it, and who already has
+  - The person who submitted a request can never approve it, and each person can only approve once
+  - You can still cancel your own request at any point before it is fully approved
+  - Changes to a client's authority levels don't affect requests already awaiting approval — those finish under the rules in place when they were submitted
+  - Users can't be deleted while an authority level still depends on them to meet its required number of approvals
+  - Every change to a client's authority levels is recorded in a change history shown on the client's page, and a PDF summary of the full setup can be downloaded at any time
 
 ### Changed
 - Beneficiaries list now shows account number and currency together in a single column

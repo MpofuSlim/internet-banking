@@ -1,7 +1,14 @@
 package zw.co.innbucks.online.banking.service.impl;
 
+import com.itextpdf.text.BaseColor;
 import com.itextpdf.text.Document;
 import com.itextpdf.text.DocumentException;
+import com.itextpdf.text.Element;
+import com.itextpdf.text.Font;
+import com.itextpdf.text.Paragraph;
+import com.itextpdf.text.Phrase;
+import com.itextpdf.text.pdf.PdfPCell;
+import com.itextpdf.text.pdf.PdfPTable;
 import com.itextpdf.text.pdf.PdfWriter;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
@@ -24,6 +31,7 @@ import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ServiceRequestService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.io.ByteArrayInputStream;
@@ -32,6 +40,7 @@ import java.io.PrintWriter;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -60,17 +69,20 @@ public class FileExportServiceImpl implements FileExportService {
 	final TransactionService    transactionService;
 	final ParticipantService    participantService;
 	final ServiceRequestService serviceRequestService;
+	final zw.co.innbucks.online.banking.service.ApprovalTierService approvalTierService;
 
 	public FileExportServiceImpl(CacheService cacheService, @Lazy BatchService batchService,
 	                             @Lazy TransactionService transactionService,
 	                             ParticipantService participantService,
-	                             @Lazy ServiceRequestService serviceRequestService) {
+	                             @Lazy ServiceRequestService serviceRequestService,
+	                             zw.co.innbucks.online.banking.service.ApprovalTierService approvalTierService) {
 
 		this.cacheService = cacheService;
 		this.batchService = batchService;
 		this.transactionService = transactionService;
 		this.participantService = participantService;
 		this.serviceRequestService = serviceRequestService;
+		this.approvalTierService = approvalTierService;
 	}
 
 	@Override
@@ -393,5 +405,131 @@ public class FileExportServiceImpl implements FileExportService {
 			csvPrinter.flush();
 			return new ByteArrayInputStream(out.toByteArray());
 		}
+	}
+
+	private static final BaseColor BRAND_NAVY = new BaseColor(19, 41, 75);
+	private static final Font PDF_TITLE_FONT      = new Font(Font.FontFamily.TIMES_ROMAN, 18, Font.BOLD,   BRAND_NAVY);
+	private static final Font PDF_SUBTITLE_FONT   = new Font(Font.FontFamily.TIMES_ROMAN, 12, Font.BOLD,   BRAND_NAVY);
+	private static final Font PDF_BODY_FONT       = new Font(Font.FontFamily.TIMES_ROMAN, 10, Font.NORMAL, BRAND_NAVY);
+	private static final Font PDF_TABLE_HEADER    = new Font(Font.FontFamily.TIMES_ROMAN, 10, Font.BOLD,   BaseColor.WHITE);
+	private static final Font PDF_TABLE_CELL      = new Font(Font.FontFamily.TIMES_ROMAN, 9,  Font.NORMAL, BRAND_NAVY);
+
+	@Override
+	@SneakyThrows
+	public ByteArrayInputStream generateApprovalTierProfile(String clientId) {
+
+		var participant = participantService.findByIdAndValidate(clientId);
+		var tiers = approvalTierService.getTiers(clientId);
+
+		ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+		Document document = new Document();
+		Float[] logoImageScale = new Float[]{22.5F, 22.5F};
+
+		try {
+			PdfWriter.getInstance(document, outputStream);
+			document.open();
+			addLogo(document, getFile("static/img/bank-logo.jpeg"), logoImageScale);
+
+			Paragraph title = new Paragraph("Approval Levels Profile", PDF_TITLE_FONT);
+			title.setAlignment(Element.ALIGN_CENTER);
+			title.setSpacingBefore(10);
+			title.setSpacingAfter(6);
+			document.add(title);
+
+			Paragraph subtitle = new Paragraph(participant.getName(), PDF_SUBTITLE_FONT);
+			subtitle.setAlignment(Element.ALIGN_CENTER);
+			subtitle.setSpacingAfter(12);
+			document.add(subtitle);
+
+			Paragraph summary = new Paragraph(
+					"Approval Levels Configured: " + tiers.size() + " of 5"
+							+ "    |    Generated: "
+							+ java.time.LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm")),
+					PDF_BODY_FONT);
+			summary.setAlignment(Element.ALIGN_CENTER);
+			summary.setSpacingAfter(8);
+			document.add(summary);
+
+			Paragraph howItWorks = new Paragraph(
+					"A payment is routed to the lowest approval level whose limit covers its amount "
+							+ "and needs that level's number of approvals. Approvers at a HIGHER level may "
+							+ "also approve it — each user holds exactly one approval level.",
+					PDF_BODY_FONT);
+			howItWorks.setAlignment(Element.ALIGN_CENTER);
+			howItWorks.setSpacingAfter(18);
+			document.add(howItWorks);
+
+			for (var tier : tiers) {
+				Paragraph tierHeader = new Paragraph(
+						"Level " + tier.getTierLevel() + " — " + (tier.getName() == null ? "" : tier.getName()),
+						PDF_SUBTITLE_FONT);
+				tierHeader.setSpacingBefore(8);
+				tierHeader.setSpacingAfter(4);
+				document.add(tierHeader);
+
+				Paragraph requiredLine = new Paragraph(
+						"Approvals required: " + tier.getRequiredApprovals()
+								+ " (from this level or higher)", PDF_BODY_FONT);
+				requiredLine.setSpacingAfter(4);
+				document.add(requiredLine);
+
+				PdfPTable limitsTable = new PdfPTable(2);
+				limitsTable.setWidthPercentage(60);
+				limitsTable.setHorizontalAlignment(Element.ALIGN_LEFT);
+				addTableHeaderCell(limitsTable, "Currency");
+				addTableHeaderCell(limitsTable, "Max Amount");
+				if (tier.getLimits() != null) {
+					// limits is a Set — sort for a stable currency order on the report
+					tier.getLimits().stream()
+							.sorted(Comparator.comparing(l -> l.getCurrency().toString()))
+							.forEach(l -> {
+								addTableBodyCell(limitsTable, l.getCurrency().toString());
+								addTableBodyCell(limitsTable, l.getMaxAmount().toPlainString());
+							});
+				}
+				document.add(limitsTable);
+
+				Paragraph approversLabel = new Paragraph("Authorised approvers:", PDF_BODY_FONT);
+				approversLabel.setSpacingBefore(6);
+				approversLabel.setSpacingAfter(4);
+				document.add(approversLabel);
+
+				PdfPTable approversTable = new PdfPTable(2);
+				approversTable.setWidthPercentage(80);
+				approversTable.setHorizontalAlignment(Element.ALIGN_LEFT);
+				addTableHeaderCell(approversTable, "Name");
+				addTableHeaderCell(approversTable, "Email");
+				if (tier.getMembers() != null) {
+					tier.getMembers().forEach(u -> {
+						addTableBodyCell(approversTable, ServiceUtils.displayName(u));
+						addTableBodyCell(approversTable, u.getEmail() == null ? "—" : u.getEmail());
+					});
+				}
+				document.add(approversTable);
+			}
+
+			document.close();
+			return new ByteArrayInputStream(outputStream.toByteArray());
+
+		} catch (DocumentException e) {
+			log.error("Error generating approval tier profile PDF ", e);
+			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+					"Service currently not available, please try again later");
+		}
+	}
+
+	private void addTableHeaderCell(PdfPTable table, String text) {
+		PdfPCell cell = new PdfPCell(new Phrase(text, PDF_TABLE_HEADER));
+		cell.setBackgroundColor(BRAND_NAVY);
+		cell.setHorizontalAlignment(Element.ALIGN_LEFT);
+		cell.setPadding(4);
+		table.addCell(cell);
+	}
+
+	private void addTableBodyCell(PdfPTable table, String text) {
+		PdfPCell cell = new PdfPCell(new Phrase(text, PDF_TABLE_CELL));
+		cell.setHorizontalAlignment(Element.ALIGN_LEFT);
+		cell.setPadding(4);
+		table.addCell(cell);
 	}
 }

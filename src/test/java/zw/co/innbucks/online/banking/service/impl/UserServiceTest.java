@@ -1,0 +1,136 @@
+package zw.co.innbucks.online.banking.service.impl;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.model.ApprovalTier;
+import zw.co.innbucks.online.banking.domain.model.User;
+import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
+import zw.co.innbucks.online.banking.repository.CredentialRepository;
+import zw.co.innbucks.online.banking.repository.PasswordResetTokenRepository;
+import zw.co.innbucks.online.banking.repository.UserRepository;
+import zw.co.innbucks.online.banking.service.CredentialService;
+import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.PermissionService;
+import zw.co.innbucks.online.banking.support.MockSecurityContext;
+import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
+import zw.co.innbucks.online.banking.support.TestFixtures;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith({MockitoExtension.class, MockSecurityContextExtension.class})
+class UserServiceTest {
+
+	@Mock private UserRepository userRepository;
+	@Mock private PermissionService permissionService;
+	@Mock private CredentialService credentialService;
+	@Mock private CredentialRepository credentialRepository;
+	@Mock private NotificationService notificationService;
+	@Mock private ParticipantService participantService;
+	@Mock private PasswordResetTokenRepository resetTokenRepository;
+	@Mock private ServiceConfig serviceConfig;
+	@Mock private BCryptPasswordEncoder bCryptPasswordEncoder;
+	@Mock private ApprovalTierRepository approvalTierRepository;
+
+	private UserService service;
+
+	@BeforeEach
+	void setUp() {
+		service = new UserService(userRepository, permissionService, credentialService,
+				credentialRepository, notificationService, participantService,
+				resetTokenRepository, serviceConfig, bCryptPasswordEncoder, approvalTierRepository);
+		MockSecurityContext.setDefaultUser();
+	}
+
+	private static User member(String id) {
+		User u = User.builder().firstName("First").lastName(id).build();
+		u.setId(id);
+		return u;
+	}
+
+	private static ApprovalTier tier(String name, int level, int requiredApprovals, User... members) {
+		ApprovalTier t = ApprovalTier.builder()
+				.participantId(TestFixtures.PARTICIPANT_ID)
+				.name(name).tierLevel(level).requiredApprovals(requiredApprovals)
+				.build();
+		t.setMembers(new LinkedHashSet<>(List.of(members)));
+		return t;
+	}
+
+	@Nested
+	@DisplayName("deleteUser() — approval-authority guard")
+	class DeleteUserTierGuard {
+
+		// REGRESSION: deleting an approver could leave a level's quorum unsatisfiable —
+		// every action routed there stalled forever, with only a log warning as a signal.
+		// Pools are cumulative: removing a level-2 user shrinks level 1's pool too.
+		@Test
+		void deletingAMemberWhoseRemovalBreaksAQuorumIsBlocked() {
+			User target = member("member-1");
+			when(userRepository.findFirstByParticipantIdAndId(TestFixtures.PARTICIPANT_ID, "member-1"))
+					.thenReturn(Optional.of(target));
+			// Level 2 needs 2 approvals; pool at >=2 is exactly {member-1, member-2}.
+			when(approvalTierRepository.findAllByParticipantIdOrderByTierLevelAsc(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(List.of(
+							tier("Operations", 1, 1, member("junior")),
+							tier("Executive", 2, 2, target, member("member-2"))));
+
+			// ValidationException, not ResponseStatusException: its message travels as a
+			// plain-text body the delete toaster shows; a status-only error gets swallowed
+			// by the error dispatch and the back office never sees the explanation.
+			assertThatThrownBy(() -> service.deleteUser(TestFixtures.PARTICIPANT_ID, "member-1"))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Update the approval levels");
+
+			verify(userRepository, never()).saveAndFlush(any(User.class));
+			assertThat(target.getDeleted()).isNull();
+		}
+
+		@Test
+		void deletingAMemberWithQuorumsStillCoveredSucceeds() {
+			User target = member("member-1");
+			when(userRepository.findFirstByParticipantIdAndId(TestFixtures.PARTICIPANT_ID, "member-1"))
+					.thenReturn(Optional.of(target));
+			when(approvalTierRepository.findAllByParticipantIdOrderByTierLevelAsc(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(List.of(
+							tier("Operations", 1, 1, member("junior")),
+							tier("Executive", 2, 2, target, member("member-2"), member("member-3"))));
+			when(userRepository.saveAndFlush(any(User.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.deleteUser(TestFixtures.PARTICIPANT_ID, "member-1");
+
+			assertThat(target.getDeleted()).isNotNull();
+		}
+
+		@Test
+		void deletingANonApproverIsUnaffected() {
+			User target = member("member-1");
+			when(userRepository.findFirstByParticipantIdAndId(TestFixtures.PARTICIPANT_ID, "member-1"))
+					.thenReturn(Optional.of(target));
+			when(approvalTierRepository.findAllByParticipantIdOrderByTierLevelAsc(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(List.of(tier("Operations", 1, 1, member("someone-else"))));
+			when(userRepository.saveAndFlush(any(User.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.deleteUser(TestFixtures.PARTICIPANT_ID, "member-1");
+
+			assertThat(target.getDeleted()).isNotNull();
+		}
+	}
+}

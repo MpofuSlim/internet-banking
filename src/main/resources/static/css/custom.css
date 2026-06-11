@@ -152,3 +152,20 @@
     position: relative;
     min-height: 200px;
 }
+
+/* Disabled soft buttons: Bootstrap's .btn.disabled keeps the soft variant's coloured text
+   while the theme switches to the SOLID background of the same hue — green-on-green renders
+   disableFormSubmit's "Processing..." label invisible. Match the theme's hover treatment
+   instead (solid background + white text); warning keeps dark text for contrast on amber. */
+.btn-soft-primary.disabled, .btn-soft-primary:disabled,
+.btn-soft-secondary.disabled, .btn-soft-secondary:disabled,
+.btn-soft-success.disabled, .btn-soft-success:disabled,
+.btn-soft-danger.disabled, .btn-soft-danger:disabled,
+.btn-soft-info.disabled, .btn-soft-info:disabled,
+.btn-soft-dark.disabled, .btn-soft-dark:disabled {
+    color: #fff;
+}
+
+.btn-soft-warning.disabled, .btn-soft-warning:disabled {
+    color: #000;
+}

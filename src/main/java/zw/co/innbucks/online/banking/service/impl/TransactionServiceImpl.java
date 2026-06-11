@@ -149,8 +149,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var transaction = transactionOptional.get();
 
-		//check if status is valid to be canceled
-		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()) {
+		//check if status is valid to be canceled. PARTIALLY_APPROVED is cancellable — partial
+		//approvals park the transaction there (TIERED/EXTENDED), and the initiator must still be
+		//able to withdraw it mid-approval (cancelBatch allows the same).
+		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()
+				&& TranStatus.PARTIALLY_APPROVED != transaction.getStatus()) {
 			throw new ValidationException("The transaction is no longer eligible for cancellation");
 		}
 
@@ -328,7 +331,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.clientId(WebUtil.getParticipantId())
 				.build();
 
-		var actionResponse = authorizationService.initiateAction(queuedAction);
+		var actionResponse = authorizationService.initiateAction(
+				queuedAction, transaction.getAmount(), transaction.getCurrency());
 
 		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 
@@ -485,27 +489,27 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
 			//approved
-			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(transaction.getApprovedBy());
-			transaction.setApprovedBy(approvedBy);
+			transaction.setApprovedBy(WebUtil.prependCurrentUser(transaction.getApprovedBy()));
 			put(transaction);
 			return processApprovedTransaction(transaction);
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
 			//partially approved
-			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(transaction.getApprovedBy());
-			transaction.setApprovedBy(approvedBy);
+			transaction.setApprovedBy(WebUtil.prependCurrentUser(transaction.getApprovedBy()));
+			// Reflect the partial state on the resource itself — siblings (Beneficiary/StandingOrder/
+			// ServiceRequest) already do this. Without it the transaction sat in INITIATED through
+			// every partial approval, so status-based queries/jobs/UI badges misread it. Already an
+			// approvable resting status (see eligibility checks above).
+			transaction.setStatus(TranStatus.PARTIALLY_APPROVED);
 			transaction.setResponseCode(authResponse.getResponseCode());
-			transaction.setResponseDescription(authResponse.getResponseDescription());
+			// Viewer-neutral wording — this is stored and shown to EVERY viewer of the details
+			// page, not just the approver who acted ("from another user" misleads the final
+			// approver). Matches the ServiceRequest phrasing.
+			transaction.setResponseDescription("Transaction partially approved and pending final authorization");
 			put(transaction);
-			transaction.setResponseDescription("Your transaction has been partially approved and is now pending " +
-					"final authorization from another user.");
 			return transaction;
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
 			//rejected
-			List<String> rejectedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			rejectedBy.addAll(transaction.getApprovedBy());
-			transaction.setRejectedBy(rejectedBy);
+			transaction.setRejectedBy(WebUtil.prependCurrentUser(transaction.getRejectedBy()));
 			transaction.setStatus(REJECTED);
 			transaction.setRejectedReason(request.getMessage());
 			transaction.setProcessed(LocalDateTime.now());

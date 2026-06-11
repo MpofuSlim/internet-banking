@@ -28,10 +28,10 @@ This document explains the multi-level approval system in the InnBucks Online Ba
 
 ## Overview
 
-The approval workflow provides a flexible, secure mechanism for authorizing sensitive operations. It supports three authorization types with varying levels of scrutiny, integrated 2FA token verification, and comprehensive audit trails.
+The approval workflow provides a flexible, secure mechanism for authorizing sensitive operations. It supports four authorization types with varying levels of scrutiny, integrated 2FA token verification, and comprehensive audit trails.
 
 **Key Features:**
-- Three authorization types (SIMPLE, BASIC, EXTENDED)
+- Four authorization types (SIMPLE, BASIC, EXTENDED, TIERED)
 - Maker-checker separation of duties
 - Two-factor authentication (2FA) integration
 - Comprehensive audit trail with QueuedActionEvents
@@ -51,6 +51,7 @@ Each participant (client) is configured with an AuthType that determines the app
 | **SIMPLE** | None - Auto-approved | ✅ Yes | Low-risk operations, testing environments |
 | **BASIC** | One approver | ❌ No (different user required) | Standard corporate accounts |
 | **EXTENDED** | Two approvers | ❌ No (two different users required) | High-value accounts, maximum security |
+| **TIERED** | Quorum at the routed authority level (1-5 levels, routed by amount) | ❌ No (initiator never approves) | Corporate clients needing amount-graduated sign-off |
 
 **Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/AuthType.java:3-8`
 
@@ -104,6 +105,41 @@ Initiator creates action → First approver approves → Second approver approve
 - 2FA required for each approver
 
 **Use Case:** High-value accounts, financial institutions, maximum security requirements
+
+
+
+
+
+### TIERED Authorization
+
+```
+Initiator creates action → Routed to an authority level by amount + currency → Approvers at or above that level approve until quorum met → Processing
+```
+
+**Characteristics:**
+- Authority-threshold model — mirrors the delegation-of-authority matrices used by corporates and NGOs
+- Back office configures 1-5 authority levels per corporate client (page: corporate client > Approval Authority Levels tab)
+- Each level has a name, a required-approvals quorum, a member list (client users), and per-currency max amounts (USD/ZWG) — limits strictly increase across levels
+- Each user holds exactly **one** authority level (validated on save — a user can never sit on multiple levels)
+- An action routes to the **lowest level whose limit covers its amount + currency**; amounts above the top level's ceiling are rejected at initiation
+- Eligibility is **at-or-above**: anyone at the required level or higher can supply one of the approvals — a director can sign anything a supervisor can. One pool, one quorum — there are no per-level committees and no sequential/parallel modes
+- Mid-quorum the action sits in plain **PARTIALLY_APPROVED** — the same status EXTENDED uses between its two approvals
+- Amount-less actions (add beneficiary, add/remove account) route to level 1
+- Standing-order SETUP routes by the order's per-run amount; each execution routes by its own amount; batches route by basket total
+- Individual batch-ENTRY approvals are not available under TIERED — approve/reject the whole batch
+- One approval per user; initiator can never approve
+- 2FA token required per approval
+- Quorum snapshot captured at initiation — later level config edits don't affect in-flight actions
+- Initiator can cancel until fully approved
+- ADD_CLIENT_ACCOUNT/REMOVE_CLIENT_ACCOUNT are approved by back-office system support and bypass level membership
+- Save-time validation: levels sequential 1..5, one level per user, each level's quorum satisfiable by users at that level or higher, limits strictly ascending per currency
+- The client transaction-details page shows a "Requires *level name* authority" badge, an "X of N approvals" progress bar, the qualifying approvers (required level and above) with who has approved, and an event timeline
+- Every config change is captured in a change-history audit log (actor, IP, diff) shown on the back-office page; a PDF "Approval Authority Profile" export exists
+- Deleting a client user is blocked if any level's quorum would exceed its remaining at-or-above approver pool
+
+**Use Case:** Corporate clients where larger payments require more senior approvers
+
+**Location:** `AuthorizationServiceImpl.java` (`processTieredApproval`)
 
 
 
@@ -207,13 +243,16 @@ QueuedActions progress through various statuses:
 
 | Status | Description | Next Possible Statuses |
 |--------|-------------|----------------------|
-| **PENDING** | Awaiting first approval | PARTIALLY_APPROVED, APPROVED, REJECTED |
-| **PARTIALLY_APPROVED** | Some approvers approved, more needed (EXTENDED only) | APPROVED, REJECTED |
+| **PENDING** | Awaiting first approval | PARTIALLY_APPROVED, APPROVED, REJECTED, CANCELLED |
+| **PARTIALLY_APPROVED** | Some approvers approved, more needed (EXTENDED, or TIERED mid-quorum) | APPROVED, REJECTED, CANCELLED |
 | **APPROVED** | All required approvals received | Terminal status |
 | **REJECTED** | At least one approver rejected | Terminal status |
+| **CANCELLED** | Initiator cancelled before full approval | Terminal status |
 | **EXPIRED** | Action expired before approval | Terminal status |
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/ActionStatus.java:3-10`
+**Note:** The underlying resource (transaction/batch) rests in PARTIALLY_APPROVED between approvals — EXTENDED and TIERED alike.
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/ActionStatus.java`
 
 
 
@@ -273,7 +312,7 @@ public ActionResponseDto initiateActionApproval(QueuedAction queuedAction) {
         return error("User unauthorized");
     }
 
-    // 2. For BASIC and EXTENDED: Validate initiator != approver
+    // 2. For all non-SIMPLE types (BASIC, EXTENDED, TIERED): Validate initiator != approver
     if (AuthType.SIMPLE != queuedAction.getAuthType()) {
         if (queuedAction.getCreatedBy().equals(currentUserId)) {
             return error("User unauthorized to initiate and approve same request");
@@ -312,8 +351,8 @@ public ActionResponseDto initiateActionApproval(QueuedAction queuedAction) {
 
 **Key Validations:**
 - Approver must have approval permission
-- Initiator cannot approve (BASIC and EXTENDED)
-- User cannot approve twice (EXTENDED)
+- Initiator cannot approve (BASIC, EXTENDED, TIERED)
+- User cannot approve twice (EXTENDED; TIERED enforces one approval per user)
 - 2FA token generated and sent
 
 
@@ -375,6 +414,7 @@ public ActionResponseDto authorizeAction(ActionApprovalRequest request, QueuedAc
         case SIMPLE -> processSimpleApproval(request, queuedAction, event);
         case BASIC -> processBasicApproval(request, queuedAction, event);
         case EXTENDED -> processExtendedApproval(request, queuedAction, event);
+        case TIERED -> processTieredApproval(request, queuedAction, event);
     };
 }
 ```
@@ -619,7 +659,7 @@ public class Participant extends AbstractEntity {
     private boolean active;
 
     // Approval configuration
-    private AuthType authType;                 // SIMPLE, BASIC, or EXTENDED
+    private AuthType authType;                 // SIMPLE, BASIC, EXTENDED, or TIERED
     private boolean twoFactorAuthEnabled;      // Can disable 2FA for SIMPLE auth
 }
 ```
@@ -837,7 +877,7 @@ service.token-expiry-minutes=10
 ## Summary
 
 The approval workflow system provides:
-- ✅ Three flexible authorization types (SIMPLE, BASIC, EXTENDED)
+- ✅ Four flexible authorization types (SIMPLE, BASIC, EXTENDED, TIERED)
 - ✅ Maker-checker separation of duties
 - ✅ Integrated 2FA token verification
 - ✅ Comprehensive audit trail with QueuedActionEvents
@@ -849,7 +889,7 @@ However, some areas need attention:
 - ⚠️ Resource entry approval logic not well-documented
 - ⚠️ Response code inconsistency ("00" vs "000")
 
-The system successfully handles thousands of approval requests daily with proper separation of duties and security controls. The three-tier authorization model provides flexibility for different risk appetites while maintaining security and audit requirements.
+The system successfully handles thousands of approval requests daily with proper separation of duties and security controls. The four authorization types provide flexibility for different risk appetites while maintaining security and audit requirements.
 
 
 

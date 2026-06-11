@@ -79,6 +79,14 @@ public class BackOfficeClientController {
 		return modelView;
 	}
 
+	@GetMapping(value = "corporates/{corporateId}/approval-tiers")
+	public ModelAndView getCorporateApprovalTiers(@PathVariable String corporateId) {
+
+		var modelView = new ModelAndView("backoffice/client/corporate-approval-tiers");
+		mapClient(corporateId, modelView);
+		return modelView;
+	}
+
 	@GetMapping(value = "corporates/{corporateId}/users")
 	public ModelAndView getCorporateUsers(@PathVariable String corporateId) {
 

@@ -50,7 +50,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -115,7 +114,12 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 				.resourceId(order.getId())
 				.build();
 
-		var actionResponse = authorizationService.initiateAction(queuedAction);
+		// Tier-by-amount: the order moves order.amount each run, so the SETUP approval routes
+		// through the tier that amount belongs to. Without this, setup was an amount-less
+		// action (tier 1) — and with per-execution approval OFF, setup is the ONLY approval,
+		// so a tier-1 approver could authorise an arbitrarily large recurring payment.
+		var actionResponse = authorizationService.initiateAction(queuedAction,
+				order.getAmount(), order.getCurrency());
 
 		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 			order.setStatus(StandingOrderStatus.CANCELLED);
@@ -174,23 +178,17 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 		var authResponse = authorizationService.authorizeAction(request, queuedAction);
 
 		if ("00".equals(authResponse.getResponseCode())) {
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(order.getApprovedBy());
-			order.setApprovedBy(approvedBy);
+			order.setApprovedBy(WebUtil.prependCurrentUser(order.getApprovedBy()));
 			order.setStatus(StandingOrderStatus.ACTIVE);
 			put(order);
 			notifyInitiator(order, "Your Standing Order Is Active",
 					getStandingOrderActivatedEmailNotification(order));
 		} else if ("01".equals(authResponse.getResponseCode())) {
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(order.getApprovedBy());
-			order.setApprovedBy(approvedBy);
+			order.setApprovedBy(WebUtil.prependCurrentUser(order.getApprovedBy()));
 			order.setStatus(StandingOrderStatus.PARTIALLY_APPROVED);
 			put(order);
 		} else if ("02".equals(authResponse.getResponseCode())) {
-			List<String> rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			rejectedBy.addAll(order.getRejectedBy());
-			order.setRejectedBy(rejectedBy);
+			order.setRejectedBy(WebUtil.prependCurrentUser(order.getRejectedBy()));
 			order.setRejectedReason(request.getMessage());
 			order.setStatus(StandingOrderStatus.REJECTED);
 			put(order);
@@ -353,7 +351,20 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 						.clientId(order.getClientId())
 						.createdBy(order.getInitiatedBy())
 						.build();
-				authorizationService.initiateAction(queuedAction);
+				// Per-execution tier is determined by the actual execution amount + currency,
+				// not the standing order's setup-time tier. A $15k monthly rent payment routes
+				// through whatever tier applies to $15k each month it executes.
+				var initResponse = authorizationService.initiateAction(
+						queuedAction, transaction.getAmount(), transaction.getCurrency());
+				// Initiation failures (e.g. tier routing — amount above the top tier's ceiling)
+				// come back as a non-"00" response, not an exception. Throw so the catch below
+				// fires the retry / auto-pause mechanism instead of silently advancing the
+				// schedule with an unapprovable execution.
+				if (!"00".equalsIgnoreCase(initResponse.getResponseCode())) {
+					throw new ValidationException(StringUtils.hasText(initResponse.getResponseDescription())
+							? initResponse.getResponseDescription()
+							: "Standing order execution could not be queued for approval");
+				}
 			} else {
 				Transaction processed = transactionService.processApprovedTransaction(transaction);
 				// Treat upstream-rejected payments (non-"000" responseCode) as failures so

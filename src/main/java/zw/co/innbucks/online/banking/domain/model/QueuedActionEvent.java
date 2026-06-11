@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.domain.model;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -36,5 +37,15 @@ public class QueuedActionEvent extends AbstractEntity {
 	private String         token;
 	private String         message;
 	private String         responseDescription;
+
+	// Tier this event was for. Null for non-TIERED actions.
+	private Integer        tierLevel;
+
+	// PCI DSS 10.2 / ISO 27001 A.12.4 audit capture. Stamped on every approval event
+	// across all auth types (SIMPLE/BASIC/EXTENDED/TIERED) at the point the event is recorded.
+	@Column(length = 64)
+	private String         ipAddress;
+	@Column(length = 512)
+	private String         userAgent;
 
 }

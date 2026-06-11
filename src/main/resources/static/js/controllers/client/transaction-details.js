@@ -106,6 +106,7 @@ const setup = {
             manageElementClass(authSpinnerText, 'text-primary', true);
             manageElementClass(authSpinnerText, 'text-danger');
             authSpinnerText.text("Processing...");
+            authHeader.text("Processing Request");   // failure path retitles — restore the default
         })
     },
     initializeUtils: () => {
@@ -192,18 +193,24 @@ const events = {
                             toggleElementsVisibility(['noAuthDisplayDiv'], true);
                         }
                     } else {
+                        // Terminal failure — stop the spinner and retitle so the modal
+                        // doesn't keep signalling "in progress" under the error text
                         toggleElementVisibility('authSpinnerDiv');
+                        authHeader.text("Request Failed");
                         manageElementClass(authSpinnerText, 'text-primary');
                         manageElementClass(authSpinnerText, 'text-danger', true);
                         authSpinnerText.text(response.responseDescription);
+                        displayToaster('Request failed', response.responseDescription, 'error');
                     }
                 },
                 error: function (xhr) {
                     toggleElementVisibility('authSpinnerDiv');
+                    authHeader.text("Request Failed");
                     manageElementClass(authSpinnerText, 'text-primary');
                     manageElementClass(authSpinnerText, 'text-danger', true);
                     const message = getSafeErrorMessage(xhr, 'Failed to initiate approval.');
                     authSpinnerText.text(message);
+                    displayToaster('Request failed', message, 'error');
                 }
             });
         }
@@ -377,6 +384,106 @@ const helper = {
     }
 }
 
+// Tier-progression stepper for TIERED transactions. Fetched on page load; null context
+// means the action is non-TIERED (silently hides the wrapper).
+function loadTierContext() {
+
+    $.ajax({
+        url: '/api/client/approval-tiers/resource/' + transactionId + '/context',
+        method: 'GET',
+        success: function (ctx) {
+            if (!ctx || !ctx.requiredLevel) return;
+            renderTierStepper(ctx);
+            toggleElementVisibility('tierStepperWrapper', true);
+            // Server-computed eligibility (initiator / already acted / not in the right tier
+            // group). Hide Approve and Reject so the user isn't walked through the whole 2FA
+            // ceremony just to be refused at submit. Cancel stays — it is initiator-owned and
+            // rendered separately.
+            if (ctx.currentUserCanApprove === false) {
+                toggleElementsVisibility(['initiateAuthorizationTranBtn', 'rejectTranBtn']);
+            }
+        }
+    });
+}
+
+function renderTierStepper(ctx) {
+
+    var $stepper = $('#tierStepper').empty();
+
+    var required = ctx.requiredApprovals || 0;
+    var approved = ctx.approvedCount || 0;
+    var done = required > 0 && approved >= required;
+    var levelName = ctx.requiredLevelName || ('Level ' + ctx.requiredLevel);
+
+    // Required-authority badge: the single fact that determines who can sign this payment.
+    var $level = $('<div class="mb-2"/>');
+    $level.append($('<span class="badge bg-soft-primary text-primary"/>').html(
+            '<i class="bi-shield-check me-1"></i>' +
+            $('<span/>').text('Requires ' + levelName + ' approval').prop('outerHTML')));
+    $stepper.append($level);
+
+    // Plain-language note addressed to the signed-in user (who is part of this organisation).
+    $stepper.append($('<div class="small text-muted mb-3"/>').text(
+            'Needs ' + required + ' approval' + (required === 1 ? '' : 's')
+            + ' from ' + levelName + ' or a higher approval level.'));
+
+    // Progress header + bar — one quorum, so a count + bar reads faster than a stepper.
+    $stepper.append($('<div class="small fw-semibold mb-2"/>')
+            .addClass(done ? 'text-success' : 'text-dark')
+            .text(approved + ' of ' + required + ' approval' + (required === 1 ? '' : 's')
+                    + (done ? ' — complete' : ' received')));
+    var pct = required > 0 ? Math.min(100, Math.round(approved * 100 / required)) : 0;
+    var $bar = $('<div class="progress mb-3" style="height: 6px;"/>');
+    $bar.append($('<div class="progress-bar" role="progressbar"/>')
+            .addClass(done ? 'bg-success' : 'bg-primary')
+            .css('width', pct + '%')
+            .attr('aria-valuenow', pct).attr('aria-valuemin', 0).attr('aria-valuemax', 100));
+    $stepper.append($bar);
+
+    // Who can sign: qualifying approvers (required level AND above), tinted by state so the
+    // customer can read exactly who has acted. Hidden when the bank disables name exposure —
+    // the qualifying COUNT still shows so progress stays meaningful.
+    if (ctx.qualifyingApprovers && ctx.qualifyingApprovers.length) {
+        $stepper.append($('<div class="text-muted small mb-1"/>').text('Who can approve'));
+        var $chips = $('<div class="d-flex flex-wrap gap-2"/>');
+        ctx.qualifyingApprovers.forEach(function (m) {
+            var $chip = approverChip(m.name, m.status);
+            if (m.levelName) {
+                $chip.append($('<span class="text-muted ms-1"/>').text('· ' + m.levelName));
+            }
+            $chips.append($chip);
+        });
+        $stepper.append($chips);
+    } else if (ctx.qualifyingApproverCount) {
+        $stepper.append($('<div class="small text-muted"/>').text(
+                ctx.qualifyingApproverCount + ' approver'
+                + (ctx.qualifyingApproverCount === 1 ? ' is' : 's are') + ' authorised to action this.'));
+    }
+
+    var $events = $('#tierEventsList').empty();
+    if (!ctx.events || !ctx.events.length) {
+        $events.append($('<div class="small text-muted text-center py-2"/>').text('Awaiting first approval.'));
+    }
+    (ctx.events || []).forEach(function (e) {
+        var ts = e.timestamp ? formatDate(e.timestamp) : '';
+        var statusLabel = e.status.toLowerCase().replaceAll('_', ' ');
+        var statusIcon = e.status === 'APPROVED' ? 'bi-check-circle-fill text-success'
+                : e.status === 'REJECTED' ? 'bi-x-circle-fill text-danger'
+                : 'bi-clock-history text-muted';
+        var actorSuffix = e.authorityLevel != null ? ' (Level ' + e.authorityLevel + ')' : '';
+        var $row = $('<div class="d-flex align-items-start py-2 border-bottom"/>');
+        $row.append($('<div class="me-2 pt-1"/>').html('<i class="bi ' + statusIcon + '"></i>'));
+        var $body = $('<div class="flex-grow-1 small"/>');
+        $body.append($('<div/>').html(
+                '<span class="text-muted">' + statusLabel + ' by</span> ' +
+                $('<span class="fw-semibold"/>').text((e.actorName || '?') + actorSuffix).prop('outerHTML')));
+        if (ts) $body.append($('<div class="text-muted"/>').text(ts));
+        $row.append($body);
+        $events.append($row);
+    });
+}
+
+
 $(document).ready(function () {
     setup.bindUI();
     initializeCsrf();
@@ -386,4 +493,5 @@ $(document).ready(function () {
     setup.onClickEvents();
     setup.initializeUtils();
     setup.initializeStickyBlock();
+    loadTierContext();
 });

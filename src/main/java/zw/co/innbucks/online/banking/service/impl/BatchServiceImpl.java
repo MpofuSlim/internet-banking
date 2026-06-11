@@ -40,6 +40,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import zw.co.innbucks.core.dto.enums.Currency;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT;
 import java.util.ArrayList;
@@ -179,9 +180,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
 			//batch approved
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(batch.getApprovedBy());
-			batch.setApprovedBy(approvedBy);
+			batch.setApprovedBy(WebUtil.prependCurrentUser(batch.getApprovedBy()));
 
 			//set appropriate status based on debit mode selected
 			if (DebitMode.BULK == batch.getDebitMode()) {
@@ -194,14 +193,15 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			transactionService.syncBatchApproval(batch);
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
 			//batch partially approved
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(batch.getApprovedBy());
-			batch.setApprovedBy(approvedBy);
+			batch.setApprovedBy(WebUtil.prependCurrentUser(batch.getApprovedBy()));
+			// Mark the batch itself partially approved — matches Transaction and the other resource
+			// services, so status-based queries/UI don't keep seeing it as INITIATED mid-approval.
+			batch.setStatus(TranStatus.PARTIALLY_APPROVED);
 			batch.setResponseCode(authResponse.getResponseCode());
-			batch.setResponseDescription(authResponse.getResponseDescription());
+			// Viewer-neutral wording — stored and shown to every viewer, not just the approver
+			// who acted ("from another user" misleads the final approver). Matches Transaction.
+			batch.setResponseDescription("Batch partially approved and pending final authorization");
 			put(batch);
-			batch.setResponseDescription("Your batch has been partially approved and is now pending " +
-					"final authorization from another user.");
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
 			//rejected
 			List<String> rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
@@ -383,7 +383,10 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 				.clientId(batch.getClientId())
 				.build();
 
-		var actionResponse = authorizationService.initiateAction(queuedAction);
+		// Sum batch entries — TIERED tier determination uses the basket total, not individual
+		// entry amounts. Currency is single per batch (validated at upload time for TIERED).
+		BigDecimal batchTotal = sumBatchEntryAmounts(batch);
+		var actionResponse = authorizationService.initiateAction(queuedAction, batchTotal, batch.getCurrency());
 
 		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 			batch.setStatus(TranStatus.ERROR);
@@ -449,5 +452,23 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	public List<Transaction> getClientBatchTransactions(String clientId, String batchId) {
 
 		return transactionService.getClientBatchTransactions(clientId, batchId);
+	}
+
+	// Sum the parsed CSV entries for the basket total. TIERED tier determination uses
+	// this sum, not the individual entry amounts — a basket of 100 × $1,000 routes to the
+	// $100,000 tier, not the $1,000 tier.
+	private static BigDecimal sumBatchEntryAmounts(Batch batch) {
+		BigDecimal total = BigDecimal.ZERO;
+		if (!CollectionUtils.isEmpty(batch.getInternalTransferEntries())) {
+			for (var entry : batch.getInternalTransferEntries()) {
+				if (entry.getAmount() != null) total = total.add(entry.getAmount());
+			}
+		}
+		if (!CollectionUtils.isEmpty(batch.getRtgsTransferEntries())) {
+			for (var entry : batch.getRtgsTransferEntries()) {
+				if (entry.getAmount() != null) total = total.add(entry.getAmount());
+			}
+		}
+		return total;
 	}
 }

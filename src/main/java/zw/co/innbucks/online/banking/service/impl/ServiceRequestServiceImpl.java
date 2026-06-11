@@ -37,7 +37,6 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -154,7 +153,8 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 				.clientId(serviceRequest.getClientId())
 				.build();
 
-		var actionResponse = authorizationService.initiateAction(queuedAction);
+		var actionResponse = authorizationService.initiateAction(
+				queuedAction, serviceRequest.getAmount(), serviceRequest.getCurrency());
 
 		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 			serviceRequest.setStatus(TranStatus.ERROR);
@@ -303,16 +303,12 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 
 		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
 			//request approved
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(serviceRequest.getApprovedBy());
-			serviceRequest.setApprovedBy(approvedBy);
+			serviceRequest.setApprovedBy(WebUtil.prependCurrentUser(serviceRequest.getApprovedBy()));
 			put(serviceRequest);
 			return processApprovedRequest(serviceRequest);
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
 			//request partially approved
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(serviceRequest.getApprovedBy());
-			serviceRequest.setApprovedBy(approvedBy);
+			serviceRequest.setApprovedBy(WebUtil.prependCurrentUser(serviceRequest.getApprovedBy()));
 			serviceRequest.setStatus(TranStatus.PARTIALLY_APPROVED);
 			serviceRequest.setResponseCode("01");
 			serviceRequest.setResponseDescription("Request partially approved and pending final authorization");
@@ -320,9 +316,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 			return serviceRequest;
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
 			//request rejected
-			var rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			rejectedBy.addAll(serviceRequest.getRejectedBy());
-			serviceRequest.setRejectedBy(rejectedBy);
+			serviceRequest.setRejectedBy(WebUtil.prependCurrentUser(serviceRequest.getRejectedBy()));
 			serviceRequest.setStatus(TranStatus.REJECTED);
 			serviceRequest.setRejectedReason(request.getMessage());
 			serviceRequest.setResponseCode(authResponse.getResponseCode());
