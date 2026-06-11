@@ -310,7 +310,9 @@ function disableFormSubmit(shouldDisable, buttonElement) {
     if (!isNullOrUndefined(shouldDisable) && !isNullOrUndefined(buttonElement)) {
         if (shouldDisable === true) {
             buttonElement.addClass('disabled');
-            buttonElement.attr('data-original-text', buttonElement.text());
+            // Store html() not text(): action buttons carry icon markup (<i class="bi-...">)
+            // that a text-only restore would silently strip on re-enable.
+            buttonElement.attr('data-original-text', buttonElement.html());
             buttonElement.html('Processing...');
         } else {
             let text = buttonElement.attr('data-original-text');

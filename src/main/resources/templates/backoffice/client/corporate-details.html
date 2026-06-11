@@ -113,20 +113,20 @@
                                                     Extended
                                                 </option>
                                                 <option value="TIERED" th:selected="${client.authType.name() == 'TIERED'}"
-                                                        data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-diagram-3"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Tiered</span><span class="tom-select-custom-hide small">Different amounts route to different approver groups — configured per client on the Approval Tiers tab</span></div></div>'>
+                                                        data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-diagram-3"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Tiered</span><span class="tom-select-custom-hide small">Approvers hold approval levels by amount; larger payments need more senior sign-off — configured on the Approval Levels tab</span></div></div>'>
                                                     Tiered
                                                 </option>
                                             </select>
                                         </div>
-                                        <!-- Inline hint linking to the dedicated tier-config tab. Always visible when
-                                             auth type is TIERED so admins know where to set up / adjust tier rules. -->
+                                        <!-- Inline hint linking to the dedicated level-config tab. Always visible when
+                                             auth type is TIERED so admins know where to set up / adjust the levels. -->
                                         <div class="form-text mt-2" th:if="${client.authType.name() == 'TIERED'}">
                                             <i class="bi-info-circle me-1"></i>
                                             Configure approval rules on the
                                             <a th:href="@{/back-office/clients/corporates/{corporateId}/approval-tiers(corporateId=${client.id})}">
-                                                Approval Tiers
+                                                Approval Levels
                                             </a>
-                                            tab. Until tiers are saved, client transactions on this account will be rejected at initiation.
+                                            tab. Until levels are saved, client transactions on this account will be rejected at initiation.
                                         </div>
                                     </div>
                                 </div>

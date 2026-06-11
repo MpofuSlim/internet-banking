@@ -59,7 +59,9 @@ const setup = {
         });
 
         deleteUserBtn.on('click', function () {
-            events.deleteUser();
+            // Permanent action — always confirm first
+            confirmationPrompt(events.deleteUser, 'Delete this user?',
+                'This permanently removes the user and frees up their username. This cannot be undone.');
         });
     },
 
@@ -304,7 +306,8 @@ const events = {
                 } else if (xhr.status === 404) {
                     displayToaster('Error', 'User not found', 'error');
                 } else {
-                    displayToaster('Error', 'Failed to delete user. Please try again.', 'error');
+                    // Surfaces server guard text (e.g. the approval-level delete guard) verbatim
+                    displayToaster('Error', getSafeErrorMessage(xhr, 'Failed to delete user. Please try again.'), 'error');
                 }
             }
         });

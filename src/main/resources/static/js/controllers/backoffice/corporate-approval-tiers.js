@@ -1,5 +1,6 @@
-// Back-office UI controller for approval tiers + change history. Members live directly on
-// each tier (no separate "approver groups" concept). Models corporate-users.js patterns.
+// Back-office UI controller for approval authority levels + change history. A "tier" is an
+// authority level: payments route to the level matching their amount, members of HIGHER
+// levels can also approve, and each user holds exactly one level. Models corporate-users.js.
 
 (function () {
 
@@ -7,6 +8,7 @@
     var authType = $('#authType').val();
     var currencies = ['USD', 'ZWG'];
     var clientUsersCache = [];                // [{id, firstName, lastName, email}]
+    var clientUsersLoadFailed = false;        // editing/saving is blocked while true (fail closed)
     var tierCardSeq = 0;                      // monotonic id source for per-card view/edit body IDs
     var dirty = false;                        // unsaved tier edits pending the Save button
 
@@ -26,7 +28,7 @@
     }
 
     $(window).on('beforeunload', function () {
-        if (dirty) return 'You have unsaved approval-tier changes. Leave without saving?';
+        if (dirty) return 'You have unsaved approval-level changes. Leave without saving?';
     });
 
     // --- bootstrap -----------------------------------------------------------
@@ -35,7 +37,6 @@
         if (authType !== 'TIERED') {
             toggleElementVisibility('authTypeBanner', true);
         }
-        loadSettings();
         loadClientUsers().then(function () {
             loadTiers();
         });
@@ -46,72 +47,56 @@
     function wireEvents() {
         $('#addTierRowBtn').on('click', function () { addTierRow(null); markDirty(); });
         $('#saveTiersBtn').on('click', saveTiers);
-        $('#parallelApprovalToggle').on('change', saveSettings);
-    }
-
-    // --- mode settings -------------------------------------------------------
-
-    function loadSettings() {
-        $.ajax({
-            url: '/api/back-office/client/' + clientId + '/approval-tiers/settings',
-            method: 'GET',
-            success: function (s) {
-                $('#parallelApprovalToggle').prop('checked', !!(s && s.parallelApproval));
-                refreshModeSummary();
-            }
-        });
-    }
-
-    function saveSettings() {
-        var parallel = $('#parallelApprovalToggle').is(':checked');
-        $.ajax({
-            url: '/api/back-office/client/' + clientId + '/approval-tiers/settings',
-            method: 'PUT',
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({parallelApproval: parallel}),
-            success: function () {
-                displayToaster('Saved', 'Approval mode updated', 'success');
-                refreshModeSummary();
-            },
-            error: function (xhr) {
-                $('#parallelApprovalToggle').prop('checked', !parallel);
-                refreshModeSummary();
-                displayToaster('Request failed',
-                        getSafeErrorMessage(xhr, 'Failed to update approval mode'), 'error');
-            }
-        });
     }
 
     function refreshModeSummary() {
-        var parallel = $('#parallelApprovalToggle').is(':checked');
         var tierCount = $('#tiersContainer').children('.tier-row').length;
-        var $badge = $('#modeSummaryBadge'), $dot = $('#modeSummaryDot'), $label = $('#modeSummaryLabel');
-        $badge.removeClass('bg-soft-info text-info bg-soft-primary text-primary');
-        $dot.removeClass('bg-info bg-primary');
-        if (parallel) {
-            $badge.addClass('bg-soft-info text-info');
-            $dot.addClass('bg-info');
-            $label.text('PARALLEL');
-        } else {
-            $badge.addClass('bg-soft-primary text-primary');
-            $dot.addClass('bg-primary');
-            $label.text('SEQUENTIAL');
-        }
         $('#modeSummaryTierCount').text(tierCount + ' of 5');
     }
 
     // --- client users (members source) ---------------------------------------
 
+    // Fetch ALL client users, page by page — the server clamps page size to 100 (PageUtil),
+    // so a single request silently truncates larger corporates. The member checkboxes built
+    // from this cache are the save backbone and the PUT replaces tier members wholesale, so
+    // any user missing here would be dropped from their tier on the next save.
     function loadClientUsers() {
-        return $.ajax({
-            url: '/api/back-office/client/' + clientId + '/user/paginated',
-            method: 'GET',
-            data: {draw: 0, start: 0, length: 200, search: ''}
-        }).then(function (page) {
-            clientUsersCache = (page && page.data) ? page.data : [];
-        }, function () {
+        var pageSize = 100, maxPages = 50;
+        clientUsersCache = [];
+        clientUsersLoadFailed = false;
+
+        function fetchPage(start) {
+            return $.ajax({
+                url: '/api/back-office/client/' + clientId + '/user/paginated',
+                method: 'GET',
+                data: {draw: 0, start: start, length: pageSize, search: ''}
+            }).then(function (page) {
+                var rows = (page && page.data) ? page.data : [];
+                clientUsersCache = clientUsersCache.concat(rows);
+                var total = (page && page.recordsTotal) || 0;
+                if (rows.length === pageSize && clientUsersCache.length < total
+                        && (start / pageSize) + 1 < maxPages) {
+                    return fetchPage(start + pageSize);
+                }
+            });
+        }
+
+        return fetchPage(0).then(null, function (xhr) {
+            // Fail CLOSED: with an empty cache every member checkbox would vanish and the next
+            // save would wipe the tier membership. Block editing instead of caching [].
+            clientUsersLoadFailed = true;
             clientUsersCache = [];
+            displayToaster('Request failed',
+                    getSafeErrorMessage(xhr, 'Failed to load client users — tier editing is disabled'), 'error');
+            return $.Deferred().resolve().promise();   // let loadTiers still render read-only
         });
+    }
+
+    function ensureUsersLoaded() {
+        if (!clientUsersLoadFailed) return true;
+        displayToaster('Request failed',
+                'Client users could not be loaded — reload the page before editing levels', 'error');
+        return false;
     }
 
     // --- tiers ---------------------------------------------------------------
@@ -129,7 +114,7 @@
             },
             error: function (xhr) {
                 displayToaster('Request failed',
-                        getSafeErrorMessage(xhr, 'Failed to load approval tiers'), 'error');
+                        getSafeErrorMessage(xhr, 'Failed to load approval levels'), 'error');
             }
         });
     }
@@ -142,7 +127,7 @@
         var $rows = $('#tiersContainer').children('.tier-row');
         var nextLevel = $rows.length + 1;
         if (nextLevel > 5) {
-            displayToaster('Limit reached', 'Maximum of 5 tiers supported', 'error');
+            displayToaster('Limit reached', 'Maximum of 5 approval levels supported', 'error');
             return;
         }
         var tierLevel = tier ? tier.tierLevel : nextLevel;
@@ -157,8 +142,8 @@
         // Header
         var $header = $('<div class="card-header card-header-content-md-between py-2"/>');
         var $title = $('<h5 class="card-header-title mb-0 d-flex align-items-center"/>');
-        $title.append($('<span class="badge bg-soft-primary text-primary me-2 tier-badge"/>').text('Tier ' + tierLevel));
-        $title.append($('<span class="tier-title-text fw-semibold"/>').text(tier && tier.name ? tier.name : 'New tier'));
+        $title.append($('<span class="badge bg-soft-primary text-primary me-2 tier-badge"/>').text('Level ' + tierLevel));
+        $title.append($('<span class="tier-title-text fw-semibold"/>').text(tier && tier.name ? tier.name : 'New level'));
         $header.append($title);
 
         var $headerRight = $('<div class="d-flex align-items-center"/>');
@@ -167,13 +152,14 @@
                 .html('<i class="bi-pencil"></i> Edit'));
         $headerRight.append($('<button class="btn btn-soft-danger btn-sm" type="button"/>')
                 .html('<i class="bi-trash me-1"></i> Remove')
-                .attr('title', 'Remove tier')
+                .attr('title', 'Remove level')
                 .on('click', function () {
                     confirmationPrompt(function () {
                         $card.remove();
                         renumberTiers();
+                        refreshAllCards();
                         markDirty();
-                    }, 'Remove tier', 'Remove this tier? It is deleted once you click Save Configuration.');
+                    }, 'Remove level', 'Remove this approval level? It is deleted once you click Save Configuration.');
                 }));
         $header.append($headerRight);
         $card.append($header);
@@ -190,6 +176,19 @@
         });
         var existingMemberIds = new Set();
         if (tier && tier.members) tier.members.forEach(function (m) { existingMemberIds.add(m.userId); });
+        // Defensive: an existing member missing from the user cache (paging gap, data drift)
+        // would have no checkbox — and since save replaces members wholesale, they'd be
+        // silently dropped from the tier. Surface them in the cache so view/edit/save all
+        // keep working with the full membership.
+        var cachedIds = new Set();
+        clientUsersCache.forEach(function (u) { cachedIds.add(u.id); });
+        if (tier && tier.members) {
+            tier.members.forEach(function (m) {
+                if (cachedIds.has(m.userId)) return;
+                clientUsersCache.push({id: m.userId, firstName: m.firstName, lastName: m.lastName, email: m.email});
+                cachedIds.add(m.userId);
+            });
+        }
         clientUsersCache.forEach(function (u) {
             $card.append($('<input type="checkbox" class="tier-member-check d-none"/>')
                     .attr('value', u.id)
@@ -206,8 +205,11 @@
         $edit.append(buildEditForm($card));
         $card.append($edit);
 
-        // Toggle handler
-        $card.find('.tier-edit-toggle').on('click', function () { toggleTierEdit($card); });
+        // Toggle handler — editing needs the complete user list (fail closed on load failure)
+        $card.find('.tier-edit-toggle').on('click', function () {
+            if (!ensureUsersLoaded()) return;
+            toggleTierEdit($card);
+        });
 
         $('#tiersContainer').append($card);
         updateTierStatusPill($card);
@@ -288,7 +290,7 @@
         // the read-only summary's stat columns, so edit and view read the same.
         var $defRow = $('<div class="row g-2 align-items-end mb-3"/>');
         $defRow.append($('<div class="col-md-4"/>')
-                .append($('<label class="form-label form-label-sm small text-muted"/>').text('Tier Name'))
+                .append($('<label class="form-label form-label-sm small text-muted"/>').text('Level Name'))
                 .append($('<input type="text" class="form-control form-control-sm tier-name-edit" maxlength="100"/>')
                         .attr('placeholder', 'e.g. Operations / Executive')
                         .val($card.find('.tier-name').val())));
@@ -321,16 +323,18 @@
         $pickerWrap.append($picker);
         $wrap.append($pickerWrap);
 
-        // Wire edit inputs back to hidden state on change so save reads the right values
+        // Wire edit inputs back to hidden state on change so save reads the right values.
+        // Membership and quorum edits refresh EVERY card, not just this one: pools are
+        // cumulative (level L draws on members at L and above) and a user added here must
+        // disappear from the other levels' pickers (one level per person).
         $wrap.find('.tier-name-edit').on('input', function () {
             $card.find('.tier-name').val($(this).val());
-            $card.find('.tier-title-text').text($(this).val() || 'New tier');
+            $card.find('.tier-title-text').text($(this).val() || 'New level');
             markDirty();
         });
         $wrap.find('.tier-required-edit').on('change input', function () {
             $card.find('.tier-required').val($(this).val());
-            updateTierStatusPill($card);
-            refreshChipRow($card, $chipRow, $picker);
+            refreshAllCards();
             markDirty();
         });
         $wrap.find('.tier-limit-edit').on('change input', function () {
@@ -342,14 +346,36 @@
             var uid = $(this).val();
             if (!uid) return;
             $card.find('.tier-member-check[value="' + uid + '"]').prop('checked', true);
-            refreshChipRow($card, $chipRow, $picker);
-            updateTierStatusPill($card);
+            refreshAllCards();
             markDirty();
             $(this).val('');
         });
 
+        // Register so refreshAllCards() can rebuild this card's chips/picker after a change
+        // made on ANOTHER card (the closures aren't reachable from outside otherwise).
+        $card.data('refreshChips', function () { refreshChipRow($card, $chipRow, $picker); });
+
         refreshChipRow($card, $chipRow, $picker);
         return $wrap;
+    }
+
+    // Re-derive every card's pill + (open) chip row. Cheap (<= 5 cards) and keeps all the
+    // cumulative-pool and one-level-per-person displays consistent after any change.
+    function refreshAllCards() {
+        $('#tiersContainer').children('.tier-row').each(function () {
+            var $c = $(this);
+            updateTierStatusPill($c);
+            var refresh = $c.data('refreshChips');
+            if (refresh) refresh();
+        });
+    }
+
+    // User ids selected on ANY level — each user can hold exactly one authority level, so a
+    // user picked anywhere disappears from every other level's picker.
+    function checkedAnywhere() {
+        var ids = new Set();
+        $('#tiersContainer').find('.tier-member-check:checked').each(function () { ids.add($(this).val()); });
+        return ids;
     }
 
     function refreshChipRow($card, $chipRow, $picker) {
@@ -367,18 +393,18 @@
                         .html('<i class="bi-x"></i>')
                         .on('click', function () {
                             $card.find('.tier-member-check[value="' + u.id + '"]').prop('checked', false);
-                            refreshChipRow($card, $chipRow, $picker);
-                            updateTierStatusPill($card);
+                            refreshAllCards();
                             markDirty();
                         });
                 $chip.append($x);
                 $chipRow.append($chip);
             });
         }
-        // Rebuild dropdown options (only un-selected users)
+        // Rebuild dropdown options — exclude users already holding ANY level, not just this one
+        var taken = checkedAnywhere();
         $picker.find('option').not(':first').remove();
         clientUsersCache.forEach(function (u) {
-            if (checked.has(u.id)) return;
+            if (taken.has(u.id)) return;
             $picker.append($('<option/>').val(u.id).text(userFullName(u) + (u.email ? ' (' + u.email + ')' : '')));
         });
     }
@@ -394,15 +420,28 @@
     }
 
     function updateTierStatusPill($card) {
-        var memberCount = $card.find('.tier-member-check:checked').length;
         var required = parseInt($card.find('.tier-required').val(), 10) || 0;
+        var ownMembers = $card.find('.tier-member-check:checked').length;
+
+        // Qualifying pool = this level's members PLUS everyone at a HIGHER level — approvals
+        // for a level can come from any user at or above it (the readiness signal must match
+        // what the server actually enforces).
+        var thisLevel = parseInt($card.find('.tier-level').val(), 10) || 0;
+        var pool = new Set();
+        $('#tiersContainer').children('.tier-row').each(function () {
+            var $other = $(this);
+            var otherLevel = parseInt($other.find('.tier-level').val(), 10) || 0;
+            if (otherLevel < thisLevel) return;
+            $other.find('.tier-member-check:checked').each(function () { pool.add($(this).val()); });
+        });
+
         var $pill = $card.find('.tier-status-pill');
         // text-warning (#f5ca99, light) is unreadable on light backgrounds — use the theme's
         // own warning treatment (dark text on solid amber, per .text-bg-warning) for UNDER-STAFFED.
         $pill.removeClass('bg-soft-success text-success bg-warning text-dark bg-soft-danger text-danger bg-soft-secondary text-secondary');
-        if (memberCount === 0) {
+        if (ownMembers === 0) {
             $pill.addClass('bg-soft-danger text-danger').text('NEEDS APPROVERS');
-        } else if (required > memberCount) {
+        } else if (required > pool.size) {
             $pill.addClass('bg-warning text-dark').text('UNDER-STAFFED');
         } else {
             $pill.addClass('bg-soft-success text-success').text('READY');
@@ -412,12 +451,16 @@
     function renumberTiers() {
         $('#tiersContainer').children('.tier-row').each(function (idx) {
             $(this).find('.tier-level').val(idx + 1);
-            $(this).find('.tier-badge').text('Tier ' + (idx + 1));
+            $(this).find('.tier-badge').text('Level ' + (idx + 1));
         });
         refreshModeSummary();
     }
 
     function saveTiers() {
+
+        // Fail closed: with the user list unloaded the checkbox backbone is incomplete, and
+        // this PUT replaces tier members wholesale — saving would wipe memberships.
+        if (!ensureUsersLoaded()) return;
 
         var tiers = [];
         $('#tiersContainer').children('.tier-row').each(function () {
@@ -447,6 +490,9 @@
             return;
         }
 
+        // Disable while in flight — a double-click would send two replace-all PUTs and write
+        // duplicate change-history entries.
+        disableFormSubmit(true, $('#saveTiersBtn'));
         $.ajax({
             url: '/api/back-office/client/' + clientId + '/approval-tiers',
             method: 'PUT',
@@ -460,7 +506,10 @@
             },
             error: function (xhr) {
                 displayToaster('Request failed',
-                        getSafeErrorMessage(xhr, 'Failed to save approval tiers'), 'error');
+                        getSafeErrorMessage(xhr, 'Failed to save approval levels'), 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, $('#saveTiersBtn'));
             }
         });
     }
@@ -501,6 +550,10 @@
                 historyStart += rows.length;
                 if (historyStart >= historyTotal) toggleElementVisibility('loadMoreHistoryBtn');
                 else toggleElementVisibility('loadMoreHistoryBtn', true);
+            },
+            error: function (xhr) {
+                displayToaster('Request failed',
+                        getSafeErrorMessage(xhr, 'Failed to load the change history'), 'error');
             }
         });
     }

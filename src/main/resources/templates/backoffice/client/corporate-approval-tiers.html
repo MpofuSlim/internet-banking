@@ -3,7 +3,7 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-  <title th:text="${client.name} + ' - Approval Tiers'">Approval Tiers</title>
+  <title th:text="${client.name} + ' - Approval Levels'">Approval Levels</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -16,25 +16,26 @@
 
     <div id="authTypeBanner" class="alert alert-soft-warning text-dark d-none" role="alert">
       <i class="bi-exclamation-triangle me-2"></i>
-      This client's auth type is not <strong>TIERED</strong>. Configure tiers below, then change the
-      auth type on the Details tab when ready.
+      This client's auth type is not <strong>TIERED</strong>. Configure approval levels below, then
+      change the auth type on the Details tab when ready.
     </div>
 
     <!-- Config workspace (left) + Change History sidebar (right) to use the BO width -->
     <div class="row">
     <div class="col-xl-8 mb-3 mb-xl-0">
 
-    <!-- Approval Tiers card — the editing workspace fills the wide column -->
+    <!-- Approval levels card — the editing workspace fills the wide column -->
     <div class="card mb-0">
       <div class="card-header card-header-content-md-between">
         <h4 class="card-header-title">
-          Approval Tiers
-          <a href="javascript:;" class="text-muted small fw-normal ms-2"
-             data-bs-toggle="modal" data-bs-target="#howItWorksModal" title="How approval tiers work">
+          Approval Levels
+          <a href="javascript:;" class="text-muted small fw-normal ms-2 text-nowrap"
+             data-bs-toggle="modal" data-bs-target="#howItWorksModal" title="How approval levels work">
             <i class="bi-info-circle me-1"></i>How it works
           </a>
         </h4>
         <div class="d-flex align-items-center gap-2">
+          <span class="badge bg-soft-dark text-dark"><span id="modeSummaryTierCount">0 of 5</span> levels</span>
           <span id="unsavedTiersBadge" class="badge bg-warning text-dark d-none">
             <i class="bi-exclamation-circle me-1"></i> Unsaved changes
           </span>
@@ -43,7 +44,7 @@
             <i class="bi-file-earmark-pdf me-1"></i> Download PDF
           </a>
           <button type="button" class="btn btn-soft-primary btn-sm" id="addTierRowBtn">
-            <i class="bi-plus-circle me-1"></i> Add Tier
+            <i class="bi-plus-circle me-1"></i> Add Level
           </button>
           <button type="button" class="btn btn-soft-success btn-sm" id="saveTiersBtn">
             <i class="bi-check-circle me-1"></i> Save Configuration
@@ -58,31 +59,6 @@
     </div><!-- /col-xl-8 -->
 
     <div class="col-xl-4">
-
-    <!-- Approval mode — compact control strip, sits above the activity log on the right -->
-    <div class="card mb-3">
-      <div class="card-body py-3">
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-          <div class="form-check form-switch mb-0">
-            <input class="form-check-input" type="checkbox" id="parallelApprovalToggle">
-            <label class="form-check-label" for="parallelApprovalToggle">
-              <strong>Parallel approval</strong>
-            </label>
-          </div>
-          <div class="d-flex align-items-center gap-2">
-            <span class="badge bg-soft-secondary text-secondary" id="modeSummaryBadge">
-              <span class="legend-indicator bg-secondary" id="modeSummaryDot"></span>
-              <span id="modeSummaryLabel">—</span>
-            </span>
-            <span class="badge bg-soft-dark text-dark"><span id="modeSummaryTierCount">0 of 5</span> tiers</span>
-          </div>
-        </div>
-        <small class="text-muted d-block mt-2">
-          On = every tier can approve at the same time. Off (default) = tiers complete in order,
-          1 → 2 → 3. Applies to new transactions only; in-flight transactions keep the mode they started with.
-        </small>
-      </div>
-    </div>
 
     <!-- Change History card — standard bounded height so the log scrolls internally and never
          outgrows the tiers panel beside it. -->
@@ -105,33 +81,49 @@
     </div><!-- /col-xl-4 -->
     </div><!-- /row -->
 
-    <!-- How approval tiers work — on-demand modal (mirrors the batch-payments info modal),
-         replaces the always-on explainer banner so it doesn't eat real estate. -->
+    <!-- How approval levels work — on-demand modal (mirrors the batch-payments info modal).
+         The ONLY explainer on the page: the two headline rules live in its first section, so
+         the workspace and history get the full width. -->
     <div class="modal fade" id="howItWorksModal" tabindex="-1" aria-labelledby="howItWorksModalLabel"
          role="dialog" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered" role="document">
         <div class="modal-content">
           <div class="modal-header">
-            <h2 class="modal-title" id="howItWorksModalLabel">How approval tiers work</h2>
+            <h2 class="modal-title" id="howItWorksModalLabel">How approval levels work</h2>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body pt-3">
             <h5 class="text-dark">How amounts route</h5>
-            <p class="text-muted mb-2">Each tier defines an amount band (per currency) and the client
-               users authorised to sign off in that band.</p>
+            <p class="text-muted mb-2">Levels mirror the client's delegation-of-authority matrix:
+               each level sets a maximum amount (per currency), the approvers who hold that
+               authority, and how many approvals a payment in that band needs.</p>
             <ul class="list-checked list-checked-soft-bg-primary mb-0">
-              <li class="list-checked-item">Tier 1 handles the smallest amounts; higher tiers handle
-                  larger ones — e.g. Tier 1 up to USD 10,000, Tier 2 up to USD 100,000.</li>
-              <li class="list-checked-item">A transaction routes to the tier whose band covers its amount.</li>
-              <li class="list-checked-item">The same user can sit on multiple tiers — just add them to each.</li>
+              <li class="list-checked-item">Level 1 covers the smallest amounts; higher levels cover
+                  larger ones — e.g. Level 1 up to USD 10,000, Level 2 up to USD 100,000.</li>
+              <li class="list-checked-item">A payment routes to the lowest level whose limit covers its
+                  amount, and needs that level's number of approvals.</li>
+              <li class="list-checked-item"><strong>Approvers from a higher level can also approve it</strong>
+                  — a director can sign anything a supervisor can.</li>
+              <li class="list-checked-item">Amounts above the top level's limit are not accepted.</li>
             </ul>
 
             <h5 class="text-dark mt-4">Configuration rules</h5>
             <p class="text-muted mb-2">A few rules keep the setup valid.</p>
             <ul class="list-checked list-checked-soft-bg-primary mb-0">
-              <li class="list-checked-item">Define tiers sequentially from 1, up to 5.</li>
-              <li class="list-checked-item">Each tier needs at least one approver and the number of approvals required.</li>
-              <li class="list-checked-item">Per-currency limits must be strictly ascending across tiers.</li>
+              <li class="list-checked-item">Define levels sequentially from 1, up to 5.</li>
+              <li class="list-checked-item"><strong>Each user holds exactly one level</strong> — to promote
+                  someone, move them to the higher level.</li>
+              <li class="list-checked-item">Each level's required approvals must be achievable by the
+                  users at that level or above.</li>
+              <li class="list-checked-item">Per-currency limits must be strictly ascending across levels.</li>
+            </ul>
+
+            <h5 class="text-dark mt-4">While a payment awaits approval</h5>
+            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+              <li class="list-checked-item">The person who submitted it can never approve it, and each
+                  approver can approve once.</li>
+              <li class="list-checked-item">Changing this configuration does not affect payments already
+                  awaiting approval — they finish under the rules they started with.</li>
             </ul>
           </div>
         </div>
