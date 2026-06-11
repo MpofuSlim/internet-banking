@@ -15,6 +15,7 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ApprovalTierDto;
 import zw.co.innbucks.online.banking.domain.dto.ApprovalTierLimitDto;
 import zw.co.innbucks.online.banking.domain.dto.TierContextDto;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalState;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.mapper.ApprovalTierMapper;
@@ -98,6 +99,15 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 		Map<String, ApprovalTier> existingById = new HashMap<>();
 		existing.forEach(t -> existingById.put(t.getId(), t));
 
+		// Resolve ALL member ids BEFORE mutating anything: resolution fails loud on unknown ids
+		// (checked ValidationException, which jakarta @Transactional COMMITS), so a failure
+		// halfway through the upsert loop would otherwise persist a partial configuration.
+		// Keyed by tierLevel — validateTiers guarantees levels are unique (sequential 1..N).
+		Map<Integer, Set<User>> membersByLevel = new HashMap<>();
+		for (ApprovalTierDto dto : tiers) {
+			membersByLevel.put(dto.getTierLevel(), resolveMembers(participantId, dto.getMemberIds()));
+		}
+
 		// Soft-delete tiers absent from the incoming request
 		Set<String> incomingIds = new HashSet<>();
 		tiers.stream()
@@ -123,7 +133,7 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 			tier.setName(dto.getName());
 			tier.setTierLevel(dto.getTierLevel());
 			tier.setRequiredApprovals(dto.getRequiredApprovals());
-			tier.setMembers(resolveMembers(participantId, dto.getMemberIds()));
+			tier.setMembers(membersByLevel.get(dto.getTierLevel()));
 			rebuildLimits(tier, dto.getLimits());
 
 			saved.add(post(tier));
@@ -177,19 +187,19 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 			ApprovalTier a = afterByLevel.get(level);
 
 			if (b == null) {
-				lines.add("Added Tier " + level + " (" + a.getName() + ")");
+				lines.add("Added Level " + level + " (" + a.getName() + ")");
 				continue;
 			}
 			if (a == null) {
-				lines.add("Removed Tier " + level + " (" + b.name() + ")");
+				lines.add("Removed Level " + level + " (" + b.name() + ")");
 				continue;
 			}
 
 			if (!Objects.equals(b.name(), a.getName())) {
-				lines.add("Renamed Tier " + level + ": '" + b.name() + "' -> '" + a.getName() + "'");
+				lines.add("Renamed Level " + level + ": '" + b.name() + "' -> '" + a.getName() + "'");
 			}
 			if (b.requiredApprovals() != a.getRequiredApprovals()) {
-				lines.add("Tier " + level + " approvals required: "
+				lines.add("Level " + level + " approvals required: "
 						+ b.requiredApprovals() + " -> " + a.getRequiredApprovals());
 			}
 			diffMembers(level, b.memberIdToName(), a, lines);
@@ -204,10 +214,10 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 				: a.getMembers().stream().collect(Collectors.toMap(User::getId, ServiceUtils::displayName, (x, y) -> x));
 
 		afterIdToName.forEach((id, name) -> {
-			if (!beforeIdToName.containsKey(id)) out.add("Added " + name + " to Tier " + level);
+			if (!beforeIdToName.containsKey(id)) out.add("Added " + name + " to Level " + level);
 		});
 		beforeIdToName.forEach((id, name) -> {
-			if (!afterIdToName.containsKey(id)) out.add("Removed " + name + " from Tier " + level);
+			if (!afterIdToName.containsKey(id)) out.add("Removed " + name + " from Level " + level);
 		});
 	}
 
@@ -222,11 +232,11 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 			BigDecimal bv = bMap.get(c);
 			BigDecimal av = aMap.get(c);
 			if (bv == null && av != null) {
-				out.add("Added " + c + " limit on Tier " + level + ": " + av.toPlainString());
+				out.add("Added " + c + " limit on Level " + level + ": " + av.toPlainString());
 			} else if (bv != null && av == null) {
-				out.add("Removed " + c + " limit on Tier " + level);
+				out.add("Removed " + c + " limit on Level " + level);
 			} else if (bv != null && bv.compareTo(av) != 0) {
-				out.add(c + " limit on Tier " + level + ": " + bv.toPlainString() + " -> " + av.toPlainString());
+				out.add(c + " limit on Level " + level + ": " + bv.toPlainString() + " -> " + av.toPlainString());
 			}
 		}
 	}
@@ -259,25 +269,41 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 		// ceiling; widening it is an admin action, not a runtime fallback.
 		BigDecimal highestMax = limitFor(highest, currency).orElseThrow();
 		throw new ValidationException(String.format(
-				"Amount %s %s exceeds the highest approval tier limit of %s %s",
+				"Amount %s %s exceeds the highest approval level limit of %s %s",
 				currency, effectiveAmount.toPlainString(), currency, highestMax.toPlainString()));
 	}
 
 	@Override
-	public boolean isEligibleApprover(String participantId, String userId, int tierLevel) {
+	public boolean isEligibleApprover(String participantId, String userId, int requiredLevel) {
+		// Authority threshold: level AT OR ABOVE the required level qualifies — a senior
+		// approver's signature covers any lower level's requirement (delegation-of-authority
+		// semantics; the model big corporates and NGOs use).
+		Integer level = authorityLevelOf(participantId, userId);
+		return level != null && level >= requiredLevel;
+	}
 
-		return repository.findFirstByParticipantIdAndTierLevel(participantId, tierLevel)
-				.map(tier -> tier.getMembers() != null
-						&& tier.getMembers().stream()
-						.anyMatch(u -> u.getId().equals(userId)))
-				.orElse(false);
+	@Override
+	public Integer authorityLevelOf(String participantId, String userId) {
+		// One level per user is enforced at save time; max() is defensive for configs saved
+		// before that rule — the user's authority is their highest level either way.
+		return memberTierLevels(participantId, userId).stream()
+				.max(Integer::compareTo)
+				.orElse(null);
 	}
 
 	@Override
 	public int getRequiredApprovals(String participantId, int tierLevel) {
+		// Fail CLOSED. Defaulting to 0 would auto-satisfy the quorum check ("approved >= 0")
+		// and complete an approval with zero votes whenever the tier row is missing (legacy
+		// action without a snapshot whose tier was deleted since). RUNTIME exception on
+		// purpose: jakarta @Transactional does not roll back checked exceptions, and by the
+		// time this fallback runs the approval event is already persisted — a committed
+		// half-approval must not survive a refused decision.
 		return repository.findFirstByParticipantIdAndTierLevel(participantId, tierLevel)
 				.map(ApprovalTier::getRequiredApprovals)
-				.orElse(0);
+				.orElseThrow(() -> new IllegalStateException(String.format(
+						"Approval quorum for tier %d is not configured for participant %s — refusing to approve",
+						tierLevel, participantId)));
 	}
 
 	@Override
@@ -289,66 +315,16 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 		return snapshot;
 	}
 
-	@Override
-	public boolean isEligibleApproverForAnyTier(String participantId, String userId) {
-		return resolveTierForApprover(participantId, userId) != null;
-	}
-
-	@Override
-	public Integer resolveTierForApprover(String participantId, String userId) {
-		if (userId == null) return null;
+	// Sorted authority levels the user belongs to — exactly one after the one-level-per-user
+	// rule; defensive list for configs saved before it.
+	private List<Integer> memberTierLevels(String participantId, String userId) {
+		if (userId == null) return List.of();
 		return getTiers(participantId).stream()
 				.filter(t -> t.getMembers() != null && t.getMembers().stream()
 						.anyMatch(u -> userId.equalsIgnoreCase(u.getId())))
 				.map(ApprovalTier::getTierLevel)
-				.min(Integer::compareTo)
-				.orElse(null);
-	}
-
-	@Override
-	public List<String> getTierApproverEmails(String participantId, int tierLevel) {
-		return repository.findFirstByParticipantIdAndTierLevel(participantId, tierLevel)
-				.map(ApprovalTier::getMembers)
-				.map(members -> members.stream()
-						.map(User::getEmail)
-						.filter(e -> e != null && !e.isBlank())
-						.toList())
-				.orElse(List.of());
-	}
-
-	@Override
-	public boolean isParallelComplete(QueuedAction queuedAction) {
-		if (queuedAction == null || queuedAction.getRequiredTier() == null) return false;
-		int requiredTier = queuedAction.getRequiredTier();
-		Map<Integer, Integer> quorum = queuedAction.getTierQuorumSnapshot();
-		for (int level = 1; level <= requiredTier; level++) {
-			// Quorum from the action's creation-time snapshot, not live config. Fall back to live
-			// only for legacy actions created before snapshots existed (defensive — new actions
-			// always carry one).
-			int needed = (quorum != null && quorum.get(level) != null)
-					? quorum.get(level)
-					: getRequiredApprovals(queuedAction.getClientId(), level);
-			final int currentLevel = level;
-			long approvedAtLevel = queuedAction.getActionEvents().stream()
-					.filter(e -> ApprovalStatus.APPROVED == e.getStatus())
-					.filter(e -> Integer.valueOf(currentLevel).equals(e.getTierLevel()))
-					.count();
-			if (approvedAtLevel < needed) return false;
-		}
-		return true;
-	}
-
-	@Override
-	public long countApprovedAtCurrentTier(QueuedAction queuedAction) {
-
-		Integer currentTier = queuedAction.getCurrentTier();
-		if (currentTier == null || queuedAction.getActionEvents() == null) {
-			return 0;
-		}
-		return queuedAction.getActionEvents().stream()
-				.filter(e -> ApprovalStatus.APPROVED == e.getStatus())
-				.filter(e -> currentTier.equals(e.getTierLevel()))
-				.count();
+				.sorted()
+				.toList();
 	}
 
 	// ---------------- tier context for client UI ----------------
@@ -356,53 +332,53 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 	@Override
 	public TierContextDto getTierContext(QueuedAction queuedAction, String currentUserId) {
 
-		if (queuedAction == null || AuthType.TIERED != queuedAction.getAuthType()) {
+		if (queuedAction == null || AuthType.TIERED != queuedAction.getAuthType()
+				|| queuedAction.getRequiredTier() == null) {
 			return null;
 		}
 
+		int requiredLevel = queuedAction.getRequiredTier();
 		List<ApprovalTier> tiers = getTiers(queuedAction.getClientId());
-		Integer currentTier = queuedAction.getCurrentTier();
-		Integer requiredTier = queuedAction.getRequiredTier();
 		boolean exposeNames = serviceConfig.isShowApproverNamesToInitiator();
 
-		List<TierContextDto.TierSlot> slots = new ArrayList<>();
+		String requiredLevelName = tiers.stream()
+				.filter(t -> t.getTierLevel() == requiredLevel)
+				.map(ApprovalTier::getName)
+				.findFirst()
+				.orElse("Level " + requiredLevel);
+
+		// Quorum from the action's creation-time snapshot first (the binding policy); live
+		// config as a display-only fallback — this method renders progress, never decides it.
+		Map<Integer, Integer> snapshot = queuedAction.getTierQuorumSnapshot();
+		int requiredApprovals = (snapshot != null && snapshot.get(requiredLevel) != null)
+				? snapshot.get(requiredLevel)
+				: tiers.stream()
+						.filter(t -> t.getTierLevel() == requiredLevel)
+						.map(ApprovalTier::getRequiredApprovals)
+						.findFirst()
+						.orElse(0);
+
+		// Qualifying pool: members of every level AT OR ABOVE the required one. Levels are
+		// disjoint (one level per user), so a flat collect is the distinct pool.
+		List<TierContextDto.TierMember> qualifying = new ArrayList<>();
 		for (ApprovalTier tier : tiers) {
-			if (requiredTier != null && tier.getTierLevel() > requiredTier) {
-				continue;          // beyond what this action needs
+			if (tier.getTierLevel() < requiredLevel || tier.getMembers() == null) {
+				continue;
 			}
-			long approvedAtTier = queuedAction.getActionEvents().stream()
-					.filter(e -> ApprovalStatus.APPROVED == e.getStatus())
-					.filter(e -> Integer.valueOf(tier.getTierLevel()).equals(e.getTierLevel()))
-					.count();
-			List<String> memberNames = null;
-			List<TierContextDto.TierMember> members = null;
-			int memberCount = tier.getMembers() == null ? 0 : tier.getMembers().size();
-			if (exposeNames && tier.getMembers() != null) {
-				int level = tier.getTierLevel();
-				members = tier.getMembers().stream()
-						.map(u -> TierContextDto.TierMember.builder()
-								.name(memberDisplayName(u))
-								.status(memberStatusOnAction(queuedAction, u.getId(), level))
-								.build())
-						.toList();
-				memberNames = members.stream().map(TierContextDto.TierMember::getName).toList();
+			for (User member : tier.getMembers()) {
+				qualifying.add(TierContextDto.TierMember.builder()
+						.name(memberDisplayName(member))
+						.authorityLevel(tier.getTierLevel())
+						.levelName(tier.getName())
+						.status(memberStatusOnAction(queuedAction, member.getId()))
+						.build());
 			}
-			slots.add(TierContextDto.TierSlot.builder()
-					.tierLevel(tier.getTierLevel())
-					.name(tier.getName())
-					.approverGroupName(tier.getName())   // legacy field, now mirrors tier name
-					.requiredApprovals(tier.getRequiredApprovals())
-					.memberCount(memberCount)
-					.memberNames(memberNames)
-					.members(members)
-					.approvedCount(approvedAtTier)
-					.build());
 		}
 
 		List<TierContextDto.TierEvent> events = queuedAction.getActionEvents().stream()
-				.filter(e -> e.getTierLevel() != null && e.getStatus() != null)
+				.filter(e -> e.getStatus() != null)
 				.map(e -> TierContextDto.TierEvent.builder()
-						.tierLevel(e.getTierLevel())
+						.authorityLevel(e.getTierLevel())   // null for back-office actors
 						.actorName(displayName(e.getCreatedBy()))
 						.status(e.getStatus().name())
 						.timestamp(e.getCreated())
@@ -415,16 +391,15 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 		boolean canApprove = currentUserId != null
 				&& !currentUserId.equalsIgnoreCase(queuedAction.getCreatedBy())
 				&& !alreadyActed
-				&& (queuedAction.isParallelApproval()
-						? isEligibleApproverForAnyTier(queuedAction.getClientId(), currentUserId)
-						: (currentTier != null && isEligibleApprover(
-								queuedAction.getClientId(), currentUserId, currentTier)));
+				&& isEligibleApprover(queuedAction.getClientId(), currentUserId, requiredLevel);
 
 		return TierContextDto.builder()
-				.currentTier(currentTier)
-				.requiredTier(requiredTier)
-				.parallel(queuedAction.isParallelApproval())
-				.tiers(slots)
+				.requiredLevel(requiredLevel)
+				.requiredLevelName(requiredLevelName)
+				.requiredApprovals(requiredApprovals)
+				.approvedCount(queuedAction.countCompletedApprovals())
+				.qualifyingApproverCount(qualifying.size())
+				.qualifyingApprovers(exposeNames ? qualifying : null)
 				.events(events)
 				.currentUserCanApprove(canApprove)
 				.build();
@@ -435,15 +410,14 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 				+ (u.getLastName() == null ? "" : u.getLastName())).trim();
 	}
 
-	// This member's state on the action, matched by user id at the given tier: APPROVED / REJECTED
-	// if they have an event there, else PENDING. Id-based so same-name users aren't conflated.
-	private static String memberStatusOnAction(QueuedAction action, String userId, int tierLevel) {
+	// This member's state on the action, matched by user id: APPROVED / REJECTED if they have
+	// an event, else PENDING. Id-based so same-name users aren't conflated.
+	private static String memberStatusOnAction(QueuedAction action, String userId) {
 		if (userId == null || action.getActionEvents() == null) {
 			return "PENDING";
 		}
 		return action.getActionEvents().stream()
-				.filter(e -> e.getStatus() != null && e.getTierLevel() != null)
-				.filter(e -> tierLevel == e.getTierLevel())
+				.filter(e -> e.getStatus() != null)
 				.filter(e -> userId.equalsIgnoreCase(e.getCreatedBy()))
 				.map(e -> e.getStatus().name())
 				.findFirst()
@@ -476,20 +450,47 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 
 		for (int i = 0; i < ordered.size(); i++) {
 			if (ordered.get(i).getTierLevel() != i + 1) {
-				throw new ValidationException("Tier levels must be sequential starting from 1");
+				throw new ValidationException("Approval levels must be sequential starting from 1");
 			}
 		}
 
 		for (ApprovalTierDto dto : ordered) {
 			if (dto.getRequiredApprovals() < 1) {
 				throw new ValidationException(
-						"Tier " + dto.getTierLevel() + " must require at least 1 approval");
+						"Level " + dto.getTierLevel() + " must require at least 1 approval");
 			}
-			int memberCount = dto.getMemberIds() == null ? 0 : dto.getMemberIds().size();
-			if (dto.getRequiredApprovals() > memberCount) {
+		}
+
+		// One authority level per user. Overlapping memberships are what made quorum
+		// satisfaction order-dependent (a shared member's single vote could starve the level
+		// that needed them); disjoint levels remove the problem by construction, and they match
+		// the delegation-of-authority matrices the model is based on.
+		Map<String, Integer> levelByUser = new HashMap<>();
+		for (ApprovalTierDto dto : ordered) {
+			if (dto.getMemberIds() == null) continue;
+			for (String memberId : dto.getMemberIds()) {
+				Integer existing = levelByUser.put(memberId, dto.getTierLevel());
+				if (existing != null && !existing.equals(dto.getTierLevel())) {
+					throw new ValidationException(String.format(
+							"Each user can hold only one approval level — a selected approver "
+									+ "appears on level %d and level %d", existing, dto.getTierLevel()));
+				}
+			}
+		}
+
+		// Quorum satisfiability: approvals for level L come from users AT OR ABOVE L, so each
+		// level's quorum must fit within that cumulative pool. The top level has no one above
+		// it, so this also guarantees required <= own members there.
+		for (ApprovalTierDto dto : ordered) {
+			int level = dto.getTierLevel();
+			Set<String> pool = new HashSet<>();
+			ordered.stream()
+					.filter(t -> t.getTierLevel() >= level && t.getMemberIds() != null)
+					.forEach(t -> pool.addAll(t.getMemberIds()));
+			if (dto.getRequiredApprovals() > pool.size()) {
 				throw new ValidationException(String.format(
-						"Tier %d requires %d approvals but only has %d member(s) selected",
-						dto.getTierLevel(), dto.getRequiredApprovals(), memberCount));
+						"Level %d requires %d approvals but only %d user(s) hold level %d or higher",
+						level, dto.getRequiredApprovals(), pool.size(), level));
 			}
 		}
 
@@ -509,13 +510,13 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 						.map(ApprovalTierLimitDto::getMaxAmount)
 						.findFirst()
 						.orElseThrow(() -> new ValidationException(
-								"Tier " + dto.getTierLevel() + " missing limit for " + c));
+								"Level " + dto.getTierLevel() + " missing limit for " + c));
 				if (max.signum() <= 0) {
 					throw new ValidationException("Limit amounts must be greater than zero");
 				}
 				if (previous != null && max.compareTo(previous) <= 0) {
 					throw new ValidationException(String.format(
-							"Tier %d limit for %s must be greater than the previous tier",
+							"Level %d limit for %s must be greater than the previous level",
 							dto.getTierLevel(), c));
 				}
 				previous = max;
@@ -525,11 +526,17 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 
 	// ---------------- helpers ----------------
 
+	@SneakyThrows
 	private Set<User> resolveMembers(String participantId, List<String> memberIds) {
 		if (memberIds == null) return new HashSet<>();
 		Set<User> users = new HashSet<>();
 		for (String userId : memberIds) {
-			userService.getClientUser(participantId, userId).ifPresent(users::add);
+			// Fail loud on an unknown / other-client user id. Silently skipping persisted FEWER
+			// members than validateTiers approved against — a tier could then have fewer eligible
+			// approvers than its quorum and every action routed there would stall.
+			users.add(userService.getClientUser(participantId, userId)
+					.orElseThrow(() -> new ValidationException(String.format(
+							"Approver with id %s is not an active user of this client", userId))));
 		}
 		return users;
 	}
@@ -537,7 +544,7 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 	private void rebuildLimits(ApprovalTier tier, List<ApprovalTierLimitDto> dtos) {
 
 		if (tier.getLimits() == null) {
-			tier.setLimits(new ArrayList<>());
+			tier.setLimits(new HashSet<>());
 		}
 		tier.getLimits().clear();
 

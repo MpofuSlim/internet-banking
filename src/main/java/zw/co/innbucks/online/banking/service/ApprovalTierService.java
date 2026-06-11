@@ -1,6 +1,7 @@
 package zw.co.innbucks.online.banking.service;
 
 import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.online.banking.domain.dto.ApprovalTierDto;
 import zw.co.innbucks.online.banking.domain.dto.TierContextDto;
@@ -10,57 +11,59 @@ import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import java.math.BigDecimal;
 import java.util.List;
 
+/**
+ * Authority-threshold approval levels (the AuthType.TIERED model, aligned with the
+ * delegation-of-authority matrices used by corporates and NGOs):
+ *  - a "tier" is an AUTHORITY LEVEL; each user belongs to exactly ONE level;
+ *  - an action's amount sets its REQUIRED level (the lowest level whose limit covers it)
+ *    plus that level's quorum (requiredApprovals);
+ *  - anyone AT OR ABOVE the required level can provide one of the quorum's approvals —
+ *    a senior approver's signature covers any lower level's requirement;
+ *  - one approval per user per action, and the initiator can never approve.
+ */
 public interface ApprovalTierService extends JpaCrudService<ApprovalTier> {
 
 	List<ApprovalTier> getTiers(String participantId);
 
-	// Replace-all save: tiers absent from the incoming list are soft-deleted; existing
+	// Replace-all save: levels absent from the incoming list are soft-deleted; existing
 	// (by id) are updated; new (no id) are created. Audit log row written on every call.
 	List<ApprovalTier> saveTiers(String participantId, List<ApprovalTierDto> tiers);
 
-	// Returns the lowest tierLevel whose limit for the given currency covers the amount.
-	// Throws if no tier defines that currency or if the participant has no tiers at all.
-	int determineRequiredTier(String participantId, BigDecimal amount, Currency currency);
+	// Returns the lowest authority level whose limit for the given currency covers the amount.
+	// Throws if no level defines that currency, the amount exceeds the top level's ceiling, or
+	// the participant has no levels at all. Declared checked so the initiation flow MUST handle
+	// it — jakarta @Transactional commits on checked exceptions, and an unhandled escape used
+	// to leave the caller's already-saved resource as an unapprovable orphan with no action.
+	int determineRequiredTier(String participantId, BigDecimal amount, Currency currency)
+			throws ValidationException;
 
-	// Live membership check — must be called at BOTH initiateActionApproval() (token issue)
-	// AND authorizeAction() (submit). Membership can change between the two and a stale
-	// token alone does not justify approval.
-	boolean isEligibleApprover(String participantId, String userId, int tierLevel);
+	// Live eligibility check — must be called at BOTH initiateActionApproval() (token issue)
+	// AND authorizeAction() (submit); membership can change between the two. True when the
+	// user's authority level is AT OR ABOVE the required level.
+	boolean isEligibleApprover(String participantId, String userId, int requiredLevel);
 
-	// Parallel-mode eligibility — true if the user is in ANY tier's member list.
-	boolean isEligibleApproverForAnyTier(String participantId, String userId);
+	// The user's authority level — one level per user (enforced by validateTiers). Null when
+	// the user holds no level. Defensive max() if pre-rule data still has multi-level users.
+	Integer authorityLevelOf(String participantId, String userId);
 
-	// Parallel-mode tier resolution — returns the LOWEST tier the user is in. Maps approvals
-	// from multi-tier users (e.g. Directors in both Tier 2 and Tier 3) to the most
-	// constrained slot. Returns null if the user is in no tier.
-	Integer resolveTierForApprover(String participantId, String userId);
-
-	// Parallel-mode completion check — true when every tier in [1..requiredTier] has at least
-	// its requiredApprovals count of APPROVED events.
-	boolean isParallelComplete(QueuedAction queuedAction);
-
+	// Fails CLOSED (IllegalStateException) when the level is not configured — used as the live
+	// fallback in quorum decisions, where a default of 0 would auto-satisfy "approved >= needed"
+	// and complete an approval with zero votes.
 	int getRequiredApprovals(String participantId, int tierLevel);
 
-	// Point-in-time quorum snapshot for tiers 1..requiredTier: tierLevel -> requiredApprovals.
-	// Captured onto the QueuedAction at initiation so in-flight progression never re-reads live
-	// tier config (which back office may edit afterwards).
+	// Point-in-time quorum snapshot: level -> requiredApprovals for levels 1..requiredLevel.
+	// Captured onto the QueuedAction at initiation so in-flight completion never re-reads live
+	// config (which back office may edit afterwards).
 	java.util.Map<Integer, Integer> captureQuorumSnapshot(String participantId, int requiredTier);
 
-	// Count APPROVED events at the action's currentTier. Used to decide whether the current
-	// tier is complete and the action should advance / be finalised.
-	long countApprovedAtCurrentTier(QueuedAction queuedAction);
-
-	// Full pre-save validation. Throws ValidationException with the first failure encountered.
-	// Exposed on the interface (rather than a private impl helper) so the back-office
-	// save-preview flow can call it without committing.
+	// Full pre-save validation: sequential levels, one level per user, quorum satisfiable by
+	// the users at-or-above each level, strictly increasing limits per currency. Throws
+	// ValidationException with the first failure encountered.
 	void validateTiers(String participantId, List<ApprovalTierDto> tiers);
 
-	// Live tier context for a TIERED queued action. Returns null if the action isn't TIERED.
-	// Used by the client transaction-detail page to render the tier progress stepper.
+	// Approval-progress context for a TIERED queued action: required level, quorum, qualifying
+	// approvers and who has acted. Returns null if the action isn't TIERED. Used by the client
+	// transaction-detail page.
 	TierContextDto getTierContext(QueuedAction queuedAction, String currentUserId);
-
-	// Email addresses of the users at the given tier. Empty if the tier is not configured
-	// or has no members. Used by the tier-advance notification trigger.
-	List<String> getTierApproverEmails(String participantId, int tierLevel);
 
 }

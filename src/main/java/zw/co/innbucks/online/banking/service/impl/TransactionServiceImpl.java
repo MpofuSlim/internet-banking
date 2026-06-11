@@ -149,8 +149,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var transaction = transactionOptional.get();
 
-		//check if status is valid to be canceled
-		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()) {
+		//check if status is valid to be canceled. PARTIALLY_APPROVED is cancellable — partial
+		//approvals park the transaction there (TIERED/EXTENDED), and the initiator must still be
+		//able to withdraw it mid-approval (cancelBatch allows the same).
+		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()
+				&& TranStatus.PARTIALLY_APPROVED != transaction.getStatus()) {
 			throw new ValidationException("The transaction is no longer eligible for cancellation");
 		}
 
@@ -498,10 +501,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			// approvable resting status (see eligibility checks above).
 			transaction.setStatus(TranStatus.PARTIALLY_APPROVED);
 			transaction.setResponseCode(authResponse.getResponseCode());
-			transaction.setResponseDescription(authResponse.getResponseDescription());
+			// Viewer-neutral wording — this is stored and shown to EVERY viewer of the details
+			// page, not just the approver who acted ("from another user" misleads the final
+			// approver). Matches the ServiceRequest phrasing.
+			transaction.setResponseDescription("Transaction partially approved and pending final authorization");
 			put(transaction);
-			transaction.setResponseDescription("Your transaction has been partially approved and is now pending " +
-					"final authorization from another user.");
 			return transaction;
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
 			//rejected

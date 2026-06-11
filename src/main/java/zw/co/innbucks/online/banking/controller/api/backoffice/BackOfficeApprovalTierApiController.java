@@ -24,10 +24,13 @@ import zw.co.innbucks.online.banking.service.ParticipantService;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 
+// Access: the standard back-office role set (SecurityConfig /api/back-office/** matcher) —
+// deliberately NOT narrowed to a dedicated supervisor permission. Tier configuration is part
+// of the normal BO client-onboarding workload, and every mutation here is captured in the
+// approval-tier audit log (actor, IP, user agent, full config diff).
 @Slf4j
 @Validated
 @RestController
@@ -51,26 +54,6 @@ public class BackOfficeApprovalTierApiController {
 	ResponseEntity<List<ApprovalTierDto>> saveTiers(@PathVariable String clientId,
 	                                                @Valid @RequestBody SaveApprovalTiersRequest request) {
 		return ResponseEntity.ok(mapper.mapFromDomainList(service.saveTiers(clientId, request.getTiers())));
-	}
-
-	// Tier-mode settings. Exposes the participant's authType (for the warning banner) and
-	// parallelApproval flag. Kept on the tier API rather than ParticipantApi because the
-	// fields only have meaning in the tiered-approval context.
-	@SneakyThrows
-	@GetMapping("/settings")
-	ResponseEntity<Map<String, Object>> getSettings(@PathVariable String clientId) {
-		var participant = participantService.findByIdAndValidate(clientId);
-		return ResponseEntity.ok(Map.of(
-				"authType", participant.getAuthType() == null ? "" : participant.getAuthType().name(),
-				"parallelApproval", participant.isParallelApproval()));
-	}
-
-	@PutMapping("/settings")
-	ResponseEntity<Map<String, Object>> updateSettings(@PathVariable String clientId,
-	                                                   @RequestBody Map<String, Object> body) {
-		boolean parallel = Boolean.TRUE.equals(body.get("parallelApproval"));
-		var participant = participantService.setParallelApproval(clientId, parallel);
-		return ResponseEntity.ok(Map.of("parallelApproval", participant.isParallelApproval()));
 	}
 
 	@SneakyThrows

@@ -19,8 +19,6 @@ public interface ParticipantService extends JpaCrudService<Participant> {
 
 	Participant changeActiveStatus(String participantId, boolean isActive);
 
-	Participant setParallelApproval(String participantId, boolean parallelApproval);
-
 	List<Participant> getParticipants();
 
 	List<Participant> getParticipantsByType(ParticipantType type);

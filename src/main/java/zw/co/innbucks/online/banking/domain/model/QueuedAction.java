@@ -20,11 +20,12 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalState;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 
 import java.util.ArrayList;
@@ -60,27 +61,17 @@ public class QueuedAction extends AbstractEntity {
 	@Column(nullable = false)
 	private boolean twoFactorAuthEnabled = true;
 
-	// Tiered approval — null for non-TIERED actions. currentTier advances as each tier completes
-	// in sequential mode; in parallel mode it stays null and per-tier counts drive completion.
-	// requiredTier captured at creation from the action's amount + the participant's tier config.
-	private Integer                 currentTier;
+	// TIERED authority-threshold routing — null for non-TIERED actions. The required authority
+	// LEVEL, captured at creation from the action's amount + the participant's level config.
+	// Completion needs the level's quorum of distinct approvers AT OR ABOVE this level.
 	private Integer                 requiredTier;
 
-	// True if the participant ran in parallel mode at creation. Snapshot — mid-flight changes to
-	// the participant's parallelApproval flag don't affect actions already in progress.
-	// @ColumnDefault carries the default through to the SQL ALTER so ddl-auto=update can add the
-	// NOT NULL column to a table that already has rows.
-	@Column(nullable = false)
-	@ColumnDefault("false")
-	private boolean                 parallelApproval = false;
-
-	// Quorum snapshot captured at creation for TIERED actions: tierLevel -> requiredApprovals for
-	// tiers 1..requiredTier. Progression reads quorum from HERE, not live tier config, so a
-	// mid-flight back-office edit (or a tier deletion) cannot shrink/auto-complete or deadlock an
-	// action already in progress — the same point-in-time-policy binding the authType snapshot uses.
-	// LAZY: only read during TIERED approval progression (inside the approval transaction), so it
-	// must not tax the far more common non-TIERED QueuedAction loads. New table, so no ddl-auto
-	// CHECK/NOT-NULL migration trap.
+	// Quorum snapshot captured at creation for TIERED actions: level -> requiredApprovals.
+	// Completion reads the required level's quorum from HERE, not live config, so a mid-flight
+	// back-office edit (or a level deletion) cannot shrink/auto-complete or deadlock an action
+	// already in progress — the same point-in-time-policy binding the authType snapshot uses.
+	// LAZY: only read during TIERED approval (inside the approval transaction), so it must not
+	// tax the far more common non-TIERED QueuedAction loads.
 	@ElementCollection(fetch = FetchType.LAZY)
 	@CollectionTable(name = "queued_action_tier_quorum",
 			joinColumns = @JoinColumn(name = "queued_action_id"))
@@ -93,9 +84,25 @@ public class QueuedAction extends AbstractEntity {
 	@OneToMany(cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<QueuedActionEvent> actionEvents = new ArrayList<>();
 
-	// Optimistic locking — guards against concurrent approvals at the same tier double-counting.
-	// Benefits BASIC/EXTENDED too (same race exists today, just rarer in practice).
+	// Optimistic locking — guards against concurrent approvals double-counting toward the
+	// quorum. Benefits BASIC/EXTENDED too (same race exists today, just rarer in practice).
 	@Version
 	private Long                    version;
+
+	// THE single counting rule for the TIERED quorum: only APPROVED events that finished the
+	// full approval gate sequence (state COMPLETED) count — a persisted-but-never-validated
+	// event (state null/FAILED) never satisfies the quorum. Level eligibility and
+	// one-vote-per-user are enforced BEFORE an event persists, so this count is the number of
+	// distinct, qualified approvers. Lives on the entity (pure function of its own events) so
+	// the engine, the tier context and tests all share one implementation.
+	public long countCompletedApprovals() {
+		if (actionEvents == null) {
+			return 0;
+		}
+		return actionEvents.stream()
+				.filter(e -> ApprovalStatus.APPROVED == e.getStatus())
+				.filter(e -> ApprovalState.COMPLETED == e.getState())
+				.count();
+	}
 
 }

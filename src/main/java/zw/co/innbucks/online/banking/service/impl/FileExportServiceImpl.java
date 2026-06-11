@@ -40,6 +40,7 @@ import java.io.PrintWriter;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -429,7 +430,7 @@ public class FileExportServiceImpl implements FileExportService {
 			document.open();
 			addLogo(document, getFile("static/img/bank-logo.jpeg"), logoImageScale);
 
-			Paragraph title = new Paragraph("Approval Tier Profile", PDF_TITLE_FONT);
+			Paragraph title = new Paragraph("Approval Levels Profile", PDF_TITLE_FONT);
 			title.setAlignment(Element.ALIGN_CENTER);
 			title.setSpacingBefore(10);
 			title.setSpacingAfter(6);
@@ -440,27 +441,35 @@ public class FileExportServiceImpl implements FileExportService {
 			subtitle.setSpacingAfter(12);
 			document.add(subtitle);
 
-			boolean parallel = participant.isParallelApproval();
-			Paragraph mode = new Paragraph(
-					"Mode: " + (parallel ? "Parallel" : "Sequential")
-							+ "    |    Tiers Configured: " + tiers.size() + " of 5"
+			Paragraph summary = new Paragraph(
+					"Approval Levels Configured: " + tiers.size() + " of 5"
 							+ "    |    Generated: "
 							+ java.time.LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm")),
 					PDF_BODY_FONT);
-			mode.setAlignment(Element.ALIGN_CENTER);
-			mode.setSpacingAfter(18);
-			document.add(mode);
+			summary.setAlignment(Element.ALIGN_CENTER);
+			summary.setSpacingAfter(8);
+			document.add(summary);
+
+			Paragraph howItWorks = new Paragraph(
+					"A payment is routed to the lowest approval level whose limit covers its amount "
+							+ "and needs that level's number of approvals. Approvers at a HIGHER level may "
+							+ "also approve it — each user holds exactly one approval level.",
+					PDF_BODY_FONT);
+			howItWorks.setAlignment(Element.ALIGN_CENTER);
+			howItWorks.setSpacingAfter(18);
+			document.add(howItWorks);
 
 			for (var tier : tiers) {
 				Paragraph tierHeader = new Paragraph(
-						"Tier " + tier.getTierLevel() + " — " + (tier.getName() == null ? "" : tier.getName()),
+						"Level " + tier.getTierLevel() + " — " + (tier.getName() == null ? "" : tier.getName()),
 						PDF_SUBTITLE_FONT);
 				tierHeader.setSpacingBefore(8);
 				tierHeader.setSpacingAfter(4);
 				document.add(tierHeader);
 
 				Paragraph requiredLine = new Paragraph(
-						"Approvals required: " + tier.getRequiredApprovals(), PDF_BODY_FONT);
+						"Approvals required: " + tier.getRequiredApprovals()
+								+ " (from this level or higher)", PDF_BODY_FONT);
 				requiredLine.setSpacingAfter(4);
 				document.add(requiredLine);
 
@@ -470,10 +479,13 @@ public class FileExportServiceImpl implements FileExportService {
 				addTableHeaderCell(limitsTable, "Currency");
 				addTableHeaderCell(limitsTable, "Max Amount");
 				if (tier.getLimits() != null) {
-					tier.getLimits().forEach(l -> {
-						addTableBodyCell(limitsTable, l.getCurrency().toString());
-						addTableBodyCell(limitsTable, l.getMaxAmount().toPlainString());
-					});
+					// limits is a Set — sort for a stable currency order on the report
+					tier.getLimits().stream()
+							.sorted(Comparator.comparing(l -> l.getCurrency().toString()))
+							.forEach(l -> {
+								addTableBodyCell(limitsTable, l.getCurrency().toString());
+								addTableBodyCell(limitsTable, l.getMaxAmount().toPlainString());
+							});
 				}
 				document.add(limitsTable);
 

@@ -17,9 +17,8 @@ public interface ApprovalTierRepository extends JpaCrudRepository<ApprovalTier> 
 	@EntityGraph(attributePaths = {"members", "limits"})
 	Optional<ApprovalTier> findFirstByParticipantIdAndTierLevel(String participantId, int tierLevel);
 
-	// Tiers that contain a given user. Used for parallel-mode tier resolution and the
-	// client-side "My Approval Limits" surface.
-	@EntityGraph(attributePaths = {"members", "limits"})
-	List<ApprovalTier> findAllByParticipantIdAndMembers_Id(String participantId, String userId);
+	// Lightweight existence probe (no entity hydration). Guards the BASIC/EXTENDED -> TIERED
+	// auth-type flip: TIERED with zero levels configured rejects every initiation for the client.
+	boolean existsByParticipantId(String participantId);
 
 }

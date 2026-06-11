@@ -6,18 +6,8 @@ public enum ActionStatus {
 	EXPIRED,
 	REJECTED,
 	APPROVED,
+	// Some but not all required approvals collected (EXTENDED second approver pending, or a
+	// TIERED quorum still filling). The action stays open for further approvals.
 	PARTIALLY_APPROVED,
-	CANCELLED,
-
-	// TIERED auth-type intermediate states. *_PARTIAL = within-tier progress (N of M approvals);
-	// *_APPROVED = tier complete, next tier begins. Top-tier completion sets ActionStatus.APPROVED.
-	TIER_1_PARTIAL,
-	TIER_1_APPROVED,
-	TIER_2_PARTIAL,
-	TIER_2_APPROVED,
-	TIER_3_PARTIAL,
-	TIER_3_APPROVED,
-	TIER_4_PARTIAL,
-	TIER_4_APPROVED,
-	TIER_5_PARTIAL
+	CANCELLED
 }

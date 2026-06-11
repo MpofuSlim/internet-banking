@@ -11,7 +11,6 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
@@ -45,14 +44,6 @@ public class Participant extends AbstractEntity {
 	private boolean twoFactorAuthEnabled = true;
 	@Column(nullable = false)
 	private boolean rtgsStpEnabled = true;
-
-	// Tiered approval mode. False (default) = sequential — Tier 1 must complete before Tier 2 begins.
-	// True = parallel — every tier accepts approvals concurrently; completion is per-tier-quorum.
-	// Only meaningful when authType == TIERED. @ColumnDefault carries the default through to the
-	// SQL ALTER so ddl-auto=update can add the NOT NULL column to a table that already has rows.
-	@Column(nullable = false)
-	@ColumnDefault("false")
-	private boolean parallelApproval = false;
 
 	private String  tin;
 	private String  taxpayerName;

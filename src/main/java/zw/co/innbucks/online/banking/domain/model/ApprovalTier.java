@@ -18,9 +18,7 @@ import lombok.Setter;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 @Getter
@@ -51,9 +49,8 @@ public class ApprovalTier extends AbstractEntity {
 	@Column(nullable = false)
 	private int                     requiredApprovals;
 
-	// Users authorised to approve at this tier. A user may belong to multiple tiers
-	// (e.g. Directors approving at both Tier 2 and Tier 3); duplication is accepted as
-	// a simpler model than separate approver-group entities.
+	// Users authorised to approve at this level. Validation enforces one level per user
+	// (authority-threshold model) — promote by moving the user to the higher level.
 	@ManyToMany(fetch = FetchType.LAZY)
 	@JoinTable(
 			name = "approval_tier_members",
@@ -64,10 +61,12 @@ public class ApprovalTier extends AbstractEntity {
 
 	// EAGER because every tier lookup needs all currency limits to determine routing.
 	// orphanRemoval lets saveTiers() replacement drop currency entries cleanly.
+	// MUST be a Set: the repository EntityGraph joins members + limits in one query,
+	// and a List (bag) keeps the cartesian rows — each limit then appears once per member.
 	@OneToMany(mappedBy = "approvalTier",
 			cascade = CascadeType.ALL,
 			orphanRemoval = true,
 			fetch = FetchType.EAGER)
-	private List<ApprovalTierLimit> limits = new ArrayList<>();
+	private Set<ApprovalTierLimit>  limits = new HashSet<>();
 
 }

@@ -198,10 +198,10 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			// services, so status-based queries/UI don't keep seeing it as INITIATED mid-approval.
 			batch.setStatus(TranStatus.PARTIALLY_APPROVED);
 			batch.setResponseCode(authResponse.getResponseCode());
-			batch.setResponseDescription(authResponse.getResponseDescription());
+			// Viewer-neutral wording — stored and shown to every viewer, not just the approver
+			// who acted ("from another user" misleads the final approver). Matches Transaction.
+			batch.setResponseDescription("Batch partially approved and pending final authorization");
 			put(batch);
-			batch.setResponseDescription("Your batch has been partially approved and is now pending " +
-					"final authorization from another user.");
 		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
 			//rejected
 			List<String> rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));

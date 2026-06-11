@@ -114,7 +114,12 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 				.resourceId(order.getId())
 				.build();
 
-		var actionResponse = authorizationService.initiateAction(queuedAction);
+		// Tier-by-amount: the order moves order.amount each run, so the SETUP approval routes
+		// through the tier that amount belongs to. Without this, setup was an amount-less
+		// action (tier 1) — and with per-execution approval OFF, setup is the ONLY approval,
+		// so a tier-1 approver could authorise an arbitrarily large recurring payment.
+		var actionResponse = authorizationService.initiateAction(queuedAction,
+				order.getAmount(), order.getCurrency());
 
 		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 			order.setStatus(StandingOrderStatus.CANCELLED);
@@ -349,7 +354,17 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 				// Per-execution tier is determined by the actual execution amount + currency,
 				// not the standing order's setup-time tier. A $15k monthly rent payment routes
 				// through whatever tier applies to $15k each month it executes.
-				authorizationService.initiateAction(queuedAction, transaction.getAmount(), transaction.getCurrency());
+				var initResponse = authorizationService.initiateAction(
+						queuedAction, transaction.getAmount(), transaction.getCurrency());
+				// Initiation failures (e.g. tier routing — amount above the top tier's ceiling)
+				// come back as a non-"00" response, not an exception. Throw so the catch below
+				// fires the retry / auto-pause mechanism instead of silently advancing the
+				// schedule with an unapprovable execution.
+				if (!"00".equalsIgnoreCase(initResponse.getResponseCode())) {
+					throw new ValidationException(StringUtils.hasText(initResponse.getResponseDescription())
+							? initResponse.getResponseDescription()
+							: "Standing order execution could not be queued for approval");
+				}
 			} else {
 				Transaction processed = transactionService.processApprovedTransaction(transaction);
 				// Treat upstream-rejected payments (non-"000" responseCode) as failures so

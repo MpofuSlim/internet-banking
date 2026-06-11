@@ -16,7 +16,6 @@ import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.domain.mapper.StandingOrderMapper;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
-import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
@@ -43,7 +42,6 @@ public class BackOfficeClientController {
 	protected final     ClientAccountService    clientAccountService;
 	protected final     ClientAccountMapper     clientAccountMapper;
 	protected final     ClientAccountRepository clientAccountRepository;
-	protected final     ApprovalTierRepository  approvalTierRepository;
 	public static final String             NUMBER_OF_CORPORATES_TAG = "numberOfCorporates";
 	public static final String             NUMBER_OF_INDIVIDUALS_TAG = "numberOfIndividuals";
 
@@ -221,11 +219,6 @@ public class BackOfficeClientController {
 		}
 
 		modelView.addObject("client", participantMapper.mapFromDomain(clientOptional.get()));
-		// Drives the conditional nav link to the Approval Tiers tab — shown when the client
-		// is on TIERED auth type or already has any tier rows (so admins can still get back
-		// to the page after flipping auth type away).
-		modelView.addObject("clientHasApprovalTiers",
-				approvalTierRepository.findAllByParticipantIdOrderByTierLevelAsc(corporateId).size() > 0);
 	}
 
 }

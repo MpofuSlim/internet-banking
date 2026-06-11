@@ -1,10 +1,6 @@
 package zw.co.innbucks.online.banking.repository;
 
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
-import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.enums.Action;
@@ -19,13 +15,10 @@ public interface QueuedActionRepository extends JpaCrudRepository<QueuedAction> 
 
 	List<QueuedAction> findAllByCreatedByAndActionAndStatus(String userId, Action action, ActionStatus status);
 
-	// Pessimistic row lock for the approval flow — serialises concurrent approvals of the SAME action
-	// so two approvers can't both count as "the Nth approval" and double-advance a tier. No EntityGraph
-	// here on purpose: a FOR UPDATE combined with the actionEvents outer join is rejected by some
-	// databases; events load lazily once the parent row is locked.
-	@Lock(LockModeType.PESSIMISTIC_WRITE)
-	@Query("select qa from QueuedAction qa where qa.id = :id")
-	Optional<QueuedAction> lockById(@Param("id") String id);
+	// Approval-flow locking lives in ActionServiceImpl.lockForApproval — EntityManager.refresh
+	// with PESSIMISTIC_WRITE, NOT a locking query: a locking query that returns an already-managed
+	// entity acquires the row lock without refreshing its state, so a racing approver would decide
+	// on a stale snapshot.
 
 	@EntityGraph(attributePaths = "actionEvents")
 	Optional<QueuedAction> findFirstByIdAndClientId(String id, String clientId);

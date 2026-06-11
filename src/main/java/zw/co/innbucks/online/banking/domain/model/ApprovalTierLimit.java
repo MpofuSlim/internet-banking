@@ -47,4 +47,17 @@ public class ApprovalTierLimit extends AbstractEntity {
 	@Column(nullable = false, precision = 19, scale = 2)
 	private BigDecimal   maxAmount;
 
+	// A tier holds at most one limit per currency, so currency is the natural identity
+	// inside the parent Set. The inherited equals (AbstractEntity @Data: id/audit fields)
+	// is all-null on unsaved limits and would collapse distinct currencies in a HashSet.
+	@Override
+	public boolean equals(Object o) {
+		return o instanceof ApprovalTierLimit other && currency == other.currency;
+	}
+
+	@Override
+	public int hashCode() {
+		return currency == null ? 0 : currency.hashCode();
+	}
+
 }
