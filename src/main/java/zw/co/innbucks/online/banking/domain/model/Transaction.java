@@ -11,6 +11,7 @@ import jakarta.persistence.Index;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
+import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -135,4 +136,10 @@ public class Transaction extends AbstractEntity {
 	private boolean              beneficiaryDetailsOnStatement = false;
 	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<SafTransaction> safTransactions;
+
+	// Optimistic locking — concurrent status writes (user cancel vs scheduled job, double
+	// submits) fail fast instead of silently last-write-winning. Mirrors QueuedAction.
+	// Pre-existing rows need the version backfill in docs/db/transaction-optimistic-lock.sql.
+	@Version
+	private Long                 version;
 }
