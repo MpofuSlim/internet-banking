@@ -83,9 +83,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			boolean isClientInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
 					&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));
 
-			boolean isBackOfficeInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE))
-					&& (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER))
-							|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER)));
+			boolean isBackOfficeInitiator = hasBackOfficeInitiatePermission(actionRequest.getAction());
 
 			if (!isClientInitiator && !isBackOfficeInitiator) {
 				return ActionResponseDto.builder()
@@ -174,20 +172,13 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		//validate user permission
 		boolean isClientApprover = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT)) &&
 				WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION));
-		boolean isBackOfficeSupervisor = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE)) &&
-				(WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR)) ||
-						WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR)));
+		boolean isBackOfficeApprover = hasBackOfficeApprovePermission(queuedAction.getAction());
 
-		if (!isClientApprover && !isBackOfficeSupervisor) {
+		if (!isClientApprover && !isBackOfficeApprover) {
 			return ActionResponseDto.builder()
 					.responseCode(RESPONSE_FORBIDDEN)
 					.responseDescription("User unauthorized for requested action")
 					.build();
-		}
-
-		Optional<ActionResponseDto> segregationError = validateBackOfficeSegregation(queuedAction);
-		if (segregationError.isPresent()) {
-			return segregationError.get();
 		}
 
 		if (AuthType.SIMPLE != queuedAction.getAuthType() && isInitiatorActing(queuedAction)) {
@@ -279,30 +270,22 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		//check whether user has permissions to action
 		boolean isClientApprover = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT)) &&
 				WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION));
-		boolean isBackOfficeSupervisor = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE)) &&
-				(WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR)) ||
-						WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR)));
+		boolean isBackOfficeApprover = hasBackOfficeApprovePermission(queuedAction.getAction());
 
 		switch (queuedAction.getAction()) {
 			case AUTH -> {
 				// all users should be able to process auth action
 			}
 			case TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_BENEFICIARY, STANDING_ORDER -> {
-				if (!isClientApprover && !isBackOfficeSupervisor) {
+				if (!isClientApprover && !isBackOfficeApprover) {
 					return ActionResponseDto.builder()
 							.responseCode(RESPONSE_FORBIDDEN)
 							.responseDescription("User unauthorized for requested action")
 							.build();
 				}
-
-				Optional<ActionResponseDto> segregationError = validateBackOfficeSegregation(queuedAction);
-				if (segregationError.isPresent()) {
-					return segregationError.get();
-				}
 			}
 			case ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT -> {
-				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT)) &&
-						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR)) &&
+				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.CORPORATE_ACCOUNTS_MANAGE)) &&
 						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN))) {
 					return ActionResponseDto.builder()
 							.responseCode(RESPONSE_FORBIDDEN)
@@ -624,49 +607,26 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 	// ---------------- shared helpers (refactor — was duplicated inline) ----------------
 
-	// Back-office team segregation: a Teller Supervisor can only approve/reject a Teller's
-	// transactions; an Operations Supervisor can only approve/reject an Operations Officer's
-	// transactions. Empty Optional means OK; presence means a forbidden response.
-	private Optional<ActionResponseDto> validateBackOfficeSegregation(QueuedAction queuedAction) {
+	// Back office authority over the maker-checker actions, by granular permission.
+	// Teller/operations stream segregation was deliberately dropped with the role model —
+	// any holder of the action's approve permission may decide, still subject to
+	// maker≠checker and 2FA. Team-scoped approval is a planned follow-up feature.
+	private static boolean hasBackOfficeInitiatePermission(Action action) {
 
-		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE))) {
-			return Optional.empty();
-		}
-		boolean approverIsTellerSupervisor = WebUtil.hasPermission(
-				String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR));
-		boolean approverIsOperationsSupervisor = WebUtil.hasPermission(
-				String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR));
-		if (!approverIsTellerSupervisor && !approverIsOperationsSupervisor) {
-			return Optional.empty();
-		}
+		return switch (action) {
+			case TRANSACTION -> WebUtil.hasPermission(String.valueOf(SystemPermission.TRANSFER_INITIATE));
+			case BATCH_PAYMENT -> WebUtil.hasPermission(String.valueOf(SystemPermission.BATCH_INITIATE));
+			default -> false;
+		};
+	}
 
-		var initiatorOptional = userService.get(queuedAction.getCreatedBy());
-		if (initiatorOptional.isEmpty()) {
-			return Optional.of(ActionResponseDto.builder()
-					.responseCode(RESPONSE_STATE_INVALID)
-					.responseDescription("Failed to locate transaction initiator")
-					.build());
-		}
-		var initiator = initiatorOptional.get();
+	private static boolean hasBackOfficeApprovePermission(Action action) {
 
-		boolean initiatorIsTeller = initiator.getPermissions().stream()
-				.anyMatch(p -> p.getName() == SystemPermission.ROLE_BACK_OFFICE_TELLER);
-		boolean initiatorIsOperations = initiator.getPermissions().stream()
-				.anyMatch(p -> p.getName() == SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER);
-
-		if (initiatorIsTeller && !approverIsTellerSupervisor) {
-			return Optional.of(ActionResponseDto.builder()
-					.responseCode(RESPONSE_FORBIDDEN)
-					.responseDescription("Only teller supervisor can approve or reject teller transactions")
-					.build());
-		}
-		if (initiatorIsOperations && !approverIsOperationsSupervisor) {
-			return Optional.of(ActionResponseDto.builder()
-					.responseCode(RESPONSE_FORBIDDEN)
-					.responseDescription("Only operations supervisor can approve or reject operations transactions")
-					.build());
-		}
-		return Optional.empty();
+		return switch (action) {
+			case TRANSACTION -> WebUtil.hasPermission(String.valueOf(SystemPermission.TRANSFER_APPROVE));
+			case BATCH_PAYMENT -> WebUtil.hasPermission(String.valueOf(SystemPermission.BATCH_APPROVE));
+			default -> false;
+		};
 	}
 
 
