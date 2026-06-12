@@ -817,6 +817,37 @@ function initializeCsrf() {
     });
 }
 
+/**
+ * Wires the shared terms-acceptance modal (fragments/terms-modal.html) used by
+ * every landing page served at "/" — the terms interceptor redirects
+ * non-accepted users there. Shows the modal when terms are outstanding and
+ * binds accept (POST + toast) / decline (logout).
+ */
+function initializeTermsAcceptance(termsAccepted) {
+    if (termsAccepted) return;
+
+    $('#termsModal').modal('show');
+
+    $('#acceptTermsBtn').click(function () {
+        $.ajax({
+            type: 'POST',
+            url: '/api/user/acceptTerms',
+            success: function () {
+                displayToaster('Request processed', 'You have successfully accepted terms and conditions', 'success');
+                $('#termsModal').modal('hide');
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'We have failed to process request');
+                displayToaster('Request failed', message, 'error');
+            }
+        });
+    });
+
+    $('#declineTermsBtn').click(function () {
+        logout();
+    });
+}
+
 function logout() {
     $.ajax({
         type: 'POST',
