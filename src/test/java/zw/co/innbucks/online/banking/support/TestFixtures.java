@@ -181,8 +181,18 @@ public final class TestFixtures {
 		return account;
 	}
 
+	/** now()+7 lands on weekends twice a week — schedule validation rejects those. */
+	public static LocalDate nextBusinessDayAfterAWeek() {
+		LocalDate date = LocalDate.now().plusDays(7);
+		while (date.getDayOfWeek() == java.time.DayOfWeek.SATURDAY
+				|| date.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) {
+			date = date.plusDays(1);
+		}
+		return date;
+	}
+
 	public static StandingOrder standingOrder(StandingOrderStatus status) {
-		LocalDate start = LocalDate.now().plusDays(7);
+		LocalDate start = nextBusinessDayAfterAWeek();
 		StandingOrder order = StandingOrder.builder()
 				.clientId(PARTICIPANT_ID)
 				.frequency(RecurringFrequency.MONTHLY)
@@ -215,7 +225,7 @@ public final class TestFixtures {
 	}
 
 	public static StandingOrderDto standingOrderDto() {
-		LocalDate start = LocalDate.now().plusDays(7);
+		LocalDate start = nextBusinessDayAfterAWeek();
 		StandingOrderDto dto = new StandingOrderDto();
 		dto.setFrequency(RecurringFrequency.MONTHLY);
 		dto.setStartDate(start);
