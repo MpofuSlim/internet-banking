@@ -19,9 +19,11 @@ import zw.co.innbucks.online.banking.service.RoleService;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -131,6 +133,14 @@ public class RoleServiceImpl extends AbstractJpaCrudService<Role> implements Rol
 	public long countUsersWithRole(String roleId) {
 
 		return userRepository.countAllByRoles_Id(roleId);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Map<String, Long> getUserCountsByRole() {
+
+		return userRepository.countUsersGroupedByRole().stream()
+				.collect(Collectors.toMap(row -> (String) row[0], row -> (Long) row[1]));
 	}
 
 	@Override

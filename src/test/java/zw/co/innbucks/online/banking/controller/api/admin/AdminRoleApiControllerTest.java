@@ -134,13 +134,34 @@ class AdminRoleApiControllerTest {
 	class ListRoles {
 
 		@Test
-		void returnsMappedRoles() throws Exception {
-			when(service.getAll()).thenReturn(List.of(new Role()));
-			when(mapper.mapFromDomainList(anyList())).thenReturn(List.of(roleDto()));
+		void returnsMappedRolesWithUserCounts() throws Exception {
+			Role role = new Role();
+			role.setId("role-1");
+			RoleDto dto = roleDto();
+			dto.setId("role-1");
+			when(service.getAll()).thenReturn(List.of(role));
+			when(mapper.mapFromDomainList(anyList())).thenReturn(List.of(dto));
+			when(service.getUserCountsByRole()).thenReturn(java.util.Map.of("role-1", 3L));
 
 			mockMvc.perform(get("/api/admin/role/all"))
 					.andExpect(status().isOk())
-					.andExpect(jsonPath("$[0].name").value("Payments Clerk"));
+					.andExpect(jsonPath("$[0].name").value("Payments Clerk"))
+					.andExpect(jsonPath("$[0].userCount").value(3));
+		}
+
+		@Test
+		void defaultsUserCountToZeroForUnheldRoles() throws Exception {
+			Role role = new Role();
+			role.setId("role-1");
+			RoleDto dto = roleDto();
+			dto.setId("role-1");
+			when(service.getAll()).thenReturn(List.of(role));
+			when(mapper.mapFromDomainList(anyList())).thenReturn(List.of(dto));
+			when(service.getUserCountsByRole()).thenReturn(java.util.Map.of());
+
+			mockMvc.perform(get("/api/admin/role/all"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$[0].userCount").value(0));
 		}
 	}
 }

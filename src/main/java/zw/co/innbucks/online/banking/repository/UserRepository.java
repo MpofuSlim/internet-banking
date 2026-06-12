@@ -44,6 +44,9 @@ public interface UserRepository extends JpaCrudRepository<User> {
 
 	long countAllByRoles_Id(String roleId);
 
+	@Query("SELECT r.id, count(u) FROM User u JOIN u.roles r GROUP BY r.id")
+	List<Object[]> countUsersGroupedByRole();
+
 	List<User> findDistinctByPermissions_NameIn(List<SystemPermission> permissionNames);
 
 	Optional<User> findFirstByParticipantIdAndId(String participant, String userId);

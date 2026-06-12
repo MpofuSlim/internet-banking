@@ -32,7 +32,10 @@ public class AdminRoleApiController {
 	@GetMapping(value = "/all")
 	ResponseEntity<List<RoleDto>> getRoles() {
 
-		return ResponseEntity.ok(mapper.mapFromDomainList(service.getAll()));
+		var roleDtos = mapper.mapFromDomainList(service.getAll());
+		var userCounts = service.getUserCountsByRole();
+		roleDtos.forEach(role -> role.setUserCount(userCounts.getOrDefault(role.getId(), 0L)));
+		return ResponseEntity.ok(roleDtos);
 	}
 
 	@PostMapping

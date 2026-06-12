@@ -20,6 +20,9 @@ public interface RoleService extends JpaCrudService<Role> {
 
 	long countUsersWithRole(String roleId);
 
+	/** Live user count per role id, one query — the roles screen shows it per row. */
+	java.util.Map<String, Long> getUserCountsByRole();
+
 	/** Resolves back office permission enum names to rows; rejects unknown or non-back-office names. */
 	Set<Permission> resolvePermissions(List<String> permissionNames);
 

@@ -28,4 +28,7 @@ public class RoleDto extends BaseDto {
 	/** SystemPermission enum names, validated against the back office catalog on write. */
 	@NotEmpty(message = "A role must have at least one permission")
 	private List<String> permissions;
+
+	/** Read-only: how many users currently hold this role. */
+	private long userCount;
 }

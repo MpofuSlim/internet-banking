@@ -77,6 +77,23 @@ class RoleRepositoryTest {
 	}
 
 	@Test
+	void groupedUserCountMatchesPerRoleCounts() {
+		Permission view = savePermission(SystemPermission.BATCH_VIEW);
+		Role clerk = saveRole("Clerk", view);
+		Role unheld = saveRole("Unheld", view);
+		saveUser("a@x.zw", Set.of(clerk), Set.of());
+		saveUser("b@x.zw", Set.of(clerk), Set.of());
+
+		var counts = userRepository.countUsersGroupedByRole();
+
+		assertThat(counts).anySatisfy(row -> {
+			assertThat(row[0]).isEqualTo(clerk.getId());
+			assertThat(row[1]).isEqualTo(2L);
+		});
+		assertThat(counts).noneMatch(row -> row[0].equals(unheld.getId()));
+	}
+
+	@Test
 	void participantPermissionQueryMatchesDirectAndRoleGrantedAlike() {
 		Permission approve = savePermission(SystemPermission.TRANSFER_APPROVE);
 		Role supervisor = saveRole("Supervisor", approve);
