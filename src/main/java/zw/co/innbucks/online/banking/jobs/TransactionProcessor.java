@@ -39,6 +39,7 @@ import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SafTransactionService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -155,7 +156,7 @@ public class TransactionProcessor {
 				}
 			} catch (Exception e) {
 				transaction.setStatus(TranStatus.ERROR);
-				transaction.setResponseCode("96");
+				transaction.setResponseCode(ResponseCodes.SYSTEM_ERROR);
 				transaction.setResponseDescription("Unexpected error occurred processing request");
 				log.error("Error processing batch transaction {}", transaction.getBatchId(), e);
 			} finally {
@@ -221,7 +222,7 @@ public class TransactionProcessor {
 				}
 			} catch (Exception e) {
 				transaction.setStatus(TranStatus.ERROR);
-				transaction.setResponseCode("96");
+				transaction.setResponseCode(ResponseCodes.SYSTEM_ERROR);
 				transaction.setResponseDescription("An error occurred while verifying account details");
 				log.error("Error processing account verification for batch transaction {}", transaction.getBatchId(),
 						e);
@@ -266,7 +267,7 @@ public class TransactionProcessor {
 
 				if (batchTranSummary.getSuccessfulEntries() + batchTranSummary.getFailedEntries() == batchTranSummary.getTotalEntries()) {
 					batch.setStatus(TranStatus.COMPLETED);
-					batch.setResponseCode("000");
+					batch.setResponseCode(ResponseCodes.TRAN_SUCCESS);
 					batch.setResponseDescription("Batch processing has completed");
 					//todo generate report and send to initiator
 				} else if (PENDING_VERIFICATION == batch.getStatus() &&
@@ -276,7 +277,7 @@ public class TransactionProcessor {
 						batch.setStatus(TranStatus.INITIATED);
 					} else {
 						batch.setStatus(TranStatus.COMPLETED);
-						batch.setResponseCode("000");
+						batch.setResponseCode(ResponseCodes.TRAN_SUCCESS);
 						batch.setResponseDescription("Batch processing has completed");
 					}
 				}
@@ -664,7 +665,7 @@ public class TransactionProcessor {
 			transaction.setBeneficiaryBankSwiftCode(mappedBank.get().getSwiftCode());
 			return true;
 		} else {
-			transaction.setResponseCode("004");
+			transaction.setResponseCode(ResponseCodes.TRAN_INVALID);
 			transaction.setStatus(TranStatus.COMPLETED);
 			transaction.setProcessed(LocalDateTime.now());
 			transaction.setReference(getReference(transaction));
@@ -697,7 +698,7 @@ public class TransactionProcessor {
 				transaction.setResponseCode(accountResponse.getResponseCode());
 				transaction.setResponseDescription("Source account: " + accountResponse.getResponseDescription());
 			} else {
-				transaction.setResponseCode("004");
+				transaction.setResponseCode(ResponseCodes.TRAN_INVALID);
 				transaction.setResponseDescription("Source account: Account not found");
 			}
 		}
@@ -732,7 +733,7 @@ public class TransactionProcessor {
 
 				return true;
 			} else {
-				transaction.setResponseCode("006");
+				transaction.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
 				transaction.setResponseDescription("Beneficiary account: Cross currency is not allowed");
 			}
 		} else {
@@ -741,7 +742,7 @@ public class TransactionProcessor {
 				transaction.setResponseCode(accountResponse.getResponseCode());
 				transaction.setResponseDescription("Beneficiary account: " + accountResponse.getResponseDescription());
 			} else {
-				transaction.setResponseCode("004");
+				transaction.setResponseCode(ResponseCodes.TRAN_INVALID);
 				transaction.setResponseDescription("Beneficiary account: Account not found");
 			}
 		}
