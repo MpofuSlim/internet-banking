@@ -95,6 +95,17 @@ public class FileExportServiceImpl implements FileExportService {
 					String.format("Failed to locate requested statement: %s for accountId: %s", reference, accountId));
 		}
 
+		// Statements are cached by reference alone — only the participant that generated the
+		// statement may download it. Same message as the not-found case so a probing caller
+		// cannot distinguish "wrong owner" from "no such statement".
+		var owner = optionalStatementDto.get().getAdditionalData() == null ? null
+				: optionalStatementDto.get().getAdditionalData().get(CacheService.STATEMENT_OWNER_TAG);
+		if (!Objects.equals(WebUtil.getParticipantId(), owner)) {
+			log.warn("Participant {} requested statement {} they do not own", WebUtil.getParticipantId(), reference);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					String.format("Failed to locate requested statement: %s for accountId: %s", reference, accountId));
+		}
+
 		if (reportType == ReportType.PDF) {
 			return generatePdfReport(optionalStatementDto.get());
 		}
