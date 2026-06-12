@@ -46,6 +46,8 @@ import java.util.List;
 				@Index(name = "transaction_standing_order_id_index", columnList = "standingOrderId"),
 				@Index(name = "transaction_tran_type_index", columnList = "type"),
 				@Index(name = "transaction_extended_type_index", columnList = "extendedType"),
+				// RTGS review queue + dashboard counts filter on this every refresh
+				@Index(name = "transaction_notification_status_index", columnList = "notificationStatus"),
 				@Index(name = "transaction_deleted_index", columnList = "deleted"),
 				@Index(name = "transaction_created_index", columnList = "created"),
 				@Index(name = "transaction_updated_index", columnList = "updated"),
