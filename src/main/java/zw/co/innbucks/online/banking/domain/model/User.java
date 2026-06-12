@@ -52,8 +52,16 @@ public class User extends AbstractEntity {
 	@ManyToMany(fetch = FetchType.EAGER)
 	@JoinTable(name = "user_permissions")
 	private Set<Permission> permissions;
+	// EAGER: login builds authorities from roles; back office user counts stay
+	// small enough that the extra join on user list queries is acceptable
+	@ManyToMany(fetch = FetchType.EAGER)
+	@JoinTable(name = "user_roles")
+	private Set<Role>       roles;
 	@Transient
 	private Set<String>     userPermissions;
+	// Incoming role ids from the admin user form; resolved to Role rows on save
+	@Transient
+	private Set<String>     userRoles;
 	@Column(nullable = false)
 	private boolean         termsAccepted        = false;
 	@Column(nullable = false)

@@ -20,6 +20,7 @@ import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Permission;
+import zw.co.innbucks.online.banking.domain.model.Role;
 import zw.co.innbucks.online.banking.domain.model.Beneficiary;
 import zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary;
 import zw.co.innbucks.online.banking.domain.model.StandingOrder;
@@ -32,6 +33,7 @@ import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -69,17 +71,26 @@ public class ServiceUtils {
 
 	public static List<SimpleGrantedAuthority> getAuthorities(Set<Permission> permissions) {
 
-		var permissionList = permissions.stream().map(p -> p.getName().name()).collect(Collectors.toList());
-		return getGrantedAuthorities(permissionList);
+		return getAuthorities(permissions, null);
 	}
 
-	private static List<SimpleGrantedAuthority> getGrantedAuthorities(List<String> permissions) {
+	/**
+	 * A user's full authority set: direct permissions (client model) unioned
+	 * with the permissions of every assigned role (back office model). The set
+	 * dedupes overlap when several roles grant the same permission.
+	 */
+	public static List<SimpleGrantedAuthority> getAuthorities(Set<Permission> permissions, Set<Role> roles) {
 
-		List<SimpleGrantedAuthority> authorities = new ArrayList<>();
-		for (String permission : permissions) {
-			authorities.add(new SimpleGrantedAuthority(permission));
+		var names = new LinkedHashSet<String>();
+
+		if (!CollectionUtils.isEmpty(permissions)) {
+			permissions.forEach(p -> names.add(p.getName().name()));
 		}
-		return authorities;
+		if (!CollectionUtils.isEmpty(roles)) {
+			roles.forEach(role -> role.getPermissions().forEach(p -> names.add(p.getName().name())));
+		}
+
+		return names.stream().map(SimpleGrantedAuthority::new).collect(Collectors.toList());
 	}
 
 	public static String getOtpEmailNotification(Action action, String token, String tokenReference) {
