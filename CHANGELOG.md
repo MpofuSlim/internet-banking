@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Back office home dashboard — staff now land on a live overview page instead of the client welcome screen
+  - A status strip at the top gives a single verdict on the day: all clear, or a count of things needing attention, with shortcut chips that take you straight to each one
+  - Live cards show the RTGS queue awaiting review, batch payments in flight, recent transaction activity, and the number of corporate clients — each card only appears if your role can work that queue
+  - Today's exchange rates are shown at a glance with buy, mid and sell columns
+  - Quick action tiles jump to the pages you use most — you only see tiles for pages you have access to
+  - Numbers refresh automatically every minute while the page is open
+  - If one of the data sources is briefly unavailable, only that card shows a notice — the rest of the dashboard keeps working
+- Back office staff can now reach Exchange Rates from their sidebar — previously the link only appeared for clients
 - Standing Orders — set up a recurring monthly payment once and the system runs it for you
   - Available for Internal transfers and RTGS transfers, up to 12 months or 12 occurrences per schedule
   - Pick the day of the month (capped at the 28th to handle February cleanly), the amount, and the source + beneficiary accounts
