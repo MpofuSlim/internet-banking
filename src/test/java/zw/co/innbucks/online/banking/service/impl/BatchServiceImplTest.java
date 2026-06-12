@@ -60,7 +60,8 @@ class BatchServiceImplTest {
 	@BeforeEach
 	void setUp() {
 		service = new BatchServiceImpl(repository, actionService, accountService, transactionService,
-				authorizationService, systemSettingService);
+				authorizationService, systemSettingService,
+				new ApprovalDelegator(actionService, authorizationService));
 	}
 
 	private Batch batchWithStatus(TranStatus status, DebitMode debitMode) {
