@@ -155,6 +155,9 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
         displayText = 'PARTIALLY APPROVED';
         legendColor = 'bg-primary';
         badgeColor = 'bg-soft-primary text-primary';
+    } else if (state === 'PROCESSING') {
+        legendColor = 'bg-info';
+        badgeColor = 'bg-soft-info text-info';
     } else if (state === 'CANCELLED') {
         legendColor = 'bg-secondary';
         badgeColor = 'bg-soft-secondary text-secondary';
@@ -680,6 +683,16 @@ function truncateString(text, maxLength) {
         return "";
     }
     return text.length > maxLength ? text.substring(0, maxLength) + '..' : text;
+}
+
+// ALWAYS pass user-entered data (beneficiary names, aliases, narrations) through this
+// before concatenating into an HTML string handed to .html() — raw interpolation is a
+// stored-XSS hole. Not needed when rendering via .text().
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.appendChild(document.createTextNode(text));
+    return div.innerHTML;
 }
 
 function dateFilterDisplayCallBack(
