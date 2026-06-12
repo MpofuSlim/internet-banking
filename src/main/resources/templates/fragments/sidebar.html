@@ -210,12 +210,6 @@
                 <span class="nav-link-title">Roles</span>
               </a>
             </div>
-            <div class="nav-item">
-              <a class="nav-link" th:href="@{/admin/audit}" data-placement="left">
-                <i class="bi bi-upc-scan nav-icon"></i>
-                <span class="nav-link-title">Audit</span>
-              </a>
-            </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'SYSTEM_SETTINGS_VIEW')">
               <a class="nav-link" th:href="@{/admin/system-settings}" data-placement="left"
                  th:classappend="${servletPath == '/admin/system-settings' ? 'active':''}">

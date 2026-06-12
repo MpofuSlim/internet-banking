@@ -172,6 +172,7 @@ const events = {
 }
 
 const helpers = {
+    canManageRoles: () => document.getElementById('canManageRoles') !== null,
     findRole: (roleId) => roles.find(role => role.id === roleId),
     getCheckedPermissions: () => $('#permissionMatrix input[type=checkbox]:checked')
         .map(function () { return $(this).val(); }).get(),
@@ -209,7 +210,7 @@ const helpers = {
             "entries": "#datatableEntries",
             "pagination": "datatablePagination",
             "columnDefs": [{
-                "targets": [5],
+                "targets": [6],
                 "orderable": false
             }],
             "info": {
@@ -253,6 +254,15 @@ const helpers = {
                     }
                 },
                 {
+                    "data": "userCount",
+                    render: function (data) {
+                        if (!data) {
+                            return '<span class="text-muted">none</span>';
+                        }
+                        return `<span class="badge bg-soft-primary text-primary">${data}</span>`;
+                    }
+                },
+                {
                     "data": "created",
                     render: function (data, type) {
                         if (type === "sort" || type === "type") {
@@ -264,6 +274,11 @@ const helpers = {
                 {
                     "data": "id",
                     render: function (data, type, row) {
+                        // read-only viewers get no action buttons at all — clicking
+                        // Edit only to be denied on save confuses non-technical staff
+                        if (!helpers.canManageRoles()) {
+                            return '<span class="text-muted small">View only</span>';
+                        }
                         let actions = `<button type="button" class="btn btn-sm btn-soft-primary editRole me-1"
                                 data-item-id="${data}"><i class="bi-pencil"></i> Edit</button>`;
                         if (row.systemRole !== true) {

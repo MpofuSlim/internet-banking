@@ -54,6 +54,9 @@
             </div>
             <!-- End Header -->
 
+            <!-- Server-decided manage flag: row action buttons only render when present -->
+            <div id="canManageRoles" class="d-none" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ROLES_MANAGE')"></div>
+
             <!-- Table -->
             <div class="table-responsive datatable-custom">
                 <table id="rolesDataTable"
@@ -64,6 +67,7 @@
                         <th>Description</th>
                         <th>Permissions</th>
                         <th>Type</th>
+                        <th>Users</th>
                         <th>Created</th>
                         <th>Actions</th>
                     </tr>

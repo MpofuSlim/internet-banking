@@ -146,7 +146,7 @@ const events = {
             data: JSON.stringify({roleIds: roleIds}),
             success: function () {
                 displayToaster('Success',
-                    'Roles updated — changes apply at the user's next sign in', 'success');
+                    'Roles updated — changes apply at next sign in', 'success');
             },
             error: function (xhr) {
                 const message = getSafeErrorMessage(xhr, 'Failed to update roles. Please try again.');
