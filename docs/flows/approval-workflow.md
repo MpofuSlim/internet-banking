@@ -676,6 +676,31 @@ public class Participant extends AbstractEntity {
 
 ## Integration with Transactions and Batches
 
+### Resource-Side Flow: ApprovalDelegator
+
+Every approvable resource service (Transaction, Batch, ServiceRequest, Beneficiary,
+StandingOrder) routes its `processApproval(ActionApprovalRequest)` through
+`ApprovalDelegator` (`service/impl/ApprovalDelegator.java`), which fixes the shared
+skeleton:
+
+```
+resolve action → load resource → eligibility gate → authorizeAction → dispatch on 00/01/02
+```
+
+Each service supplies its variance through an `ApprovalDelegator.Hooks` implementation:
+the resource lookup, the eligibility statuses, the decision tails (status transitions,
+notifications) and the failure contract. Two failure contracts coexist deliberately:
+
+- **Soft responses** (Transaction, Batch, ServiceRequest) — failures return entities/DTOs
+  carrying response codes (`04` action not found, `06` invalid request).
+- **Strict throws** (Beneficiary, StandingOrder) — failures throw `ValidationException`.
+
+The delegator also provides `resolveParticipantScopedAction` for the soft-response flows:
+approvals look up by actionId, rejections by resourceId — both scoped to the calling
+participant.
+
+MUST: new approvable resources route through the delegator; never re-copy the skeleton.
+
 ### Transaction Approval Integration
 
 When a transaction is initiated, it creates a QueuedAction:

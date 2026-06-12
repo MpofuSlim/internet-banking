@@ -169,3 +169,237 @@
 .btn-soft-warning.disabled, .btn-soft-warning:disabled {
     color: #000;
 }
+
+/* --- Back-office dashboard: staggered card reveal. Each card animates in
+   slightly after the previous one (driven by --dash-delay), so the page builds
+   itself instead of popping in at once. Respects reduced-motion. */
+.dash-reveal {
+    opacity: 0;
+    animation: dash-reveal 0.45s ease forwards;
+    animation-delay: calc(var(--dash-delay, 0) * 70ms);
+}
+@keyframes dash-reveal {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .dash-reveal { animation: none; opacity: 1; }
+}
+
+/* --- Back-office dashboard: pulse dot on the verdict strip. Breathing ring
+   while healthy, urgent ring when something needs attention. */
+.dash-pulse-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    position: relative;
+    background: var(--bs-secondary, #71869d);
+}
+.dash-pulse-dot::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    opacity: 0;
+}
+.dash-pulse-dot[data-tone="ok"]      { background: var(--bs-success, #00c9a7); color: var(--bs-success, #00c9a7); }
+.dash-pulse-dot[data-tone="warning"] { background: #f5a623; color: #f5a623; }
+.dash-pulse-dot[data-tone="danger"]  { background: var(--bs-danger, #ed4c78);  color: var(--bs-danger, #ed4c78); }
+.dash-pulse-dot[data-tone="ok"]::after,
+.dash-pulse-dot[data-tone="warning"]::after,
+.dash-pulse-dot[data-tone="danger"]::after {
+    animation: dash-pulse 2s ease-out infinite;
+}
+@keyframes dash-pulse {
+    0%   { transform: scale(0.6); opacity: 0.8; }
+    70%  { transform: scale(1.6); opacity: 0; }
+    100% { transform: scale(1.6); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .dash-pulse-dot::after { animation: none !important; }
+}
+
+/* --- Back-office dashboard: attention chips on the pulse strip — each is a
+   deep link to the page where the problem gets fixed. The theme's warning
+   amber (#f5ca99) is too pale for text, so warning chips use a darker amber. */
+.dash-attention-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.3rem 0.75rem;
+    border-radius: 2rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    text-decoration: none;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.dash-attention-chip:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+.dash-attention-chip.is-warning {
+    background: rgba(245, 202, 153, 0.25);
+    color: #9a6700;
+}
+.dash-attention-chip.is-warning:hover { color: #9a6700; }
+.dash-attention-chip.is-danger {
+    background: rgba(237, 76, 120, 0.1);
+    color: var(--bs-danger, #ed4c78);
+}
+.dash-attention-chip.is-danger:hover { color: var(--bs-danger, #ed4c78); }
+
+/* --- Back-office dashboard: quick-action tiles. Borderless to keep the page
+   light — a soft tint wash appears on hover instead of a boxed lift. */
+.dash-action-tile {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-radius: 0.5rem;
+    color: var(--bs-body-color, #677788);
+    text-decoration: none;
+    height: 100%;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+.dash-action-tile:hover {
+    background: rgba(55, 125, 255, 0.07);
+    color: var(--bs-primary, #377dff);
+}
+.dash-action-tile i {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    font-size: 1rem;
+    color: var(--bs-primary, #377dff);
+    background: rgba(55, 125, 255, 0.1);
+}
+.dash-action-tile span {
+    font-weight: 500;
+    font-size: 0.875rem;
+}
+
+/* --- Back-office dashboard: loading skeletons. The theme build ships without
+   Bootstrap's .placeholder component, so this is a minimal local equivalent. */
+.dash-skeleton {
+    display: inline-block;
+    min-width: 2rem;
+    border-radius: 0.25rem;
+    background: var(--bs-border-color, rgba(231, 234, 243, 0.7));
+    animation: dash-skeleton 1.2s ease-in-out infinite;
+}
+.dash-skeleton.col-8 { width: 66%; }
+.dash-skeleton.col-10 { width: 83%; }
+.dash-skeleton.col-12 { width: 100%; }
+.dash-skeleton-num { width: 3rem; }
+@keyframes dash-skeleton {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.45; }
+}
+
+/* --- Back-office dashboard: aligned numeric columns on the exchange-rates card. */
+.dash-rate-col {
+    width: 5.5rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* --- Back-office dashboard: stale state. When a card's source stops answering,
+   the last-known numbers stay (stale beats blank for ops) but dim, and an amber
+   note flags them until the next successful refresh clears it. */
+.dash-section.dash-stale .card-body > *:not(.js-unavailable) {
+    opacity: 0.45;
+}
+.dash-stale-note {
+    color: #9a6700;
+}
+html.dash-theme-dark .dash-stale-note {
+    color: #f0b357;
+}
+
+/* --- Back-office dashboard: attention tone for headline numbers. The theme's
+   .text-warning amber (#f5ca99) is unreadable at headline size on white. */
+.dash-num-attention {
+    color: #b76e00 !important;
+}
+
+/* --- Back-office dashboard: status-first header. The greeting is a quiet
+   eyebrow line; the live verdict is the page's headline, sitting straight on
+   the page background — no banner, no extra box. */
+.dash-eyebrow {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--bs-secondary, #71869d);
+}
+.dash-verdict {
+    font-size: 2rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+}
+.dash-verdict-sub {
+    /* aligns the subline with the headline text, past the pulse dot */
+    margin-left: 2.125rem;
+}
+
+/* --- Back-office dashboard: load choreography. Cards stagger in (dash-reveal),
+   then each card's icon pops a beat after its card, bars sweep to their value,
+   chips and rate rows cascade. All gated behind prefers-reduced-motion below. */
+.dash-reveal .icon-circle {
+    animation: dash-pop 0.4s ease both;
+    /* --dash-delay inherits from the card's reveal wrapper */
+    animation-delay: calc(var(--dash-delay, 0) * 70ms + 300ms);
+}
+@keyframes dash-pop {
+    from { transform: scale(0.4); opacity: 0; }
+    60%  { transform: scale(1.08); }
+    to   { transform: scale(1); opacity: 1; }
+}
+.dash-section .progress-bar {
+    transition: width 0.9s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.dash-attention-chip {
+    animation: dash-chip-in 0.3s ease backwards;
+}
+@keyframes dash-chip-in {
+    from { transform: translateY(6px); opacity: 0; }
+    to   { transform: none; opacity: 1; }
+}
+.dash-row-in {
+    animation: dash-chip-in 0.35s ease backwards;
+    animation-delay: calc(var(--dash-row, 0) * 50ms);
+}
+.dash-verdict-swap {
+    animation: dash-verdict-in 0.45s ease;
+}
+@keyframes dash-verdict-in {
+    from { transform: translateY(4px); opacity: 0; }
+    to   { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .dash-reveal .icon-circle,
+    .dash-attention-chip,
+    .dash-row-in,
+    .dash-verdict-swap { animation: none !important; }
+    .dash-section .progress-bar { transition: none !important; }
+}
+
+/* --- Back-office dashboard: dark-theme overrides. The .dash-theme-dark class
+   is mirrored onto <html> by the dashboard JS (the theme itself only swaps
+   stylesheets, leaving CSS nothing to select on). Literal ambers below need
+   brightening on dark surfaces; var(--bs-*) styles adapt on their own. */
+html.dash-theme-dark .dash-attention-chip.is-warning {
+    background: rgba(245, 202, 153, 0.15);
+    color: #f0b357;
+}
+html.dash-theme-dark .dash-attention-chip.is-warning:hover {
+    color: #f0b357;
+}
+html.dash-theme-dark .dash-num-attention {
+    color: #f0b357 !important;
+}

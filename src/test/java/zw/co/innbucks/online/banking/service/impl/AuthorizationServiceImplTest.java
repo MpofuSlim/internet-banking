@@ -17,6 +17,9 @@ import zw.co.innbucks.online.banking.domain.enums.ApprovalState;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
+import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
+import zw.co.innbucks.online.banking.domain.model.AuthToken;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.online.banking.service.ActionService;
@@ -617,6 +620,69 @@ class AuthorizationServiceImplTest {
 			assertThat(result.getResponseCode()).isEqualTo("00");
 			assertThat(locked.getStatus()).isEqualTo(ActionStatus.APPROVED);   // locked instance progressed
 			assertThat(stale.getStatus()).isEqualTo(ActionStatus.PENDING);     // stale param untouched
+		}
+	}
+
+	@Nested
+	@DisplayName("resendActionToken()")
+	class ResendToken {
+
+		private QueuedAction qa;
+		private AuthToken currentToken;
+
+		private ActionTokenRequestDto request() {
+			ActionTokenRequestDto request = new ActionTokenRequestDto();
+			request.setActionId("action-1");
+			request.setReference("REF001");
+			return request;
+		}
+
+		private void stubTokens(int resendAttempts, TokenDeliveryChannel channel) {
+			qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, TestFixtures.USER_ID);
+			currentToken = AuthToken.builder().reference("REF001")
+					.resendAttempts(resendAttempts).deliveryChannel(channel).build();
+			when(actionService.getAndValidateAction("action-1", TestFixtures.PARTICIPANT_ID)).thenReturn(qa);
+			when(tokenService.getAndValidateToken(qa.getId(), "REF001")).thenReturn(currentToken);
+			when(serviceConfig.getMaxTokenResendAttempts()).thenReturn(3);
+		}
+
+		// Locks in the success code "00" — the resend endpoint historically returned "000"
+		// (helper.js accepts both) and now uses the shared constant like every sibling response.
+		@Test
+		void resendReturnsSuccessAndInvalidatesPreviousToken() {
+			stubTokens(0, TokenDeliveryChannel.EMAIL);
+			when(tokenService.generateAndSaveToken(qa, TokenDeliveryChannel.EMAIL, 1))
+					.thenReturn(AuthToken.builder().reference("REF002")
+							.deliveryChannel(TokenDeliveryChannel.EMAIL).build());
+
+			ActionResponseDto result = service.resendActionToken(request(), false);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(result.getReference()).isEqualTo("REF002");
+			assertThat(result.getDeliveryChannel()).isEqualTo("email");
+			verify(tokenService).invalidateToken(currentToken);
+		}
+
+		@Test
+		void alternateChannelFlipsEmailToSms() {
+			stubTokens(0, TokenDeliveryChannel.EMAIL);
+			when(tokenService.generateAndSaveToken(qa, TokenDeliveryChannel.SMS, 1))
+					.thenReturn(AuthToken.builder().reference("REF002")
+							.deliveryChannel(TokenDeliveryChannel.SMS).build());
+
+			ActionResponseDto result = service.resendActionToken(request(), true);
+
+			assertThat(result.getDeliveryChannel()).isEqualTo("phone via SMS");
+			verify(tokenService).generateAndSaveToken(qa, TokenDeliveryChannel.SMS, 1);
+		}
+
+		@Test
+		void resendBlockedAfterMaxAttempts() {
+			stubTokens(3, TokenDeliveryChannel.EMAIL);
+
+			assertThatThrownBy(() -> service.resendActionToken(request(), false))
+					.isInstanceOf(ValidationException.class);
+			verify(tokenService, never()).generateAndSaveToken(any(), any(), anyInt());
 		}
 	}
 }

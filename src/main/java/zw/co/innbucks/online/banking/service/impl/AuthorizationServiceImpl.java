@@ -25,6 +25,7 @@ import zw.co.innbucks.online.banking.service.ApprovalTierService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TokenService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -49,14 +50,6 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	public static final String             REQUEST_APPROVED_MESSAGE           = "Request was approved";
 	public static final String             REQUEST_PARTIALLY_APPROVED_MESSAGE = "Request is partially approved";
 	public static final String             REQUEST_REJECTED_MESSAGE           = "Request was rejected";
-
-	// Response codes — extracted from inline string literals scattered throughout this class.
-	// Values match what existing callers parse (e.g. client-side toaster routing).
-	static final String RESPONSE_SUCCESS       = "00";
-	static final String RESPONSE_PARTIAL       = "01";
-	static final String RESPONSE_REJECTED      = "02";
-	static final String RESPONSE_FORBIDDEN     = "03";
-	static final String RESPONSE_STATE_INVALID = "06";
 
 	final               TokenService         tokenService;
 	final               ActionService        actionService;
@@ -87,7 +80,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 			if (!isClientInitiator && !isBackOfficeInitiator) {
 				return ActionResponseDto.builder()
-						.responseCode(RESPONSE_FORBIDDEN)
+						.responseCode(ResponseCodes.FORBIDDEN)
 						.responseDescription("User unauthorized for requested action")
 						.build();
 			}
@@ -100,7 +93,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		if (participantOptional.isEmpty()) {
 			return ActionResponseDto.builder()
-					.responseCode(RESPONSE_STATE_INVALID)
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Invalid client id provided")
 					.build();
 		}
@@ -132,7 +125,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 							// left as an unapprovable orphan with no queued action. Callers
 							// handle non-"00" by erroring/cancelling their resource.
 							return ActionResponseDto.builder()
-									.responseCode(RESPONSE_STATE_INVALID)
+									.responseCode(ResponseCodes.INVALID_REQUEST)
 									.responseDescription(e.getMessage())
 									.build();
 						}
@@ -140,7 +133,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 						actionRequest.setRequiredTier(1);
 					} else {
 						return ActionResponseDto.builder()
-								.responseCode(RESPONSE_STATE_INVALID)
+								.responseCode(ResponseCodes.INVALID_REQUEST)
 								.responseDescription("Approval tier could not be determined for this action")
 								.build();
 					}
@@ -161,7 +154,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				.action(actionRequest.getAction())
 				.actionId(actionRequest.getId())
 				.resourceId(actionRequest.getResourceId())
-				.responseCode(RESPONSE_SUCCESS)
+				.responseCode(ResponseCodes.SUCCESS)
 				.responseDescription("Request initiated and now pending authorization")
 				.build();
 	}
@@ -176,14 +169,14 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		if (!isClientApprover && !isBackOfficeApprover) {
 			return ActionResponseDto.builder()
-					.responseCode(RESPONSE_FORBIDDEN)
+					.responseCode(ResponseCodes.FORBIDDEN)
 					.responseDescription("User unauthorized for requested action")
 					.build();
 		}
 
 		if (AuthType.SIMPLE != queuedAction.getAuthType() && isInitiatorActing(queuedAction)) {
 			return ActionResponseDto.builder()
-					.responseCode(RESPONSE_FORBIDDEN)
+					.responseCode(ResponseCodes.FORBIDDEN)
 					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
 					.build();
 		}
@@ -196,7 +189,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			Optional<QueuedActionEvent> prior = findUserPriorEvent(queuedAction);
 			if (prior.isPresent()) {
 				return ActionResponseDto.builder()
-						.responseCode(RESPONSE_FORBIDDEN)
+						.responseCode(ResponseCodes.FORBIDDEN)
 						.responseDescription(String.format("The user has already %s this request",
 								prior.get().getStatus().toString().toLowerCase()))
 						.build();
@@ -214,7 +207,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 						queuedAction.getClientId(), WebUtil.getUserId(),
 						queuedAction.getRequiredTier())) {
 			return ActionResponseDto.builder()
-					.responseCode(RESPONSE_FORBIDDEN)
+					.responseCode(ResponseCodes.FORBIDDEN)
 					.responseDescription("This request needs approvers with a higher approval level")
 					.build();
 		}
@@ -232,7 +225,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				.resourceId(queuedAction.getResourceId())
 				.reference(actionAuthToken.getReference())
 				.twoFactorAuthEnabled(queuedAction.isTwoFactorAuthEnabled())
-				.responseCode(RESPONSE_SUCCESS)
+				.responseCode(ResponseCodes.SUCCESS)
 				.responseDescription("Request initiated and now pending authorization")
 				.build();
 	}
@@ -261,7 +254,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				: isApprovableStatus(queuedAction.getStatus());
 		if (!approvable) {
 			return ActionResponseDto.builder()
-					.responseCode(RESPONSE_STATE_INVALID)
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription(String.format("Operation not allowed, requested is already: %s",
 							queuedAction.getStatus()))
 					.build();
@@ -279,7 +272,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_BENEFICIARY, STANDING_ORDER -> {
 				if (!isClientApprover && !isBackOfficeApprover) {
 					return ActionResponseDto.builder()
-							.responseCode(RESPONSE_FORBIDDEN)
+							.responseCode(ResponseCodes.FORBIDDEN)
 							.responseDescription("User unauthorized for requested action")
 							.build();
 				}
@@ -288,14 +281,14 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.CORPORATE_ACCOUNTS_MANAGE)) &&
 						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN))) {
 					return ActionResponseDto.builder()
-							.responseCode(RESPONSE_FORBIDDEN)
+							.responseCode(ResponseCodes.FORBIDDEN)
 							.responseDescription("User unauthorized for requested action")
 							.build();
 				}
 			}
 			default -> {
 				return ActionResponseDto.builder()
-						.responseCode(RESPONSE_FORBIDDEN)
+						.responseCode(ResponseCodes.FORBIDDEN)
 						.responseDescription("User unauthorized for requested action")
 						.build();
 			}
@@ -306,7 +299,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		Optional<QueuedActionEvent> prior = findUserPriorEvent(queuedAction);
 		if (prior.isPresent()) {
 			return ActionResponseDto.builder()
-					.responseCode(RESPONSE_STATE_INVALID)
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription(String.format("The user has already %s this request",
 							prior.get().getStatus().toString().toLowerCase()))
 					.build();
@@ -322,7 +315,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			// and the statuses it computed would corrupt the batch-level approval.
 			if (resourceEntry) {
 				return ActionResponseDto.builder()
-						.responseCode(RESPONSE_STATE_INVALID)
+						.responseCode(ResponseCodes.INVALID_REQUEST)
 						.responseDescription("Individual entry approval is not available under "
 								+ "tiered approval — approve or reject the whole batch")
 						.build();
@@ -340,7 +333,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 							queuedAction.getRequiredTier());
 			if (!eligibleAtSubmit) {
 				return ActionResponseDto.builder()
-						.responseCode(RESPONSE_FORBIDDEN)
+						.responseCode(ResponseCodes.FORBIDDEN)
 						.responseDescription("This request needs approvers with a higher approval level")
 						.build();
 			}
@@ -354,7 +347,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				log.warn("Initiator {} attempted to {} own tiered action {}",
 						WebUtil.getUserId(), request.getStatus(), queuedAction.getId());
 				return ActionResponseDto.builder()
-						.responseCode(RESPONSE_FORBIDDEN)
+						.responseCode(ResponseCodes.FORBIDDEN)
 						.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
 						.build();
 			}
@@ -394,7 +387,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case EXTENDED -> processExtendedApproval(request, queuedAction, queuedActionEvent);
 			case TIERED   -> processTieredApproval(request, queuedAction, queuedActionEvent);
 			default       -> ActionResponseDto.builder()
-					.responseCode(RESPONSE_FORBIDDEN)
+					.responseCode(ResponseCodes.FORBIDDEN)
 					.responseDescription("Unsupported authorization type")
 					.build();
 		};
@@ -424,7 +417,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		//respond
 		return ActionResponseDto.builder()
-				.responseCode("000")
+				.responseCode(ResponseCodes.SUCCESS)
 				.actionId(queuedAction.getId())
 				.action(queuedAction.getAction())
 				.reference(newAuthToken.getReference())
@@ -454,7 +447,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 			queuedAction.setStatus(ActionStatus.APPROVED);
 			queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
-			response.setResponseCode(RESPONSE_SUCCESS);
+			response.setResponseCode(ResponseCodes.SUCCESS);
 			response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
 		} else {
 			//resource entry approval do not affect queued action state so do not update
@@ -463,7 +456,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			}
 
 			queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
-			response.setResponseCode(RESPONSE_REJECTED);
+			response.setResponseCode(ResponseCodes.REJECTED);
 			response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 		}
 
@@ -481,7 +474,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
 			actionService.put(queuedAction);
 			return ActionResponseDto.builder()
-					.responseCode(RESPONSE_FORBIDDEN)
+					.responseCode(ResponseCodes.FORBIDDEN)
 					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
 					.build();
 		}
@@ -497,7 +490,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		if (isInitiatorActing(queuedAction)) {
 			queuedActionEvent.setState(ApprovalState.FAILED);
 			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
-			response.setResponseCode(RESPONSE_FORBIDDEN);
+			response.setResponseCode(ResponseCodes.FORBIDDEN);
 			response.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
 		} else {
 
@@ -515,12 +508,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				if (isPartiallyApproved) {
 					queuedAction.setStatus(ActionStatus.APPROVED);
 					queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
-					response.setResponseCode(RESPONSE_SUCCESS);
+					response.setResponseCode(ResponseCodes.SUCCESS);
 					response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
 				} else {
 					queuedAction.setStatus(ActionStatus.PARTIALLY_APPROVED);
 					queuedActionEvent.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
-					response.setResponseCode(RESPONSE_PARTIAL);
+					response.setResponseCode(ResponseCodes.PARTIALLY_APPROVED);
 					response.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
 					queuedActionEvent.setResponseDescription(
 							REQUEST_PARTIALLY_APPROVED_MESSAGE);
@@ -533,7 +526,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				}
 
 				queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
-				response.setResponseCode(RESPONSE_REJECTED);
+				response.setResponseCode(ResponseCodes.REJECTED);
 				response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 			}
 		}
@@ -570,12 +563,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			if (approvals >= required) {
 				queuedAction.setStatus(ActionStatus.APPROVED);
 				queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
-				response.setResponseCode(RESPONSE_SUCCESS);
+				response.setResponseCode(ResponseCodes.SUCCESS);
 				response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
 			} else {
 				queuedAction.setStatus(ActionStatus.PARTIALLY_APPROVED);
 				queuedActionEvent.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
-				response.setResponseCode(RESPONSE_PARTIAL);
+				response.setResponseCode(ResponseCodes.PARTIALLY_APPROVED);
 				response.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
 			}
 		} else {
@@ -583,7 +576,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			// never reach this method; they are refused in the authorizeAction TIERED gate.)
 			queuedAction.setStatus(ActionStatus.REJECTED);
 			queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
-			response.setResponseCode(RESPONSE_REJECTED);
+			response.setResponseCode(ResponseCodes.REJECTED);
 			response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 		}
 

@@ -26,6 +26,7 @@ import zw.co.innbucks.online.banking.service.CacheService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDate;
@@ -102,7 +103,7 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 
 		if (accountOptional.isEmpty()) {
 			return BalanceInquiryResponse.builder()
-					.responseCode("04")
+					.responseCode(ResponseCodes.NOT_FOUND)
 					.responseDescription("Failed to locate requested account")
 					.build();
 		}
@@ -173,6 +174,12 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 					get(AdditionalDataTag.STATEMENT), StatementDto.class);
 			statementResponseDto.setReference(UUID.randomUUID().toString());
 			statementResponseDto.setGeneratedDate(LocalDateTime.now());
+
+			//tag the statement with its owner before caching — the download endpoint verifies it
+			if (statementResponseDto.getAdditionalData() == null) {
+				statementResponseDto.setAdditionalData(new HashMap<>());
+			}
+			statementResponseDto.getAdditionalData().put(CacheService.STATEMENT_OWNER_TAG, clientId);
 
 			//cache statement data and parameter reference
 			cacheService.cacheFullStatement(statementResponseDto.getReference(), statementResponseDto);

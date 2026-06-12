@@ -155,6 +155,9 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
         displayText = 'PARTIALLY APPROVED';
         legendColor = 'bg-primary';
         badgeColor = 'bg-soft-primary text-primary';
+    } else if (state === 'PROCESSING') {
+        legendColor = 'bg-info';
+        badgeColor = 'bg-soft-info text-info';
     } else if (state === 'CANCELLED') {
         legendColor = 'bg-secondary';
         badgeColor = 'bg-soft-secondary text-secondary';
@@ -682,6 +685,16 @@ function truncateString(text, maxLength) {
     return text.length > maxLength ? text.substring(0, maxLength) + '..' : text;
 }
 
+// ALWAYS pass user-entered data (beneficiary names, aliases, narrations) through this
+// before concatenating into an HTML string handed to .html() — raw interpolation is a
+// stored-XSS hole. Not needed when rendering via .text().
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.appendChild(document.createTextNode(text));
+    return div.innerHTML;
+}
+
 function dateFilterDisplayCallBack(
     start, end) {
     $(`#js-daterangepicker-predefined .js-daterangepicker-predefined-preview`).html(start.format('MMM D') + ' - ' + end.format('MMM D, YYYY'));
@@ -814,6 +827,37 @@ function initializeCsrf() {
 
     $(document).ajaxSend(function (e, xhr, options) {
         xhr.setRequestHeader(csrfHeader, csrfToken);
+    });
+}
+
+/**
+ * Wires the shared terms-acceptance modal (fragments/terms-modal.html) used by
+ * every landing page served at "/" — the terms interceptor redirects
+ * non-accepted users there. Shows the modal when terms are outstanding and
+ * binds accept (POST + toast) / decline (logout).
+ */
+function initializeTermsAcceptance(termsAccepted) {
+    if (termsAccepted) return;
+
+    $('#termsModal').modal('show');
+
+    $('#acceptTermsBtn').click(function () {
+        $.ajax({
+            type: 'POST',
+            url: '/api/user/acceptTerms',
+            success: function () {
+                displayToaster('Request processed', 'You have successfully accepted terms and conditions', 'success');
+                $('#termsModal').modal('hide');
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'We have failed to process request');
+                displayToaster('Request failed', message, 'error');
+            }
+        });
+    });
+
+    $('#declineTermsBtn').click(function () {
+        logout();
     });
 }
 
