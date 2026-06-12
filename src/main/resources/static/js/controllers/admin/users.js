@@ -1,6 +1,6 @@
 let clientUsersDataTable;
 let addClientUserForm, addUserModal, formResetBtn, formSubmitBtn;
-let firstNameInput, lastNameInput, emailInput, msisdnInput, usernameInput, permissionsSelect;
+let firstNameInput, lastNameInput, emailInput, msisdnInput, usernameInput, userRolesSelect;
 
 const setup = {
     bindUI: () => {
@@ -11,7 +11,7 @@ const setup = {
         emailInput = $('#email');
         msisdnInput = $('#mobileNumber');
         usernameInput = $('#username');
-        permissionsSelect = $('#permissions');
+        userRolesSelect = $('#userRoles');
         clientUsersDataTable = $('#clientUsersDataTable');
         formResetBtn = $('#formResetBtn');
         formSubmitBtn = $('#formSubmitBtn');
@@ -33,7 +33,7 @@ const setup = {
             addClientUserForm.removeClass('was-validated');
             addClientUserForm[0].reset();
             // Reset TomSelect if initialized
-            const tomSelectInstance = permissionsSelect[0]?.tomselect;
+            const tomSelectInstance = userRolesSelect[0]?.tomselect;
             if (tomSelectInstance) {
                 tomSelectInstance.clear();
             }
@@ -331,7 +331,7 @@ const helpers = {
             credential: {
                 username: usernameInput.val()
             },
-            userPermissions: [permissionsSelect.val()]
+            userRoles: userRolesSelect.val()
         }
     }
 }

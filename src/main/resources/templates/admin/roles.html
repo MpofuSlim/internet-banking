@@ -1,9 +1,10 @@
 <!DOCTYPE html>
 <html lang="en"
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
       layout:decorate="~{layouts/layout}">
 <head>
-    <title>System Roles</title>
+    <title>Roles</title>
 </head>
 <body>
 <div layout:fragment="content">
@@ -21,7 +22,7 @@
                             <li class="breadcrumb-item active" aria-current="page">Roles</li>
                         </ol>
                     </nav>
-                    <h1 class="page-header-title">System Roles
+                    <h1 class="page-header-title">Roles
                         <span class="badge bg-soft-dark text-dark ms-2" th:text="${numberOfRoles}">0</span></h1>
                 </div>
             </div>
@@ -45,18 +46,26 @@
                         <!-- End Search -->
                     </form>
                 </div>
+                <div class="d-grid d-sm-flex gap-2" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ROLES_MANAGE')">
+                    <a id="addRoleBtn" class="btn btn-sm btn-soft-primary" href="javascript:;">
+                        <i class="bi-plus me-1"></i> Add role
+                    </a>
+                </div>
             </div>
             <!-- End Header -->
 
             <!-- Table -->
             <div class="table-responsive datatable-custom">
-                <table id="clientUsersDataTable"
+                <table id="rolesDataTable"
                        class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
                     <thead class="thead-light">
                     <tr>
                         <th>Name</th>
                         <th>Description</th>
+                        <th>Permissions</th>
+                        <th>Type</th>
                         <th>Created</th>
+                        <th>Actions</th>
                     </tr>
                     </thead>
                     <tbody>
@@ -110,6 +119,81 @@
             <!-- End Footer -->
         </div>
         <!-- End Card -->
+    </div>
+
+    <!-- Confirmation Dialog -->
+    <div class="modal fade" id="confirmationDialog" tabindex="-1" role="dialog"
+         aria-labelledby="confirmationDialogLabel" aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center">
+                    <img class="img-fluid mb-3" src="/svg/illustrations/oc-looking-for-answers.svg"
+                         alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
+                    <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-looking-for-answers.svg"
+                         alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+                    <div class="mb-4">
+                        <h2 id="confirmationTitle">Confirm</h2>
+                        <p id="confirmMessage">Are you sure you want to proceed?</p>
+                    </div>
+                    <div class="d-flex justify-content-center gap-3">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">
+                            <i class="bi-chevron-left"></i> No
+                        </button>
+                        <button type="button" class="btn btn-primary" id="confirmBtn">
+                            <i class="bi-check2-square"></i> Yes
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add / Edit Role Modal -->
+    <div class="modal fade" id="roleModal" tabindex="-1" aria-labelledby="roleModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <form id="roleForm" class="js-validate needs-validation" novalidate method="POST" th:action="@{/}">
+                    <div class="modal-header">
+                        <h4 class="modal-title" id="roleModalLabel">Add Role</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-4">
+                            <label class="form-label" for="roleName">Name</label>
+                            <input type="text" class="form-control form-control-light" name="roleName" id="roleName"
+                                   placeholder="Payments Clerk" aria-label="Payments Clerk" required maxlength="60">
+                            <span class="invalid-feedback">Please enter a role name.</span>
+                            <span id="roleNameLockedHint" class="form-text d-none">
+                                System role names cannot be changed.</span>
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label" for="roleDescription">Description</label>
+                            <input type="text" class="form-control form-control-light" name="roleDescription"
+                                   id="roleDescription" placeholder="What this role is for" maxlength="160">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label">Permissions</label>
+                            <div id="permissionMatrix" class="row"></div>
+                            <span id="permissionMatrixError" class="text-danger small d-none">
+                                Select at least one permission.</span>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <div class="d-flex justify-content-end gap-3 ms-auto">
+                            <button id="roleFormResetBtn" type="button" class="btn btn-white" data-bs-dismiss="modal"
+                                    aria-label="Close"> Cancel
+                            </button>
+                            <button id="roleFormSubmitBtn" type="submit" class="btn btn-primary">
+                                Save Role
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
     </div>
 </div>
 

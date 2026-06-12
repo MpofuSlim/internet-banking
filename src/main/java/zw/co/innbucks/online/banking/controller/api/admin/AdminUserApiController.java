@@ -18,6 +18,7 @@ import zw.co.innbucks.core.dto.UserDto;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.core.mapper.BaseMapper;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
+import zw.co.innbucks.online.banking.domain.dto.UpdateUserRolesDto;
 import zw.co.innbucks.online.banking.domain.dto.StatusUpdateDto;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.domain.model.User;
@@ -64,6 +65,14 @@ public class AdminUserApiController extends AbstractApi<UserDto, User> {
 
 		userService.updateUserStatus(WebUtil.getParticipantId(), request);
 		return ResponseEntity.ok().build();
+	}
+
+	@PutMapping(value = "/{userId}/roles")
+	ResponseEntity<UserDto> updateUserRoles(@PathVariable String userId,
+	                                        @Valid @RequestBody UpdateUserRolesDto request) {
+
+		var updatedUser = userService.updateUserRoles(WebUtil.getParticipantId(), userId, request.getRoleIds());
+		return ResponseEntity.ok(mapper.mapFromDomain(updatedUser));
 	}
 
 	@PutMapping(value = "/{userId}/details")

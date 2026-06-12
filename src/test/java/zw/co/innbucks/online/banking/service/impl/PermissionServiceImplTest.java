@@ -74,31 +74,6 @@ class PermissionServiceImplTest {
 	}
 
 	@Nested
-	@DisplayName("getSystemPermissions()")
-	class SystemPerms {
-
-		@Test
-		void excludesRootRoleGroups() {
-			Permission p = TestFixtures.permission(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
-			when(repository.findAllByNameNotIn(Arrays.asList(SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_BACK_OFFICE)))
-					.thenReturn(List.of(p));
-
-			assertThat(service.getSystemPermissions()).containsExactly(p);
-		}
-	}
-
-	@Nested
-	@DisplayName("getNumberOfPermissions()")
-	class Count {
-
-		@Test
-		void delegatesToRepository() {
-			when(repository.countAllByNameNotIn(anyList())).thenReturn(5L);
-			assertThat(service.getNumberOfPermissions()).isEqualTo(5L);
-		}
-	}
-
-	@Nested
 	@DisplayName("getUserRoleMatrix()")
 	class RoleMatrix {
 

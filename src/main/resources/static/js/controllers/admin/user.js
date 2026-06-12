@@ -5,6 +5,7 @@
 
 // DOM element references
 let userDetailsForm, saveBasicInfoBtn;
+let userRolesForm, saveRolesBtn, userRolesSelect;
 let firstNameInput, lastNameInput, emailInput, mobileNumberInput;
 
 // Field mapping: DTO field names to HTML element IDs
@@ -20,6 +21,9 @@ const setup = {
     bindUI: () => {
         userDetailsForm = $('#userDetailsForm');
         saveBasicInfoBtn = $('#saveBasicInfoBtn');
+        userRolesForm = $('#userRolesForm');
+        saveRolesBtn = $('#saveRolesBtn');
+        userRolesSelect = $('#userRoles');
         firstNameInput = $('#firstName');
         lastNameInput = $('#lastName');
         emailInput = $('#email');
@@ -30,6 +34,11 @@ const setup = {
         userDetailsForm.on('submit', function (e) {
             e.preventDefault();
             events.updateUserDetails();
+        });
+
+        userRolesForm.on('submit', function (e) {
+            e.preventDefault();
+            events.updateUserRoles();
         });
     },
 
@@ -116,6 +125,35 @@ const events = {
             },
             complete: function () {
                 disableFormSubmit(false, saveBasicInfoBtn);
+            }
+        });
+    },
+
+    updateUserRoles: () => {
+        const roleIds = userRolesSelect.val();
+
+        if (isNullOrUndefined(roleIds) || roleIds.length === 0) {
+            displayToaster('Validation Error', 'Select at least one role', 'error');
+            return;
+        }
+
+        disableFormSubmit(true, saveRolesBtn);
+
+        $.ajax({
+            type: 'PUT',
+            url: `/api/admin/user/${userId}/roles`,
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify({roleIds: roleIds}),
+            success: function () {
+                displayToaster('Success',
+                    'Roles updated — changes apply at the user's next sign in', 'success');
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Failed to update roles. Please try again.');
+                displayToaster('Request failed', message, 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, saveRolesBtn);
             }
         });
     },
