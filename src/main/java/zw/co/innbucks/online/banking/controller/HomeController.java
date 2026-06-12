@@ -13,6 +13,18 @@ public class HomeController {
 	@GetMapping
 	public ModelAndView index() {
 
+		// Clients keep the client home; staff land on the back-office dashboard.
+		// A user holding both roles is treated as a client — the dashboard stays
+		// reachable through the sidebar pages they are authorised for.
+		var permissions = WebUtil.getPermissions();
+		boolean isClient = permissions.contains("ROLE_CLIENT");
+		boolean isBackOffice = permissions.stream()
+				.anyMatch(p -> p.startsWith("ROLE_BACK_OFFICE") || p.equals("ROLE_ADMIN"));
+
+		if (!isClient && isBackOffice) {
+			return getBackOfficeIndex();
+		}
+
 		return getClientIndex();
 	}
 
@@ -25,6 +37,16 @@ public class HomeController {
 
 		return model;
 
+	}
+
+	private ModelAndView getBackOfficeIndex() {
+
+		var model = new ModelAndView("backoffice/index");
+		// The terms interceptor redirects non-accepted users to "/", so the
+		// dashboard must host the same acceptance modal as the client home.
+		model.addObject("termsAccepted", WebUtil.getCurrentUser().isTermsAccepted());
+
+		return model;
 	}
 
 	@GetMapping(value = "/support")
