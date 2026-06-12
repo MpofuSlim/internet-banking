@@ -2,6 +2,7 @@ package zw.co.innbucks.online.banking.service.impl;
 
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
@@ -506,7 +507,11 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		}
 	}
 
+	// userCache holds getNumberOfUsers() and has no TTL — without eviction on every
+	// create/delete the count is stale until restart. deleteUser carries its own evict
+	// because an internal delete() call would bypass this proxy annotation.
 	@Override
+	@CacheEvict(value = "userCache", allEntries = true)
 	public void delete(String id) {
 
 		var optionalUser = get(id);
@@ -578,6 +583,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	}
 
 	@Override
+	@CacheEvict(value = "userCache", allEntries = true)
 	public User post(User user) {
 
 		validateUser(user);
@@ -712,6 +718,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	 */
 	@SneakyThrows
 	@Transactional
+	@CacheEvict(value = "userCache", allEntries = true)
 	public void deleteUser(String clientId, String userId) {
 		// 1. Fetch user and validate ownership
 		var user = userRepository.findFirstByParticipantIdAndId(clientId, userId)
