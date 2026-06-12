@@ -53,9 +53,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Beneficiaries list now shows account number and currency together in a single column
 - Beneficiary creation form: the Bank field appears immediately after Beneficiary Type for RTGS, matching the RTGS transfer flow
+- Approving a payment no longer makes other approvers wait while the bank processes it
+  - A payment being sent to the bank now shows a "Processing" badge, and it can't be approved or cancelled again while in flight
+  - If the system is interrupted mid-payment, the payment stays visible as "Processing" for back office to review instead of disappearing
 
 ### Fixed
 - Beneficiary Type dropdown no longer goes blank when the create modal is dismissed by clicking outside and reopened
+- Beneficiary names and payment narrations now always display as plain text in the standing-orders and batch-transaction lists, even if they contain unusual characters
+- Account statements can now only be downloaded by the client who requested them
+- Failed balance enquiries now show the reason for the failure instead of a blank message
+- The user count on the admin dashboard now updates immediately after a user is added or removed
 
 
 ## [1.0.9] - 2026-04-22
