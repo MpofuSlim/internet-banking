@@ -51,12 +51,12 @@ public class SecurityConfig {
 							.permitAll()
 
 						// ---- admin: back office users, roles, system settings ----
-						.requestMatchers(HttpMethod.GET, "/admin/users/**", "/api/admin/user/all")
+						.requestMatchers(HttpMethod.GET, "/admin/users/**", "/api/admin/user/paginated")
 							.hasAnyAuthority("ROLE_ADMIN", "USERS_VIEW")
 						.requestMatchers("/api/admin/user/**")
 							.hasAnyAuthority("ROLE_ADMIN", "USERS_MANAGE")
 						// the user form assigns roles, so USERS_MANAGE may also list them
-						.requestMatchers(HttpMethod.GET, "/admin/roles", "/api/admin/role/all", "/api/admin/permission/all")
+						.requestMatchers(HttpMethod.GET, "/admin/roles", "/api/admin/role/paginated", "/api/admin/permission/all")
 							.hasAnyAuthority("ROLE_ADMIN", "ROLES_VIEW", "USERS_MANAGE")
 						.requestMatchers("/api/admin/role/**")
 							.hasAnyAuthority("ROLE_ADMIN", "ROLES_MANAGE")

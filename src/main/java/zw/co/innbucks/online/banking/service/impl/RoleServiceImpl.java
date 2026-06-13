@@ -2,6 +2,8 @@ package zw.co.innbucks.online.banking.service.impl;
 
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.ObjectUtils;
@@ -16,6 +18,7 @@ import zw.co.innbucks.online.banking.repository.RoleRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.PermissionService;
 import zw.co.innbucks.online.banking.service.RoleService;
+import zw.co.innbucks.online.banking.util.ServiceUtils;
 
 import java.util.HashSet;
 import java.util.List;
@@ -53,6 +56,20 @@ public class RoleServiceImpl extends AbstractJpaCrudService<Role> implements Rol
 	public List<Role> getAll() {
 
 		return roleRepository.findAllByOrderByNameAsc();
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Page<Role> getPaged(Pageable pageable) {
+
+		return roleRepository.findAll(pageable);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Page<Role> search(String search, Pageable pageable) {
+
+		return roleRepository.searchRoles(ServiceUtils.escapeLikeWildcards(search), pageable);
 	}
 
 	@Override

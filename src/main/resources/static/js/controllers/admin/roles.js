@@ -1,12 +1,10 @@
 let rolesDataTable, roleModal, roleForm;
 let roleNameInput, roleDescriptionInput, roleFormSubmitBtn, roleFormResetBtn;
 let permissionCatalog = [];
-let roles = [];
 let editingRoleId = null;
 
 const setup = {
     bindUI: () => {
-        rolesDataTable = $('#rolesDataTable');
         roleModal = $('#roleModal');
         roleForm = $('#roleForm');
         roleNameInput = $('#roleName');
@@ -19,7 +17,22 @@ const setup = {
     },
     loadData: () => {
         events.loadPermissionCatalog();
-        events.loadTableData();
+        setup.initializeDataTable();
+    },
+    initializeDataTable: () => {
+        initServerSideDataTable(
+            '#rolesDataTable',
+            '/api/admin/role/paginated',
+            helpers.tableColumns(),
+            {
+                ordering: false,
+                pagination: 'datatablePagination',
+                info: {totalQty: '#datatableWithPaginationInfoTotalQty'}
+            }
+        );
+        // Grab the DataTables API by selector — the init helper does not return it,
+        // and row()/ajax.reload() are needed by the edit/delete handlers.
+        rolesDataTable = $('#rolesDataTable').DataTable();
     },
     onFormSubmit: () => {
         roleForm.submit(function (event) {
@@ -52,15 +65,16 @@ const setup = {
             roleModal.modal('show');
         });
 
-        $(document).on('click', '.editRole', function () {
-            events.openEditModal($(this).attr('data-item-id'));
+        // Server-side: the full role object lives in the DataTable's row data, so
+        // there is no need to re-fetch or cache the whole list.
+        $('#rolesDataTable').on('click', '.editRole', function () {
+            events.openEditModal(rolesDataTable.row($(this).closest('tr')).data());
         });
 
-        $(document).on('click', '.deleteRole', function () {
-            const roleId = $(this).attr('data-item-id');
-            const role = helpers.findRole(roleId);
+        $('#rolesDataTable').on('click', '.deleteRole', function () {
+            const role = rolesDataTable.row($(this).closest('tr')).data();
             confirmationPrompt(
-                () => events.deleteRole(roleId),
+                () => events.deleteRole(role.id),
                 'Delete role',
                 `Delete the role "${role ? role.name : ''}"? Users must be unassigned first.`);
         });
@@ -84,24 +98,7 @@ const events = {
             }
         });
     },
-    loadTableData: () => {
-        $.ajax({
-            type: "GET",
-            url: `/api/admin/role/all`,
-            success: function (response) {
-                roles = isNullOrUndefined(response) ? [] : response;
-                helpers.renderTable();
-            },
-            error: function (xhr) {
-                roles = [];
-                helpers.renderTable();
-                const message = getSafeErrorMessage(xhr, 'Failed to load roles');
-                displayToaster('Request failed', message, 'error');
-            }
-        });
-    },
-    openEditModal: (roleId) => {
-        const role = helpers.findRole(roleId);
+    openEditModal: (role) => {
         if (isNullOrUndefined(role)) {
             return;
         }
@@ -144,7 +141,7 @@ const events = {
             success: function () {
                 roleModal.modal('hide');
                 displayToaster('Request processed', successNote, 'success');
-                events.loadTableData();
+                rolesDataTable.ajax.reload(null, false);
             },
             error: function (xhr) {
                 const message = getSafeErrorMessage(xhr, 'Something went wrong saving the role');
@@ -161,7 +158,7 @@ const events = {
             url: `/api/admin/role/${roleId}`,
             success: function () {
                 displayToaster('Request processed', 'Role was deleted', 'success');
-                events.loadTableData();
+                rolesDataTable.ajax.reload(null, false);
             },
             error: function (xhr) {
                 const message = getSafeErrorMessage(xhr, 'Something went wrong deleting the role');
@@ -173,7 +170,6 @@ const events = {
 
 const helpers = {
     canManageRoles: () => document.getElementById('canManageRoles') !== null,
-    findRole: (roleId) => roles.find(role => role.id === roleId),
     getCheckedPermissions: () => $('#permissionMatrix input[type=checkbox]:checked')
         .map(function () { return $(this).val(); }).get(),
     renderPermissionMatrix: () => {
@@ -200,97 +196,72 @@ const helpers = {
         });
         $('#permissionMatrix').html(html);
     },
-    renderTable: () => {
-        HSCore.components.HSDatatables.init(rolesDataTable, {
-            "order": [],
-            "isResponsive": false,
-            "isShowPaging": false,
-            "pageLength": 10,
-            "search": "#datatableSearch",
-            "entries": "#datatableEntries",
-            "pagination": "datatablePagination",
-            "columnDefs": [{
-                "targets": [6],
-                "orderable": false
-            }],
-            "info": {
-                "totalQty": "#datatableWithPaginationInfoTotalQty"
-            },
-            language: {
-                zeroRecords: `<div class="text-center p-4">
-              <img class="mb-3" src="/svg/illustrations/oc-error.svg" alt="Image Description" style="width: 10rem;" data-hs-theme-appearance="default">
-              <img class="mb-3" src="/svg/illustrations-light/oc-error.svg" alt="Image Description" style="width: 10rem;" data-hs-theme-appearance="dark">
-            <p class="mb-0">No data to show</p>
-            </div>`
-            },
-            destroy: true,
-            data: roles,
-            columns: [
-                {
-                    "data": "name",
-                    fnCreatedCell: function (nTd, sData) {
-                        $(nTd).text(sData);
-                    }
-                },
-                {
-                    "data": "description",
-                    fnCreatedCell: function (nTd, sData) {
-                        $(nTd).text(sData || '');
-                    }
-                },
-                {
-                    "data": "permissions",
-                    render: function (data) {
-                        const count = isNullOrUndefined(data) ? 0 : data.length;
-                        return `<span class="badge bg-soft-dark text-dark">${count}</span>`;
-                    }
-                },
-                {
-                    "data": "systemRole",
-                    render: function (data) {
-                        return data === true
-                            ? '<span class="badge bg-soft-info text-info">SYSTEM</span>'
-                            : '<span class="badge bg-soft-secondary text-secondary">CUSTOM</span>';
-                    }
-                },
-                {
-                    "data": "userCount",
-                    render: function (data) {
-                        if (!data) {
-                            return '<span class="text-muted">none</span>';
-                        }
-                        return `<span class="badge bg-soft-primary text-primary">${data}</span>`;
-                    }
-                },
-                {
-                    "data": "created",
-                    render: function (data, type) {
-                        if (type === "sort" || type === "type") {
-                            return data;
-                        }
-                        return moment(data).format("DD MMM YYYY HH:mm");
-                    }
-                },
-                {
-                    "data": "id",
-                    render: function (data, type, row) {
-                        // read-only viewers get no action buttons at all — clicking
-                        // Edit only to be denied on save confuses non-technical staff
-                        if (!helpers.canManageRoles()) {
-                            return '<span class="text-muted small">View only</span>';
-                        }
-                        let actions = `<button type="button" class="btn btn-sm btn-soft-primary editRole me-1"
-                                data-item-id="${data}"><i class="bi-pencil"></i> Edit</button>`;
-                        if (row.systemRole !== true) {
-                            actions += `<button type="button" class="btn btn-sm btn-soft-danger deleteRole"
-                                data-item-id="${data}"><i class="bi-trash"></i> Delete</button>`;
-                        }
-                        return actions;
-                    }
+    tableColumns: () => [
+        {
+            data: 'name',
+            fnCreatedCell: function (nTd, sData) {
+                $(nTd).text(sData);
+            }
+        },
+        {
+            data: 'description',
+            fnCreatedCell: function (nTd, sData) {
+                $(nTd).text(sData || '');
+            }
+        },
+        {
+            data: 'permissions',
+            orderable: false,
+            render: function (data) {
+                const count = isNullOrUndefined(data) ? 0 : data.length;
+                return `<span class="badge bg-soft-dark text-dark">${count}</span>`;
+            }
+        },
+        {
+            data: 'systemRole',
+            orderable: false,
+            render: function (data) {
+                return data === true
+                    ? '<span class="badge bg-soft-info text-info">SYSTEM</span>'
+                    : '<span class="badge bg-soft-secondary text-secondary">CUSTOM</span>';
+            }
+        },
+        {
+            data: 'userCount',
+            orderable: false,
+            render: function (data) {
+                if (!data) {
+                    return '<span class="text-muted">none</span>';
                 }
-            ]
-        });
-    }
+                return `<span class="badge bg-soft-primary text-primary">${data}</span>`;
+            }
+        },
+        {
+            data: 'created',
+            orderable: false,
+            render: function (data) {
+                return moment(data).format("DD MMM YYYY HH:mm");
+            }
+        },
+        {
+            data: 'id',
+            orderable: false,
+            render: function (data, type, row) {
+                // read-only viewers get no action buttons at all — clicking
+                // Edit only to be denied on save confuses non-technical staff
+                if (!helpers.canManageRoles()) {
+                    return '<span class="text-muted small">View only</span>';
+                }
+                let actions = `<button type="button" class="btn btn-sm btn-soft-primary editRole me-1"
+                        data-item-id="${data}"><i class="bi-pencil"></i> Edit</button>`;
+                if (row.systemRole !== true) {
+                    actions += `<button type="button" class="btn btn-sm btn-soft-danger deleteRole"
+                        data-item-id="${data}"><i class="bi-trash"></i> Delete</button>`;
+                }
+                return actions;
+            }
+        }
+    ]
 }
 
 $(document).ready(function () {

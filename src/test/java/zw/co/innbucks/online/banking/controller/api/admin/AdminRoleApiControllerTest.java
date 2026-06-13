@@ -133,20 +133,38 @@ class AdminRoleApiControllerTest {
 	@Nested
 	class ListRoles {
 
+		private org.springframework.data.domain.Page<Role> pageOf(Role role) {
+			return new org.springframework.data.domain.PageImpl<>(List.of(role));
+		}
+
 		@Test
-		void returnsMappedRolesWithUserCounts() throws Exception {
+		void returnsPagedRolesWithUserCounts() throws Exception {
 			Role role = new Role();
 			role.setId("role-1");
 			RoleDto dto = roleDto();
 			dto.setId("role-1");
-			when(service.getAll()).thenReturn(List.of(role));
-			when(mapper.mapFromDomainList(anyList())).thenReturn(List.of(dto));
+			when(service.getPaged(any())).thenReturn(pageOf(role));
+			when(mapper.mapFromDomainList(anyList())).thenReturn(new java.util.ArrayList<>(List.of(dto)));
 			when(service.getUserCountsByRole()).thenReturn(java.util.Map.of("role-1", 3L));
 
-			mockMvc.perform(get("/api/admin/role/all"))
+			mockMvc.perform(get("/api/admin/role/paginated?draw=1&start=0&length=10"))
 					.andExpect(status().isOk())
-					.andExpect(jsonPath("$[0].name").value("Payments Clerk"))
-					.andExpect(jsonPath("$[0].userCount").value(3));
+					.andExpect(jsonPath("$.recordsTotal").value(1))
+					.andExpect(jsonPath("$.data[0].name").value("Payments Clerk"))
+					.andExpect(jsonPath("$.data[0].userCount").value(3));
+		}
+
+		@Test
+		void usesSearchWhenProvided() throws Exception {
+			when(service.search(org.mockito.ArgumentMatchers.eq("clerk"), any())).thenReturn(pageOf(new Role()));
+			when(mapper.mapFromDomainList(anyList())).thenReturn(new java.util.ArrayList<>());
+			when(service.getUserCountsByRole()).thenReturn(java.util.Map.of());
+
+			mockMvc.perform(get("/api/admin/role/paginated?draw=1&start=0&length=10&search=clerk"))
+					.andExpect(status().isOk());
+
+			verify(service).search(org.mockito.ArgumentMatchers.eq("clerk"), any());
+			verify(service, never()).getPaged(any());
 		}
 
 		@Test
@@ -155,13 +173,13 @@ class AdminRoleApiControllerTest {
 			role.setId("role-1");
 			RoleDto dto = roleDto();
 			dto.setId("role-1");
-			when(service.getAll()).thenReturn(List.of(role));
-			when(mapper.mapFromDomainList(anyList())).thenReturn(List.of(dto));
+			when(service.getPaged(any())).thenReturn(pageOf(role));
+			when(mapper.mapFromDomainList(anyList())).thenReturn(new java.util.ArrayList<>(List.of(dto)));
 			when(service.getUserCountsByRole()).thenReturn(java.util.Map.of());
 
-			mockMvc.perform(get("/api/admin/role/all"))
+			mockMvc.perform(get("/api/admin/role/paginated?draw=1&start=0&length=10"))
 					.andExpect(status().isOk())
-					.andExpect(jsonPath("$[0].userCount").value(0));
+					.andExpect(jsonPath("$.data[0].userCount").value(0));
 		}
 	}
 }

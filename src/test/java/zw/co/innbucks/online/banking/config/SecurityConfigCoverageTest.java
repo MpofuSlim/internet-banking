@@ -50,9 +50,9 @@ class SecurityConfigCoverageTest {
 
 	@Test
 	void adminRulesUseGranularAuthorities() {
-		assertRule("\"/api/admin/user/all\"", "USERS_VIEW");
+		assertRule("\"/api/admin/user/paginated\"", "USERS_VIEW");
 		assertRule("\"/api/admin/user/**\"", "USERS_MANAGE");
-		assertRule("\"/api/admin/role/all\"", "ROLES_VIEW");
+		assertRule("\"/api/admin/role/paginated\"", "ROLES_VIEW");
 		assertRule("\"/api/admin/role/**\"", "ROLES_MANAGE");
 		assertRule("\"/api/admin/system-settings/**\"", "SYSTEM_SETTINGS_MANAGE");
 	}
