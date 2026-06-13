@@ -56,12 +56,14 @@ public class UserController {
 		} else {
 			// Back office users hold granular permissions through roles — the profile
 			// lists what the current session actually grants
+			// Heading is the plain-language capability; the area sits beneath it as
+			// context. The enum name ("RTGS_VIEW") never reaches the screen.
 			java.util.Arrays.stream(SystemPermission.values())
 					.filter(p -> PermissionScope.BACK_OFFICE == p.getScope())
 					.filter(p -> WebUtil.hasPermission(p.name()))
 					.forEach(p -> userRolesMatrix.add(UserRoleMatrix.builder()
-							.name(getPermissionDisplayText(p))
-							.description(p.getDescription())
+							.name(p.getDescription())
+							.description(p.getDomain())
 							.assigned(true)
 							.build()));
 		}

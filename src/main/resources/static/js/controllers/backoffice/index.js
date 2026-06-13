@@ -1,7 +1,7 @@
 // Back-office dashboard — role-aware operational overview. Every card exists in
 // the DOM only when its sec:authorize gate rendered it, and each loads from the
 // API that already backs its full page, so route security carries over:
-//   RTGS queue    -> /api/back-office/transactions/rtgs (count per status)
+//   RTGS Review   -> /api/back-office/transactions/rtgs (count per status)
 //   batches       -> /api/back-office/batch/paginated      (most recent 100)
 //   transactions  -> /api/back-office/transactions/paginated (most recent 100)
 //   corporates    -> /api/back-office/client/CORPORATE/paginated (count only)
