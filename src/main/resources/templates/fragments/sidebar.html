@@ -210,6 +210,13 @@
                 <span class="nav-link-title">Roles</span>
               </a>
             </div>
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ROLES_VIEW')">
+              <a class="nav-link" th:href="@{/admin/permissions}" data-placement="left"
+                 th:classappend="${servletPath == '/admin/permissions' ? 'active':''}">
+                <i class="bi-shield-check nav-icon"></i>
+                <span class="nav-link-title">Permissions</span>
+              </a>
+            </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'SYSTEM_SETTINGS_VIEW')">
               <a class="nav-link" th:href="@{/admin/system-settings}" data-placement="left"
                  th:classappend="${servletPath == '/admin/system-settings' ? 'active':''}">
