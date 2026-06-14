@@ -260,6 +260,30 @@ class AuthorizationServiceImplTest {
 		}
 
 		@Test
+		void extendedSecondApprovalIgnoresUncompletedPriorEvent() {
+			// A prior approval event persisted as APPROVED but with no COMPLETED state — e.g. a bad
+			// 2FA token threw a checked ValidationException that committed rather than rolled back —
+			// must NOT satisfy the second approver. Otherwise one valid approval completes a
+			// two-approver request, bypassing maker-checker / 2FA.
+			QueuedAction qa = TestFixtures.queuedAction(Action.ADD_BENEFICIARY, AuthType.EXTENDED, "initiator-user");
+			qa.setStatus(ActionStatus.PARTIALLY_APPROVED);
+			QueuedActionEvent poisoned = QueuedActionEvent.builder()
+					.createdBy("approver-1").status(ApprovalStatus.APPROVED).state(null).build();
+			qa.getActionEvents().add(poisoned);
+
+			MockSecurityContext.setUserWithIdAndPermissions("approver-2",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
+			ActionResponseDto result = service.authorizeAction(req, qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("01");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PARTIALLY_APPROVED);
+		}
+
+		@Test
 		void rejectionTransitionsToRejected() {
 			QueuedAction qa = TestFixtures.queuedAction(Action.ADD_BENEFICIARY, AuthType.SIMPLE, "some-other-user");
 			MockSecurityContext.setUserWithPermissions(

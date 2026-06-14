@@ -500,10 +500,16 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					tokenService.verifyAndValidateActionToken(request);
 				}
 
-				// get partially approval status
+				// A prior approval only counts if it COMPLETED the full gate sequence. The event is
+				// persisted (status APPROVED) before 2FA is verified, and a bad token throws a checked
+				// ValidationException that COMMITS rather than rolls back under jakarta @Transactional —
+				// leaving an APPROVED/state=null event that never finished. Requiring COMPLETED keeps a
+				// refused-but-persisted event from satisfying the second approver, the same invariant
+				// TIERED enforces via countCompletedApprovals().
 				var isPartiallyApproved = queuedAction.getActionEvents()
 						.stream().anyMatch(event -> !event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()) &&
-								ApprovalStatus.APPROVED == event.getStatus());
+								ApprovalStatus.APPROVED == event.getStatus() &&
+								ApprovalState.COMPLETED == event.getState());
 
 				if (isPartiallyApproved) {
 					queuedAction.setStatus(ActionStatus.APPROVED);
