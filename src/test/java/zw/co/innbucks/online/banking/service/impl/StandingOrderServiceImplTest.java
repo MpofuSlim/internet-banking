@@ -608,10 +608,6 @@ class StandingOrderServiceImplTest {
 					.thenReturn(Optional.of(order));
 			when(repository.findById(order.getId())).thenReturn(Optional.of(order));
 			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
-			when(transactionRepository.getStandingOrderExecutionSummary(anyString(), anyString()))
-					.thenReturn(new zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary(
-							3L, BigDecimal.valueOf(300), 3L, BigDecimal.valueOf(300),
-							0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO));
 			when(userService.get(anyString())).thenReturn(Optional.of(TestFixtures.user()));
 
 			service.resume(order.getId());
@@ -811,10 +807,6 @@ class StandingOrderServiceImplTest {
 			processed.setResponseCode("000");
 			when(transactionService.processApprovedTransaction(any())).thenReturn(processed);
 			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
-			when(transactionRepository.getStandingOrderExecutionSummary(anyString(), anyString()))
-					.thenReturn(new zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary(
-							1L, BigDecimal.valueOf(100), 1L, BigDecimal.valueOf(100),
-							0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO));
 			when(userService.get(order.getInitiatedBy())).thenReturn(Optional.of(TestFixtures.user()));
 
 			service.executeOrder(order);
@@ -836,10 +828,6 @@ class StandingOrderServiceImplTest {
 			processed.setResponseCode("000");
 			when(transactionService.processApprovedTransaction(any())).thenReturn(processed);
 			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
-			when(transactionRepository.getStandingOrderExecutionSummary(anyString(), anyString()))
-					.thenReturn(new zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary(
-							1L, BigDecimal.valueOf(100), 1L, BigDecimal.valueOf(100),
-							0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO));
 			when(userService.get(order.getInitiatedBy())).thenReturn(Optional.of(TestFixtures.user()));
 
 			service.executeOrder(order);

@@ -455,7 +455,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 				if (order.getConsecutiveFailures() >= serviceConfig.getStandingOrderAutoPauseThreshold()) {
 					order.setStatus(StandingOrderStatus.PAUSED);
 					notifyInitiator(order, "Standing Order Auto-Paused",
-							getStandingOrderAutoPausedEmailNotification(order));
+							getStandingOrderAutoPausedEmailNotification(order, e.getMessage()));
 				}
 				boolean completed = markCompletedIfTerminal(order);
 				put(order);
@@ -467,9 +467,8 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	}
 
 	private void notifyCompletion(StandingOrder order) {
-		var summary = transactionRepository.getStandingOrderExecutionSummary(order.getClientId(), order.getId());
 		notifyInitiator(order, "Your Standing Order Is Complete",
-				getStandingOrderCompletedEmailNotification(order, summary));
+				getStandingOrderCompletedEmailNotification(order));
 	}
 
 	@Override

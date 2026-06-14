@@ -31,6 +31,7 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.domain.model.User;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -181,18 +182,19 @@ public final class TestFixtures {
 		return account;
 	}
 
-	/** now()+7 lands on weekends twice a week — schedule validation rejects those. */
-	public static LocalDate nextBusinessDayAfterAWeek() {
-		LocalDate date = LocalDate.now().plusDays(7);
-		while (date.getDayOfWeek() == java.time.DayOfWeek.SATURDAY
-				|| date.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) {
-			date = date.plusDays(1);
+	// A week out lands on the same weekday as today, so on a Sat/Sun run the start date
+	// would trip the service's no-weekends guard. Roll forward to the next weekday to keep
+	// the fixture valid on every day of the week.
+	private static LocalDate validStartDate() {
+		LocalDate start = LocalDate.now().plusDays(7);
+		while (start.getDayOfWeek() == DayOfWeek.SATURDAY || start.getDayOfWeek() == DayOfWeek.SUNDAY) {
+			start = start.plusDays(1);
 		}
-		return date;
+		return start;
 	}
 
 	public static StandingOrder standingOrder(StandingOrderStatus status) {
-		LocalDate start = nextBusinessDayAfterAWeek();
+		LocalDate start = validStartDate();
 		StandingOrder order = StandingOrder.builder()
 				.clientId(PARTICIPANT_ID)
 				.frequency(RecurringFrequency.MONTHLY)
@@ -225,7 +227,7 @@ public final class TestFixtures {
 	}
 
 	public static StandingOrderDto standingOrderDto() {
-		LocalDate start = nextBusinessDayAfterAWeek();
+		LocalDate start = validStartDate();
 		StandingOrderDto dto = new StandingOrderDto();
 		dto.setFrequency(RecurringFrequency.MONTHLY);
 		dto.setStartDate(start);
