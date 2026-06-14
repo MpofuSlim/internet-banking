@@ -12,6 +12,11 @@ let beneficiaryNameHiddenInput, beneficiaryAccountHiddenInput;
 let twoStepCodeInput1, authCodeInput;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
 let authHeader, deliveryChannelSpan;
+let ttDestinationCurrencyInput, ttSwiftCodeInput, ttBeneficiaryCountryInput, ttBeneficiaryTownInput;
+let ttAddressLine1Input, ttAddressLine2Input, ttBranchCodeInput, ttSortCodeInput;
+let ttIntermediarySwitch, ttIntermediarySwiftInput, ttIntermediaryIbanInput;
+let ttPurposeInput, ttPurposeCodeInput, ttPaymentTypeInput, ttInvoiceNoInput, ttBillOfEntryNoInput;
+let ttDeliveryPeriodInput, ttDocumentsInput, ttDocumentsList, ttDocumentsError;
 
 const setup = {
     bindUI: () => {
@@ -67,6 +72,26 @@ const setup = {
         tranAlertText = $('#tranAlertText');
         tranAlertHeader = $('#tranAlertHeader');
         deliveryChannelSpan = $('#deliveryChannelSpan');
+        ttDestinationCurrencyInput = $('#ttDestinationCurrency');
+        ttSwiftCodeInput = $('#ttSwiftCodeInput');
+        ttBeneficiaryCountryInput = $('#ttBeneficiaryCountry');
+        ttBeneficiaryTownInput = $('#ttBeneficiaryTown');
+        ttAddressLine1Input = $('#ttAddressLine1');
+        ttAddressLine2Input = $('#ttAddressLine2');
+        ttBranchCodeInput = $('#ttBranchCode');
+        ttSortCodeInput = $('#ttSortCode');
+        ttIntermediarySwitch = $('#ttIntermediarySwitch');
+        ttIntermediarySwiftInput = $('#ttIntermediarySwiftInput');
+        ttIntermediaryIbanInput = $('#ttIntermediaryIban');
+        ttPurposeInput = $('#ttPurposeInput');
+        ttPurposeCodeInput = $('#ttPurposeCode');
+        ttPaymentTypeInput = $('#ttPaymentType');
+        ttInvoiceNoInput = $('#ttInvoiceNo');
+        ttBillOfEntryNoInput = $('#ttBillOfEntryNo');
+        ttDeliveryPeriodInput = $('#ttDeliveryPeriod');
+        ttDocumentsInput = $('#ttDocumentsInput');
+        ttDocumentsList = $('#ttDocumentsList');
+        ttDocumentsError = $('#ttDocumentsError');
     },
     initializeComponents: () => {
         HSBsDropdown.init();
@@ -135,6 +160,10 @@ const setup = {
             beneficiaryPicker.init();
         }
 
+        if (transferType === 'Telegraphic') {
+            ttTransfer.init();
+        }
+
         if (saveAsBeneficiarySwitch.length) {
             saveAsBeneficiarySwitch.on('change', function () {
                 if (this.checked) {
@@ -164,9 +193,33 @@ const setup = {
 
 const events = {
     initiateTransaction: () => {
+        const tranRequest = helper.getTransactionRequest();
+
+        if (isNullOrUndefined(tranRequest)) {
+            return;
+        }
+
+        // Telegraphic: chunk-upload the supporting documents first (upload-first flow);
+        // the initiate request then carries the session ids and the server binds them
+        // atomically with the transaction.
+        if (transferType === 'Telegraphic') {
+            ttTransfer.uploadDocuments().then(function (staged) {
+                tranRequest.attachmentSessionIds = staged.map(function (s) { return s.sessionId; });
+                events.submitInitiate(tranRequest, staged);
+            }, function (error) {
+                authHeader.text("Document upload failed");
+                toggleElementVisibility('authSpinnerDiv');
+                manageElementClass(authSpinnerText, 'text-primary');
+                manageElementClass(authSpinnerText, 'text-danger', true);
+                authSpinnerText.text(getSafeErrorMessage(error, 'Failed to upload documents. Please go back and try again.'));
+            });
+        } else {
+            events.submitInitiate(tranRequest, []);
+        }
+    },
+    submitInitiate: (tranRequest, stagedUploads) => {
         let URL = '/api/client/transaction/initiate';
         let httpMethod = 'POST';
-        const tranRequest = helper.getTransactionRequest();
 
         if (!isNullOrUndefined(tranRequest)) {
             $.ajax({
@@ -175,6 +228,9 @@ const events = {
                 contentType: "application/json; charset=utf-8",
                 data: JSON.stringify(tranRequest),
                 success: function (response) {
+                    stagedUploads.forEach(function (s) {
+                        if (s.fingerprint) localStorage.removeItem(s.fingerprint);
+                    });
                     if (isSuccessfulResponse(response)) {
                         actionIdHiddenInput.val(response.actionId);
                         tranIdHiddenInput.val(response.resourceId);
@@ -359,6 +415,10 @@ const helper = {
                 destinationBankSpan.text(destinationBankInput.find('option:selected').text());
                 beneficiaryNameSpan.text(beneficiaryNameInput.val());
                 toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
+                break;
+            case 'Telegraphic':
+                ttTransfer.populateSummary();
+                toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
         }
 
         const selectedAccount = helper.getSelectedAccount(sourceAccountInput.val());
@@ -367,6 +427,11 @@ const helper = {
         narrationSpan.text(tranNarrationInput.val());
         currencySpan.text(selectedAccount.currency);
         amountSpan.text(formatAmount(tranAmountInput.val()));
+
+        // The wire amount is in the destination currency, not the source account's
+        if (transferType === 'Telegraphic') {
+            currencySpan.text(ttDestinationCurrencyInput.val());
+        }
 
         if (imttWaiverSwitch.is(':checked')) {
             imttWaiverReasonSpan.text(imttWaiverReasonInput.find('option:selected').text());
@@ -438,6 +503,17 @@ const helper = {
                     beneficiaryBankName: destinationBankInput.find('option:selected').text(),
                     beneficiaryName: beneficiaryNameInput.val()
                 }
+            case 'Telegraphic':
+                return {
+                    ...commonProperties,
+                    extendedType: "TELEGRAPHIC",
+                    // the wire amount is denominated in the destination currency
+                    currency: ttDestinationCurrencyInput.val(),
+                    beneficiaryName: beneficiaryNameInput.val(),
+                    beneficiaryBankName: ttTransfer.selectedBankName(),
+                    beneficiaryBankSwiftCode: ttSwiftCodeInput.val(),
+                    ttRequest: ttTransfer.getTtRequest()
+                }
         }
     },
     getTransactionApprovalRequest: () => {
@@ -456,6 +532,8 @@ const helper = {
             case 'RTGS':
                 return areInputsValid([sourceAccountInput, destinationBankInput, destinationAccountInput, beneficiaryNameInput, tranNarrationInput,
                     tranAmountInput, tranConfirmationSwitch]);
+            case 'Telegraphic':
+                return ttTransfer.isReady();
             default:
                 return false;
         }
@@ -821,6 +899,240 @@ const beneficiaryPicker = {
         }
     }
 }
+
+const ttTransfer = {
+    _files: [],
+    _beneficiaryBank: null,
+    _intermediaryBank: null,
+    _maxFiles: 10,
+    _maxFileBytes: 50 * 1024 * 1024,
+
+    init: function () {
+        ttTransfer._initBankSelect('#ttBeneficiaryBankSelect', function (bank) {
+            ttTransfer._beneficiaryBank = bank;
+            ttSwiftCodeInput.val(bank ? bank.swiftCode : '');
+        });
+        ttTransfer._initBankSelect('#ttIntermediaryBankSelect', function (bank) {
+            if (bank && ttTransfer._beneficiaryBank
+                && bank.swiftCode === ttTransfer._beneficiaryBank.swiftCode) {
+                displayToaster('Request failed', 'Intermediary bank must differ from the beneficiary bank', 'error');
+                document.querySelector('#ttIntermediaryBankSelect').tomselect.clear();
+                return;
+            }
+            ttTransfer._intermediaryBank = bank;
+            ttIntermediarySwiftInput.val(bank ? bank.swiftCode : '');
+        });
+
+        ttBeneficiaryCountryInput.on('input', function () {
+            this.value = this.value.toUpperCase();
+        });
+
+        ttIntermediarySwitch.on('change', function () {
+            toggleElementVisibility('ttIntermediaryDiv', this.checked);
+            if (!this.checked) {
+                var ts = document.querySelector('#ttIntermediaryBankSelect').tomselect;
+                if (ts) ts.clear();
+                ttTransfer._intermediaryBank = null;
+                ttIntermediarySwiftInput.val('');
+                ttIntermediaryIbanInput.val('');
+            }
+        });
+
+        // Amount is denominated in the destination currency for wires
+        var currencyAddon = $('#tranAmountCurrencyAddon');
+        ttDestinationCurrencyInput.on('change', function () {
+            currencyAddon.text(ttDestinationCurrencyInput.val() || '—');
+        });
+
+        ttDocumentsInput.on('change', function () {
+            ttTransfer._addFiles(this.files);
+            // allow re-selecting the same file after a remove
+            this.value = '';
+        });
+
+        ttDocumentsList.on('click', '.tt-doc-remove', function () {
+            ttTransfer._files.splice($(this).data('index'), 1);
+            ttTransfer._renderFileList();
+        });
+    },
+
+    _initBankSelect: function (selector, onSelect) {
+        var element = document.querySelector(selector);
+        if (!element) return;
+
+        var tomSelect = new TomSelect(element, {
+            valueField: 'swiftCode',
+            labelField: 'bankName',
+            searchField: [],   // server-side search — don't re-filter locally
+            maxItems: 1,
+            loadThrottle: 300,
+            placeholder: 'Search bank name, SWIFT code or country...',
+            load: function (query, callback) {
+                $.get('/api/client/international-banks', {q: query, limit: 10})
+                    .done(function (banks) { callback(banks); })
+                    .fail(function () { callback(); });
+            },
+            render: {
+                option: function (bank, escape) {
+                    var location = [bank.city, bank.country].filter(Boolean).join(', ');
+                    return '<div>' +
+                        '<div>' + escape(bank.bankName) + '</div>' +
+                        '<small class="text-muted">' + escape(bank.swiftCode) +
+                        (location ? ' · ' + escape(location) : '') + '</small>' +
+                        '</div>';
+                },
+                item: function (bank, escape) {
+                    return '<div>' + escape(bank.bankName) + ' (' + escape(bank.swiftCode) + ')</div>';
+                }
+            }
+        });
+
+        tomSelect.on('change', function (value) {
+            onSelect(value ? tomSelect.options[value] : null);
+        });
+    },
+
+    _addFiles: function (fileList) {
+        var allowed = ['application/pdf', 'image/jpeg', 'image/png'];
+        var errors = [];
+
+        Array.prototype.forEach.call(fileList, function (file) {
+            if (ttTransfer._files.length >= ttTransfer._maxFiles) {
+                errors.push('A maximum of ' + ttTransfer._maxFiles + ' documents is allowed');
+                return;
+            }
+            if (allowed.indexOf(file.type) === -1) {
+                errors.push(file.name + ': only PDF, JPG and PNG files are accepted');
+                return;
+            }
+            if (file.size > ttTransfer._maxFileBytes) {
+                errors.push(file.name + ': exceeds the 50 MB per-file limit');
+                return;
+            }
+            var duplicate = ttTransfer._files.some(function (f) {
+                return f.name === file.name && f.size === file.size;
+            });
+            if (!duplicate) {
+                ttTransfer._files.push(file);
+            }
+        });
+
+        if (errors.length) {
+            ttDocumentsError.text(errors.join('. '));
+            toggleElementVisibility('ttDocumentsError', true);
+        } else {
+            toggleElementVisibility('ttDocumentsError', false);
+        }
+        ttTransfer._renderFileList();
+    },
+
+    _renderFileList: function () {
+        ttDocumentsList.empty();
+        ttTransfer._files.forEach(function (file, index) {
+            var sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+            var item = $('<li>').addClass('list-group-item d-flex align-items-center px-0 py-2');
+            item.append($('<i>').addClass('bi-file-earmark-text me-2 text-primary'));
+            item.append($('<div>').addClass('flex-grow-1')
+                .append($('<span>').addClass('d-block').text(file.name))
+                .append($('<small>').addClass('text-muted').text(sizeMb + ' MB')));
+            item.append($('<button type="button">').addClass('btn btn-soft-danger btn-xs tt-doc-remove')
+                .attr('data-index', index)
+                .append($('<i>').addClass('bi-trash')));
+            ttDocumentsList.append(item);
+        });
+    },
+
+    isReady: function () {
+        var requiredInputs = [sourceAccountInput, ttDestinationCurrencyInput, beneficiaryNameInput,
+            destinationAccountInput, ttBeneficiaryCountryInput, ttBeneficiaryTownInput,
+            ttPurposeInput, ttPaymentTypeInput, tranNarrationInput, tranAmountInput, tranConfirmationSwitch];
+        if (!areInputsValid(requiredInputs)) {
+            return false;
+        }
+        if (!ttSwiftCodeInput.val()) {
+            return false;
+        }
+        if (ttIntermediarySwitch.is(':checked') && !ttIntermediarySwiftInput.val()) {
+            return false;
+        }
+        return ttTransfer._files.length >= 1;
+    },
+
+    populateSummary: function () {
+        destinationBankSpan.text(ttTransfer.selectedBankName());
+        $('#ttSwiftSummarySpan').text(ttSwiftCodeInput.val());
+        beneficiaryNameSpan.text(beneficiaryNameInput.val());
+        $('#ttLocationSummarySpan').text(
+            [ttBeneficiaryTownInput.val(), ttBeneficiaryCountryInput.val()].filter(Boolean).join(', '));
+        $('#ttPurposeSummarySpan').text(ttPurposeInput.val());
+        $('#ttChargeSummarySpan').text(
+            $('input[name="ttChargeType"]:checked').val() + ' · ' +
+            (ttPaymentTypeInput.val() === 'PART' ? 'Part payment' : 'Full payment'));
+        $('#ttDocsSummarySpan').text(ttTransfer._files.length + ' document'
+            + (ttTransfer._files.length === 1 ? '' : 's'));
+
+        if (ttTransfer._intermediaryBank) {
+            $('#ttIntermediarySummarySpan').text(ttTransfer._intermediaryBank.bankName
+                + ' (' + ttTransfer._intermediaryBank.swiftCode + ')');
+            toggleElementVisibility('ttIntermediarySummaryDiv', true);
+        } else {
+            toggleElementVisibility('ttIntermediarySummaryDiv', false);
+        }
+    },
+
+    selectedBankName: function () {
+        return ttTransfer._beneficiaryBank ? ttTransfer._beneficiaryBank.bankName : '';
+    },
+
+    getTtRequest: function () {
+        var intermediarySelected = ttIntermediarySwitch.is(':checked') && ttTransfer._intermediaryBank;
+        return {
+            beneficiaryCountry: ttBeneficiaryCountryInput.val(),
+            beneficiaryTown: ttBeneficiaryTownInput.val(),
+            beneficiaryAddressLine1: ttAddressLine1Input.val() || null,
+            beneficiaryAddressLine2: ttAddressLine2Input.val() || null,
+            branchCode: ttBranchCodeInput.val() || null,
+            sortCode: ttSortCodeInput.val() || null,
+            purposeOfPayment: ttPurposeInput.val(),
+            purposeCode: ttPurposeCodeInput.length ? (ttPurposeCodeInput.val() || null) : null,
+            chargeType: $('input[name="ttChargeType"]:checked').val(),
+            paymentType: ttPaymentTypeInput.val(),
+            invoiceNo: ttInvoiceNoInput.val() || null,
+            billOfEntryNo: ttBillOfEntryNoInput.val() || null,
+            deliveryPeriodDays: ttDeliveryPeriodInput.val() ? parseInt(ttDeliveryPeriodInput.val(), 10) : null,
+            destinationCurrency: ttDestinationCurrencyInput.val(),
+            beneficiaryBankCountry: ttTransfer._beneficiaryBank ? ttTransfer._beneficiaryBank.country : null,
+            hasIntermediaryBank: !!intermediarySelected,
+            intermediaryBankName: intermediarySelected ? ttTransfer._intermediaryBank.bankName : null,
+            intermediaryBankSwiftCode: intermediarySelected ? ttTransfer._intermediaryBank.swiftCode : null,
+            intermediaryBankIban: intermediarySelected ? (ttIntermediaryIbanInput.val() || null) : null,
+            intermediaryBankCountry: intermediarySelected ? (ttTransfer._intermediaryBank.country || null) : null
+        };
+    },
+
+    /** Sequentially chunk-uploads every selected document; resolves to [{sessionId, fingerprint}]. */
+    uploadDocuments: function () {
+        var staged = [];
+        var total = ttTransfer._files.length;
+
+        return ttTransfer._files.reduce(function (chain, file, index) {
+            return chain.then(function () {
+                return uploadAttachment(file, 'TRANSACTION', null, 'TT_SUPPORTING', {
+                    deferComplete: true,
+                    onProgress: function (percent) {
+                        authSpinnerText.text('Uploading document ' + (index + 1) + ' of ' + total
+                            + ' — ' + Math.round(percent) + '%');
+                    }
+                }).then(function (result) {
+                    staged.push(result);
+                });
+            });
+        }, Promise.resolve()).then(function () {
+            authSpinnerText.text('');
+            return staged;
+        });
+    }
+};
 
 $(document).ready(function () {
     setup.bindUI();

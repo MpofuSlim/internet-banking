@@ -1,0 +1,40 @@
+package zw.co.innbucks.online.banking.controller.view.backoffice;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.servlet.ModelAndView;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.service.TransactionService;
+
+@Slf4j
+@Controller
+@RequiredArgsConstructor
+@RequestMapping(path = "/back-office/transactions/tt")
+public class BackOfficeTTController {
+
+	private final TransactionService transactionService;
+
+	@GetMapping
+	public ModelAndView index() {
+		return new ModelAndView("backoffice/tt/list");
+	}
+
+	@GetMapping("/{transactionId}")
+	public ModelAndView details(@PathVariable String transactionId) {
+
+		var transactionOptional = transactionService.get(transactionId);
+
+		if (transactionOptional.isEmpty()
+				|| ExtendedType.TELEGRAPHIC != transactionOptional.get().getExtendedType()) {
+			return new ModelAndView("redirect:/back-office/transactions/tt");
+		}
+
+		var modelView = new ModelAndView("backoffice/tt/details");
+		modelView.addObject("transaction", transactionOptional.get());
+		return modelView;
+	}
+}

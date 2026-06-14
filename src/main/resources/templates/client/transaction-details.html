@@ -45,8 +45,20 @@
                             <span class="legend-indicator bg-success"></span>TRAN SUCCESSFUL
                         </span>
                         <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
-                                      th:if="${(transaction.status.name() eq 'COMPLETED' or transaction.status.name() eq 'ERROR') and transaction.responseCode ne '000'}">
+                                      th:if="${(transaction.status.name() eq 'COMPLETED' or transaction.status.name() eq 'ERROR') and transaction.responseCode ne '000'
+                                      and transaction.extendedType.name() ne 'TELEGRAPHIC'}">
                             <span class="legend-indicator bg-danger"></span>TRAN FAILED
+                        </span>
+                        <!-- Telegraphic lifecycle badges — the wire is executed manually after the
+                             back-office review, so AUTH_APPROVED is a long-lived state and COMPLETED
+                             means "processed by International Banking", not a core-banking 000. -->
+                        <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'AUTH_APPROVED' and transaction.extendedType.name() eq 'TELEGRAPHIC'}">
+                            <span class="legend-indicator bg-info"></span>SUBMITTED FOR PROCESSING
+                        </span>
+                        <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'COMPLETED' and transaction.extendedType.name() eq 'TELEGRAPHIC' and transaction.responseCode ne '000'}">
+                            <span class="legend-indicator bg-success"></span>TRANSFER PROCESSED
                         </span>
                                 <span class="ms-2 ms-sm-3">
                             <i class="bi-calendar-week"></i>
@@ -99,10 +111,17 @@
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
-                                                th:if="${transaction.extendedType.name() eq 'RTGS' or transaction.extendedType.name() eq 'ZIPIT'}">
+                                                th:if="${transaction.extendedType.name() eq 'RTGS' or transaction.extendedType.name() eq 'ZIPIT' or transaction.extendedType.name() eq 'TELEGRAPHIC'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Beneficiary Bank</span>
                                                     <span th:text="${transaction.beneficiaryBankName}"></span>
+                                                </div>
+                                            </li>
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.extendedType.name() eq 'TELEGRAPHIC'}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>SWIFT Code</span>
+                                                    <span th:text="${transaction.beneficiaryBankSwiftCode}"></span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark">
@@ -120,7 +139,8 @@
                                                 th:if="${transaction.extendedType.name() eq 'RTGS'
                                                 or transaction.getExtendedType().name() eq 'INTERNAL'
                                                 or transaction.getExtendedType().name() eq 'WALLET_TO_BANK'
-                                                 or transaction.getExtendedType().name() eq 'BANK_TO_WALLET'}">
+                                                 or transaction.getExtendedType().name() eq 'BANK_TO_WALLET'
+                                                 or transaction.getExtendedType().name() eq 'TELEGRAPHIC'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Beneficiary Name</span>
                                                     <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.beneficiaryName)}">
@@ -141,6 +161,62 @@
                                                     <span th:text="${transaction.imttWaiverReason}"></span>
                                                 </div>
                                             </li>
+                                            <!-- Telegraphic transfer form details -->
+                                            <th:block th:if="${transaction.extendedType.name() eq 'TELEGRAPHIC' and transaction.ttRequest != null}">
+                                                <li class="list-group-item text-dark">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Beneficiary Location</span>
+                                                        <span th:text="${transaction.ttRequest.beneficiaryTown + ', ' + transaction.ttRequest.beneficiaryCountry}"></span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark"
+                                                    th:if="${transaction.ttRequest.beneficiaryAddressLine1 != null}">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Beneficiary Address</span>
+                                                        <span th:text="${transaction.ttRequest.beneficiaryAddressLine1
+                                                            + (transaction.ttRequest.beneficiaryAddressLine2 != null ? ', ' + transaction.ttRequest.beneficiaryAddressLine2 : '')}"></span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark">
+                                                    <!-- Stacked: purpose is a sentence; full row width reads better -->
+                                                    <span class="text-muted small d-block mb-1">Purpose of Payment</span>
+                                                    <span th:text="${transaction.ttRequest.purposeOfPayment}"></span>
+                                                </li>
+                                                <li class="list-group-item text-dark"
+                                                    th:if="${transaction.ttRequest.purposeCode != null}">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Purpose Code</span>
+                                                        <span th:text="${transaction.ttRequest.purposeCode}"></span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Charges / Payment</span>
+                                                        <span th:text="${transaction.ttRequest.chargeType + ' · ' + (transaction.ttRequest.paymentType.name() eq 'PART' ? 'Part payment' : 'Full payment')}"></span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark"
+                                                    th:if="${transaction.ttRequest.invoiceNo != null or transaction.ttRequest.billOfEntryNo != null}">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Invoice / Bill of Entry No.</span>
+                                                        <span th:text="${(transaction.ttRequest.invoiceNo ?: '—') + ' / ' + (transaction.ttRequest.billOfEntryNo ?: '—')}"></span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark"
+                                                    th:if="${transaction.ttRequest.deliveryPeriodDays != null}">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Delivery Period</span>
+                                                        <span th:text="${transaction.ttRequest.deliveryPeriodDays + ' days'}"></span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark"
+                                                    th:if="${transaction.ttRequest.hasIntermediaryBank}">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Intermediary Bank</span>
+                                                        <span th:text="${transaction.ttRequest.intermediaryBankName + ' (' + transaction.ttRequest.intermediaryBankSwiftCode + ')'}"></span>
+                                                    </div>
+                                                </li>
+                                            </th:block>
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Initiated On</span>
@@ -254,6 +330,20 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Telegraphic: supporting documents (loaded by JS from the attachments API) -->
+                        <div class="card mb-lg-5"
+                             th:if="${transaction.extendedType.name() eq 'TELEGRAPHIC'}">
+                            <div class="card-header">
+                                <h4 class="card-header-title">Supporting Documents</h4>
+                            </div>
+                            <div class="card-body">
+                                <ul class="list-group list-group-flush" id="ttDocumentsDetailList"></ul>
+                                <div class="text-center text-muted py-3 d-none" id="ttDocumentsEmptyDiv">
+                                    No documents found for this transfer
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="col-md-4">
@@ -293,6 +383,21 @@
                                         <h5 class="mb-3">Approval Progress</h5>
                                         <div id="tierStepper"></div>
                                         <div id="tierEventsList" class="mt-3 small text-muted"></div>
+                                    </div>
+                                    <!-- Telegraphic: back-office processing status — populated by JS once a review exists. -->
+                                    <div id="ttReviewWrapper" class="d-none">
+                                        <hr class="my-4">
+                                        <h5 class="mb-3">Processing Status</h5>
+                                        <div id="ttReviewStatusDiv" class="mb-3"></div>
+                                        <div class="alert alert-soft-warning d-none" id="ttActionRequiredDiv" role="alert">
+                                            <h5 class="alert-heading">Action Required</h5>
+                                            <p class="mb-1" id="ttActionRequiredMessage"></p>
+                                            <small class="text-muted">
+                                                Please contact International Banking with the requested
+                                                information or documents, quoting your reference.
+                                            </small>
+                                        </div>
+                                        <div id="ttReviewTimeline" class="small"></div>
                                     </div>
                                     <div id="approvalDiv"
                                          th:if="${transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED'}">
@@ -766,6 +871,7 @@
         /*<![CDATA[*/
         transactionId = /*[[${transaction.id}]]*/ 'default';
         batchId = /*[[${transaction.batchId}]]*/ 'default';
+        isTelegraphic = /*[[${transaction.extendedType != null and transaction.extendedType.name() eq 'TELEGRAPHIC'}]]*/ false;
         /*]]>*/
     </script>
     <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>

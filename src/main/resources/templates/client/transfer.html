@@ -146,10 +146,17 @@
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark"
-                                                        th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
+                                                        th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT' or transferType eq 'Telegraphic'}">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Beneficiary Bank</span>
                                                             <span id="destinationBankSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>SWIFT Code</span>
+                                                            <span id="ttSwiftSummarySpan"></span>
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark">
@@ -159,10 +166,46 @@
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark"
-                                                        th:if="${transferType eq 'RTGS' or transferType eq 'Internal'}">
+                                                        th:if="${transferType eq 'RTGS' or transferType eq 'Internal' or transferType eq 'Telegraphic'}">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Beneficiary Name</span>
                                                             <span id="beneficiaryNameSpan">- - -</span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Beneficiary Location</span>
+                                                            <span id="ttLocationSummarySpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark d-none"
+                                                        id="ttIntermediarySummaryDiv"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Intermediary Bank</span>
+                                                            <span id="ttIntermediarySummarySpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Purpose of Payment</span>
+                                                            <span class="text-end" id="ttPurposeSummarySpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Charges / Payment</span>
+                                                            <span id="ttChargeSummarySpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Supporting Documents</span>
+                                                            <span id="ttDocsSummarySpan"></span>
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark">

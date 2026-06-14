@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Telegraphic Transfer Details</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" th:href="@{/back-office/transactions/tt}">Telegraphic Transfers</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page"
+                                th:text="${transaction.reference ?: 'Details'}">Details</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">Telegraphic Transfer
+                        <span id="ttReviewStatusBadge" class="ms-2"></span>
+                    </h1>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <div class="row">
+            <div class="col-lg-8 mb-3 mb-lg-0">
+                <!-- Request details -->
+                <div class="card mb-3 mb-lg-5">
+                    <div class="card-header">
+                        <h4 class="card-header-title">Request Details</h4>
+                    </div>
+                    <div class="card-body">
+                        <ul class="list-group mb-2">
+                            <li class="list-group-item text-dark">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Reference</span>
+                                    <span th:text="${transaction.reference}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Submitted On</span>
+                                    <span th:text="${#temporals.format(transaction.created,'dd MMM yyyy HH:mm')}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Initiated By</span>
+                                    <span th:text="${transaction.initiatorName}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Source Account</span>
+                                    <span th:text="${transaction.sourceAccountName + ' · ' + transaction.sourceAccount}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Beneficiary Name</span>
+                                    <span th:text="${transaction.beneficiaryName}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Account / IBAN</span>
+                                    <span th:text="${transaction.beneficiaryAccount}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Beneficiary Bank</span>
+                                    <span th:text="${transaction.beneficiaryBankName + ' (' + transaction.beneficiaryBankSwiftCode + ')'}"></span>
+                                </div>
+                            </li>
+                            <th:block th:if="${transaction.ttRequest != null}">
+                                <li class="list-group-item text-dark">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span>Beneficiary Location</span>
+                                        <span th:text="${transaction.ttRequest.beneficiaryTown + ', ' + transaction.ttRequest.beneficiaryCountry}"></span>
+                                    </div>
+                                </li>
+                                <li class="list-group-item text-dark"
+                                    th:if="${transaction.ttRequest.beneficiaryAddressLine1 != null}">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span>Beneficiary Address</span>
+                                        <span th:text="${transaction.ttRequest.beneficiaryAddressLine1
+                                            + (transaction.ttRequest.beneficiaryAddressLine2 != null ? ', ' + transaction.ttRequest.beneficiaryAddressLine2 : '')}"></span>
+                                    </div>
+                                </li>
+                                <li class="list-group-item text-dark"
+                                    th:if="${transaction.ttRequest.branchCode != null or transaction.ttRequest.sortCode != null}">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span>Branch / Sort Code</span>
+                                        <span th:text="${(transaction.ttRequest.branchCode ?: '—') + ' / ' + (transaction.ttRequest.sortCode ?: '—')}"></span>
+                                    </div>
+                                </li>
+                                <li class="list-group-item text-dark"
+                                    th:if="${transaction.ttRequest.hasIntermediaryBank}">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span>Intermediary Bank</span>
+                                        <span th:text="${transaction.ttRequest.intermediaryBankName + ' (' + transaction.ttRequest.intermediaryBankSwiftCode + ')'
+                                            + (transaction.ttRequest.intermediaryBankIban != null ? ' · ' + transaction.ttRequest.intermediaryBankIban : '')}"></span>
+                                    </div>
+                                </li>
+                                <li class="list-group-item text-dark">
+                                    <span class="text-muted small d-block mb-1">Purpose of Payment</span>
+                                    <span th:text="${transaction.ttRequest.purposeOfPayment}"></span>
+                                </li>
+                                <li class="list-group-item text-dark"
+                                    th:if="${transaction.ttRequest.purposeCode != null}">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span>Purpose Code</span>
+                                        <span th:text="${transaction.ttRequest.purposeCode}"></span>
+                                    </div>
+                                </li>
+                                <li class="list-group-item text-dark">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span>Charges / Payment</span>
+                                        <span th:text="${transaction.ttRequest.chargeType + ' · ' + (transaction.ttRequest.paymentType.name() eq 'PART' ? 'Part payment' : 'Full payment')}"></span>
+                                    </div>
+                                </li>
+                                <li class="list-group-item text-dark"
+                                    th:if="${transaction.ttRequest.invoiceNo != null or transaction.ttRequest.billOfEntryNo != null}">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span>Invoice / Bill of Entry No.</span>
+                                        <span th:text="${(transaction.ttRequest.invoiceNo ?: '—') + ' / ' + (transaction.ttRequest.billOfEntryNo ?: '—')}"></span>
+                                    </div>
+                                </li>
+                                <li class="list-group-item text-dark"
+                                    th:if="${transaction.ttRequest.deliveryPeriodDays != null}">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span>Delivery Period</span>
+                                        <span th:text="${transaction.ttRequest.deliveryPeriodDays + ' days'}"></span>
+                                    </div>
+                                </li>
+                            </th:block>
+                            <li class="list-group-item text-dark"
+                                th:if="${transaction.narration != null}">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Narration</span>
+                                    <span th:text="${transaction.narration}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item list-group-item-light text-dark">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <strong>Amount</strong>
+                                    <strong>
+                                        <span th:text="${transaction.ttRequest != null ? transaction.ttRequest.destinationCurrency : transaction.currency}"></span>
+                                        <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, '')}"></span>
+                                    </strong>
+                                </div>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+                <!-- End Request details -->
+
+                <!-- Review timeline (full audit trail, loaded by JS) -->
+                <div class="card mb-3 mb-lg-5">
+                    <div class="card-header card-header-content-between">
+                        <h4 class="card-header-title">Review Timeline &amp; Notes</h4>
+                        <button type="button" class="btn btn-white btn-sm" data-bs-toggle="modal"
+                                data-bs-target="#noteModal">
+                            <i class="bi-journal-plus me-1"></i> Add Note
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div id="ttTimelineList"></div>
+                        <div class="text-center text-muted py-3 d-none" id="ttTimelineEmptyDiv">
+                            No review activity yet
+                        </div>
+                    </div>
+                </div>
+                <!-- End Review timeline -->
+            </div>
+
+            <div class="col-lg-4">
+                <!-- Actions (revealed per review status once it loads) -->
+                <div class="card mb-3 mb-lg-5">
+                    <div class="card-header">
+                        <h4 class="card-header-title">Actions</h4>
+                    </div>
+                    <div class="card-body" id="ttActionsDiv">
+                        <div class="d-grid gap-2">
+                            <button type="button" class="btn btn-soft-success d-none" id="processBtn"
+                                    sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_TT_OFFICER')"
+                                    data-bs-toggle="modal" data-bs-target="#processModal">
+                                <i class="bi-check2-circle me-1"></i> Process
+                            </button>
+                            <button type="button" class="btn btn-soft-success d-none" id="approveBtn"
+                                    sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_TT_SUPERVISOR')"
+                                    data-bs-toggle="modal" data-bs-target="#approveModal">
+                                <i class="bi-patch-check me-1"></i> Approve
+                            </button>
+                            <button type="button" class="btn btn-soft-warning d-none" id="requestInfoBtn"
+                                    data-bs-toggle="modal" data-bs-target="#requestInfoModal">
+                                <i class="bi-question-circle me-1"></i> Request Info
+                            </button>
+                            <button type="button" class="btn btn-soft-info d-none" id="resumeBtn"
+                                    sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_TT_OFFICER')"
+                                    data-bs-toggle="modal" data-bs-target="#resumeModal">
+                                <i class="bi-play-circle me-1"></i> Resume Review
+                            </button>
+                            <button type="button" class="btn btn-soft-danger d-none" id="rejectBtn"
+                                    data-bs-toggle="modal" data-bs-target="#rejectModal">
+                                <i class="bi-x-octagon me-1"></i> Reject
+                            </button>
+                        </div>
+                        <div class="text-center text-muted small d-none" id="ttNoActionsDiv">
+                            This request has been finalised — no further actions.
+                        </div>
+                    </div>
+                </div>
+                <!-- End Actions -->
+
+                <!-- Supporting documents -->
+                <div class="card mb-3 mb-lg-5">
+                    <div class="card-header">
+                        <h4 class="card-header-title">Supporting Documents</h4>
+                    </div>
+                    <div class="card-body">
+                        <div id="attachmentsList"></div>
+                        <div class="text-center text-muted py-3 d-none" id="attachmentsEmpty">
+                            No documents found
+                        </div>
+                    </div>
+                </div>
+                <!-- End Supporting documents -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Process Modal -->
+    <div class="modal fade" id="processModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="processForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h4 class="modal-title">Process Request</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="text-muted">Confirm the form details and supporting documents are in order.
+                            The request moves to the supervisor for final approval.</p>
+                        <textarea id="processCommentInput" class="form-control" rows="3" maxlength="500"
+                                  placeholder="Optional comment for the supervisor"></textarea>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" id="processCancelBtn" data-bs-dismiss="modal">Close</button>
+                        <button type="submit" class="btn btn-soft-success" id="processSubmitBtn">
+                            <i class="bi-check2-circle me-1"></i> Process
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Approve Modal -->
+    <div class="modal fade" id="approveModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="approveForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h4 class="modal-title">Approve Request</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="text-muted">The request will be marked as processed and the client notified.
+                            The wire itself is executed manually by International Banking.</p>
+                        <textarea id="approveCommentInput" class="form-control" rows="3" maxlength="500"
+                                  placeholder="Optional approval comment"></textarea>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" id="approveCancelBtn" data-bs-dismiss="modal">Close</button>
+                        <button type="submit" class="btn btn-soft-success" id="approveSubmitBtn">
+                            <i class="bi-patch-check me-1"></i> Approve
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reject Modal -->
+    <div class="modal fade" id="rejectModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="rejectForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h4 class="modal-title">Reject Request</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="js-form-message">
+                            <textarea id="rejectReasonInput" class="form-control" rows="3" maxlength="500" required
+                                      placeholder="Reason for rejection — shown to the client"></textarea>
+                            <span class="invalid-feedback">Please enter a rejection reason</span>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" id="rejectCancelBtn" data-bs-dismiss="modal">Close</button>
+                        <button type="submit" class="btn btn-soft-danger" id="rejectSubmitBtn">
+                            <i class="bi-x-octagon me-1"></i> Reject
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Request Info Modal -->
+    <div class="modal fade" id="requestInfoModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="requestInfoForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h4 class="modal-title">Request Information</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="text-muted">The request is parked until the client responds. Your message is
+                            shown on the client's transaction page and emailed to the initiator.</p>
+                        <div class="js-form-message">
+                            <textarea id="requestInfoMessageInput" class="form-control" rows="3" maxlength="500" required
+                                      placeholder="What do you need from the client?"></textarea>
+                            <span class="invalid-feedback">Please enter a message for the client</span>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" id="requestInfoCancelBtn" data-bs-dismiss="modal">Close</button>
+                        <button type="submit" class="btn btn-soft-warning" id="requestInfoSubmitBtn">
+                            <i class="bi-question-circle me-1"></i> Request Info
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Resume Modal -->
+    <div class="modal fade" id="resumeModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="resumeForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h4 class="modal-title">Resume Review</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="text-muted">Record the client's response (received by email or phone) and
+                            return the request to the processing queue.</p>
+                        <div class="js-form-message">
+                            <textarea id="resumeCommentInput" class="form-control" rows="3" maxlength="500" required
+                                      placeholder="Summary of the client's response"></textarea>
+                            <span class="invalid-feedback">Please summarise the client's response</span>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" id="resumeCancelBtn" data-bs-dismiss="modal">Close</button>
+                        <button type="submit" class="btn btn-soft-info" id="resumeSubmitBtn">
+                            <i class="bi-play-circle me-1"></i> Resume
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Note Modal -->
+    <div class="modal fade" id="noteModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="noteForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h4 class="modal-title">Add Note</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="js-form-message mb-3">
+                            <textarea id="noteInput" class="form-control" rows="3" maxlength="1000" required
+                                      placeholder="Note text"></textarea>
+                            <span class="invalid-feedback">Please enter the note</span>
+                        </div>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="noteClientVisibleSwitch">
+                            <label class="form-check-label" for="noteClientVisibleSwitch">
+                                Visible to the client on their transaction page
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" id="noteCancelBtn" data-bs-dismiss="modal">Close</button>
+                        <button type="submit" class="btn btn-soft-success" id="noteSubmitBtn">
+                            <i class="bi-journal-plus me-1"></i> Save Note
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        transactionId = /*[[${transaction.id}]]*/ 'default';
+        /*]]>*/
+    </script>
+    <script src="/vendor/daterangepicker/moment.min.js"></script>
+    <script th:src="@{/js/controllers/backoffice/transactions/tt-details.js}"></script>
+</section>
+</body>
+</html>

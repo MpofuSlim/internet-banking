@@ -1,0 +1,45 @@
+package zw.co.innbucks.online.banking.service;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
+import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
+import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
+
+import java.io.InputStream;
+import java.time.LocalDateTime;
+import java.util.Collection;
+
+/**
+ * Thin orchestrator over BackOfficeReviewService for telegraphic transfers. Owns NO
+ * workflow logic — every action delegates to the subsystem (which enforces from-states,
+ * role gates and maker-checker), then syncs Transaction.status and sends the TT email.
+ */
+public interface BackOfficeTTService {
+
+	Page<BackOfficeReview> findReviews(Collection<BackOfficeReviewStatus> statuses,
+			String reference, String participantName,
+			LocalDateTime from, LocalDateTime to, Pageable pageable);
+
+	BackOfficeReview reviewFor(String transactionId);
+
+	/** Officer advances the review; the transaction stays AUTH_APPROVED. */
+	void process(String transactionId, String comment);
+
+	/** Supervisor approves: review APPROVED, transaction COMPLETED, Email #2. */
+	void approve(String transactionId, String comment);
+
+	/** Either role rejects: review REJECTED, transaction REJECTED with reason, Email #3. */
+	void reject(String transactionId, String reason);
+
+	/** Parks the review at PENDING_CLIENT_ACTION and sends Email #4. */
+	void requestInfo(String transactionId, String message);
+
+	/** Officer records an offline client response; review returns to PENDING_PROCESSING. */
+	void resume(String transactionId, String comment);
+
+	void addNote(String transactionId, String note, ReviewVisibility visibility);
+
+	/** Single CSV report of all TT reviews in the window. */
+	InputStream generateTtCsvReport(LocalDateTime from, LocalDateTime to);
+}

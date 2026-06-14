@@ -8,7 +8,9 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Index;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
@@ -133,4 +135,18 @@ public class Transaction extends AbstractEntity {
 	private boolean              beneficiaryDetailsOnStatement = false;
 	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<SafTransaction> safTransactions;
+
+	// TELEGRAPHIC only. Read side: the one-to-one TT form data, joined by this
+	// transaction's id (TtRequest is saved via its own repository at initiation —
+	// Hibernate never writes through this association). Staging side: the mapper sets the
+	// in-memory reference from the DTO so the initiate path can persist it.
+	@OneToOne(fetch = FetchType.EAGER)
+	@JoinColumn(name = "id", referencedColumnName = "transaction_id",
+			insertable = false, updatable = false)
+	private TtRequest            ttRequest;
+
+	// TELEGRAPHIC only: upload-first attachment sessions the initiate path binds to this
+	// transaction atomically (same F1 pattern as invoice discounting).
+	@Transient
+	private List<String>         attachmentSessionIds;
 }

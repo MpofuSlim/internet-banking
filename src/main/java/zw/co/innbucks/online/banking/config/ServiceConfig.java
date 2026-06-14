@@ -107,4 +107,13 @@ public class ServiceConfig {
 	// Tiered approval — whether the initiator's transaction-detail page exposes the names of
 	// pending-tier approvers. Per-participant override may follow if a large corporate requires anonymity.
 	private boolean showApproverNamesToInitiator = true;
+
+	// Telegraphic transfers — recipient lists and form option lists come from config-server;
+	// defaults keep dev environments working without it.
+	private boolean      ttNotificationsEnabled    = true;
+	private List<String> ttNotificationRecipients  = List.of();
+	private List<String> ttNotificationCcRecipients = List.of();
+	private List<String> ttSupportedCurrencies     = List.of("USD", "GBP", "EUR", "ZAR");
+	// ISO 20022 / RBZ purpose codes; the form hides the purpose-code dropdown while empty.
+	private List<String> ttPurposeCodes            = List.of();
 }

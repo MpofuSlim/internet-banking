@@ -57,7 +57,9 @@ import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
+import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
+import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
@@ -66,10 +68,14 @@ import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.domain.model.TtRequest;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
+import zw.co.innbucks.online.banking.repository.TtRequestRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
@@ -88,6 +94,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVED;
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVER_REASON;
@@ -99,6 +106,7 @@ import static zw.co.innbucks.core.util.Util.getFormattedMsisdn;
 import static zw.co.innbucks.core.util.Util.isMsisdn;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.TELEGRAPHIC;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.AUTH_APPROVED;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.BULK_DEBIT_APPROVED;
@@ -110,6 +118,7 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranRejectedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getTtRequestSubmittedEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.mapTransferType;
 
 @Slf4j
@@ -132,6 +141,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final BeneficiaryService        beneficiaryService;
 	protected final UtilityAggregatorClient   utilityAggregatorClient;
 	protected final SystemSettingService      systemSettingService;
+	protected final TtRequestRepository       ttRequestRepository;
+	protected final AttachmentService         attachmentService;
+	protected final BackOfficeReviewService   reviewService;
 
 	@Override
 	@SneakyThrows
@@ -273,6 +285,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setSourceAccountName(participant.getName());
 		}
 
+		// TELEGRAPHIC: stage the TT form data + upload sessions before the persist below —
+		// the reload branch replaces the instance, and neither field is column-mapped.
+		var stagedTtRequest = transaction.getTtRequest();
+		var stagedTtSessionIds = transaction.getAttachmentSessionIds();
+
 		if (!StringUtils.hasText(transaction.getId())) {
 			transaction = post(transaction);
 		} else {
@@ -285,6 +302,19 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.build();
 			} else {
 				transaction = tranOptional.get();
+			}
+		}
+
+		// TELEGRAPHIC: persist the one-to-one form data and bind the uploaded documents in
+		// the SAME transaction as the persist above — a failure here (e.g. an expired or
+		// policy-violating attachment session) rolls the whole initiation back. The
+		// exists-guard keeps a re-initiation of an existing transaction from double-binding.
+		if (TELEGRAPHIC == transaction.getExtendedType() && stagedTtRequest != null
+				&& ttRequestRepository.findFirstByTransactionId(transaction.getId()).isEmpty()) {
+			stagedTtRequest.setTransactionId(transaction.getId());
+			ttRequestRepository.saveAndFlush(stagedTtRequest);
+			for (String sessionId : stagedTtSessionIds) {
+				attachmentService.completeSession(sessionId, OwnerType.TRANSACTION, transaction.getId());
 			}
 		}
 
@@ -556,6 +586,99 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		systemSettingService.validateAccountBranch(transaction.getSourceAccountBranch());
+
+		if (TELEGRAPHIC == transaction.getExtendedType()) {
+			validateTelegraphicTransfer(transaction);
+		}
+	}
+
+	// 8 or 11 characters: 6 letters (bank + country) then alphanumeric location/branch.
+	private static final Pattern SWIFT_PATTERN =
+			Pattern.compile("^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$");
+
+	@SneakyThrows
+	private void validateTelegraphicTransfer(Transaction transaction) {
+
+		var ttRequest = transaction.getTtRequest();
+		if (ttRequest == null) {
+			throw new ValidationException("Telegraphic transfer details are required");
+		}
+		if (!StringUtils.hasText(transaction.getBeneficiaryName())) {
+			throw new ValidationException("Beneficiary name is required");
+		}
+		if (!StringUtils.hasText(transaction.getBeneficiaryAccount())) {
+			throw new ValidationException("Beneficiary account or IBAN is required");
+		}
+		if (!StringUtils.hasText(transaction.getBeneficiaryBankName())) {
+			throw new ValidationException("Beneficiary bank is required");
+		}
+		validateSwiftCode(transaction.getBeneficiaryBankSwiftCode(), "Beneficiary bank SWIFT code");
+		if (!StringUtils.hasText(ttRequest.getBeneficiaryCountry())
+				|| !StringUtils.hasText(ttRequest.getBeneficiaryTown())) {
+			// Structured minimum per ISO 20022/FATF R16 — country + town, never one free-text blob.
+			throw new ValidationException("Beneficiary country and town are required");
+		}
+		if (!StringUtils.hasText(ttRequest.getPurposeOfPayment())) {
+			throw new ValidationException("Purpose of payment is required");
+		}
+		if (ttRequest.getChargeType() == null) {
+			throw new ValidationException("Charge type is required");
+		}
+		if (ttRequest.getPaymentType() == null) {
+			throw new ValidationException("Payment type is required");
+		}
+		if (!StringUtils.hasText(ttRequest.getDestinationCurrency())
+				|| serviceConfig.getTtSupportedCurrencies().stream()
+						.noneMatch(c -> c.equalsIgnoreCase(ttRequest.getDestinationCurrency()))) {
+			throw new ValidationException("Destination currency is not supported for telegraphic transfers");
+		}
+		if (StringUtils.hasText(ttRequest.getPurposeCode())
+				&& !CollectionUtils.isEmpty(serviceConfig.getTtPurposeCodes())
+				&& serviceConfig.getTtPurposeCodes().stream()
+						.noneMatch(c -> c.equalsIgnoreCase(ttRequest.getPurposeCode()))) {
+			throw new ValidationException("Purpose code is not recognised");
+		}
+		if (ttRequest.isHasIntermediaryBank()) {
+			if (!StringUtils.hasText(ttRequest.getIntermediaryBankName())) {
+				throw new ValidationException("Intermediary bank is required");
+			}
+			validateSwiftCode(ttRequest.getIntermediaryBankSwiftCode(), "Intermediary bank SWIFT code");
+			if (ttRequest.getIntermediaryBankSwiftCode()
+					.equalsIgnoreCase(transaction.getBeneficiaryBankSwiftCode())) {
+				throw new ValidationException("Intermediary bank must differ from the beneficiary bank");
+			}
+		}
+		if (CollectionUtils.isEmpty(transaction.getAttachmentSessionIds())) {
+			throw new ValidationException("At least one supporting document is required");
+		}
+	}
+
+	@SneakyThrows
+	private void validateSwiftCode(String swiftCode, String fieldLabel) {
+		if (!StringUtils.hasText(swiftCode)) {
+			throw new ValidationException(fieldLabel + " is required");
+		}
+		if (!SWIFT_PATTERN.matcher(swiftCode.trim().toUpperCase()).matches()) {
+			throw new ValidationException(fieldLabel + " is invalid. Must be 8 or 11 characters.");
+		}
+	}
+
+	/** TT Email #1 — fires once the request lands in the back-office review queue. */
+	private void notifyBackOfficeTtRequest(Transaction transaction, String participantName) {
+
+		if (!serviceConfig.isTtNotificationsEnabled()
+				|| CollectionUtils.isEmpty(serviceConfig.getTtNotificationRecipients())) {
+			log.warn("TT notifications disabled or no recipients configured — back office NOT emailed for {}",
+					transaction.getId());
+			return;
+		}
+
+		var subject = String.format("New Telegraphic Transfer Request - %s", transaction.getReference());
+		var content = getTtRequestSubmittedEmailNotification(transaction, participantName);
+		notificationService.sendEmail(
+				serviceConfig.getTtNotificationRecipients().toArray(String[]::new),
+				serviceConfig.getTtNotificationCcRecipients().toArray(String[]::new),
+				subject, content, true);
 	}
 
 	@SneakyThrows
@@ -1119,6 +1242,27 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 	@Override
 	public Transaction processApprovedTransaction(Transaction transaction) {
+
+		// TELEGRAPHIC never reaches core banking from here — the wire is executed manually
+		// by International Banking after their own review. Client approval hands the
+		// request to the back-office review queue and stops.
+		if (TELEGRAPHIC == transaction.getExtendedType()) {
+			transaction.setStatus(AUTH_APPROVED);
+			transaction.setProcessed(LocalDateTime.now());
+			transaction.setReference(getReference(transaction));
+			transaction.setResponseCode("003");
+			transaction.setResponseDescription("Request approved and submitted for processing");
+			put(transaction);
+
+			var participantName = participantService.get(transaction.getClientId())
+					.map(participant -> participant.getName())
+					.orElse(transaction.getSourceAccountName());
+			reviewService.openReview(ReviewResourceType.TELEGRAPHIC_TRANSFER, transaction.getId(),
+					transaction.getClientId(), participantName, transaction.getReference());
+
+			notifyBackOfficeTtRequest(transaction, participantName);
+			return transaction;
+		}
 
 		try {
 			var tranRequest = TransactionDto.builder()

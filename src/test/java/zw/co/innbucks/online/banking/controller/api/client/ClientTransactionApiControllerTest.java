@@ -16,10 +16,16 @@ import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
+import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
+import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
+import zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
+import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
@@ -40,6 +46,8 @@ class ClientTransactionApiControllerTest {
 	@Mock private FileExportService fileExportService;
 	@Mock private TransactionService transactionService;
 	@Mock private AuthorizationService authorizationService;
+	@Mock private BackOfficeReviewService reviewService;
+	@Mock private BackOfficeReviewMapper reviewMapper;
 
 	private MockMvc mockMvc;
 	private final ObjectMapper objectMapper = new ObjectMapper();
@@ -47,7 +55,8 @@ class ClientTransactionApiControllerTest {
 	@BeforeEach
 	void setUp() {
 		ClientTransactionApiController controller = new ClientTransactionApiController(
-				mapper, fileExportService, transactionService, authorizationService);
+				mapper, fileExportService, transactionService, authorizationService,
+				reviewService, reviewMapper);
 		mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 		MockSecurityContext.setDefaultUser();
 	}
@@ -194,6 +203,52 @@ class ClientTransactionApiControllerTest {
 							.contentType(MediaType.APPLICATION_JSON)
 							.content(body))
 					.andExpect(status().isOk());
+		}
+	}
+
+	@Nested
+	@DisplayName("GET /{id}/review")
+	class TtReview {
+
+		@Test
+		void returnsClientVisibleTimelineForOwnedTransaction() throws Exception {
+			Transaction tx = TestFixtures.transferTransaction();
+			var review = BackOfficeReview.builder()
+					.resourceType(ReviewResourceType.TELEGRAPHIC_TRANSFER)
+					.resourceId(tx.getId())
+					.status(BackOfficeReviewStatus.PENDING_PROCESSING)
+					.build();
+			review.setId("review-1");
+
+			when(transactionService.getClientTransaction(TestFixtures.PARTICIPANT_ID, tx.getId()))
+					.thenReturn(java.util.Optional.of(tx));
+			when(reviewService.findByResource(ReviewResourceType.TELEGRAPHIC_TRANSFER, tx.getId()))
+					.thenReturn(java.util.Optional.of(review));
+			when(reviewMapper.mapFromDomain(review)).thenReturn(BackOfficeReviewDto.builder()
+					.status(BackOfficeReviewStatus.PENDING_PROCESSING).build());
+			when(reviewService.timeline("review-1", false)).thenReturn(java.util.List.of());
+			when(reviewMapper.mapEvents(java.util.List.of())).thenReturn(java.util.List.of());
+
+			mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+							.get("/api/client/transaction/" + tx.getId() + "/review"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.status").value("PENDING_PROCESSING"));
+
+			// internal events must never reach the client audience
+			verify(reviewService).timeline("review-1", false);
+		}
+
+		@Test
+		void foreignTransactionIsRefusedBeforeTheReviewIsTouched() {
+			when(transactionService.getClientTransaction(anyString(), anyString()))
+					.thenReturn(java.util.Optional.empty());
+
+			org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+							mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+									.get("/api/client/transaction/tx-foreign/review")))
+					.hasCauseInstanceOf(zw.co.innbucks.core.exception.ResourceNotFoundException.class);
+
+			org.mockito.Mockito.verifyNoInteractions(reviewService);
 		}
 	}
 }

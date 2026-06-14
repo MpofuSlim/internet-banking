@@ -189,6 +189,87 @@ public class ServiceUtils {
 		return emailBuilder.toString();
 	}
 
+	/** TT Email #1 — International Banking is told a new request awaits processing. */
+	public static String getTtRequestSubmittedEmailNotification(Transaction transaction, String participantName) {
+
+		var ttRequest = transaction.getTtRequest();
+		var destinationCurrency = ttRequest != null ? ttRequest.getDestinationCurrency()
+				: String.valueOf(transaction.getCurrency());
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				"Hi Team,<br/><br/>" +
+				"A new telegraphic transfer request has been submitted and requires processing:" +
+				String.format("<h4>Reference: %s</h4>", transaction.getReference()) +
+				String.format("<h4>Client: %s</h4>", participantName) +
+				String.format("<h4>Amount: %s %s</h4>", destinationCurrency, transaction.getAmount()) +
+				String.format("<h4>Beneficiary: %s</h4>", transaction.getBeneficiaryName()) +
+				String.format("<h4>Beneficiary Bank: %s (%s)</h4>",
+						transaction.getBeneficiaryBankName(), transaction.getBeneficiaryBankSwiftCode()) +
+				"<p>Please log in to the back-office portal to review this request.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	/** TT Email #2 — the client's request was approved by International Banking. */
+	public static String getTtApprovedEmailNotification(Transaction transaction) {
+
+		var currency = transaction.getTtRequest() != null
+				? transaction.getTtRequest().getDestinationCurrency() : String.valueOf(transaction.getCurrency());
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				String.format("Hi %s,<br/><br/>", transaction.getInitiatorName()) +
+				"Your telegraphic transfer request has been approved and is being processed:" +
+				String.format("<h4>Reference: %s</h4>", transaction.getReference()) +
+				String.format("<h4>Amount: %s %s</h4>", currency, transaction.getAmount()) +
+				String.format("<h4>Beneficiary: %s</h4>", transaction.getBeneficiaryName()) +
+				"<p>Please allow 2-5 business days for the transfer to complete.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	/** TT Email #3 — the client's request was rejected by International Banking. */
+	public static String getTtRejectedEmailNotification(Transaction transaction, String reason) {
+
+		var currency = transaction.getTtRequest() != null
+				? transaction.getTtRequest().getDestinationCurrency() : String.valueOf(transaction.getCurrency());
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				String.format("Hi %s,<br/><br/>", transaction.getInitiatorName()) +
+				"We regret to inform you that your telegraphic transfer request could not be approved:" +
+				String.format("<h4>Reference: %s</h4>", transaction.getReference()) +
+				String.format("<h4>Amount: %s %s</h4>", currency, transaction.getAmount()) +
+				String.format("<h4>Reason: %s</h4>", reason) +
+				"<p>Please contact your relationship manager for further assistance.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	/** TT Email #4 — International Banking needs more information from the client. */
+	public static String getTtInfoRequestedEmailNotification(Transaction transaction, String message) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				String.format("Hi %s,<br/><br/>", transaction.getInitiatorName()) +
+				"Additional information has been requested for your telegraphic transfer:" +
+				String.format("<h4>Reference: %s</h4>", transaction.getReference()) +
+				String.format("<h4>Message from International Banking: %s</h4>", message) +
+				"<p>Please contact International Banking with the requested information or " +
+				"documents, quoting your reference.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
 	public static String getTranEmailNotification(String recipientName) {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +

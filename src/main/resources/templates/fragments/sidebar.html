@@ -62,6 +62,8 @@
                    th:href="@{/transfer/rtgs}">RTGS Transfer</a>
                 <a class="nav-link " th:classappend="${servletPath == '/transfer/internal' ? 'active':''}"
                    th:href="@{/transfer/internal}">Internal Transfer</a>
+                <a class="nav-link " th:classappend="${servletPath == '/transfer/telegraphic' ? 'active':''}"
+                   th:href="@{/transfer/telegraphic}">Telegraphic Transfer</a>
               </div>
             </div>
             <div class="nav-item" sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')">
@@ -184,6 +186,13 @@
                  th:classappend="${#strings.contains(servletPath, '/back-office/transactions/rtgs') ? 'active':''}">
                 <i class="bi bi-bank nav-icon"></i>
                 <span class="nav-link-title">RTGS Transactions</span>
+              </a>
+            </div>
+            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TT_OFFICER', 'ROLE_BACK_OFFICE_TT_SUPERVISOR')">
+              <a class="nav-link" th:href="@{/back-office/transactions/tt}" data-placement="left"
+                 th:classappend="${#strings.contains(servletPath, '/back-office/transactions/tt') ? 'active':''}">
+                <i class="bi bi-globe2 nav-icon"></i>
+                <span class="nav-link-title">Telegraphic Transfers</span>
               </a>
             </div>
             <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">

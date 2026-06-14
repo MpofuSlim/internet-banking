@@ -2,6 +2,7 @@ package zw.co.innbucks.online.banking.controller.api.client;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
@@ -22,14 +23,19 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
+import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
+import zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.TransactionService;
@@ -49,10 +55,31 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RequestMapping(BASE_URI + "/client/transaction/")
 public class ClientTransactionApiController {
 
-	protected final TransactionMapper    mapper;
-	protected final FileExportService    fileExportService;
-	protected final TransactionService   transactionService;
-	protected final AuthorizationService authorizationService;
+	protected final TransactionMapper       mapper;
+	protected final FileExportService       fileExportService;
+	protected final TransactionService      transactionService;
+	protected final AuthorizationService    authorizationService;
+	protected final BackOfficeReviewService reviewService;
+	protected final BackOfficeReviewMapper  reviewMapper;
+
+	/**
+	 * Back-office processing state for the client's TT details page — the simplified
+	 * status plus the CLIENT_VISIBLE slice of the review timeline. Ownership is enforced
+	 * by resolving the transaction through the caller's participant first.
+	 */
+	@SneakyThrows
+	@GetMapping("{transactionId}/review")
+	ResponseEntity<BackOfficeReviewDto> getBackOfficeReview(@PathVariable String transactionId) {
+
+		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
+				.orElseThrow(() -> new ResourceNotFoundException("Failed to locate linked transaction"));
+		var review = reviewService.findByResource(ReviewResourceType.TELEGRAPHIC_TRANSFER, transaction.getId())
+				.orElseThrow(() -> new ResourceNotFoundException("No processing record for this transaction yet"));
+
+		var dto = reviewMapper.mapFromDomain(review);
+		dto.setReviewEvents(reviewMapper.mapEvents(reviewService.timeline(review.getId(), false)));
+		return ok(dto);
+	}
 
 	@PostMapping(value = "initiate")
 	ResponseEntity<ActionResponseDto> initiateTransaction(@RequestBody @Valid TransactionDto request) {

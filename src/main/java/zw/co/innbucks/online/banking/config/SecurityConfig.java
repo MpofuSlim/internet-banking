@@ -65,6 +65,10 @@ public class SecurityConfig {
 							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
 									"BACK_OFFICE_OPERATIONS_OFFICER", "BACK_OFFICE_OPERATIONS_SUPERVISOR",
 									"BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
+						// Telegraphic transfers - STRICTLY the International Banking roles; must come
+						// before the /transactions catch-all below or tellers would match it first
+						.requestMatchers("/back-office/transactions/tt/**", "/api/back-office/transactions/tt/**")
+							.hasAnyRole("ADMIN", "BACK_OFFICE_TT_OFFICER", "BACK_OFFICE_TT_SUPERVISOR")
 						// Transactions (non-RTGS) - tellers + operations
 						.requestMatchers("/back-office/transactions/**", "/api/back-office/transactions/**")
 							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
