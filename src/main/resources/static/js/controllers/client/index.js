@@ -1,40 +1,7 @@
 const setup = {
     initializeUtils: () => {
-        if (!termsAccepted) {
-            $('#termsModal').modal('show');
-        }
         helper.updateAdvertImage();
         helper.showRandomNotice();
-    },
-    onClickEvents: () => {
-        $('#acceptTermsBtn').click(function () {
-            events.acceptTerms();
-        });
-
-        $('#declineTermsBtn').click(function () {
-            events.declineTerms()
-        });
-    }
-}
-
-const events = {
-    acceptTerms: () => {
-        let url = `/api/user/acceptTerms`;
-
-        $.ajax({
-            type: "POST",
-            url: url,
-            success: function (response) {
-                displayToaster('Request processed', "You have successfully accepted terms and conditions", 'success');
-                $('#termsModal').modal('hide');
-            },
-            error: function () {
-                displayToaster('Request failed', "We have failed to process request", 'error');
-            }
-        });
-    },
-    declineTerms: () => {
-        logout();
     }
 }
 
@@ -70,6 +37,6 @@ const helper = {
 
 $(document).ready(function () {
     initializeCsrf();
-    setup.onClickEvents();
+    initializeTermsAcceptance(termsAccepted);
     setup.initializeUtils();
 });

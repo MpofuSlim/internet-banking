@@ -56,20 +56,57 @@ ALTER TABLE queued_actions ADD CONSTRAINT queued_actions_action_check
         'STANDING_ORDER', 'INVOICE_DISCOUNTING'
     ));
 
--- 3) permissions.name — add the two credit roles. AppConfig.seedInitialData()
---    (a CommandLineRunner) inserts these rows at boot; if the old CHECK is
---    still in place the INSERT fails and the app refuses to start.
+-- 3) permissions.name — adopt the granular back office permission catalog PLUS the three
+--    invoice-discounting review permissions this branch adds. AppConfig.seedInitialData()
+--    (a CommandLineRunner) inserts every SystemPermission row at boot, so the rebuilt CHECK
+--    must admit them or the app refuses to start. This SUPERSEDES the granular feature's
+--    back-office-roles.sql STEP 1 (same constraint, with INVOICE_DISCOUNTING_* added) — run
+--    whichever you like, this one is the superset.
+--
+-- 3a) Purge the retired ROLE_BACK_OFFICE_CREDIT_* rows the pre-granular build seeded — the
+--     granular model replaces them with the Credit Officer / Supervisor SEEDED ROLES. Clear
+--     FK references first; no-op on clean environments. A dev/QA user who held one directly
+--     loses that access — re-assign the Credit role via Admin > Users.
+DELETE FROM user_permissions WHERE permissions_id IN (
+    SELECT id FROM permissions WHERE name IN (
+        'ROLE_BACK_OFFICE_CREDIT_OFFICER', 'ROLE_BACK_OFFICE_CREDIT_SUPERVISOR'));
+DELETE FROM role_permissions WHERE permissions_id IN (
+    SELECT id FROM permissions WHERE name IN (
+        'ROLE_BACK_OFFICE_CREDIT_OFFICER', 'ROLE_BACK_OFFICE_CREDIT_SUPERVISOR'));
+DELETE FROM permissions WHERE name IN (
+    'ROLE_BACK_OFFICE_CREDIT_OFFICER', 'ROLE_BACK_OFFICE_CREDIT_SUPERVISOR');
+
 ALTER TABLE permissions DROP CONSTRAINT IF EXISTS permissions_name_check;
 ALTER TABLE permissions ADD CONSTRAINT permissions_name_check
     CHECK (name IN (
-        'ROLE_ADMIN', 'ROLE_BACK_OFFICE', 'ROLE_BACK_OFFICE_ADMIN',
-        'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR',
-        'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR',
-        'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR',
-        'ROLE_BACK_OFFICE_CREDIT_OFFICER', 'ROLE_BACK_OFFICE_CREDIT_SUPERVISOR',
+        -- system
+        'ROLE_ADMIN',
+        -- back office: corporates
+        'CORPORATES_VIEW', 'CORPORATE_ACCOUNTS_VIEW', 'CORPORATE_ACCOUNTS_MANAGE',
+        'CORPORATE_TRANSACTIONS_VIEW', 'CORPORATE_AUTHORIZATIONS_VIEW',
+        'CORPORATE_USERS_VIEW', 'CORPORATE_USERS_MANAGE',
+        'CORPORATE_BENEFICIARIES_VIEW', 'CORPORATE_STANDING_ORDERS_VIEW',
+        'CORPORATE_ZIMRA_VIEW', 'CORPORATE_DETAILS_VIEW', 'CORPORATE_DETAILS_MANAGE',
+        -- back office: transfers / RTGS / batch / ZIMRA
+        'TRANSFER_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_APPROVE',
+        'RTGS_VIEW', 'RTGS_APPROVE',
+        'BATCH_VIEW', 'BATCH_INITIATE', 'BATCH_APPROVE',
+        'ZIMRA_VIEW', 'ZIMRA_PROCESS',
+        -- back office: invoice discounting review (NEW on this branch)
+        'INVOICE_DISCOUNTING_VIEW', 'INVOICE_DISCOUNTING_PROCESS', 'INVOICE_DISCOUNTING_APPROVE',
+        -- back office: approval tiers / administration
+        'APPROVAL_TIERS_VIEW', 'APPROVAL_TIERS_MANAGE',
+        'SYSTEM_SETTINGS_VIEW', 'SYSTEM_SETTINGS_MANAGE',
+        'USERS_VIEW', 'USERS_MANAGE', 'ROLES_VIEW', 'ROLES_MANAGE',
+        -- client (unchanged)
         'ROLE_CLIENT', 'ROLE_CLIENT_ACCOUNT_BALANCE', 'ROLE_CLIENT_ACCOUNT_STATEMENT',
         'ROLE_CLIENT_INITIATE_TRANSACTION', 'ROLE_CLIENT_APPROVE_TRANSACTION',
-        'ROLE_CLIENT_VIEW_TRANSACTIONS'
+        'ROLE_CLIENT_VIEW_TRANSACTIONS',
+        -- legacy bundles (retired; rows migrate at startup — drop in the cleanup release)
+        'ROLE_BACK_OFFICE', 'ROLE_BACK_OFFICE_ADMIN',
+        'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR',
+        'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR',
+        'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR'
     ));
 
 -- 4) invoices — duplicate-prevention backstop. The DB unique constraint was

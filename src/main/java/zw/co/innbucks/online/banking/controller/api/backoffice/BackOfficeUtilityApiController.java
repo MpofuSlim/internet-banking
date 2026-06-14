@@ -3,7 +3,6 @@ package zw.co.innbucks.online.banking.controller.api.backoffice;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.annotation.Secured;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -62,7 +61,6 @@ public class BackOfficeUtilityApiController {
 	 * @return summary of orders processed: {date, due, succeeded, failed}
 	 */
 	@PostMapping("standing-orders/run-now")
-	@Secured({"ROLE_ADMIN", "ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR"})
 	public ResponseEntity<Map<String, Object>> runStandingOrdersNow(
 			@RequestParam(value = "date", required = false) String date,
 			@RequestParam(value = "orderId", required = false) String orderId) {

@@ -22,6 +22,7 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.service.BackOfficeRtgsService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -132,7 +133,7 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 
 		if (transactionOpt.isEmpty()) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Transaction not found")
 					.build();
 		}
@@ -141,7 +142,7 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 
 		if (transaction.getNotificationStatus() != NotificationStatus.PENDING_REVIEW) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Transaction is not pending review")
 					.build();
 		}
@@ -155,7 +156,7 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 		log.info("Transaction {} approved for Trustlink by {}", transaction.getReference(), reviewedBy);
 
 		return ActionResponseDto.builder()
-				.responseCode("00")
+				.responseCode(ResponseCodes.SUCCESS)
 				.responseDescription("Transaction approved for STP submission")
 				.build();
 	}
@@ -165,7 +166,7 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 
 		if (StringUtils.isBlank(reason)) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Rejection reason is required")
 					.build();
 		}
@@ -174,7 +175,7 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 
 		if (transactionOpt.isEmpty()) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Transaction not found")
 					.build();
 		}
@@ -183,7 +184,7 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 
 		if (transaction.getNotificationStatus() != NotificationStatus.PENDING_REVIEW) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Transaction is not pending review")
 					.build();
 		}
@@ -199,7 +200,7 @@ public class BackOfficeRtgsServiceImpl implements BackOfficeRtgsService {
 				transaction.getReference(), reviewedBy, reason);
 
 		return ActionResponseDto.builder()
-				.responseCode("00")
+				.responseCode(ResponseCodes.SUCCESS)
 				.responseDescription("STP submission rejected")
 				.build();
 	}

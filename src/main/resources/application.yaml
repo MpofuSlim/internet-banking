@@ -8,5 +8,15 @@ spring:
       discovery:
         enabled: true
         serviceId: config-server
+    # Pin the upstream call ceiling explicitly (these match OpenFeign's built-in
+    # defaults). Feign calls run inside @Transactional methods in several flows, so
+    # the read timeout is also the longest a pooled DB connection can be held by a
+    # slow upstream. Override per environment/client via config server.
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 10000
+            read-timeout: 60000
   profiles:
     active: staging

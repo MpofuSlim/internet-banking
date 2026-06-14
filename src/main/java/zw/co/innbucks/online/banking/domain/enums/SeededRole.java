@@ -1,0 +1,140 @@
+package zw.co.innbucks.online.banking.domain.enums;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.Set;
+
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.APPROVAL_TIERS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.BATCH_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATE_ACCOUNTS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.BATCH_INITIATE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.BATCH_VIEW;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATES_VIEW;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATE_DETAILS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATE_USERS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_PROCESS;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_VIEW;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLES_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_VIEW;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.SYSTEM_SETTINGS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_INITIATE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_VIEW;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.USERS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_PROCESS;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_VIEW;
+
+/**
+ * The roles seeded at startup and the legacy bundle each one replaces.
+ * Seeding inserts these once (by name) and never overwrites — ops may edit a
+ * seeded role's permission set at runtime and the edit must survive restarts.
+ *
+ * The startup migration converts a user holding a legacy permission row into
+ * the seeded role whose {@code legacyBundle} matches, so each set below must
+ * grant what that bundle's holders actually use today. Supervisors deliberately
+ * gain the approve permissions their officer counterparts lack — the
+ * officer/supervisor split URL rules never enforced below the batch endpoints.
+ */
+public enum SeededRole {
+
+	TELLER("Teller",
+			"Front counter services: capture transfers and batches, process ZIMRA payments",
+			SystemPermission.ROLE_BACK_OFFICE_TELLER,
+			EnumSet.of(RTGS_VIEW, TRANSFER_VIEW, TRANSFER_INITIATE, BATCH_VIEW, BATCH_INITIATE,
+					ZIMRA_VIEW, ZIMRA_PROCESS, CORPORATES_VIEW)),
+
+	TELLER_SUPERVISOR("Teller Supervisor",
+			"Teller capabilities plus approval of transfers, RTGS and batches",
+			SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR,
+			plus(TELLER.permissions, TRANSFER_APPROVE, RTGS_APPROVE, BATCH_APPROVE)),
+
+	OPERATIONS_OFFICER("Operations Officer",
+			"Operations processing: capture transfers and batches",
+			SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER,
+			EnumSet.of(RTGS_VIEW, TRANSFER_VIEW, TRANSFER_INITIATE, BATCH_VIEW, BATCH_INITIATE,
+					CORPORATES_VIEW)),
+
+	OPERATIONS_SUPERVISOR("Operations Supervisor",
+			"Operations Officer capabilities plus approval of transfers, RTGS and batches",
+			SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR,
+			plus(OPERATIONS_OFFICER.permissions, TRANSFER_APPROVE, RTGS_APPROVE, BATCH_APPROVE)),
+
+	CREDIT_OFFICER("Credit Officer",
+			"Invoice discounting processing: review, hold and release client-submitted invoices",
+			null,
+			EnumSet.of(INVOICE_DISCOUNTING_VIEW, INVOICE_DISCOUNTING_PROCESS, CORPORATES_VIEW)),
+
+	CREDIT_SUPERVISOR("Credit Supervisor",
+			"Credit Officer capabilities plus approval of reviewed invoices",
+			null,
+			plus(CREDIT_OFFICER.permissions, INVOICE_DISCOUNTING_APPROVE)),
+
+	SYSTEM_SUPPORT("System Support",
+			"Read access everywhere plus corporate and back office user administration",
+			SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT,
+			plus(allViews(), CORPORATE_USERS_MANAGE, CORPORATE_DETAILS_MANAGE,
+					CORPORATE_ACCOUNTS_MANAGE, USERS_MANAGE, ZIMRA_PROCESS)),
+
+	SYSTEM_SUPPORT_SUPERVISOR("System Support Supervisor",
+			"System Support capabilities plus system settings, approval tiers and role management",
+			SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR,
+			plus(SYSTEM_SUPPORT.permissions, SYSTEM_SETTINGS_MANAGE, APPROVAL_TIERS_MANAGE, ROLES_MANAGE)),
+
+	AUDITOR("Auditor",
+			"Read-only access to every back office area",
+			null,
+			allViews());
+
+	private final String               displayName;
+	private final String               description;
+	private final SystemPermission     legacyBundle;
+	private final Set<SystemPermission> permissions;
+
+	SeededRole(String displayName, String description, SystemPermission legacyBundle,
+	           Set<SystemPermission> permissions) {
+
+		this.displayName = displayName;
+		this.description = description;
+		this.legacyBundle = legacyBundle;
+		this.permissions = Collections.unmodifiableSet(permissions);
+	}
+
+	public String getDisplayName() {
+
+		return displayName;
+	}
+
+	public String getDescription() {
+
+		return description;
+	}
+
+	/** The retired bundle this role replaces; null for roles with no legacy ancestor. */
+	public SystemPermission getLegacyBundle() {
+
+		return legacyBundle;
+	}
+
+	public Set<SystemPermission> getPermissions() {
+
+		return permissions;
+	}
+
+	private static Set<SystemPermission> allViews() {
+
+		var views = Arrays.stream(SystemPermission.values())
+				.filter(p -> PermissionScope.BACK_OFFICE == p.getScope() && p.name().endsWith("_VIEW"))
+				.toList();
+		return EnumSet.copyOf(views);
+	}
+
+	private static Set<SystemPermission> plus(Set<SystemPermission> base, SystemPermission... extra) {
+
+		var combined = EnumSet.copyOf(base);
+		Collections.addAll(combined, extra);
+		return combined;
+	}
+}

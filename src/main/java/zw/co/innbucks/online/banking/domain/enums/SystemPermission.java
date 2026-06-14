@@ -1,34 +1,131 @@
 package zw.co.innbucks.online.banking.domain.enums;
 
+import java.util.Arrays;
+import java.util.List;
+
+import static zw.co.innbucks.online.banking.domain.enums.PermissionScope.BACK_OFFICE;
+import static zw.co.innbucks.online.banking.domain.enums.PermissionScope.CLIENT;
+import static zw.co.innbucks.online.banking.domain.enums.PermissionScope.LEGACY;
+import static zw.co.innbucks.online.banking.domain.enums.PermissionScope.SYSTEM;
+
+/**
+ * Every authority the application checks. Back office values are granular
+ * business actions (one per VIEW/INITIATE/APPROVE/MANAGE/PROCESS verb per
+ * domain) composed into {@link zw.co.innbucks.online.banking.domain.model.Role}
+ * bundles at runtime; client values are assigned directly per user.
+ *
+ * Adding a back office capability means adding a permission here (plus its
+ * SecurityConfig/@Secured checks) — never a new role. Never widen an existing
+ * permission to cover a second business action; add a new one.
+ *
+ * The database stores these names in permissions.name under an enum CHECK
+ * constraint — new values need the constraint rebuilt via deploy SQL.
+ */
 public enum SystemPermission {
 
-	ROLE_ADMIN("ROLE_ADMIN"),
-	ROLE_BACK_OFFICE("ROLE_BACK_OFFICE"),
-	ROLE_BACK_OFFICE_ADMIN("ROLE_BACK_OFFICE_ADMIN"),
-	ROLE_BACK_OFFICE_SYSTEM_SUPPORT("ROLE_BACK_OFFICE_SYSTEM_SUPPORT"),
-	ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR("ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR"),
-	ROLE_BACK_OFFICE_TELLER("ROLE_BACK_OFFICE_TELLER"),
-	ROLE_BACK_OFFICE_TELLER_SUPERVISOR("ROLE_BACK_OFFICE_TELLER_SUPERVISOR"),
-	ROLE_BACK_OFFICE_OPERATIONS_OFFICER("ROLE_BACK_OFFICE_OPERATIONS_OFFICER"),
-	ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR("ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR"),
-	ROLE_BACK_OFFICE_CREDIT_OFFICER("ROLE_BACK_OFFICE_CREDIT_OFFICER"),
-	ROLE_BACK_OFFICE_CREDIT_SUPERVISOR("ROLE_BACK_OFFICE_CREDIT_SUPERVISOR"),
-	ROLE_CLIENT("ROLE_CLIENT"),
-	ROLE_CLIENT_ACCOUNT_BALANCE("ROLE_CLIENT_ACCOUNT_BALANCE"),
-	ROLE_CLIENT_ACCOUNT_STATEMENT("ROLE_CLIENT_ACCOUNT_STATEMENT"),
-	ROLE_CLIENT_INITIATE_TRANSACTION("ROLE_CLIENT_INITIATE_TRANSACTION"),
-	ROLE_CLIENT_APPROVE_TRANSACTION("ROLE_CLIENT_APPROVE_TRANSACTION"),
-	ROLE_CLIENT_VIEW_TRANSACTIONS("ROLE_CLIENT_VIEW_TRANSACTIONS");
+	// ----- system -----
+	ROLE_ADMIN("Super administrator", SYSTEM, null),
 
-	private final String description;
+	// ----- back office: corporates -----
+	CORPORATES_VIEW("View the corporate clients list", BACK_OFFICE, "Corporates"),
+	CORPORATE_ACCOUNTS_VIEW("View a corporate's linked accounts", BACK_OFFICE, "Corporates"),
+	CORPORATE_ACCOUNTS_MANAGE("Approve linking and unlinking of a corporate's accounts", BACK_OFFICE, "Corporates"),
+	CORPORATE_TRANSACTIONS_VIEW("View a corporate's transactions", BACK_OFFICE, "Corporates"),
+	CORPORATE_AUTHORIZATIONS_VIEW("View a corporate's pending authorizations", BACK_OFFICE, "Corporates"),
+	CORPORATE_USERS_VIEW("View a corporate's users", BACK_OFFICE, "Corporates"),
+	CORPORATE_USERS_MANAGE("Create and update a corporate's users and their permissions", BACK_OFFICE, "Corporates"),
+	CORPORATE_BENEFICIARIES_VIEW("View a corporate's saved beneficiaries", BACK_OFFICE, "Corporates"),
+	CORPORATE_STANDING_ORDERS_VIEW("View a corporate's standing orders", BACK_OFFICE, "Corporates"),
+	CORPORATE_ZIMRA_VIEW("View a corporate's ZIMRA payments", BACK_OFFICE, "Corporates"),
+	CORPORATE_DETAILS_VIEW("View a corporate's profile details", BACK_OFFICE, "Corporates"),
+	CORPORATE_DETAILS_MANAGE("Update a corporate's profile details", BACK_OFFICE, "Corporates"),
 
-	SystemPermission(String description) {
+	// ----- back office: transfers (counter-initiated singles) -----
+	TRANSFER_VIEW("View back office initiated transfers", BACK_OFFICE, "Transfers"),
+	TRANSFER_INITIATE("Capture and cancel back office transfers", BACK_OFFICE, "Transfers"),
+	TRANSFER_APPROVE("Approve or reject back office transfers", BACK_OFFICE, "Transfers"),
+
+	// ----- back office: RTGS review (client-submitted) -----
+	RTGS_VIEW("View the RTGS review queue and reports", BACK_OFFICE, "RTGS review"),
+	RTGS_APPROVE("Approve or reject client-submitted RTGS transfers", BACK_OFFICE, "RTGS review"),
+
+	// ----- back office: invoice discounting review (client-submitted) -----
+	INVOICE_DISCOUNTING_VIEW("View the invoice discounting queue, suppliers and debtors", BACK_OFFICE, "Invoice discounting"),
+	INVOICE_DISCOUNTING_PROCESS("Review, hold and release client-submitted invoices", BACK_OFFICE, "Invoice discounting"),
+	INVOICE_DISCOUNTING_APPROVE("Approve or reject reviewed invoices", BACK_OFFICE, "Invoice discounting"),
+
+	// ----- back office: batch payments -----
+	BATCH_VIEW("View batch payments", BACK_OFFICE, "Batch payments"),
+	BATCH_INITIATE("Upload batch payments", BACK_OFFICE, "Batch payments"),
+	BATCH_APPROVE("Approve or reject batch payments", BACK_OFFICE, "Batch payments"),
+
+	// ----- back office: ZIMRA -----
+	ZIMRA_VIEW("View ZIMRA payments", BACK_OFFICE, "ZIMRA"),
+	ZIMRA_PROCESS("Process ZIMRA payments", BACK_OFFICE, "ZIMRA"),
+
+	// ----- back office: approval tiers -----
+	APPROVAL_TIERS_VIEW("View approval tiers and their audit log", BACK_OFFICE, "Approval tiers"),
+	APPROVAL_TIERS_MANAGE("Create and update approval tiers", BACK_OFFICE, "Approval tiers"),
+
+	// ----- back office: administration -----
+	SYSTEM_SETTINGS_VIEW("View system settings", BACK_OFFICE, "System settings"),
+	SYSTEM_SETTINGS_MANAGE("Update system settings", BACK_OFFICE, "System settings"),
+	USERS_VIEW("View back office users", BACK_OFFICE, "Back office users"),
+	USERS_MANAGE("Create, update and disable back office users", BACK_OFFICE, "Back office users"),
+	ROLES_VIEW("View roles and their permissions", BACK_OFFICE, "Roles"),
+	ROLES_MANAGE("Create, update and delete roles", BACK_OFFICE, "Roles"),
+
+	// ----- client (assigned directly, not via roles) -----
+	ROLE_CLIENT("ROLE_CLIENT", CLIENT, null),
+	ROLE_CLIENT_ACCOUNT_BALANCE("ROLE_CLIENT_ACCOUNT_BALANCE", CLIENT, null),
+	ROLE_CLIENT_ACCOUNT_STATEMENT("ROLE_CLIENT_ACCOUNT_STATEMENT", CLIENT, null),
+	ROLE_CLIENT_INITIATE_TRANSACTION("ROLE_CLIENT_INITIATE_TRANSACTION", CLIENT, null),
+	ROLE_CLIENT_APPROVE_TRANSACTION("ROLE_CLIENT_APPROVE_TRANSACTION", CLIENT, null),
+	ROLE_CLIENT_VIEW_TRANSACTIONS("ROLE_CLIENT_VIEW_TRANSACTIONS", CLIENT, null),
+
+	// ----- legacy back office bundles (kept so existing DB rows resolve while the
+	// startup migration converts users to roles; remove in the cleanup release) -----
+	ROLE_BACK_OFFICE("ROLE_BACK_OFFICE", LEGACY, null),
+	ROLE_BACK_OFFICE_ADMIN("ROLE_BACK_OFFICE_ADMIN", LEGACY, null),
+	ROLE_BACK_OFFICE_SYSTEM_SUPPORT("ROLE_BACK_OFFICE_SYSTEM_SUPPORT", LEGACY, null),
+	ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR("ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR", LEGACY, null),
+	ROLE_BACK_OFFICE_TELLER("ROLE_BACK_OFFICE_TELLER", LEGACY, null),
+	ROLE_BACK_OFFICE_TELLER_SUPERVISOR("ROLE_BACK_OFFICE_TELLER_SUPERVISOR", LEGACY, null),
+	ROLE_BACK_OFFICE_OPERATIONS_OFFICER("ROLE_BACK_OFFICE_OPERATIONS_OFFICER", LEGACY, null),
+	ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR("ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR", LEGACY, null);
+
+	private final String          description;
+	private final PermissionScope scope;
+	private final String          domain;
+
+	SystemPermission(String description, PermissionScope scope, String domain) {
 
 		this.description = description;
+		this.scope = scope;
+		this.domain = domain;
 	}
 
 	public String getDescription() {
 
 		return description;
+	}
+
+	public PermissionScope getScope() {
+
+		return scope;
+	}
+
+	/** Role-matrix UI group label; null outside BACK_OFFICE scope. */
+	public String getDomain() {
+
+		return domain;
+	}
+
+	/** The only values composable into roles — what the role-matrix UI lists. */
+	public static List<SystemPermission> backOfficePermissions() {
+
+		return Arrays.stream(values())
+				.filter(permission -> BACK_OFFICE == permission.scope)
+				.toList();
 	}
 }

@@ -18,8 +18,8 @@ const setup = {
             {
                 data: 'beneficiaryName',
                 render: function (data, type, row) {
-                    var sub = row.beneficiaryAccount ? '<small class="text-secondary d-block">' + row.beneficiaryAccount + '</small>' : '';
-                    return (data || '-') + sub;
+                    var sub = row.beneficiaryAccount ? '<small class="text-secondary d-block">' + escapeHtml(row.beneficiaryAccount) + '</small>' : '';
+                    return (escapeHtml(data) || '-') + sub;
                 }
             },
             {

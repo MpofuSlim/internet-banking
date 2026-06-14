@@ -10,6 +10,7 @@ import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Permission;
+import zw.co.innbucks.online.banking.domain.model.Role;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -43,6 +44,41 @@ class ServiceUtilsTest {
 					.containsExactlyInAnyOrder(
 							SystemPermission.ROLE_CLIENT.name(),
 							SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION.name());
+		}
+
+		@Test
+		void unionsDirectPermissionsWithRolePermissions() {
+			Set<Permission> direct = TestFixtures.permissionSet(SystemPermission.ROLE_ADMIN);
+			Role role = Role.builder()
+					.name("Teller")
+					.permissions(TestFixtures.permissionSet(
+							SystemPermission.BATCH_VIEW, SystemPermission.BATCH_INITIATE))
+					.build();
+
+			List<SimpleGrantedAuthority> authorities = ServiceUtils.getAuthorities(direct, Set.of(role));
+
+			assertThat(authorities).extracting(SimpleGrantedAuthority::getAuthority)
+					.containsExactlyInAnyOrder("ROLE_ADMIN", "BATCH_VIEW", "BATCH_INITIATE");
+		}
+
+		@Test
+		void dedupesPermissionGrantedBySeveralRoles() {
+			Role teller = Role.builder().name("Teller")
+					.permissions(TestFixtures.permissionSet(SystemPermission.BATCH_VIEW)).build();
+			teller.setId("role-1");
+			Role auditor = Role.builder().name("Auditor")
+					.permissions(TestFixtures.permissionSet(SystemPermission.BATCH_VIEW)).build();
+			auditor.setId("role-2");
+
+			List<SimpleGrantedAuthority> authorities = ServiceUtils.getAuthorities(Set.of(), Set.of(teller, auditor));
+
+			assertThat(authorities).extracting(SimpleGrantedAuthority::getAuthority)
+					.containsExactly("BATCH_VIEW");
+		}
+
+		@Test
+		void toleratesNullPermissionsAndRoles() {
+			assertThat(ServiceUtils.getAuthorities(null, null)).isEmpty();
 		}
 	}
 

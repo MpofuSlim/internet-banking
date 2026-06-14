@@ -43,6 +43,7 @@ import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.DayOfWeek;
@@ -50,7 +51,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -88,6 +88,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	final HazelcastInstance          hazelcastInstance;
 	final ServiceConfig              serviceConfig;
 	final TransactionTemplate        transactionTemplate;
+	final ApprovalDelegator          approvalDelegator;
 
 	@Override
 	@SneakyThrows
@@ -115,7 +116,12 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 				.resourceId(order.getId())
 				.build();
 
-		var actionResponse = authorizationService.initiateAction(queuedAction);
+		// Tier-by-amount: the order moves order.amount each run, so the SETUP approval routes
+		// through the tier that amount belongs to. Without this, setup was an amount-less
+		// action (tier 1) — and with per-execution approval OFF, setup is the ONLY approval,
+		// so a tier-1 approver could authorise an arbitrarily large recurring payment.
+		var actionResponse = authorizationService.initiateAction(queuedAction,
+				order.getAmount(), order.getCurrency());
 
 		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 			order.setStatus(StandingOrderStatus.CANCELLED);
@@ -138,7 +144,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 
 		return ActionResponseDto.builder()
 				.resourceId(order.getId())
-				.responseCode("003")
+				.responseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION)
 				.twoFactorAuthEnabled(actionResponse.isTwoFactorAuthEnabled())
 				.responseDescription("Standing order initiated and pending authorization from another user.")
 				.build();
@@ -152,55 +158,87 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			throw new ValidationException("You do not have permission to approve standing orders");
 		}
 
-		QueuedAction queuedAction;
-		if (request.getStatus() == ApprovalStatus.REJECTED) {
-			queuedAction = actionService.getActionByResource(request.getResourceId(), WebUtil.getParticipantId())
-					.orElseThrow(() -> new ValidationException("Approval action not found"));
-		} else {
-			queuedAction = actionService.getAndValidateAction(request.getActionId(), WebUtil.getParticipantId());
+		return approvalDelegator.process(request, new ApprovalFlowHooks());
+	}
+
+	/** Variance points for {@link ApprovalDelegator} — the flow order lives there. */
+	private final class ApprovalFlowHooks implements ApprovalDelegator.Hooks<StandingOrder, StandingOrder> {
+
+		@Override
+		@SneakyThrows
+		public Optional<QueuedAction> resolveAction(ActionApprovalRequest request) {
+			if (request.getStatus() == ApprovalStatus.REJECTED) {
+				return actionService.getActionByResource(request.getResourceId(), WebUtil.getParticipantId());
+			}
+			//throws on miss — preserves the strict approve-path contract
+			return Optional.of(actionService.getAndValidateAction(request.getActionId(), WebUtil.getParticipantId()));
 		}
 
-		String orderId = request.getStatus() == ApprovalStatus.REJECTED
-				? request.getResourceId() : queuedAction.getResourceId();
+		@Override
+		public Optional<StandingOrder> loadResource(QueuedAction action, ActionApprovalRequest request) {
+			return repository.findFirstByIdAndClientId(action.getResourceId(), WebUtil.getParticipantId());
+		}
 
-		StandingOrder order = repository.findFirstByIdAndClientId(orderId, WebUtil.getParticipantId())
-				.orElseThrow(() -> new ValidationException("Standing order not found"));
+		@Override
+		public boolean isEligible(StandingOrder order) {
+			return order.getStatus() == StandingOrderStatus.INITIATED
+					|| order.getStatus() == StandingOrderStatus.PARTIALLY_APPROVED;
+		}
 
-		if (order.getStatus() != StandingOrderStatus.INITIATED
-				&& order.getStatus() != StandingOrderStatus.PARTIALLY_APPROVED) {
+		@Override
+		@SneakyThrows
+		public StandingOrder actionNotFound(ActionApprovalRequest request) {
+			throw new ValidationException("Approval action not found");
+		}
+
+		@Override
+		@SneakyThrows
+		public StandingOrder resourceNotFound(QueuedAction action) {
+			throw new ValidationException("Standing order not found");
+		}
+
+		@Override
+		@SneakyThrows
+		public StandingOrder notEligible(StandingOrder order) {
 			throw new ValidationException("Standing order is no longer eligible for approval");
 		}
 
-		var authResponse = authorizationService.authorizeAction(request, queuedAction);
-
-		if ("00".equals(authResponse.getResponseCode())) {
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(order.getApprovedBy());
-			order.setApprovedBy(approvedBy);
+		@Override
+		public StandingOrder approved(StandingOrder order, ActionApprovalRequest request,
+		                              ActionResponseDto authResponse) {
+			order.setApprovedBy(WebUtil.prependCurrentUser(order.getApprovedBy()));
 			order.setStatus(StandingOrderStatus.ACTIVE);
 			put(order);
 			notifyInitiator(order, "Your Standing Order Is Active",
 					getStandingOrderActivatedEmailNotification(order));
-		} else if ("01".equals(authResponse.getResponseCode())) {
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(order.getApprovedBy());
-			order.setApprovedBy(approvedBy);
+			return order;
+		}
+
+		@Override
+		public StandingOrder partiallyApproved(StandingOrder order, ActionResponseDto authResponse) {
+			order.setApprovedBy(WebUtil.prependCurrentUser(order.getApprovedBy()));
 			order.setStatus(StandingOrderStatus.PARTIALLY_APPROVED);
 			put(order);
-		} else if ("02".equals(authResponse.getResponseCode())) {
-			List<String> rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			rejectedBy.addAll(order.getRejectedBy());
-			order.setRejectedBy(rejectedBy);
+			return order;
+		}
+
+		@Override
+		public StandingOrder rejected(StandingOrder order, ActionApprovalRequest request,
+		                              ActionResponseDto authResponse) {
+			order.setRejectedBy(WebUtil.prependCurrentUser(order.getRejectedBy()));
 			order.setRejectedReason(request.getMessage());
 			order.setStatus(StandingOrderStatus.REJECTED);
 			put(order);
 			notifyInitiator(order, "Your Standing Order Has Been Rejected",
 					getStandingOrderRejectedEmailNotification(order));
-		} else {
-			throw new ValidationException(authResponse.getResponseDescription());
+			return order;
 		}
 
-		return order;
+		@Override
+		@SneakyThrows
+		public StandingOrder unhandled(ActionResponseDto authResponse) {
+			throw new ValidationException(authResponse.getResponseDescription());
+		}
 	}
 
 	@Override
@@ -353,7 +391,20 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 						.clientId(order.getClientId())
 						.createdBy(order.getInitiatedBy())
 						.build();
-				authorizationService.initiateAction(queuedAction);
+				// Per-execution tier is determined by the actual execution amount + currency,
+				// not the standing order's setup-time tier. A $15k monthly rent payment routes
+				// through whatever tier applies to $15k each month it executes.
+				var initResponse = authorizationService.initiateAction(
+						queuedAction, transaction.getAmount(), transaction.getCurrency());
+				// Initiation failures (e.g. tier routing — amount above the top tier's ceiling)
+				// come back as a non-"00" response, not an exception. Throw so the catch below
+				// fires the retry / auto-pause mechanism instead of silently advancing the
+				// schedule with an unapprovable execution.
+				if (!"00".equalsIgnoreCase(initResponse.getResponseCode())) {
+					throw new ValidationException(StringUtils.hasText(initResponse.getResponseDescription())
+							? initResponse.getResponseDescription()
+							: "Standing order execution could not be queued for approval");
+				}
 			} else {
 				Transaction processed = transactionService.processApprovedTransaction(transaction);
 				// Treat upstream-rejected payments (non-"000" responseCode) as failures so

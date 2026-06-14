@@ -17,7 +17,6 @@ import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
-import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.RequestType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -32,12 +31,12 @@ import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ServiceRequestService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -59,6 +58,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 	protected final NotificationService      notificationService;
 	protected final AuthorizationService     authorizationService;
 	protected final FileExportService        fileExportService;
+	protected final ApprovalDelegator        approvalDelegator;
 
 	@Override
 	public JpaCrudRepository<ServiceRequest> getRepository() {
@@ -76,7 +76,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 			log.warn("Failed to locate linked client with clientId: {}, requestedBy: {}",
 					serviceRequest.getClientId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked client")
 					.build();
 		}
@@ -91,7 +91,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 			log.warn("Failed to locate linked account with clientId: {} accountId: {}, requestedBy: {}",
 					WebUtil.getParticipantName(), serviceRequest.getSourceAccount(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked account")
 					.build();
 		}
@@ -104,7 +104,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 					, WebUtil.getParticipantName(), sourceAccount.getAccountNumber(), WebUtil.getUserFullName());
 
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Cash instructions can only be initiated for read-only custodial accounts")
 					.build();
 		}
@@ -117,7 +117,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 			log.warn("Failed to locate linked fee account with clientId: {} accountId: {}, requestedBy: {}",
 					WebUtil.getParticipantName(), serviceRequest.getFeeAccount(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked fee account")
 					.build();
 		}
@@ -127,7 +127,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 		//validate amount
 		if (serviceRequest.getAmount() == null || serviceRequest.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Amount must be greater than 0")
 					.build();
 		}
@@ -154,7 +154,8 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 				.clientId(serviceRequest.getClientId())
 				.build();
 
-		var actionResponse = authorizationService.initiateAction(queuedAction);
+		var actionResponse = authorizationService.initiateAction(
+				queuedAction, serviceRequest.getAmount(), serviceRequest.getCurrency());
 
 		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 			serviceRequest.setStatus(TranStatus.ERROR);
@@ -178,12 +179,12 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 		}
 
 		//set response details on the request
-		serviceRequest.setResponseCode("003");
+		serviceRequest.setResponseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION);
 		serviceRequest.setResponseDescription("Request initiated and is now pending authorization");
 		put(serviceRequest);
 
 		return ActionResponseDto.builder()
-				.responseCode("00")
+				.responseCode(ResponseCodes.SUCCESS)
 				.responseDescription("Service request has been submitted and is pending approval")
 				.resourceId(serviceRequest.getId())
 				.build();
@@ -199,7 +200,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 			log.warn("Failed to locate service request with id: {} for clientId: {}, requestedBy: {}",
 					requestId, WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked service request")
 					.build();
 		}
@@ -219,7 +220,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 			log.warn("Failed to locate linked action for requestId: {} linked to clientId: {}, requestedBy: {}",
 					serviceRequest.getId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked approval action")
 					.build();
 		}
@@ -240,7 +241,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 		}
 
 		serviceRequest.setStatus(TranStatus.CANCELLED);
-		serviceRequest.setResponseCode("02");
+		serviceRequest.setResponseCode(ResponseCodes.REJECTED);
 		serviceRequest.setResponseDescription("Request cancelled by initiator");
 
 		//invalidate queued action to prevent stale approvals
@@ -255,79 +256,85 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 
 	@Override
 	public ServiceRequest processApproval(ActionApprovalRequest request) {
+		return approvalDelegator.process(request, new ApprovalFlowHooks());
+	}
 
-		//verify queued action exist
-		Optional<QueuedAction> queuedActionOptional;
+	/** Variance points for {@link ApprovalDelegator} — the flow order lives there. */
+	private final class ApprovalFlowHooks implements ApprovalDelegator.Hooks<ServiceRequest, ServiceRequest> {
 
-		if (ApprovalStatus.APPROVED == request.getStatus()) {
-			queuedActionOptional = actionService.get(request.getActionId());
-		} else {
-			queuedActionOptional = actionService.getActionByResource(request.getResourceId(),
-					WebUtil.getParticipantId());
+		@Override
+		public Optional<QueuedAction> resolveAction(ActionApprovalRequest request) {
+			return approvalDelegator.resolveParticipantScopedAction(request);
 		}
 
-		if (queuedActionOptional.isEmpty()) {
+		@Override
+		public Optional<ServiceRequest> loadResource(QueuedAction action, ActionApprovalRequest request) {
+			return get(action.getResourceId());
+		}
+
+		@Override
+		public boolean isEligible(ServiceRequest serviceRequest) {
+			return serviceRequest.getStatus() == TranStatus.INITIATED
+					|| serviceRequest.getStatus() == TranStatus.PARTIALLY_APPROVED;
+		}
+
+		@Override
+		public ServiceRequest actionNotFound(ActionApprovalRequest request) {
 			log.warn("Failed to locate linked action for resourceId: {} linked to clientId: {}, requestedBy: {}",
 					request.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return ServiceRequest.builder()
-					.responseCode("04")
+					.responseCode(ResponseCodes.NOT_FOUND)
 					.responseDescription("Failed to locate linked request")
 					.build();
 		}
 
-		var queuedAction = queuedActionOptional.get();
-		var requestOptional = get(queuedAction.getResourceId());
-
-		if (requestOptional.isEmpty()) {
+		@Override
+		public ServiceRequest resourceNotFound(QueuedAction action) {
 			log.warn("Failed to locate service request with id: {} for clientId: {}, requestedBy: {}",
-					queuedAction.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+					action.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return ServiceRequest.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked service request")
 					.build();
 		}
 
-		var serviceRequest = requestOptional.get();
-
-		if (serviceRequest.getStatus() != TranStatus.INITIATED &&
-				serviceRequest.getStatus() != TranStatus.PARTIALLY_APPROVED) {
-			log.warn("Attempted approval on service request {} in non-approvable status {}", serviceRequest.getId(), serviceRequest.getStatus());
+		@Override
+		public ServiceRequest notEligible(ServiceRequest serviceRequest) {
+			log.warn("Attempted approval on service request {} in non-approvable status {}",
+					serviceRequest.getId(), serviceRequest.getStatus());
 			return ServiceRequest.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Service request is no longer eligible for approval")
 					.build();
 		}
 
-		//authorize request
-		var authResponse = authorizationService.authorizeAction(request, queuedAction);
-
-		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
-			//request approved
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(serviceRequest.getApprovedBy());
-			serviceRequest.setApprovedBy(approvedBy);
+		@Override
+		public ServiceRequest approved(ServiceRequest serviceRequest, ActionApprovalRequest request,
+		                               ActionResponseDto authResponse) {
+			serviceRequest.setApprovedBy(WebUtil.prependCurrentUser(serviceRequest.getApprovedBy()));
 			put(serviceRequest);
 			return processApprovedRequest(serviceRequest);
-		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
-			//request partially approved
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(serviceRequest.getApprovedBy());
-			serviceRequest.setApprovedBy(approvedBy);
+		}
+
+		@Override
+		public ServiceRequest partiallyApproved(ServiceRequest serviceRequest, ActionResponseDto authResponse) {
+			serviceRequest.setApprovedBy(WebUtil.prependCurrentUser(serviceRequest.getApprovedBy()));
 			serviceRequest.setStatus(TranStatus.PARTIALLY_APPROVED);
-			serviceRequest.setResponseCode("01");
+			serviceRequest.setResponseCode(ResponseCodes.PARTIALLY_APPROVED);
 			serviceRequest.setResponseDescription("Request partially approved and pending final authorization");
-			this.put(serviceRequest);
+			put(serviceRequest);
 			return serviceRequest;
-		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
-			//request rejected
-			var rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			rejectedBy.addAll(serviceRequest.getRejectedBy());
-			serviceRequest.setRejectedBy(rejectedBy);
+		}
+
+		@Override
+		public ServiceRequest rejected(ServiceRequest serviceRequest, ActionApprovalRequest request,
+		                               ActionResponseDto authResponse) {
+			serviceRequest.setRejectedBy(WebUtil.prependCurrentUser(serviceRequest.getRejectedBy()));
 			serviceRequest.setStatus(TranStatus.REJECTED);
 			serviceRequest.setRejectedReason(request.getMessage());
 			serviceRequest.setResponseCode(authResponse.getResponseCode());
 			serviceRequest.setResponseDescription(authResponse.getResponseDescription());
-			this.put(serviceRequest);
+			put(serviceRequest);
 
 			var initiatorOptional = userService.get(serviceRequest.getInitiatedBy());
 
@@ -339,12 +346,17 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 						notificationContent, true);
 			}
 
+			//existing contract: rejection echoes the auth response on a synthetic entity
+			return unhandled(authResponse);
 		}
 
-		return ServiceRequest.builder()
-				.responseCode(authResponse.getResponseCode())
-				.responseDescription(authResponse.getResponseDescription())
-				.build();
+		@Override
+		public ServiceRequest unhandled(ActionResponseDto authResponse) {
+			return ServiceRequest.builder()
+					.responseCode(authResponse.getResponseCode())
+					.responseDescription(authResponse.getResponseDescription())
+					.build();
+		}
 	}
 
 	@Override
@@ -377,7 +389,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 	private ServiceRequest processApprovedRequest(ServiceRequest serviceRequest) {
 
 		serviceRequest.setStatus(TranStatus.COMPLETED);
-		serviceRequest.setResponseCode("00");
+		serviceRequest.setResponseCode(ResponseCodes.SUCCESS);
 		serviceRequest.setResponseDescription("Request has been approved and submitted for processing");
 		put(serviceRequest);
 

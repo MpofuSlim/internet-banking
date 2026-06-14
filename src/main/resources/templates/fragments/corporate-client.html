@@ -58,56 +58,59 @@
             </a>
           </span>
     <ul class="nav nav-tabs page-header-tabs" id="projectsTab" role="tablist">
-      <li class="nav-item"
-          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_SYSTEM_SUPPORT', 'BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+      <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'accounts' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/accounts(corporateId=${client.id})}">
           Accounts
         </a>
       </li>
-      <li class="nav-item"
-          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_SYSTEM_SUPPORT', 'BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+      <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'users' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/users(corporateId=${client.id})}">
           Users
         </a>
       </li>
-      <li class="nav-item"
-          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_SYSTEM_SUPPORT', 'BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+      <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'beneficiaries' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/beneficiaries(corporateId=${client.id})}">
           Beneficiaries
         </a>
       </li>
-      <li class="nav-item"
-          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_SYSTEM_SUPPORT', 'BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+      <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'standing-orders' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/standing-orders(corporateId=${client.id})}">
           Standing Orders
         </a>
       </li>
-      <li class="nav-item"
-          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_CREDIT_OFFICER', 'BACK_OFFICE_CREDIT_SUPERVISOR')">
+      <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'invoice-discounting' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/invoice-discounting(corporateId=${client.id})}">
           Invoice Discounting
         </a>
       </li>
-      <li class="nav-item"
-          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_SYSTEM_SUPPORT', 'BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+      <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'zimra' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/zimra(corporateId=${client.id})}">
           ZIMRA Registration
         </a>
       </li>
-      <li class="nav-item"
-          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_SYSTEM_SUPPORT', 'BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+      <!-- Always visible: tiers must be configurable BEFORE the auth type can be flipped to
+           TIERED (the flip is rejected while no tiers exist), so hiding the tab until the
+           client is already TIERED would make the safe configure-first order unreachable. -->
+      <li class="nav-item">
+        <a class="nav-link"
+           th:classappend="${activeClientPage == 'approval-tiers' ? 'active' : ''}"
+           th:href="@{/back-office/clients/corporates/{corporateId}/approval-tiers(corporateId=${client.id})}">
+          Approval Levels
+        </a>
+      </li>
+      <li class="nav-item">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'details' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/details(corporateId=${client.id})}">

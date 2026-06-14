@@ -1057,6 +1057,41 @@ POST /api/client/service-request/resendToken/alternateChannel
 
 
 
+---
+
+### Approval Tiers
+
+Authority-level configuration and approval progress for clients on `AuthType.TIERED`. Back office configures 1-5 authority levels per corporate client (name, member list, required-approvals quorum, per-currency USD/ZWG max amounts — strictly increasing across levels) from the corporate client → Approval Authority Levels tab. Each user holds exactly one level. Actions route to the lowest level whose limit covers the amount + currency and are approvable by anyone at or above that level.
+
+#### Back-office configuration
+
+**Required Permission:** Any back-office role per `SecurityConfig` `/api/back-office/**` matcher (`ADMIN`, `BACK_OFFICE`, `BACK_OFFICE_SYSTEM_SUPPORT`, `BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR`)
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/back-office/client/{clientId}/approval-tiers` | Current authority-level configuration for a corporate client. |
+| `PUT` | `/api/back-office/client/{clientId}/approval-tiers` | Replace-all save of the authority-level configuration. Body: `{"tiers": [...]}`. Quorum snapshots already captured by in-flight actions are unaffected. |
+| `GET` | `/api/back-office/client/{clientId}/approval-tiers/report` | PDF download of the client's Approval Authority Profile. |
+| `GET` | `/api/back-office/client/{clientId}/approval-tiers/history/paginated?draw&start&length` | DataTable change history — every authority-level edit, with actor, IP, and diff. |
+
+**Location:** `BackOfficeApprovalTierApiController.java`, `BackOfficeApprovalTierAuditLogApiController.java`
+
+#### Client approval-progress context
+
+Drives the approval-progress panel on the transaction details page (required authority level, X-of-N progress, who can approve and who has, event timeline).
+
+**Required Permission:** `ROLE_CLIENT`
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/client/approval-tiers/action/{actionId}/context` | Approval-progress context for a queued action belonging to the calling participant: `requiredLevel`, `requiredLevelName`, `requiredApprovals`, `approvedCount`, `qualifyingApproverCount`, `qualifyingApprovers` (users at or above the required level, each with their approval status), `events`, `currentUserCanApprove`. Returns a null body for non-TIERED actions. |
+| `GET` | `/api/client/approval-tiers/resource/{resourceId}/context` | Same context looked up by the underlying resource id (transaction, batch, etc.) — saves a round-trip when the page only knows its own id. Returns a null body for non-TIERED actions. |
+
+**Location:** `ClientApprovalTierApiController.java`
+
+---
+
+
 
 ## Web UI Routes
 

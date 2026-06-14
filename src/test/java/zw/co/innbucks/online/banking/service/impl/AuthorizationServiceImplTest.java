@@ -17,9 +17,13 @@ import zw.co.innbucks.online.banking.domain.enums.ApprovalState;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
+import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
+import zw.co.innbucks.online.banking.domain.model.AuthToken;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.ApprovalTierService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TokenService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
@@ -27,12 +31,14 @@ import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,13 +51,14 @@ class AuthorizationServiceImplTest {
 	@Mock private ServiceConfig serviceConfig;
 	@Mock private ParticipantService participantService;
 	@Mock private UserService userService;
+	@Mock private ApprovalTierService approvalTierService;
 
 	private AuthorizationServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
 		service = new AuthorizationServiceImpl(tokenService, actionService, serviceConfig,
-				participantService, userService);
+				participantService, userService, approvalTierService);
 	}
 
 	@Nested
@@ -63,7 +70,7 @@ class AuthorizationServiceImplTest {
 			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
-					.thenReturn(Optional.of(TestFixtures.participant(AuthType.BASIC)));
+					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.BASIC)));
 			when(actionService.post(any(QueuedAction.class))).thenAnswer(i -> {
 				QueuedAction qa = i.getArgument(0);
 				qa.setId("persisted-action");
@@ -81,7 +88,7 @@ class AuthorizationServiceImplTest {
 		void unknownParticipantReturnsError() {
 			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
-			when(participantService.get(anyString())).thenReturn(Optional.empty());
+			when(participantService.get(anyString())).thenReturn(java.util.Optional.empty());
 
 			ActionResponseDto result = service.initiateAction(
 					TestFixtures.queuedAction(Action.ADD_BENEFICIARY, null, TestFixtures.USER_ID));
@@ -116,6 +123,72 @@ class AuthorizationServiceImplTest {
 	}
 
 	@Nested
+	@DisplayName("back office granular permission checks")
+	class BackOfficePermissions {
+
+		@Test
+		void transferApproveHolderMayAuthorizeBackOfficeTransaction() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-user");
+			MockSecurityContext.setUserWithIdAndPermissions("supervisor-1", SystemPermission.TRANSFER_APPROVE);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		@Test
+		void batchApproveDoesNotAuthorizeTransactions() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-user");
+			MockSecurityContext.setUserWithIdAndPermissions("supervisor-1", SystemPermission.BATCH_APPROVE);
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("unauthorized");
+		}
+
+		@Test
+		void transferInitiateNoLongerGrantsApproval() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-user");
+			MockSecurityContext.setUserWithIdAndPermissions("officer-1", SystemPermission.TRANSFER_INITIATE);
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+		}
+
+		@Test
+		void anyApproveHolderMayDecideRegardlessOfInitiatorStream() {
+			// Stream segregation (teller vs operations) was deliberately dropped — team-scoped
+			// approval is a planned follow-up. Any TRANSFER_APPROVE holder decides.
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "teller-initiator");
+			MockSecurityContext.setUserWithIdAndPermissions("ops-supervisor", SystemPermission.TRANSFER_APPROVE);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		@Test
+		void selfApprovalStillBlockedForBackOfficeApprover() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "supervisor-1");
+			MockSecurityContext.setUserWithIdAndPermissions("supervisor-1", SystemPermission.TRANSFER_APPROVE);
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("initiate and authorize");
+		}
+	}
+
+	@Nested
 	@DisplayName("authorizeAction() — AuthType routing")
 	class Authorize {
 
@@ -126,8 +199,6 @@ class AuthorizationServiceImplTest {
 					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
 
 			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
-			when(participantService.get(TestFixtures.PARTICIPANT_ID))
-					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
 
 			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
 
@@ -145,8 +216,6 @@ class AuthorizationServiceImplTest {
 					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
 
 			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
-			when(participantService.get(TestFixtures.PARTICIPANT_ID))
-					.thenReturn(Optional.of(TestFixtures.participant(AuthType.BASIC)));
 
 			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
 			ActionResponseDto result = service.authorizeAction(req, qa);
@@ -162,8 +231,6 @@ class AuthorizationServiceImplTest {
 					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
 
 			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
-			when(participantService.get(TestFixtures.PARTICIPANT_ID))
-					.thenReturn(Optional.of(TestFixtures.participant(AuthType.EXTENDED)));
 
 			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
 			ActionResponseDto result = service.authorizeAction(req, qa);
@@ -184,8 +251,6 @@ class AuthorizationServiceImplTest {
 					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
 
 			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
-			when(participantService.get(TestFixtures.PARTICIPANT_ID))
-					.thenReturn(Optional.of(TestFixtures.participant(AuthType.EXTENDED)));
 
 			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
 			ActionResponseDto result = service.authorizeAction(req, qa);
@@ -201,8 +266,6 @@ class AuthorizationServiceImplTest {
 					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
 
 			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
-			when(participantService.get(TestFixtures.PARTICIPANT_ID))
-					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
 
 			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.REJECTED);
 			req.setMessage("Invalid details");
@@ -234,6 +297,392 @@ class AuthorizationServiceImplTest {
 			ActionResponseDto result = service.authorizeAction(req, qa);
 
 			assertThat(result.getResponseCode()).isEqualTo("03");
+		}
+	}
+
+	@Nested
+	@DisplayName("authorizeAction() — TIERED authority threshold")
+	class Tiered {
+
+		private void approver(String userId) {
+			MockSecurityContext.setUserWithIdAndPermissions(userId,
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+		}
+
+		private QueuedAction tieredAction(int requiredLevel, int quorum) {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.TIERED, "initiator-user");
+			qa.setRequiredTier(requiredLevel);
+			qa.getTierQuorumSnapshot().put(requiredLevel, quorum);
+			qa.setTwoFactorAuthEnabled(false);   // keep the token flow out of the progression assertions
+			return qa;
+		}
+
+		private ActionResponseDto approve(QueuedAction qa) {
+			return service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+		}
+
+		private void stubEligible(boolean eligible) {
+			when(approvalTierService.isEligibleApprover(anyString(), anyString(), anyInt()))
+					.thenReturn(eligible);
+		}
+
+		// Authority threshold: ONE pool, ONE quorum. Approvals accumulate until the required
+		// level's quorum is met — whichever qualifying level each approver holds.
+		@Test
+		void quorumOfTwoIsPartialThenApprovedOnSecondApproval() {
+			QueuedAction qa = tieredAction(2, 2);
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+			stubEligible(true);
+
+			approver("level2-approver");
+			ActionResponseDto first = approve(qa);
+			assertThat(first.getResponseCode()).isEqualTo("01");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PARTIALLY_APPROVED);
+
+			approver("level3-director");   // higher level — same quorum, their signature counts
+			ActionResponseDto second = approve(qa);
+			assertThat(second.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+		}
+
+		// The threshold gate: a user below the required authority level is refused BEFORE any
+		// event is persisted.
+		@Test
+		void approverBelowTheRequiredLevelIsRefused() {
+			QueuedAction qa = tieredAction(2, 1);
+			stubEligible(false);
+
+			approver("level1-junior");
+			ActionResponseDto result = approve(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("higher approval level");
+			assertThat(qa.getActionEvents()).isEmpty();
+			verify(actionService, never()).put(any());
+		}
+
+		// The initiator can never approve their own tiered action — and the refused attempt
+		// must leave NO persisted trace: a stored APPROVED event would count toward the quorum
+		// (maker-checker bypass).
+		@Test
+		void initiatorCannotApproveOwnTieredAction() {
+			QueuedAction qa = tieredAction(1, 1);
+			stubEligible(true);
+
+			approver("initiator-user");   // same id as qa.createdBy
+			ActionResponseDto result = approve(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("unauthorized");
+			assertThat(qa.getStatus()).isNotEqualTo(ActionStatus.APPROVED);
+			assertThat(qa.getActionEvents()).isEmpty();
+			verify(actionService, never()).put(any());
+		}
+
+		// REGRESSION (maker-checker): the maker's refused attempt must not advance the quorum.
+		// The APPROVED event used to be persisted BEFORE the initiator check, so on a
+		// 2-approval quorum the maker plus ONE real approver completed the action.
+		@Test
+		void initiatorForbiddenAttemptDoesNotCountTowardQuorum() {
+			QueuedAction qa = tieredAction(1, 2);
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+			stubEligible(true);
+
+			approver("initiator-user");             // maker also holds a qualifying level
+			assertThat(approve(qa).getResponseCode()).isEqualTo("03");
+
+			approver("approver-1");
+			ActionResponseDto first = approve(qa);
+
+			assertThat(first.getResponseCode()).isEqualTo("01");   // 1 of 2 — must NOT complete
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PARTIALLY_APPROVED);
+		}
+
+		// REGRESSION (2FA): a failed token check must leave no persisted APPROVED event.
+		// verifyAndValidateActionToken throws a CHECKED ValidationException (@SneakyThrows),
+		// which jakarta @Transactional COMMITS instead of rolling back — the event used to be
+		// flushed first, so it counted toward the quorum forever AND blocked the approver
+		// ("already approved") from retrying with the correct token.
+		@Test
+		void invalidTokenLeavesNoCountingEventAndAllowsRetry() {
+			QueuedAction qa = tieredAction(1, 1);
+			qa.setTwoFactorAuthEnabled(true);
+			stubEligible(true);
+			doAnswer(inv -> { throw new ValidationException("Invalid token"); })
+					.doAnswer(inv -> null)   // second attempt: token valid
+					.when(tokenService).verifyAndValidateActionToken(any());
+
+			approver("approver-1");
+			assertThatThrownBy(() -> approve(qa)).isInstanceOf(ValidationException.class);
+
+			assertThat(qa.getActionEvents()).isEmpty();   // nothing persisted to poison the quorum
+			verify(actionService, never()).put(any());
+
+			// same approver retries with the correct token and succeeds
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+			assertThat(approve(qa).getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+		}
+
+		// One approval per user per action — holding a higher authority level does not grant
+		// a second signature.
+		@Test
+		void userCannotApproveTwice() {
+			QueuedAction qa = tieredAction(1, 2);
+			qa.setStatus(ActionStatus.PARTIALLY_APPROVED);
+			qa.getActionEvents().add(QueuedActionEvent.builder()
+					.createdBy("director").status(ApprovalStatus.APPROVED)
+					.state(ApprovalState.COMPLETED).tierLevel(3).build());
+
+			approver("director");
+			ActionResponseDto result = approve(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription()).contains("already");
+			verify(actionService, never()).put(any());
+		}
+
+		// Terminal-state guard: an already-APPROVED tiered action is not re-approvable.
+		@Test
+		void terminalTieredActionIsRejected() {
+			QueuedAction qa = tieredAction(1, 1);
+			qa.setStatus(ActionStatus.APPROVED);
+
+			ActionResponseDto result = approve(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			verify(actionService, never()).put(any());
+		}
+
+		// Quorum counting trusts only COMPLETED events: a stored APPROVED event that never
+		// finished the gate sequence (state null/FAILED) must not satisfy the quorum.
+		@Test
+		void nonCompletedEventsDoNotCountTowardQuorum() {
+			QueuedAction qa = tieredAction(1, 2);
+			qa.getActionEvents().add(QueuedActionEvent.builder()
+					.createdBy("ghost-approver").status(ApprovalStatus.APPROVED)
+					.tierLevel(1).build());   // state never set — persisted but never validated
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+			stubEligible(true);
+
+			approver("approver-1");
+			ActionResponseDto result = approve(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("01");   // ghost event excluded
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PARTIALLY_APPROVED);
+		}
+
+		// Rejection by any qualifying approver is terminal, mid-quorum included, and needs no
+		// 2FA token (matches the existing EXTENDED behaviour).
+		@Test
+		void rejectionIsTerminal() {
+			QueuedAction qa = tieredAction(2, 2);
+			qa.setStatus(ActionStatus.PARTIALLY_APPROVED);
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+			stubEligible(true);
+
+			approver("level2-approver");
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.REJECTED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("02");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.REJECTED);
+			verify(tokenService, never()).verifyAndValidateActionToken(any());
+		}
+
+		// Batch-entry approvals are rejected outright under TIERED: entries persist no event,
+		// but threshold completion is event-count-based — an entry could never reach the
+		// quorum, and the statuses it computed would corrupt the parent batch action.
+		@Test
+		void resourceEntryApprovalIsRejectedUnderTiered() {
+			QueuedAction qa = tieredAction(1, 1);
+
+			ActionApprovalRequest request = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
+			request.setResourceEntryId("entry-1");
+
+			approver("approver-1");
+			ActionResponseDto result = service.authorizeAction(request, qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription()).contains("whole batch");
+			assertThat(qa.getActionEvents()).isEmpty();
+			verify(actionService, never()).put(any());
+		}
+
+		// Account add/remove actions are approved by back office staff holding
+		// CORPORATE_ACCOUNTS_MANAGE — they hold no client authority level. They bypass level
+		// eligibility (their own permission check still applies) and count toward the quorum
+		// like any other approval.
+		@Test
+		void backOfficeApprovedActionBypassesLevelEligibility() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.ADD_CLIENT_ACCOUNT, AuthType.TIERED, "initiator-user");
+			qa.setRequiredTier(1);
+			qa.setTwoFactorAuthEnabled(false);
+			qa.getTierQuorumSnapshot().put(1, 1);
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+			MockSecurityContext.setUserWithIdAndPermissions("bo-support",
+					SystemPermission.CORPORATE_ACCOUNTS_MANAGE);
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+			verify(approvalTierService, never()).isEligibleApprover(anyString(), anyString(), anyInt());
+		}
+
+		// An in-flight action's quorum comes from its creation-time snapshot, never live config
+		// — a later back-office edit cannot shrink or auto-complete it.
+		@Test
+		void inFlightQuorumUsesSnapshotNotLiveConfig() {
+			QueuedAction qa = tieredAction(1, 2);   // snapshot at initiation: needs 2
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+			stubEligible(true);
+
+			approver("approver-1");
+			ActionResponseDto result = approve(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("01");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PARTIALLY_APPROVED);
+			verify(approvalTierService, never()).getRequiredApprovals(anyString(), anyInt());
+		}
+
+		// Initiation stamps the per-level quorum snapshot onto the action (capture half of the
+		// snapshot contract; the decision half is inFlightQuorumUsesSnapshotNotLiveConfig).
+		@Test
+		void tieredInitiationCapturesQuorumSnapshot() throws Exception {
+			MockSecurityContext.setUserWithIdAndPermissions("initiator-user",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
+			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.TIERED)));
+			when(approvalTierService.determineRequiredTier(anyString(), any(), any())).thenReturn(2);
+			when(approvalTierService.captureQuorumSnapshot(anyString(), eq(2)))
+					.thenReturn(java.util.Map.of(1, 1, 2, 2));
+			when(actionService.post(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			QueuedAction input = TestFixtures.queuedAction(Action.TRANSACTION, null, "initiator-user");
+			service.initiateAction(input, java.math.BigDecimal.valueOf(50_000),
+					zw.co.innbucks.core.dto.enums.Currency.USD);
+
+			assertThat(input.getRequiredTier()).isEqualTo(2);
+			assertThat(input.getTierQuorumSnapshot()).containsEntry(2, 2);
+		}
+
+		// REGRESSION: a level-routing failure (no levels configured, currency not covered,
+		// amount above the top level's ceiling) used to escape as a checked ValidationException
+		// — which jakarta @Transactional COMMITS — leaving the caller's already-saved resource
+		// INITIATED with no queued action (an unapprovable orphan). It must come back as a
+		// normal failure response so callers error/cancel their resource.
+		@Test
+		void tierRoutingFailureReturnsErrorResponseInsteadOfOrphaningTheResource() throws Exception {
+			MockSecurityContext.setUserWithIdAndPermissions("initiator-user",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
+			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.TIERED)));
+			when(approvalTierService.determineRequiredTier(anyString(), any(), any()))
+					.thenThrow(new ValidationException("Approval tiers not configured for this client"));
+
+			ActionResponseDto result = service.initiateAction(
+					TestFixtures.queuedAction(Action.TRANSACTION, null, "initiator-user"),
+					java.math.BigDecimal.valueOf(50_000), zw.co.innbucks.core.dto.enums.Currency.USD);
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription()).contains("not configured");
+			verify(actionService, never()).post(any());
+		}
+
+		// Concurrency: the decision is made on the pessimistically-locked, freshly-read action,
+		// not the (possibly stale) instance handed in. The caller's instance shows no approvals,
+		// but the locked re-read already carries the first approver's committed event — so this
+		// second approval correctly completes the 2-approval quorum.
+		@Test
+		void approvalDecidesOnPessimisticallyLockedState() {
+			QueuedAction stale = tieredAction(1, 2);
+
+			QueuedAction locked = tieredAction(1, 2);
+			locked.getActionEvents().add(QueuedActionEvent.builder()
+					.createdBy("approver-1").status(ApprovalStatus.APPROVED).tierLevel(1)
+					.state(ApprovalState.COMPLETED).build());
+
+			when(actionService.lockForApproval(stale.getId())).thenReturn(java.util.Optional.of(locked));
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+			stubEligible(true);
+
+			approver("approver-2");
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(stale.getId(), ApprovalStatus.APPROVED), stale);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(locked.getStatus()).isEqualTo(ActionStatus.APPROVED);   // locked instance progressed
+			assertThat(stale.getStatus()).isEqualTo(ActionStatus.PENDING);     // stale param untouched
+		}
+	}
+
+	@Nested
+	@DisplayName("resendActionToken()")
+	class ResendToken {
+
+		private QueuedAction qa;
+		private AuthToken currentToken;
+
+		private ActionTokenRequestDto request() {
+			ActionTokenRequestDto request = new ActionTokenRequestDto();
+			request.setActionId("action-1");
+			request.setReference("REF001");
+			return request;
+		}
+
+		private void stubTokens(int resendAttempts, TokenDeliveryChannel channel) {
+			qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, TestFixtures.USER_ID);
+			currentToken = AuthToken.builder().reference("REF001")
+					.resendAttempts(resendAttempts).deliveryChannel(channel).build();
+			when(actionService.getAndValidateAction("action-1", TestFixtures.PARTICIPANT_ID)).thenReturn(qa);
+			when(tokenService.getAndValidateToken(qa.getId(), "REF001")).thenReturn(currentToken);
+			when(serviceConfig.getMaxTokenResendAttempts()).thenReturn(3);
+		}
+
+		// Locks in the success code "00" — the resend endpoint historically returned "000"
+		// (helper.js accepts both) and now uses the shared constant like every sibling response.
+		@Test
+		void resendReturnsSuccessAndInvalidatesPreviousToken() {
+			stubTokens(0, TokenDeliveryChannel.EMAIL);
+			when(tokenService.generateAndSaveToken(qa, TokenDeliveryChannel.EMAIL, 1))
+					.thenReturn(AuthToken.builder().reference("REF002")
+							.deliveryChannel(TokenDeliveryChannel.EMAIL).build());
+
+			ActionResponseDto result = service.resendActionToken(request(), false);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(result.getReference()).isEqualTo("REF002");
+			assertThat(result.getDeliveryChannel()).isEqualTo("email");
+			verify(tokenService).invalidateToken(currentToken);
+		}
+
+		@Test
+		void alternateChannelFlipsEmailToSms() {
+			stubTokens(0, TokenDeliveryChannel.EMAIL);
+			when(tokenService.generateAndSaveToken(qa, TokenDeliveryChannel.SMS, 1))
+					.thenReturn(AuthToken.builder().reference("REF002")
+							.deliveryChannel(TokenDeliveryChannel.SMS).build());
+
+			ActionResponseDto result = service.resendActionToken(request(), true);
+
+			assertThat(result.getDeliveryChannel()).isEqualTo("phone via SMS");
+			verify(tokenService).generateAndSaveToken(qa, TokenDeliveryChannel.SMS, 1);
+		}
+
+		@Test
+		void resendBlockedAfterMaxAttempts() {
+			stubTokens(3, TokenDeliveryChannel.EMAIL);
+
+			assertThatThrownBy(() -> service.resendActionToken(request(), false))
+					.isInstanceOf(ValidationException.class);
+			verify(tokenService, never()).generateAndSaveToken(any(), any(), anyInt());
 		}
 	}
 }

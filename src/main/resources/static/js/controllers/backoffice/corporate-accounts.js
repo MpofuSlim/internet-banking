@@ -264,13 +264,7 @@ const helpers = {
     },
     displayAccountDetail: (shouldDisable) => {
 
-        if (shouldDisable === true) {
-            accountDetailsDiv.removeClass("d-none");
-            formSubmitBtn.removeClass("d-none");
-        } else {
-            accountDetailsDiv.addClass("d-none");
-            formSubmitBtn.addClass("d-none");
-        }
+        toggleElementsVisibility(['accountDetails', 'formSubmitBtn'], shouldDisable === true);
     }
 }
 
