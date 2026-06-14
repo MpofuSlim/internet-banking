@@ -420,72 +420,97 @@ private String notificationSenderName = "Online Banking";
 
 ## Layer 5: Role-Based Access Control (RBAC)
 
-### User Roles
+### The model: granular permissions, composable roles
 
-The application supports multiple user roles with different permission levels:
+Authorisation is permission-based. A **permission** is one business action on one
+domain (e.g. `BATCH_APPROVE`, `RTGS_VIEW`, `CORPORATE_USERS_MANAGE`) defined in the
+`SystemPermission` enum — permissions live in code because code checks them. A
+**role** is a named bundle of back office permissions stored in the `roles` table —
+roles live in the database because bundling is a business decision, made at runtime
+on the Admin → Roles screen without a deploy.
 
-| Role | Description | Permissions |
-|------|-------------|-------------|
-| `ROLE_CLIENT` | Standard client user | Can initiate transactions, view accounts, upload batches |
-| `ROLE_ADMIN` | System administrator | Full system access, user management |
-| `ROLE_BACK_OFFICE` | Back office staff | Administrative operations |
-| `ROLE_BACK_OFFICE_SYSTEM_SUPPORT` | System support staff | Technical support and troubleshooting |
-| `ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR` | Support supervisor | Enhanced support permissions |
+```
+User ──many-to-many──> Role ──many-to-many──> Permission (enum-backed)
+       (user_roles)         (role_permissions)
+User ──many-to-many──> Permission                          (client model, direct)
+       (user_permissions)
+```
 
-**Additional Permission Types:**
-- `MAKER` - Can initiate transactions
-- `VERIFIER` - Can perform first-level approval
-- `APPROVER` - Can perform final approval
-- `VIEW_ONLY` - Read-only access
+A session's authorities are the union of the user's direct permissions (client
+model) and the permissions of every assigned role (back office model), built once
+at login. Role edits therefore take effect at the user's **next** sign-in.
 
-**Location:** `SystemPermission.java` enum, `Permission` entity
+### Permission catalog rules
 
+- Verbs are business actions: `VIEW` / `INITIATE` / `APPROVE` / `MANAGE` / `PROCESS`.
+  `APPROVE` covers the whole decision surface (approve AND reject); `MANAGE` covers
+  the whole administration surface (create/update/status).
+- Every domain has a `_VIEW` permission gating its GET endpoints — this is what makes
+  the read-only **Auditor** role possible.
+- A new back office feature ships **permissions, never roles**: add enum values plus
+  their SecurityConfig checks; operations compose them into roles at runtime. Never
+  widen an existing permission to cover a second business action — add a new one.
+- `SystemPermission` carries `scope` (SYSTEM / BACK_OFFICE / CLIENT / LEGACY) and
+  `domain` (role-matrix group label) metadata; only BACK_OFFICE values are
+  composable into roles.
 
+### Seeded system roles
 
+Seven roles are seeded at startup (insert-once by name; permission sets remain
+editable, names are locked): Teller, Teller Supervisor, Operations Officer,
+Operations Supervisor, System Support, System Support Supervisor, and the read-only
+Auditor. They replace the retired `ROLE_BACK_OFFICE_*` bundles; an idempotent
+startup hook (`AppConfig.migrateLegacyBackOfficeUsers`) converts users still holding
+legacy permission rows.
 
+### The admin bypass
+
+`ROLE_ADMIN` is a hardcoded break-glass authority listed in every back office rule.
+It is deliberately NOT editable data — admin access cannot be lost to a bad role
+edit.
+
+### Client permissions (unchanged)
+
+| Permission | Grants |
+|------|-------------|
+| `ROLE_CLIENT` | Base client access |
+| `ROLE_CLIENT_ACCOUNT_BALANCE` / `_ACCOUNT_STATEMENT` | Account views |
+| `ROLE_CLIENT_INITIATE_TRANSACTION` / `_APPROVE_TRANSACTION` / `_VIEW_TRANSACTIONS` | Maker-checker |
+
+Client permissions are assigned directly per user (no roles) via the existing
+permission matrix.
 
 ### Authorization Configuration
 
-**Method Security Enabled:** `SecurityConfig.java:28`
+**Method Security Enabled:** `SecurityConfig.java`
 
 ```java
 @EnableMethodSecurity(securedEnabled = true, jsr250Enabled = true)
 ```
 
-**Enables:**
-- `@Secured` annotations
-- `@RolesAllowed` annotations (JSR-250)
-- `@PreAuthorize` / `@PostAuthorize` (SpEL-based)
-
-
-
-
+`@Secured` remains in use on client controllers; back office enforcement is
+URL-rule based — SecurityConfig is the single source of truth there.
 
 ### URL-Based Authorization
 
-**Location:** `SecurityConfig.java:39-50`
+**Location:** `SecurityConfig.java` (locked by `SecurityConfigCoverageTest`)
+
+Every back office rule checks ONE granular authority plus the `ROLE_ADMIN` bypass;
+GET maps to the domain's `_VIEW` permission, mutations to the matching act
+permission. Rule order is significant — specific paths precede their catch-alls.
 
 ```java
-http.authorizeHttpRequests(authorizeRequests -> authorizeRequests
-    .requestMatchers("/auth/**", "/api/auth/**", "/actuator/**", "/css/**", "/js/**",
-                    "/img/**", "/svg/**", "/vendor/**")
-        .permitAll()
-    .requestMatchers("/back-office/**", "/api/back-office/**")
-        .hasAnyRole("ADMIN", "BACK_OFFICE")
-    .requestMatchers("/admin/**", "/api/admin/**")
-        .hasAnyRole("ADMIN", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
-    .requestMatchers("/accounts/**", "/batch-payments/**", "/transactions/**", "/transfer/**", "/api/client/**")
-        .hasRole("CLIENT")
-    .anyRequest()
-        .authenticated())
+// shape of every back office rule
+.requestMatchers(HttpMethod.GET, "/back-office/batch-payments/**", "/api/back-office/batch/**")
+    .hasAnyAuthority("ROLE_ADMIN", "BATCH_VIEW")
+.requestMatchers(HttpMethod.POST, "/api/back-office/batch/approve", ...)
+    .hasAnyAuthority("ROLE_ADMIN", "BATCH_APPROVE")
 ```
 
-**Authorization Rules:**
-- **Public Access:** `/auth/**`, static resources, actuator endpoints
-- **Back Office:** `/back-office/**` - Requires ADMIN or BACK_OFFICE role
-- **Admin:** `/admin/**` - Requires ADMIN, SUPPORT, or SUPPORT_SUPERVISOR role
-- **Client:** `/accounts/**`, `/transactions/**` - Requires CLIENT role
-- **All Other:** Must be authenticated
+A final backstop requires at least one back office `_VIEW` authority for any
+unmatched `/back-office/**` or `/admin/**` path (built from the enum, so new
+domains are covered automatically), and client rules are unchanged
+(`hasRole("CLIENT")`).
 
 
 

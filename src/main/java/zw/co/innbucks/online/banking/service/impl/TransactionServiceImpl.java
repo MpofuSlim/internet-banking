@@ -350,20 +350,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				transaction.setResponseDescription("Request initiated and is now pending authorization");
 				put(transaction);
 
-				// Get approvers based on who initiated and send notification
-				boolean isBackOfficeInitiated = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE));
+				// Get approvers based on who initiated and send notification. Back office
+				// transfers notify every TRANSFER_APPROVE holder — team-scoped routing is a
+				// planned follow-up feature.
+				boolean isBackOfficeInitiated = !WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT));
 				List<User> approvers;
 				if (isBackOfficeInitiated) {
-					// Segregated: Teller → Teller Supervisor, Operations → Operations Supervisor
-					if (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER))) {
-						approvers = userService.getClientUsersByPermission(
-								WebUtil.getParticipantId(), SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR);
-					} else if (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER))) {
-						approvers = userService.getClientUsersByPermission(
-								WebUtil.getParticipantId(), SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR);
-					} else {
-						approvers = Collections.emptyList();
-					}
+					approvers = userService.getClientUsersByPermission(
+							WebUtil.getParticipantId(), SystemPermission.TRANSFER_APPROVE);
 				} else {
 					approvers = userService.getClientUsersByPermission(participant.getId(),
 							SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);

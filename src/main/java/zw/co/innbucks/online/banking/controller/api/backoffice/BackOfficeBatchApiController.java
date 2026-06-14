@@ -11,7 +11,6 @@ import zw.co.innbucks.core.util.PageUtil;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.annotation.Secured;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -74,7 +73,6 @@ public class BackOfficeBatchApiController {
 	 * BEFORE calling this endpoint. Currency comes from account inquiry response.
 	 */
 	@PostMapping
-	@Secured({"ROLE_BACK_OFFICE_TELLER", "ROLE_BACK_OFFICE_OPERATIONS_OFFICER"})
 	ResponseEntity<ActionResponseDto> uploadBatch(
 			@RequestParam("batchFile") MultipartFile batchFile,
 			@RequestParam("batchReference") String batchReference,
@@ -130,7 +128,6 @@ public class BackOfficeBatchApiController {
 	}
 
 	@PostMapping("initiate/approval")
-	@Secured({"ROLE_BACK_OFFICE_TELLER_SUPERVISOR", "ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR"})
 	ResponseEntity<ActionResponseDto> initiateBatchApproval(@RequestBody @Valid ActionRequestDto request) {
 
 		var response = batchService.initiateApproval(request.getRequestId());
@@ -138,7 +135,6 @@ public class BackOfficeBatchApiController {
 	}
 
 	@PostMapping("approve")
-	@Secured({"ROLE_BACK_OFFICE_TELLER_SUPERVISOR", "ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR"})
 	ResponseEntity<ActionResponseDto> approveBatch(@RequestBody @Valid ActionApprovalRequest request) {
 
 		request.setStatus(ApprovalStatus.APPROVED);
@@ -147,7 +143,6 @@ public class BackOfficeBatchApiController {
 	}
 
 	@PostMapping("reject")
-	@Secured({"ROLE_BACK_OFFICE_TELLER_SUPERVISOR", "ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR"})
 	ResponseEntity<ActionResponseDto> rejectBatch(@RequestBody @Valid ActionRejectionRequest request) {
 
 		var approvalRequest = ActionApprovalRequest.builder()

@@ -46,8 +46,8 @@ class HomeControllerTest {
 		@Test
 		void backOfficeUserLandsOnBackOfficeDashboard() throws Exception {
 			MockSecurityContext.setUserWithPermissions(
-					SystemPermission.ROLE_BACK_OFFICE,
-					SystemPermission.ROLE_BACK_OFFICE_TELLER);
+					SystemPermission.TRANSFER_INITIATE,
+					SystemPermission.BATCH_VIEW);
 
 			mockMvc.perform(get("/"))
 					.andExpect(status().isOk())
@@ -66,7 +66,7 @@ class HomeControllerTest {
 
 		@Test
 		void systemSupportLandsOnBackOfficeDashboard() throws Exception {
-			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT);
+			MockSecurityContext.setUserWithPermissions(SystemPermission.USERS_VIEW);
 
 			mockMvc.perform(get("/"))
 					.andExpect(status().isOk())
@@ -77,7 +77,7 @@ class HomeControllerTest {
 		void userWithClientAndBackOfficeRolesStaysOnClientHome() throws Exception {
 			MockSecurityContext.setUserWithPermissions(
 					SystemPermission.ROLE_CLIENT,
-					SystemPermission.ROLE_BACK_OFFICE);
+					SystemPermission.BATCH_VIEW);
 
 			mockMvc.perform(get("/"))
 					.andExpect(status().isOk())

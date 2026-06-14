@@ -1,0 +1,120 @@
+package zw.co.innbucks.online.banking.config;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Locks the SecurityConfig URL rules to their granular authorities by reading
+ * the source. A failure means a rule was removed, renamed or reordered —
+ * decide deliberately, then update both the config and this test.
+ *
+ * Source-based on purpose: booting the real filter chain needs the full
+ * context (config server, Hazelcast); string assertions catch the same
+ * regressions at a fraction of the cost.
+ */
+class SecurityConfigCoverageTest {
+
+	private static String source;
+
+	@BeforeAll
+	static void readSource() throws Exception {
+		source = Files.readString(Path.of(
+				"src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java"));
+	}
+
+	private static int positionOf(String snippet) {
+		int index = source.indexOf(snippet);
+		assertThat(index).as("SecurityConfig must contain: %s", snippet).isNotNegative();
+		return index;
+	}
+
+	private void assertRule(String pattern, String authority) {
+		int patternIndex = positionOf(pattern);
+		String afterPattern = source.substring(patternIndex);
+		int authorityIndex = afterPattern.indexOf(authority);
+		assertThat(authorityIndex)
+				.as("rule for %s must grant %s", pattern, authority)
+				.isNotNegative();
+	}
+
+	@Test
+	void noLegacyRoleBundlesRemain() {
+		assertThat(source).doesNotContain("BACK_OFFICE_TELLER", "BACK_OFFICE_OPERATIONS",
+				"BACK_OFFICE_SYSTEM_SUPPORT", "\"BACK_OFFICE\"");
+	}
+
+	@Test
+	void adminRulesUseGranularAuthorities() {
+		assertRule("\"/api/admin/user/paginated\"", "USERS_VIEW");
+		assertRule("\"/api/admin/user/**\"", "USERS_MANAGE");
+		assertRule("\"/api/admin/role/paginated\"", "ROLES_VIEW");
+		assertRule("\"/api/admin/role/**\"", "ROLES_MANAGE");
+		assertRule("\"/api/admin/system-settings/**\"", "SYSTEM_SETTINGS_MANAGE");
+	}
+
+	@Test
+	void rtgsReviewSplitsViewFromApprove() {
+		assertRule("HttpMethod.GET, \"/back-office/transactions/rtgs/**\"", "RTGS_VIEW");
+		assertRule(".requestMatchers(\"/api/back-office/transactions/rtgs/**\")", "RTGS_APPROVE");
+	}
+
+	@Test
+	void transferRulesSplitCaptureFromApproval() {
+		assertRule("\"/back-office/transfer/**\"", "TRANSFER_INITIATE");
+		assertRule("\"/api/back-office/transactions/initiate\",", "TRANSFER_INITIATE");
+		assertRule("\"/api/back-office/transactions/initiate/approval\"", "TRANSFER_APPROVE");
+	}
+
+	@Test
+	void batchRulesSplitUploadFromApproval() {
+		assertRule("HttpMethod.POST, \"/api/back-office/batch\",", "BATCH_INITIATE");
+		assertRule("\"/api/back-office/batch/initiate/approval\"", "BATCH_APPROVE");
+	}
+
+	@Test
+	void corporateTabsAreIndividuallyGated() {
+		assertRule("corporates/*/transactions\"", "CORPORATE_TRANSACTIONS_VIEW");
+		assertRule("corporates/*/authorizations\"", "CORPORATE_AUTHORIZATIONS_VIEW");
+		assertRule("corporates/*/users/**\"", "CORPORATE_USERS_VIEW");
+		assertRule("corporates/*/beneficiaries/**\"", "CORPORATE_BENEFICIARIES_VIEW");
+		assertRule("corporates/*/standing-orders/**\"", "CORPORATE_STANDING_ORDERS_VIEW");
+		assertRule("corporates/*/details\"", "CORPORATE_DETAILS_VIEW");
+		assertRule("corporates/*/zimra\"", "CORPORATE_ZIMRA_VIEW");
+	}
+
+	@Test
+	void everyBackOfficeRuleCarriesTheAdminBypass() {
+		// every hasAnyAuthority rule must list ROLE_ADMIN, except the enum-built backstop
+		source.lines()
+				.filter(line -> line.contains(".hasAnyAuthority(\""))
+				.forEach(line -> assertThat(line)
+						.as("rule missing the ROLE_ADMIN break-glass bypass: %s", line.trim())
+						.contains("\"ROLE_ADMIN\""));
+	}
+
+	@Test
+	void specificRulesPrecedeTheirCatchAlls() {
+		// RTGS before the transactions catch-all (or tellers would match transfers first)
+		assertThat(positionOf("\"/back-office/transactions/rtgs/**\""))
+				.isLessThan(positionOf("HttpMethod.GET, \"/back-office/transactions/**\""));
+		// run-now before the utility catch-all
+		assertThat(positionOf("\"/api/back-office/utility/standing-orders/run-now\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/utility/**\")"));
+		// per-resource client APIs before the generic client API catch-alls
+		assertThat(positionOf("\"/api/back-office/client/*/user/**\""))
+				.isLessThan(positionOf("HttpMethod.GET, \"/api/back-office/client/**\""));
+		// backstop comes last among back office rules
+		assertThat(positionOf("backOfficeViewAuthorities()"))
+				.isGreaterThan(positionOf("\"/api/back-office/accounts/**\""));
+	}
+
+	@Test
+	void clientRulesAreUntouched() {
+		assertRule("\"/api/client/**\"", "hasRole(\"CLIENT\")");
+	}
+}

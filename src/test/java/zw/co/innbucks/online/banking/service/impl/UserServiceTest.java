@@ -11,6 +11,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.model.ApprovalTier;
+import zw.co.innbucks.online.banking.domain.model.Role;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.CredentialRepository;
@@ -20,6 +21,7 @@ import zw.co.innbucks.online.banking.service.CredentialService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
+import zw.co.innbucks.online.banking.service.RoleService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -40,6 +42,7 @@ class UserServiceTest {
 
 	@Mock private UserRepository userRepository;
 	@Mock private PermissionService permissionService;
+	@Mock private RoleService roleService;
 	@Mock private CredentialService credentialService;
 	@Mock private CredentialRepository credentialRepository;
 	@Mock private NotificationService notificationService;
@@ -53,7 +56,7 @@ class UserServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new UserService(userRepository, permissionService, credentialService,
+		service = new UserService(userRepository, permissionService, roleService, credentialService,
 				credentialRepository, notificationService, participantService,
 				resetTokenRepository, serviceConfig, bCryptPasswordEncoder, approvalTierRepository);
 		MockSecurityContext.setDefaultUser();
@@ -131,6 +134,53 @@ class UserServiceTest {
 			service.deleteUser(TestFixtures.PARTICIPANT_ID, "member-1");
 
 			assertThat(target.getDeleted()).isNotNull();
+		}
+	}
+
+	@Nested
+	class UpdateRoles {
+
+		@Test
+		void replacesRoleSetForParticipantUser() {
+			User user = member("user-1");
+			user.setRoles(new java.util.HashSet<>());
+			Role teller = Role.builder().name("Teller").build();
+			teller.setId("role-t");
+
+			when(userRepository.findFirstByParticipantIdAndId(TestFixtures.PARTICIPANT_ID, "user-1"))
+					.thenReturn(java.util.Optional.of(user));
+			when(roleService.get("role-t")).thenReturn(java.util.Optional.of(teller));
+			when(userRepository.saveAndFlush(any(User.class))).thenAnswer(i -> i.getArgument(0));
+
+			User updated = service.updateUserRoles(TestFixtures.PARTICIPANT_ID, "user-1",
+					java.util.List.of("role-t"));
+
+			assertThat(updated.getRoles()).containsExactly(teller);
+		}
+
+		@Test
+		void rejectsUnknownRoleId() {
+			User user = member("user-1");
+			when(userRepository.findFirstByParticipantIdAndId(TestFixtures.PARTICIPANT_ID, "user-1"))
+					.thenReturn(java.util.Optional.of(user));
+			when(roleService.get("ghost")).thenReturn(java.util.Optional.empty());
+
+			assertThatThrownBy(() -> service.updateUserRoles(TestFixtures.PARTICIPANT_ID, "user-1",
+					java.util.List.of("ghost")))
+					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
+					.hasMessageContaining("Unknown role");
+			verify(userRepository, never()).saveAndFlush(any());
+		}
+
+		@Test
+		void rejectsUserOutsideParticipant() {
+			when(userRepository.findFirstByParticipantIdAndId(TestFixtures.PARTICIPANT_ID, "foreign-user"))
+					.thenReturn(java.util.Optional.empty());
+
+			assertThatThrownBy(() -> service.updateUserRoles(TestFixtures.PARTICIPANT_ID, "foreign-user",
+					java.util.List.of("role-t")))
+					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
+					.hasMessageContaining("User not found");
 		}
 	}
 }

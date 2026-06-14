@@ -35,6 +35,19 @@ public abstract class UserMapper extends BaseMapper<UserDto, User> {
 	}
 
 	@AfterMapping
+	public void afterMap(User user, @MappingTarget UserDto userDto) {
+
+		// outbound userRoles carry role NAMES for display; role edits go through
+		// the dedicated roles endpoint with ids, never through this DTO field
+		if (!CollectionUtils.isEmpty(user.getRoles())) {
+			userDto.setUserRoles(user.getRoles().stream()
+					.map(zw.co.innbucks.online.banking.domain.model.Role::getName)
+					.sorted()
+					.toList());
+		}
+	}
+
+	@AfterMapping
 	public void afterMap(@MappingTarget UserDto userDto) {
 
 		userDto.setInitials(WordUtils.initials(String.format("%s %s", WordUtils.capitalizeFully(userDto.getFirstName()),

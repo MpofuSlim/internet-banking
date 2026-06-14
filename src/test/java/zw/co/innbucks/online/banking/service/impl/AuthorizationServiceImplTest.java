@@ -123,6 +123,72 @@ class AuthorizationServiceImplTest {
 	}
 
 	@Nested
+	@DisplayName("back office granular permission checks")
+	class BackOfficePermissions {
+
+		@Test
+		void transferApproveHolderMayAuthorizeBackOfficeTransaction() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-user");
+			MockSecurityContext.setUserWithIdAndPermissions("supervisor-1", SystemPermission.TRANSFER_APPROVE);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		@Test
+		void batchApproveDoesNotAuthorizeTransactions() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-user");
+			MockSecurityContext.setUserWithIdAndPermissions("supervisor-1", SystemPermission.BATCH_APPROVE);
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("unauthorized");
+		}
+
+		@Test
+		void transferInitiateNoLongerGrantsApproval() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-user");
+			MockSecurityContext.setUserWithIdAndPermissions("officer-1", SystemPermission.TRANSFER_INITIATE);
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+		}
+
+		@Test
+		void anyApproveHolderMayDecideRegardlessOfInitiatorStream() {
+			// Stream segregation (teller vs operations) was deliberately dropped — team-scoped
+			// approval is a planned follow-up. Any TRANSFER_APPROVE holder decides.
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "teller-initiator");
+			MockSecurityContext.setUserWithIdAndPermissions("ops-supervisor", SystemPermission.TRANSFER_APPROVE);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		@Test
+		void selfApprovalStillBlockedForBackOfficeApprover() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "supervisor-1");
+			MockSecurityContext.setUserWithIdAndPermissions("supervisor-1", SystemPermission.TRANSFER_APPROVE);
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("initiate and authorize");
+		}
+	}
+
+	@Nested
 	@DisplayName("authorizeAction() — AuthType routing")
 	class Authorize {
 
@@ -444,9 +510,10 @@ class AuthorizationServiceImplTest {
 			verify(actionService, never()).put(any());
 		}
 
-		// Account add/remove actions are approved by back-office system support — they hold no
-		// client authority level. They bypass level eligibility (their own permission check
-		// still applies) and count toward the quorum like any other approval.
+		// Account add/remove actions are approved by back office staff holding
+		// CORPORATE_ACCOUNTS_MANAGE — they hold no client authority level. They bypass level
+		// eligibility (their own permission check still applies) and count toward the quorum
+		// like any other approval.
 		@Test
 		void backOfficeApprovedActionBypassesLevelEligibility() {
 			QueuedAction qa = TestFixtures.queuedAction(Action.ADD_CLIENT_ACCOUNT, AuthType.TIERED, "initiator-user");
@@ -455,7 +522,7 @@ class AuthorizationServiceImplTest {
 			qa.getTierQuorumSnapshot().put(1, 1);
 			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
 			MockSecurityContext.setUserWithIdAndPermissions("bo-support",
-					SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT);
+					SystemPermission.CORPORATE_ACCOUNTS_MANAGE);
 
 			ActionResponseDto result = service.authorizeAction(
 					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);

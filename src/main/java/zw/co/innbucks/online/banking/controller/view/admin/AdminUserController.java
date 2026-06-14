@@ -10,7 +10,7 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.service.ParticipantService;
-import zw.co.innbucks.online.banking.service.PermissionService;
+import zw.co.innbucks.online.banking.service.RoleService;
 import zw.co.innbucks.online.banking.service.impl.UserService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -21,7 +21,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 public class AdminUserController {
 
 	protected final UserService        service;
-	protected final PermissionService  permissionService;
+	protected final RoleService        roleService;
 	protected final ParticipantService participantService;
 	protected final UserMapper         mapper;
 
@@ -30,6 +30,7 @@ public class AdminUserController {
 
 		var modelView = new ModelAndView("admin/users");
 		modelView.addObject("numberOfUsers", service.getNumberOfUsers(WebUtil.getParticipantId()));
+		modelView.addObject("allRoles", roleService.getAll());
 		return modelView;
 	}
 
@@ -45,12 +46,16 @@ public class AdminUserController {
 		}
 
 		var user = userOptional.get();
-		var userRolesMatrix = permissionService.getUserRoleMatrix(user.getPermissions());
 		var participant = participantService.get(user.getParticipantId());
+
+		var userRoleIds = user.getRoles() == null ? java.util.Set.<String>of()
+				: user.getRoles().stream().map(zw.co.innbucks.core.jpa.AbstractEntity::getId)
+						.collect(java.util.stream.Collectors.toSet());
 
 		modelView.addObject("user", mapper.mapFromDomain(user));
 		modelView.addObject("participant", participant.orElse(null));
-		modelView.addObject("userRolesMatrix", userRolesMatrix);
+		modelView.addObject("allRoles", roleService.getAll());
+		modelView.addObject("userRoleIds", userRoleIds);
 		return modelView;
 	}
 

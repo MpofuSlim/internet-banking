@@ -14,13 +14,11 @@ import zw.co.innbucks.online.banking.service.PermissionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_BACK_OFFICE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION;
@@ -67,29 +65,23 @@ public class PermissionServiceImpl extends AbstractJpaCrudService<Permission> im
 		return repository.findAllByNameLike(rolePrefix);
 	}
 
+	/**
+	 * Client users only — back office users hold permissions through roles and
+	 * are managed on the admin roles screens instead.
+	 */
 	@Override
 	@Transactional(readOnly = true)
 	public List<UserRoleMatrix> getUserRoleMatrix(Set<Permission> permissions) {
 
 		var userRolesMatrix = new ArrayList<UserRoleMatrix>();
-		List<Permission> userEligiblePermissions;
+		List<Permission> userEligiblePermissions =
+				this.getUserEligiblePermissions(String.valueOf(ROLE_CLIENT));
 
-		if (WebUtil.hasPermission(ROLE_CLIENT, permissions)) {
-			userEligiblePermissions =
-					this.getUserEligiblePermissions(String.valueOf(ROLE_CLIENT));
-
-		} else {
-			userEligiblePermissions =
-					this.getUserEligiblePermissions(String.valueOf(ROLE_BACK_OFFICE));
-		}
-
-		userEligiblePermissions.stream().filter(permission -> ROLE_CLIENT != permission.getName()
-						&& ROLE_BACK_OFFICE != permission.getName())
+		userEligiblePermissions.stream().filter(permission -> ROLE_CLIENT != permission.getName())
 				.forEach(permission -> {
 					// Extract suffix from enum name: ROLE_CLIENT_ACCOUNT_BALANCE → ACCOUNT_BALANCE
 					String suffix = permission.getName().name()
-							.replace("ROLE_CLIENT_", "")
-							.replace("ROLE_BACK_OFFICE_", "");
+							.replace("ROLE_CLIENT_", "");
 
 					var userRoleMatrix = UserRoleMatrix.builder()
 							.name(getPermissionDisplayText(permission.getName()))
@@ -109,17 +101,4 @@ public class PermissionServiceImpl extends AbstractJpaCrudService<Permission> im
 		return userRolesMatrix;
 	}
 
-	@Override
-	@Transactional(readOnly = true)
-	public List<Permission> getSystemPermissions() {
-
-		return repository.findAllByNameNotIn(Arrays.asList(SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_BACK_OFFICE));
-	}
-
-	@Override
-	@Transactional(readOnly = true)
-	public long getNumberOfPermissions() {
-
-		return repository.countAllByNameNotIn(Arrays.asList(SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_BACK_OFFICE));
-	}
 }
