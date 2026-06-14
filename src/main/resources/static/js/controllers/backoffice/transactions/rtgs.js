@@ -1,5 +1,5 @@
 /**
- * Back Office RTGS Transactions Controller
+ * Back Office RTGS Review Controller
  */
 let fromDate = null;
 let toDate = null;

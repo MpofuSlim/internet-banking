@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+  <title th:text="${client.name} + ' - Approval Levels'">Approval Levels</title>
+</head>
+<body>
+<div layout:fragment="content">
+  <div class="content container-fluid pt-1">
+
+    <div th:replace="~{fragments/corporate-client :: corporateClient (activeClientPage='approval-tiers')}"></div>
+
+    <input type="hidden" id="clientId" th:value="${client.id}">
+    <input type="hidden" id="authType" th:value="${client.authType}">
+
+    <div id="authTypeBanner" class="alert alert-soft-warning text-dark d-none" role="alert">
+      <i class="bi-exclamation-triangle me-2"></i>
+      This client's auth type is not <strong>TIERED</strong>. Configure approval levels below, then
+      change the auth type on the Details tab when ready.
+    </div>
+
+    <!-- Config workspace (left) + Change History sidebar (right) to use the BO width -->
+    <div class="row">
+    <div class="col-xl-8 mb-3 mb-xl-0">
+
+    <!-- Approval levels card — the editing workspace fills the wide column -->
+    <div class="card mb-0">
+      <div class="card-header card-header-content-md-between">
+        <h4 class="card-header-title">
+          Approval Levels
+          <a href="javascript:;" class="text-muted small fw-normal ms-2 text-nowrap"
+             data-bs-toggle="modal" data-bs-target="#howItWorksModal" title="How approval levels work">
+            <i class="bi-info-circle me-1"></i>How it works
+          </a>
+        </h4>
+        <div class="d-flex align-items-center gap-2">
+          <span class="badge bg-soft-dark text-dark"><span id="modeSummaryTierCount">0 of 5</span> levels</span>
+          <span id="unsavedTiersBadge" class="badge bg-warning text-dark d-none">
+            <i class="bi-exclamation-circle me-1"></i> Unsaved changes
+          </span>
+          <a th:href="@{|/api/back-office/client/${client.id}/approval-tiers/report|}"
+             class="btn btn-soft-secondary btn-sm" id="downloadPdfBtn">
+            <i class="bi-file-earmark-pdf me-1"></i> Download PDF
+          </a>
+          <button type="button" class="btn btn-soft-primary btn-sm" id="addTierRowBtn">
+            <i class="bi-plus-circle me-1"></i> Add Level
+          </button>
+          <button type="button" class="btn btn-soft-success btn-sm" id="saveTiersBtn">
+            <i class="bi-check-circle me-1"></i> Save Configuration
+          </button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div id="tiersContainer"></div>
+      </div>
+    </div>
+
+    </div><!-- /col-xl-8 -->
+
+    <div class="col-xl-4">
+
+    <!-- Change History card — standard bounded height so the log scrolls internally and never
+         outgrows the tiers panel beside it. -->
+    <div class="card mb-0">
+      <div class="card-header card-header-content-md-between">
+        <h4 class="card-header-title">Change History</h4>
+        <button type="button" id="loadMoreHistoryBtn" class="btn btn-ghost-secondary btn-sm d-none">
+          Load older
+        </button>
+      </div>
+      <div class="card-body">
+        <ul class="step step-icon-xs mb-0 pe-2" id="tierHistoryTimeline"
+            style="max-height: 420px; overflow-y: auto;">
+          <li class="step-item text-muted small text-center py-3" id="tierHistoryEmpty">
+            No configuration changes yet.
+          </li>
+        </ul>
+      </div>
+    </div>
+    </div><!-- /col-xl-4 -->
+    </div><!-- /row -->
+
+    <!-- How approval levels work — on-demand modal (mirrors the batch-payments info modal).
+         The ONLY explainer on the page: the two headline rules live in its first section, so
+         the workspace and history get the full width. -->
+    <div class="modal fade" id="howItWorksModal" tabindex="-1" aria-labelledby="howItWorksModalLabel"
+         role="dialog" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h2 class="modal-title" id="howItWorksModalLabel">How approval levels work</h2>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body pt-3">
+            <h5 class="text-dark">How amounts route</h5>
+            <p class="text-muted mb-2">Levels mirror the client's delegation-of-authority matrix:
+               each level sets a maximum amount (per currency), the approvers who hold that
+               authority, and how many approvals a payment in that band needs.</p>
+            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+              <li class="list-checked-item">Level 1 covers the smallest amounts; higher levels cover
+                  larger ones — e.g. Level 1 up to USD 10,000, Level 2 up to USD 100,000.</li>
+              <li class="list-checked-item">A payment routes to the lowest level whose limit covers its
+                  amount, and needs that level's number of approvals.</li>
+              <li class="list-checked-item"><strong>Approvers from a higher level can also approve it</strong>
+                  — a director can sign anything a supervisor can.</li>
+              <li class="list-checked-item">Amounts above the top level's limit are not accepted.</li>
+            </ul>
+
+            <h5 class="text-dark mt-4">Configuration rules</h5>
+            <p class="text-muted mb-2">A few rules keep the setup valid.</p>
+            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+              <li class="list-checked-item">Define levels sequentially from 1, up to 5.</li>
+              <li class="list-checked-item"><strong>Each user holds exactly one level</strong> — to promote
+                  someone, move them to the higher level.</li>
+              <li class="list-checked-item">Each level's required approvals must be achievable by the
+                  users at that level or above.</li>
+              <li class="list-checked-item">Per-currency limits must be strictly ascending across levels.</li>
+            </ul>
+
+            <h5 class="text-dark mt-4">While a payment awaits approval</h5>
+            <ul class="list-checked list-checked-soft-bg-primary mb-0">
+              <li class="list-checked-item">The person who submitted it can never approve it, and each
+                  approver can approve once.</li>
+              <li class="list-checked-item">Changing this configuration does not affect payments already
+                  awaiting approval — they finish under the rules they started with.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirmation Dialog — used by confirmationPrompt() for tier removal -->
+    <div class="modal fade" id="confirmationDialog" tabindex="-1" role="dialog"
+         aria-labelledby="confirmationDialogLabel" aria-hidden="true">
+      <div class="modal-dialog" role="document">
+        <div class="modal-content">
+          <div class="modal-header">
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body text-center">
+            <img class="img-fluid mb-3" src="/svg/illustrations/oc-looking-for-answers.svg"
+                 alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
+            <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-looking-for-answers.svg"
+                 alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+            <div class="mb-4">
+              <h2 id="confirmationTitle">Confirm</h2>
+              <p id="confirmMessage">Are you sure you want to proceed?</p>
+            </div>
+            <div class="d-flex justify-content-center gap-3">
+              <button type="button" class="btn btn-white" data-bs-dismiss="modal">
+                <i class="bi-chevron-left"></i> No
+              </button>
+              <button type="button" class="btn btn-primary" id="confirmBtn">
+                <i class="bi-check2-square"></i> Yes
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<section layout:fragment="optional">
+  <script src="/vendor/daterangepicker/moment.min.js"></script>
+  <script th:src="@{/js/controllers/backoffice/corporate-approval-tiers.js}"></script>
+</section>
+</body>
+</html>

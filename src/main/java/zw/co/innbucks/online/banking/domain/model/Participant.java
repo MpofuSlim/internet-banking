@@ -44,6 +44,7 @@ public class Participant extends AbstractEntity {
 	private boolean twoFactorAuthEnabled = true;
 	@Column(nullable = false)
 	private boolean rtgsStpEnabled = true;
+
 	private String  tin;
 	private String  taxpayerName;
 

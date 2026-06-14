@@ -14,13 +14,16 @@ import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
+import zw.co.innbucks.online.banking.domain.enums.SeededRole;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.Credential;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.Permission;
+import zw.co.innbucks.online.banking.domain.model.Role;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
+import zw.co.innbucks.online.banking.service.RoleService;
 import zw.co.innbucks.online.banking.service.impl.UserService;
 
 import java.util.HashSet;
@@ -39,6 +42,7 @@ public class AppConfig {
 
 	protected final UserService           userService;
 	protected final PermissionService     permissionService;
+	protected final RoleService           roleService;
 	protected final ParticipantService    participantService;
 	protected final BCryptPasswordEncoder bCryptPasswordEncoder;
 	@Value("${app.secuirity.defaultAdminPassword:admin16208P@sswOrD}")
@@ -49,8 +53,55 @@ public class AppConfig {
 
 		return args -> {
 			setUpPermissions();
+			setUpRoles();
 			setUpInitialParticipant();
+			migrateLegacyBackOfficeUsers();
 		};
+	}
+
+	/**
+	 * Converts users still on retired ROLE_BACK_OFFICE_* permission rows to the
+	 * seeded roles, one transaction per user so a single bad record cannot roll
+	 * back the rest. Runs every boot; users with no legacy rows are untouched.
+	 */
+	private void migrateLegacyBackOfficeUsers() {
+
+		var candidates = userService.findUsersHoldingLegacyBackOfficePermissions();
+		if (candidates.isEmpty()) {
+			return;
+		}
+
+		log.info("Migrating {} back office user(s) from retired role bundles to roles", candidates.size());
+		for (User user : candidates) {
+			try {
+				userService.migrateLegacyBackOfficePermissions(user.getId());
+			} catch (Exception e) {
+				log.error("Failed to migrate user {} — continuing with remaining users", user.getId(), e);
+			}
+		}
+	}
+
+	/**
+	 * Inserts each seeded role once (matched by name) and never overwrites —
+	 * ops may edit a seeded role's permission set at runtime and the edit must
+	 * survive restarts. Runs after setUpPermissions so every permission row
+	 * the roles reference already exists.
+	 */
+	private void setUpRoles() {
+
+		for (SeededRole seededRole : SeededRole.values()) {
+			var permissions = new HashSet<Permission>();
+			seededRole.getPermissions().forEach(systemPermission ->
+					permissionService.getPermissionByName(systemPermission).ifPresent(permissions::add));
+
+			var role = Role.builder()
+					.name(seededRole.getDisplayName())
+					.description(seededRole.getDescription())
+					.systemRole(true)
+					.permissions(permissions)
+					.build();
+			roleService.postIfNotFound(role);
+		}
 	}
 
 	private void setUpInitialParticipant() {

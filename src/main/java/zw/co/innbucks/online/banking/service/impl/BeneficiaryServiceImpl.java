@@ -34,6 +34,7 @@ import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import zw.co.innbucks.core.dto.enums.Currency;
@@ -44,7 +45,6 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.escapeLikeWildcard
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getBeneficiaryApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getBeneficiaryRejectedEmailNotification;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -65,12 +65,13 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	final NotificationService      notificationService;
 	final AuthorizationService     authorizationService;
 	final TransactionService       transactionService;
+	final ApprovalDelegator        approvalDelegator;
 
 	public BeneficiaryServiceImpl(BeneficiaryRepository repository, UserService userService,
 	                              ActionService actionService, ServiceConfig serviceConfig,
 	                              ParticipantService participantService, AuthProfileService authProfileService,
 	                              NotificationService notificationService, AuthorizationService authorizationService,
-	                              @Lazy TransactionService transactionService) {
+	                              @Lazy TransactionService transactionService, ApprovalDelegator approvalDelegator) {
 
 		this.repository = repository;
 		this.userService = userService;
@@ -81,6 +82,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		this.notificationService = notificationService;
 		this.authorizationService = authorizationService;
 		this.transactionService = transactionService;
+		this.approvalDelegator = approvalDelegator;
 	}
 
 	@Override
@@ -111,7 +113,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 				return authorizationService.initiateActionApproval(queuedAction);
 			} else {
 				// BASIC/EXTENDED: notify approvers and wait
-				beneficiary.setResponseCode("003");
+				beneficiary.setResponseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION);
 				beneficiary.setResponseDescription("Request initiated and is now pending authorization");
 				put(beneficiary);
 
@@ -160,7 +162,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 
 		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 			// NEVER trigger immediate 2FA - always wait for separate approval
-			beneficiary.setResponseCode("003");
+			beneficiary.setResponseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION);
 			beneficiary.setResponseDescription("Beneficiary saved from transfer and pending authorization");
 			put(beneficiary);
 
@@ -168,7 +170,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 
 			return ActionResponseDto.builder()
 					.resourceId(beneficiary.getId())
-					.responseCode("003")
+					.responseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION)
 					.responseDescription("Beneficiary saved and pending approval")
 					.build();
 		} else {
@@ -188,60 +190,82 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 			throw new ValidationException("You do not have permission to approve beneficiaries");
 		}
 
-		QueuedAction queuedAction;
-		if (request.getStatus() == ApprovalStatus.REJECTED) {
-			queuedAction = actionService.getActionByResource(
-							request.getResourceId(), WebUtil.getParticipantId())
-					.orElseThrow(() -> new ValidationException("Approval action not found"));
-		} else {
-			queuedAction = actionService.getAndValidateAction(
-					request.getActionId(), WebUtil.getParticipantId());
+		return approvalDelegator.process(request, new ApprovalFlowHooks());
+	}
+
+	/** Variance points for {@link ApprovalDelegator} — the flow order lives there. */
+	private final class ApprovalFlowHooks implements ApprovalDelegator.Hooks<Beneficiary, Beneficiary> {
+
+		@Override
+		@SneakyThrows
+		public Optional<QueuedAction> resolveAction(ActionApprovalRequest request) {
+			if (request.getStatus() == ApprovalStatus.REJECTED) {
+				return actionService.getActionByResource(request.getResourceId(), WebUtil.getParticipantId());
+			}
+			//throws on miss — preserves the strict approve-path contract
+			return Optional.of(actionService.getAndValidateAction(request.getActionId(), WebUtil.getParticipantId()));
 		}
 
-		String beneficiaryId = request.getStatus() == ApprovalStatus.REJECTED
-				? request.getResourceId() : queuedAction.getResourceId();
+		@Override
+		public Optional<Beneficiary> loadResource(QueuedAction action, ActionApprovalRequest request) {
+			return repository.findFirstByIdAndClientId(action.getResourceId(), WebUtil.getParticipantId());
+		}
 
-		Beneficiary beneficiary = repository.findFirstByIdAndClientId(
-						beneficiaryId, WebUtil.getParticipantId())
-				.orElseThrow(() -> new ValidationException("Beneficiary not found"));
+		@Override
+		public boolean isEligible(Beneficiary beneficiary) {
+			return beneficiary.getStatus() == BeneficiaryStatus.INITIATED
+					|| beneficiary.getStatus() == BeneficiaryStatus.PARTIALLY_APPROVED;
+		}
 
-		if (beneficiary.getStatus() != BeneficiaryStatus.INITIATED &&
-				beneficiary.getStatus() != BeneficiaryStatus.PARTIALLY_APPROVED) {
+		@Override
+		@SneakyThrows
+		public Beneficiary actionNotFound(ActionApprovalRequest request) {
+			throw new ValidationException("Approval action not found");
+		}
+
+		@Override
+		@SneakyThrows
+		public Beneficiary resourceNotFound(QueuedAction action) {
+			throw new ValidationException("Beneficiary not found");
+		}
+
+		@Override
+		@SneakyThrows
+		public Beneficiary notEligible(Beneficiary beneficiary) {
 			throw new ValidationException("Beneficiary is no longer eligible for approval");
 		}
 
-		var authResponse = authorizationService.authorizeAction(request, queuedAction);
-
-		if ("00".equals(authResponse.getResponseCode())) {
-			// Fully approved
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(beneficiary.getApprovedBy());
-			beneficiary.setApprovedBy(approvedBy);
+		@Override
+		public Beneficiary approved(Beneficiary beneficiary, ActionApprovalRequest request,
+		                            ActionResponseDto authResponse) {
+			beneficiary.setApprovedBy(WebUtil.prependCurrentUser(beneficiary.getApprovedBy()));
 			beneficiary.setStatus(BeneficiaryStatus.ACTIVE);
 			beneficiary.setResponseCode(authResponse.getResponseCode());
 			beneficiary.setResponseDescription(authResponse.getResponseDescription());
 			put(beneficiary);
-		} else if ("01".equals(authResponse.getResponseCode())) {
-			// Partially approved (EXTENDED auth)
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(beneficiary.getApprovedBy());
-			beneficiary.setApprovedBy(approvedBy);
+			return beneficiary;
+		}
+
+		@Override
+		public Beneficiary partiallyApproved(Beneficiary beneficiary, ActionResponseDto authResponse) {
+			beneficiary.setApprovedBy(WebUtil.prependCurrentUser(beneficiary.getApprovedBy()));
 			beneficiary.setStatus(BeneficiaryStatus.PARTIALLY_APPROVED);
 			beneficiary.setResponseCode(authResponse.getResponseCode());
 			beneficiary.setResponseDescription(authResponse.getResponseDescription());
 			put(beneficiary);
-		} else if ("02".equals(authResponse.getResponseCode())) {
-			// Rejected
-			List<String> rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			rejectedBy.addAll(beneficiary.getRejectedBy());
-			beneficiary.setRejectedBy(rejectedBy);
+			return beneficiary;
+		}
+
+		@Override
+		public Beneficiary rejected(Beneficiary beneficiary, ActionApprovalRequest request,
+		                            ActionResponseDto authResponse) {
+			beneficiary.setRejectedBy(WebUtil.prependCurrentUser(beneficiary.getRejectedBy()));
 			beneficiary.setRejectedReason(request.getMessage());
 			beneficiary.setStatus(BeneficiaryStatus.REJECTED);
 			beneficiary.setResponseCode(authResponse.getResponseCode());
 			beneficiary.setResponseDescription(authResponse.getResponseDescription());
 			put(beneficiary);
 
-			// Notify initiator of rejection
 			var initiatorOptional = userService.get(beneficiary.getInitiatedBy());
 			if (initiatorOptional.isPresent()) {
 				var notificationContent = getBeneficiaryRejectedEmailNotification(beneficiary);
@@ -251,12 +275,15 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 						new String[]{initiatorOptional.get().getEmail()},
 						subject, notificationContent, true);
 			}
-		} else {
+			return beneficiary;
+		}
+
+		@Override
+		@SneakyThrows
+		public Beneficiary unhandled(ActionResponseDto authResponse) {
 			// Error response (e.g. already approved, unauthorized) — do not persist to entity
 			throw new ValidationException(authResponse.getResponseDescription());
 		}
-
-		return beneficiary;
 	}
 
 	@Override
@@ -277,7 +304,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		}
 
 		beneficiary.setStatus(BeneficiaryStatus.CANCELLED);
-		beneficiary.setResponseCode("02");
+		beneficiary.setResponseCode(ResponseCodes.REJECTED);
 		beneficiary.setResponseDescription("Request cancelled by initiator");
 		put(beneficiary);
 
@@ -402,7 +429,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		if (activeCount >= serviceConfig.getMaxBeneficiariesPerClient()) {
 			log.warn("Beneficiary limit reached for client {}, skipping save-as-beneficiary", WebUtil.getParticipantId());
 			return Optional.of(ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Maximum number of beneficiaries reached")
 					.build());
 		}
@@ -411,7 +438,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 				WebUtil.getParticipantId(), beneficiary.getAccountNumber(), beneficiary.getType(), NON_TERMINAL_STATUSES)) {
 			log.info("Duplicate beneficiary skipped for client {}, account {}", WebUtil.getParticipantId(), beneficiary.getAccountNumber());
 			return Optional.of(ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Beneficiary already exists for this account")
 					.build());
 		}

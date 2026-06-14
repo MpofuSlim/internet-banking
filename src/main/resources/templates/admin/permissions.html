@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:th="http://www.thymeleaf.org"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Permissions</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" href="#">Admin</a></li>
+                            <li class="breadcrumb-item active" aria-current="page">Permissions</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">Permissions
+                        <span class="badge bg-soft-dark text-dark ms-2" th:text="${permissionCount}">0</span>
+                    </h1>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <div class="alert alert-soft-info" role="alert">
+            This is a read-only reference of every back office permission, grouped by area.
+            Roles are built from these on the <a class="alert-link" th:href="@{/admin/roles}">Roles</a> page.
+        </div>
+
+        <!-- One card per area -->
+        <div class="row">
+            <div class="col-lg-6 col-xl-4 mb-3 mb-lg-4"
+                 th:each="group : ${permissionGroups}">
+                <div class="card h-100">
+                    <div class="card-header">
+                        <h4 class="card-header-title" th:text="${group.key}">Area</h4>
+                    </div>
+                    <div class="card-body">
+                        <div class="list-group list-group-flush list-group-no-gutters">
+                            <div class="list-group-item" th:each="permission : ${group.value}">
+                                <div class="d-flex align-items-start">
+                                    <div class="flex-shrink-0">
+                                        <i class="bi-shield-check text-primary"></i>
+                                    </div>
+                                    <div class="flex-grow-1 ms-3">
+                                        <span class="d-block fw-semibold" th:text="${permission.description}">
+                                            What this permission allows
+                                        </span>
+                                        <code class="small text-muted" th:text="${permission.name}">PERMISSION_NAME</code>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

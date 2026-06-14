@@ -11,14 +11,10 @@ import java.util.Set;
 
 public interface PermissionService extends JpaCrudService<Permission> {
 
-	long getNumberOfPermissions();
-
 	Optional<Permission> getPermissionByName(SystemPermission permission);
 
 	List<Permission> getUserEligiblePermissions(String rolePrefix);
 
 	List<UserRoleMatrix> getUserRoleMatrix(Set<Permission> permissions);
-
-	List<Permission> getSystemPermissions();
 
 }

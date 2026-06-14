@@ -15,6 +15,11 @@ public interface QueuedActionRepository extends JpaCrudRepository<QueuedAction> 
 
 	List<QueuedAction> findAllByCreatedByAndActionAndStatus(String userId, Action action, ActionStatus status);
 
+	// Approval-flow locking lives in ActionServiceImpl.lockForApproval — EntityManager.refresh
+	// with PESSIMISTIC_WRITE, NOT a locking query: a locking query that returns an already-managed
+	// entity acquires the row lock without refreshing its state, so a racing approver would decide
+	// on a stale snapshot.
+
 	@EntityGraph(attributePaths = "actionEvents")
 	Optional<QueuedAction> findFirstByIdAndClientId(String id, String clientId);
 
