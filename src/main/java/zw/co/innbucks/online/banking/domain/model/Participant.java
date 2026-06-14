@@ -11,6 +11,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
@@ -49,13 +50,27 @@ public class Participant extends AbstractEntity {
 	private String  tin;
 	private String  taxpayerName;
 
+	// @ColumnDefault is required on NOT NULL primitives added to an existing table:
+	// without a SQL-level DEFAULT, ddl-auto=update's ALTER TABLE ... ADD COLUMN ... NOT NULL
+	// fails on populated rows and the column silently never appears.
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean invoiceDiscountingSupplierEnabled = false;
 
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean invoiceDiscountingDebtorEnabled = false;
 
 	private BigDecimal discountingSupplierLimit;
 
 	private BigDecimal discountingDebtorLimit;
+
+	// --- BankersRealm receivable-discounting facility ---
+	// BR client identifier (e.g. "012216") — captured by credit staff when enabling a supplier;
+	// required before a supplier limit can sync to BR.
+	private String brClientId;
+	// Returned by p_AddRDLimitClients on first sync; sent back on later limit updates so BR
+	// amends the same facility (NewRecord=2) instead of creating a new one.
+	private String brLimitId;
+	private String brLimitRefNo;
 }

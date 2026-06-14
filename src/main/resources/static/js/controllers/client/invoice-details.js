@@ -7,6 +7,11 @@ let authSpinnerDiv, authSpinnerText, authReferenceDisplayDiv, authInputDisplayDi
 let noAuthDisplayDiv, authInputTextDiv, authInputText, responseDisplayDiv, processingDisplayDiv;
 let successImageDiv, errorImageDiv, responseMessageHeader, authFooter, deliveryChannelSpan, verificationCodeSpan;
 let rejectCloseBtn, confirmCloseBtn;
+let approverRecourseTermsCheck;
+
+// Authorize unlocks only when approval initiation succeeded AND the approver
+// has accepted the recourse terms — both reset every time the modal opens.
+let approvalInitiated = false;
 
 const setup = {
     bindUI: () => {
@@ -42,6 +47,7 @@ const setup = {
         verificationCodeSpan = $('#verificationCodeSpan');
         rejectCloseBtn = rejectRequestModal.find('[data-bs-dismiss="modal"]');
         confirmCloseBtn = confirmationDialog.find('[data-bs-dismiss="modal"]');
+        approverRecourseTermsCheck = $('#approverRecourseTermsCheck');
     },
     bindEvents: () => {
         initiateAuthorizationBtn.click(function () {
@@ -68,6 +74,10 @@ const setup = {
         approveRequestForm.submit(function (event) {
             event.preventDefault();
             events.approveInvoice();
+        });
+
+        approverRecourseTermsCheck.change(function () {
+            helper.updateAuthorizeState();
         });
 
         $('.resendTokenBtn').click(function () {
@@ -100,7 +110,8 @@ const events = {
                     tokenReferenceHiddenInput.val(response.reference);
 
                     toggleElementVisibility('authProcessingDisplayDiv');
-                    authorizeBtn.prop('disabled', false);
+                    approvalInitiated = true;
+                    helper.updateAuthorizeState();
 
                     if (response.twoFactorAuthEnabled) {
                         verificationCodeSpan.text(response.reference);
@@ -134,7 +145,8 @@ const events = {
                 resourceId: invoiceId,
                 actionId: actionIdHiddenInput.val(),
                 token: authCode,
-                reference: tokenReferenceHiddenInput.val()
+                reference: tokenReferenceHiddenInput.val(),
+                recourseTermsAccepted: approverRecourseTermsCheck.prop('checked')
             }),
             success: function (response) {
                 if (isSuccessfulResponse(response)) {
@@ -254,8 +266,15 @@ const helper = {
         toggleElementVisibility('errorImageDiv', true);
         toggleElementVisibility('authFooter', true);
         authorizeBtn.prop('disabled', true);
+        approvalInitiated = false;
+        approverRecourseTermsCheck.prop('checked', false);
         $('.code-input').val('');
         authCodeInput.val('');
+    },
+
+    updateAuthorizeState: () => {
+        authorizeBtn.prop('disabled',
+            !(approvalInitiated && approverRecourseTermsCheck.prop('checked')));
     },
 
     updateAuthCode: () => {

@@ -384,6 +384,21 @@
                                                         Please confirm that the invoice details are correct
                                                     </span>
                                                 </div>
+
+                                                <div class="js-form-message form-check form-switch mb-4"
+                                                     id="recourseTermsSwitchDiv">
+                                                    <label class="form-check-valid" for="recourseTermsSwitch"
+                                                           th:text="${recourseTerms}">
+                                                        We confirm that our organisation remains liable for this
+                                                        invoice and accept that the bank may recover the discounted
+                                                        amount from us if the debtor has not paid by the due date.
+                                                    </label>
+                                                    <input class="form-check-input is-valid" id="recourseTermsSwitch"
+                                                           required type="checkbox">
+                                                    <span class="invalid-feedback">
+                                                        Please accept the recourse terms and conditions to continue
+                                                    </span>
+                                                </div>
                                             </div>
                                         </div>
                                     </div>

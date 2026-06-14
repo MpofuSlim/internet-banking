@@ -4,7 +4,7 @@ let summaryInvoiceNumber, summaryAmount, summaryCurrency, summarySettlementAccou
 let summaryIssueDate, summaryDueDate, summaryDebtorName;
 let summaryNarration, summaryNarrationRow;
 let pricingTenor, pricingDiscountRate, pricingDiscountAmount, pricingFeeAmount, pricingNetAmount;
-let confirmationSwitch, summaryContinueBtn;
+let confirmationSwitch, recourseTermsSwitch, summaryContinueBtn;
 let authHeader, authSpinnerDiv, authSpinnerText, authProcessingDisplayDiv;
 let authReferenceDisplayDiv, authInputDisplayDiv, noAuthDisplayDiv;
 let deliveryChannelSpan, verificationCodeSpan, authCodeInput;
@@ -44,6 +44,7 @@ const setup = {
         pricingFeeAmount = $('#pricingFeeAmount');
         pricingNetAmount = $('#pricingNetAmount');
         confirmationSwitch = $('#confirmationSwitch');
+        recourseTermsSwitch = $('#recourseTermsSwitch');
         summaryContinueBtn = $('#summaryContinueBtn');
         authHeader = $('#authHeader');
         authSpinnerDiv = $('#authSpinnerDiv');
@@ -185,6 +186,7 @@ const setup = {
                 // Reset authorization step state
                 authHeader.text("Processing Request");
                 confirmationSwitch.prop('checked', false);
+                recourseTermsSwitch.prop('checked', false);
                 toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'invoiceFinishFooter'], false);
                 toggleElementVisibility('authProcessingDisplayDiv', true);
                 manageElementClass(authSpinnerText, 'text-danger');
@@ -257,7 +259,10 @@ const events = {
                 resourceId: invoiceIdHiddenInput.val(),
                 actionId: actionIdHiddenInput.val(),
                 token: authCode,
-                reference: tokenReferenceHiddenInput.val()
+                reference: tokenReferenceHiddenInput.val(),
+                // SIMPLE auth: the initiator is the final approver — carries the acceptance
+                // they gave on the summary step into the approval call
+                recourseTermsAccepted: recourseTermsSwitch.prop('checked')
             }),
             success: function (response) {
                 if (isSuccessfulResponse(response)) {
@@ -321,7 +326,8 @@ const helper = {
             issueDate: issueDateInput.val(),
             dueDate: dueDateInput.val(),
             debtorParticipantId: debtorInput.val(),
-            narration: narrationInput.val()
+            narration: narrationInput.val(),
+            recourseTermsAccepted: recourseTermsSwitch.prop('checked')
         };
     },
 

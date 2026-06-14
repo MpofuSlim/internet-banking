@@ -35,4 +35,6 @@ public interface SystemSettingService extends JpaCrudService<SystemSetting> {
 	BigDecimal getInvoiceDiscountingMaxInvoiceAmount();
 
 	Integer getInvoiceDiscountingMaxInvoiceAgeDays();
+
+	String getInvoiceDiscountingRecourseTerms();
 }

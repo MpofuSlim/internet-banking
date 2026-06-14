@@ -80,6 +80,9 @@ public class ClientInvoiceDiscountingController {
 		modelView.addObject("defaultDiscountRate", systemSettingService.getInvoiceDiscountingDefaultDiscountRate());
 		modelView.addObject("defaultFeeRate", systemSettingService.getInvoiceDiscountingDefaultFeeRate());
 
+		// recourse terms the initiator must accept on the summary step
+		modelView.addObject("recourseTerms", systemSettingService.getInvoiceDiscountingRecourseTerms());
+
 		// date pickers: today as upper bound for issue date,
 		// today + minTenorDays as lower bound for due date
 		var today = java.time.LocalDate.now();
@@ -118,6 +121,10 @@ public class ClientInvoiceDiscountingController {
 		}
 
 		modelView.addObject("invoice", invoiceMapper.mapFromDomain(invoice));
+
+		// live recourse wording shown to approvers in the authorization modal; the binding
+		// snapshot is taken server-side when the final approver accepts
+		modelView.addObject("recourseTerms", systemSettingService.getInvoiceDiscountingRecourseTerms());
 		return modelView;
 	}
 

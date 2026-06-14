@@ -224,6 +224,11 @@
                                             </div>
                                         </li>
                                         <li class="list-group-item text-dark"
+                                            th:if="${invoice.recourseTerms != null and !invoice.recourseTerms.isEmpty()}">
+                                            <span class="d-block mb-1">Recourse Terms Accepted</span>
+                                            <small class="text-body" th:text="${invoice.recourseTerms}"></small>
+                                        </li>
+                                        <li class="list-group-item text-dark"
                                             th:if="${invoice.rejectedBy != null and !invoice.rejectedBy.isEmpty()}">
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <span>Rejected By</span>
@@ -502,6 +507,22 @@
                                     <p class="mb-0">
                                         Almost there! Tap Authorize to approve this invoice
                                     </p>
+                                </div>
+                            </div>
+                            <div class="alert alert-soft-info text-start" id="recourseTermsDisplayDiv">
+                                <p class="mb-2 small" th:text="${recourseTerms}">
+                                    We confirm that our organisation remains liable for this invoice and
+                                    accept that the bank may recover the discounted amount from us if the
+                                    debtor has not paid by the due date.
+                                </p>
+                                <div class="form-check">
+                                    <input class="form-check-input" id="approverRecourseTermsCheck"
+                                           type="checkbox">
+                                    <label class="form-check-label small fw-semibold"
+                                           for="approverRecourseTermsCheck">
+                                        I accept these recourse terms and conditions on behalf of our
+                                        organisation
+                                    </label>
                                 </div>
                             </div>
                             <div id="authInputDisplayDiv" class="d-none">

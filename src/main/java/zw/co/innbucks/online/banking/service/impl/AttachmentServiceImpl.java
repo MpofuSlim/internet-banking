@@ -101,6 +101,14 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 			throw new ValidationException("No authenticated user");
 		}
 
+		// Client sessions must start ownerless — binding happens server-side inside the owning
+		// feature's transaction (e.g. invoice initiate), which is the layer that verifies the
+		// caller owns the target record. A caller-supplied ownerId here would let a client
+		// attach files to another participant's records.
+		if (role == UploadedRole.CLIENT && StringUtils.hasText(req.getOwnerId())) {
+			throw new ValidationException("Owner binding is not permitted at upload time");
+		}
+
 		CategoryPolicy policy = AttachmentPolicies.find(req.getOwnerType(), req.getCategory())
 				.orElseThrow(() -> new ValidationException(
 						"No attachment policy for " + req.getOwnerType() + " / " + req.getCategory()));

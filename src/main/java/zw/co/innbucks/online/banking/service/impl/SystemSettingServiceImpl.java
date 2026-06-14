@@ -37,8 +37,16 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 	private static final String ID_DEFAULT_FEE_RATE_KEY      = "INVOICE_DISCOUNTING_DEFAULT_FEE_RATE";
 	private static final String ID_MAX_INVOICE_AMOUNT_KEY    = "INVOICE_DISCOUNTING_MAX_INVOICE_AMOUNT";
 	private static final String ID_MAX_INVOICE_AGE_DAYS_KEY  = "INVOICE_DISCOUNTING_MAX_INVOICE_AGE_DAYS";
+	private static final String ID_RECOURSE_TERMS_KEY        = "INVOICE_DISCOUNTING_RECOURSE_TERMS";
 
 	private static final int ID_MIN_TENOR_DAYS_DEFAULT = 7;
+
+	// Recourse acceptance is a legal requirement — it must never silently disappear
+	// because the setting is missing or disabled, so this getter falls back to a
+	// built-in wording instead of returning null like the optional risk caps do.
+	private static final String ID_RECOURSE_TERMS_DEFAULT =
+			"We confirm that our organisation remains liable for this invoice and accept that the bank "
+					+ "may recover the discounted amount from us if the debtor has not paid by the due date.";
 
 	final SystemSettingRepository repository;
 
@@ -191,6 +199,12 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 			log.error("Setting {} has non-integer value '{}'", ID_MAX_INVOICE_AGE_DAYS_KEY, raw);
 			return null;
 		}
+	}
+
+	@Override
+	public String getInvoiceDiscountingRecourseTerms() {
+		var raw = readEnabledValue(ID_RECOURSE_TERMS_KEY);
+		return raw != null ? raw : ID_RECOURSE_TERMS_DEFAULT;
 	}
 
 	private String readEnabledValue(String key) {

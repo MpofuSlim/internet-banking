@@ -107,4 +107,8 @@ public class InvoiceDto extends BaseDto {
 	@Size(max = 1000, message = "Narration must not exceed 1000 characters")
 	private String narration;
 	private String attachmentSessionId;
+
+	// --- Recourse terms ---
+	private boolean recourseTermsAccepted;   // input: initiator's acceptance at submission
+	private String  recourseTerms;           // output: binding wording snapshotted at final approval
 }

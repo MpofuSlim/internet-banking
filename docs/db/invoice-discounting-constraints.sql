@@ -1,0 +1,129 @@
+-- Invoice Discounting + Document Attachments — deploy-day schema migration
+-- ---------------------------------------------------------------------------
+-- WHY: this project uses Hibernate ddl-auto=update (no Flyway/Liquibase).
+-- Three classes of change on this branch cannot be applied by ddl-auto:
+--   1. CHECK constraints on @Enumerated(STRING) columns are generated at
+--      table-creation time only — new enum values are rejected at runtime
+--      ("violates check constraint <table>_<col>_check"), which the rollback
+--      chain can surface as a misleading 405.
+--   2. Partial (filtered) unique indexes — JPA @Index cannot express WHERE
+--      clauses, so they ship as manual DDL.
+--   3. Environments running ddl-auto=validate get no column adds at all.
+--
+-- RUN THIS ONCE as part of the invoice-discounting deploy, BEFORE traffic
+-- hits the feature. Idempotent: every block is guarded. Safe to re-run.
+--
+-- NOTE ON CONSTRAINT NAMES: Hibernate names these <table>_<column>_check. If
+-- your DB was created by a Hibernate version that generated a different name,
+-- find the real one with:
+--   SELECT conname FROM pg_constraint
+--   WHERE conrelid = '<table>'::regclass AND contype = 'c';
+-- and substitute it in the DROP line.
+-- ---------------------------------------------------------------------------
+
+BEGIN;
+
+-- 1) participants — the four invoice-discounting columns.
+--    The entity carries @ColumnDefault("false") so ddl-auto=update applies the
+--    booleans cleanly; this block covers ddl-auto=validate environments and
+--    DBs created by builds that predate the annotation.
+ALTER TABLE participants
+    ADD COLUMN IF NOT EXISTS invoice_discounting_supplier_enabled boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS invoice_discounting_debtor_enabled   boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS discounting_supplier_limit           numeric(38,2),
+    ADD COLUMN IF NOT EXISTS discounting_debtor_limit             numeric(38,2),
+    -- BankersRealm facility tracking (BR client id + LimitID/RefNo returned by p_AddRDLimitClients)
+    ADD COLUMN IF NOT EXISTS br_client_id                         varchar(255),
+    ADD COLUMN IF NOT EXISTS br_limit_id                          varchar(255),
+    ADD COLUMN IF NOT EXISTS br_limit_ref_no                      varchar(255);
+
+-- 1b) invoices — recourse snapshot + BR disbursement resume state. Nullable adds are safe via
+--     ddl-auto; disbursement_attempts is a NOT NULL primitive and carries @ColumnDefault("0")
+--     on the entity, mirrored here for validate-mode environments.
+ALTER TABLE invoices
+    ADD COLUMN IF NOT EXISTS recourse_terms        text,
+    ADD COLUMN IF NOT EXISTS loan_account          varchar(255),
+    ADD COLUMN IF NOT EXISTS disbursement_attempts integer NOT NULL DEFAULT 0;
+
+-- 2) queued_actions.action — add INVOICE_DISCOUNTING (and STANDING_ORDER, in
+--    case this environment predates the standing-orders constraint update).
+--    First non-SIMPLE invoice submission inserts the new value.
+ALTER TABLE queued_actions DROP CONSTRAINT IF EXISTS queued_actions_action_check;
+ALTER TABLE queued_actions ADD CONSTRAINT queued_actions_action_check
+    CHECK (action IN (
+        'AUTH', 'TRANSACTION', 'BATCH_PAYMENT', 'SERVICE_REQUEST',
+        'ADD_CLIENT_ACCOUNT', 'REMOVE_CLIENT_ACCOUNT', 'ADD_BENEFICIARY',
+        'STANDING_ORDER', 'INVOICE_DISCOUNTING'
+    ));
+
+-- 3) permissions.name — add the two credit roles. AppConfig.seedInitialData()
+--    (a CommandLineRunner) inserts these rows at boot; if the old CHECK is
+--    still in place the INSERT fails and the app refuses to start.
+ALTER TABLE permissions DROP CONSTRAINT IF EXISTS permissions_name_check;
+ALTER TABLE permissions ADD CONSTRAINT permissions_name_check
+    CHECK (name IN (
+        'ROLE_ADMIN', 'ROLE_BACK_OFFICE', 'ROLE_BACK_OFFICE_ADMIN',
+        'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR',
+        'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR',
+        'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR',
+        'ROLE_BACK_OFFICE_CREDIT_OFFICER', 'ROLE_BACK_OFFICE_CREDIT_SUPERVISOR',
+        'ROLE_CLIENT', 'ROLE_CLIENT_ACCOUNT_BALANCE', 'ROLE_CLIENT_ACCOUNT_STATEMENT',
+        'ROLE_CLIENT_INITIATE_TRANSACTION', 'ROLE_CLIENT_APPROVE_TRANSACTION',
+        'ROLE_CLIENT_VIEW_TRANSACTIONS'
+    ));
+
+-- 4) invoices — duplicate-prevention backstop. The DB unique constraint was
+--    deliberately dropped so terminal-status records (REJECTED / CANCELLED /
+--    COMPLETED / ERROR) can have their invoice number reused on resubmit; the
+--    application-layer check in InvoiceDiscountingServiceImpl.initiate gives
+--    the friendly rejection. This partial index closes the remaining
+--    concurrent-submission race: the loser's transaction rolls back whole
+--    (invoice + attachment binding), so no partial state is left behind.
+--    Keep the status list in sync with InvoiceDiscountingServiceImpl.TERMINAL_STATUSES.
+CREATE UNIQUE INDEX IF NOT EXISTS uk_invoices_active_number_debtor_client
+    ON invoices (invoice_number, debtor_participant_id, client_id)
+    WHERE status NOT IN ('REJECTED', 'CANCELLED', 'COMPLETED', 'ERROR')
+      AND deleted IS NULL;
+
+-- 5) credentials.username partial unique index. Rides this branch because the
+--    dormant schema.sql that documented it was deleted (commit 96b446a) after
+--    being applied in dev only. Required because credentials soft-delete:
+--    without it, a soft-deleted row occupies the username slot forever and
+--    recreating that user fails with a duplicate-key violation. JPA @Index
+--    cannot express the WHERE clause, so Credential.java declares the index
+--    non-unique and relies on this DDL for the uniqueness rule.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_indexes
+        WHERE schemaname = current_schema()
+          AND indexname = 'credentials_username_index'
+          AND indexdef ILIKE '%WHERE (deleted IS NULL)%'
+    ) THEN
+        ALTER TABLE credentials DROP CONSTRAINT IF EXISTS credentials_username_index;
+        DROP INDEX IF EXISTS credentials_username_index;
+        CREATE UNIQUE INDEX credentials_username_index
+            ON credentials (username) WHERE deleted IS NULL;
+    END IF;
+END$$;
+
+COMMIT;
+
+-- ---------------------------------------------------------------------------
+-- LEGACY CLEANUP — ONLY for environments (dev / UAT) that ran builds older
+-- than the 2026-05-08 supplier/debtor redesign or the 2026-05-10 attachments
+-- landing. Fresh production schemas need NONE of this. ddl-auto never drops
+-- columns, and the leftover NOT NULL columns block inserts (this bit dev
+-- twice: debtors.debtor_id and attachment_upload_sessions.owner_id).
+-- Review each line against the target DB before running.
+-- ---------------------------------------------------------------------------
+-- ALTER TABLE invoices DROP CONSTRAINT IF EXISTS uk_invoice_number_debtor_client;
+-- ALTER TABLE invoices DROP COLUMN IF EXISTS debtor_id;
+-- ALTER TABLE invoices DROP COLUMN IF EXISTS external_invoice_id;
+-- ALTER TABLE invoices DROP COLUMN IF EXISTS external_deal_id;
+-- ALTER TABLE invoices DROP COLUMN IF EXISTS document_path;
+-- ALTER TABLE invoices DROP COLUMN IF EXISTS document_name;
+-- ALTER TABLE participants DROP COLUMN IF EXISTS invoice_discounting_enabled;
+-- ALTER TABLE participants DROP COLUMN IF EXISTS discounting_facility_limit;
+-- DROP TABLE IF EXISTS debtors;
+-- ALTER TABLE attachment_upload_sessions ALTER COLUMN owner_id DROP NOT NULL;

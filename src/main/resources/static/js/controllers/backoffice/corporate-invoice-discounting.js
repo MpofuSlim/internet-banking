@@ -1,11 +1,13 @@
 let invoiceDiscountingForm, saveBtn;
 let supplierEnabledCheckbox, supplierLimitInput, debtorEnabledCheckbox, debtorLimitInput;
+let brClientIdInput;
 
 const fieldMap = {
     'invoiceDiscountingSupplierEnabled': 'invoiceDiscountingSupplierEnabled',
     'discountingSupplierLimit': 'discountingSupplierLimit',
     'invoiceDiscountingDebtorEnabled': 'invoiceDiscountingDebtorEnabled',
-    'discountingDebtorLimit': 'discountingDebtorLimit'
+    'discountingDebtorLimit': 'discountingDebtorLimit',
+    'brClientId': 'brClientId'
 };
 
 const setup = {
@@ -16,6 +18,7 @@ const setup = {
         supplierLimitInput = $('#discountingSupplierLimit');
         debtorEnabledCheckbox = $('#invoiceDiscountingDebtorEnabled');
         debtorLimitInput = $('#discountingDebtorLimit');
+        brClientIdInput = $('#brClientId');
     },
 
     attachListeners: () => {
@@ -45,7 +48,8 @@ const events = {
             invoiceDiscountingSupplierEnabled: supplierEnabledCheckbox.is(':checked'),
             discountingSupplierLimit: parseOptionalNumber(supplierLimitInput.val()),
             invoiceDiscountingDebtorEnabled: debtorEnabledCheckbox.is(':checked'),
-            discountingDebtorLimit: parseOptionalNumber(debtorLimitInput.val())
+            discountingDebtorLimit: parseOptionalNumber(debtorLimitInput.val()),
+            brClientId: brClientIdInput.val().trim() || null
         };
 
         disableFormSubmit(true, saveBtn);

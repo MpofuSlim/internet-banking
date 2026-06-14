@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.dto.UpdateInvoiceDiscountingDto;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.service.BankersRealmDiscountingService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -34,6 +35,7 @@ import java.util.Optional;
 public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> implements ParticipantService {
 
 	final ParticipantRepository repository;
+	final BankersRealmDiscountingService bankersRealmDiscountingService;
 
 	@Override
 	public Participant findByIdAndValidate(String participantId) throws ValidationException {
@@ -212,8 +214,35 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 			participant.setDiscountingDebtorLimit(requestedDebtorLimit);
 		}
 
+		var requestedBrClientId = StringUtils.hasText(request.getBrClientId())
+				? request.getBrClientId().trim() : null;
+		boolean brClientIdChanged = requestedBrClientId != null
+				&& !requestedBrClientId.equals(participant.getBrClientId());
+		if (brClientIdChanged) {
+			changes.add(String.format("brClientId: '%s' -> '%s'",
+					participant.getBrClientId(), requestedBrClientId));
+			participant.setBrClientId(requestedBrClientId);
+		}
+
 		if (changes.isEmpty()) {
 			throw new ValidationException("No changes detected");
+		}
+
+		// BR-first limit sync: the supplier facility lives in BankersRealm, so the bank's books
+		// update BEFORE anything persists locally. A BR failure throws and rolls the whole save
+		// back — the local limit and the BR facility can never drift.
+		if (participant.isInvoiceDiscountingSupplierEnabled()
+				&& participant.getDiscountingSupplierLimit() != null
+				&& (supplierLimitChanged || brClientIdChanged || participant.getBrLimitId() == null)) {
+
+			if (!StringUtils.hasText(participant.getBrClientId())) {
+				throw new ValidationException("BR client ID is required before a supplier limit can be set");
+			}
+
+			var brLimit = bankersRealmDiscountingService.syncSupplierLimit(participant);
+			participant.setBrLimitId(brLimit.getLimitId());
+			participant.setBrLimitRefNo(brLimit.getLimitRefNo());
+			changes.add(String.format("brLimitId: '%s' (synced to BR)", brLimit.getLimitId()));
 		}
 
 		log.info("User [{}] updating invoice discounting config for participant [{}] with changes: {}",

@@ -39,6 +39,7 @@ public class ParticipantDto extends BaseDto {
 	private boolean         invoiceDiscountingDebtorEnabled;
 	private BigDecimal      discountingSupplierLimit;
 	private BigDecimal      discountingDebtorLimit;
+	private String          brClientId;
 	private BigDecimal      outstandingAmount;
 	private String          tin;
 	private String          taxpayerName;

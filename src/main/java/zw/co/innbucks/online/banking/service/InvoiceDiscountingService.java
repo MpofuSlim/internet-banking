@@ -45,4 +45,15 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 	Invoice boHold(String invoiceId, String reason);
 
 	Invoice boReleaseHold(String invoiceId);
+
+	// --- Disbursement (scheduled job) ---
+
+	/**
+	 * Drives the BR disbursement chain for every BO_APPROVED / SUBMITTED invoice:
+	 * SUBMITTED while in flight, then DISBURSED on success or ERROR once
+	 * serviceConfig.invoiceDisbursementMaxAttempts is exhausted. Resume ids returned by
+	 * BR are persisted after every attempt so retries skip completed BR stages.
+	 * Called by: InvoiceDisbursementProcessor (no authenticated user in context).
+	 */
+	void processPendingDisbursements();
 }

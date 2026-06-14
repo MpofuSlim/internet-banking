@@ -11,6 +11,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
@@ -108,6 +109,13 @@ public class Invoice extends AbstractEntity {
 	// --- External integration (loan / discounting reference returned by the integrated system) ---
 	private String externalReference;
 	private String externalStatus;
+	// BR overdraft/loan account opened by the application stage — disbursement transfer source.
+	// Together with externalReference (applicationId) + externalStatus (stage), this is the
+	// resume state that lets a failed disbursement retry skip already-completed BR stages.
+	private String loanAccount;
+	@Column(nullable = false)
+	@ColumnDefault("0")
+	private int disbursementAttempts;
 	private BigDecimal discountRate;
 	private BigDecimal discountAmount;
 	private BigDecimal netAmount;
@@ -119,6 +127,13 @@ public class Invoice extends AbstractEntity {
 	private BigDecimal disbursedAmount;
 	private String disbursementReference;
 
+	// --- Recourse terms ---
+	// Snapshot of the recourse wording taken ONCE, when client authorization completes
+	// (final approver). The final approver's accepted text is the binding version — the
+	// INVOICE_DISCOUNTING_RECOURSE_TERMS setting can change later without rewriting history.
+	@Column(columnDefinition = "TEXT")
+	private String recourseTerms;
+
 	// --- Response ---
 	private String responseCode;
 	private String responseDescription;
@@ -128,4 +143,16 @@ public class Invoice extends AbstractEntity {
 
 	@jakarta.persistence.Transient
 	private String attachmentSessionId;
+
+	// Acceptance flag carried from the submission request; enforced at initiate, never persisted.
+	@jakarta.persistence.Transient
+	private boolean recourseTermsAccepted;
+
+	/** Amount actually advanced: BO's approved figure when lower, otherwise the invoice amount. */
+	public BigDecimal resolveDisbursementAmount() {
+		if (approvedAmount != null && approvedAmount.compareTo(amount) < 0) {
+			return approvedAmount;
+		}
+		return amount;
+	}
 }

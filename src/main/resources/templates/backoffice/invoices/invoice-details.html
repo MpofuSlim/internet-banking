@@ -175,6 +175,11 @@
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark"
+                                    th:if="${invoice.recourseTerms != null and !invoice.recourseTerms.isEmpty()}">
+                                    <span class="d-block mb-1">Recourse Terms Accepted</span>
+                                    <small class="text-body" th:text="${invoice.recourseTerms}"></small>
+                                </li>
+                                <li class="list-group-item text-dark"
                                     th:if="${!invoice.rejectedBy.isEmpty()}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Rejected By</span>

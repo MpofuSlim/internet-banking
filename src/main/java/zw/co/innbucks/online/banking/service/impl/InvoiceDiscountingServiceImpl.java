@@ -28,9 +28,11 @@ import zw.co.innbucks.online.banking.domain.model.Invoice;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.InvoiceRepository;
+import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BankersRealmDiscountingService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
@@ -39,8 +41,11 @@ import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import static zw.co.innbucks.core.util.Util.maskAccountNumber;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -56,6 +61,11 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	private static final List<InvoiceStatus> TERMINAL_STATUSES = List.of(
 			InvoiceStatus.REJECTED, InvoiceStatus.CANCELLED, InvoiceStatus.COMPLETED, InvoiceStatus.ERROR);
 
+	// BR disbursement-chain stage markers persisted on invoice.externalStatus — the resume
+	// state that lets a retried disbursement skip BR stages that already completed.
+	public static final String BR_STAGE_APPLIED    = "APPLIED";
+	public static final String BR_STAGE_SANCTIONED = "SANCTIONED";
+
 	protected final InvoiceRepository    repository;
 	protected final ServiceConfig        serviceConfig;
 	protected final SystemSettingService systemSettingService;
@@ -66,6 +76,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	protected final NotificationService  notificationService;
 	protected final AuthorizationService authorizationService;
 	protected final AttachmentService    attachmentService;
+	protected final BankersRealmDiscountingService bankersRealmDiscountingService;
 
 	@Override
 	public JpaCrudRepository<Invoice> getRepository() {
@@ -79,6 +90,16 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			return ActionResponseDto.builder()
 					.responseCode("06")
 					.responseDescription("A supporting document is required")
+					.build();
+		}
+
+		// recourse terms — the initiator must accept that the bank may pursue the supplier
+		// if the debtor has not paid by the due date. Enforced again for every approver in
+		// processClientApproval; the binding text is snapshotted there at final approval.
+		if (!invoice.isRecourseTermsAccepted()) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("You must accept the recourse terms and conditions before submitting")
 					.build();
 		}
 
@@ -371,6 +392,16 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	@Override
 	public Invoice processClientApproval(ActionApprovalRequest request) {
 
+		// recourse terms — every approver re-accepts as part of their authorization.
+		// Rejection doesn't carry acceptance, so only the APPROVED path is gated.
+		if (ApprovalStatus.APPROVED == request.getStatus()
+				&& !Boolean.TRUE.equals(request.getRecourseTermsAccepted())) {
+			return Invoice.builder()
+					.responseCode("06")
+					.responseDescription("You must accept the recourse terms and conditions before approving")
+					.build();
+		}
+
 		// verify queued action exists
 		Optional<QueuedAction> queuedActionOptional;
 
@@ -432,6 +463,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
 			approvedBy.addAll(invoice.getApprovedBy());
 			invoice.setApprovedBy(approvedBy);
+			// snapshot the recourse wording the final approver accepted — this is the binding
+			// version for future audit; later edits to the setting don't affect this invoice
+			invoice.setRecourseTerms(systemSettingService.getInvoiceDiscountingRecourseTerms());
 			invoice.setStatus(InvoiceStatus.APPROVED);
 			invoice.setResponseCode("00");
 			invoice.setResponseDescription("Invoice approved and pending back office review");
@@ -771,6 +805,101 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		return invoiceOptional.get();
 	}
 
+	// --- Disbursement pipeline (job-driven, no authenticated user) ---
+
+	@Override
+	public void processPendingDisbursements() {
+
+		var pending = repository.findAllByStatusInOrderByCreatedAsc(
+				List.of(InvoiceStatus.BO_APPROVED, InvoiceStatus.SUBMITTED));
+
+		for (var invoice : pending) {
+			try {
+				processDisbursement(invoice);
+			} catch (Exception exception) {
+				// one bad invoice must not halt the rest of the queue
+				log.error("Disbursement processing failed for invoice: {}", invoice.getReference(), exception);
+			}
+		}
+	}
+
+	private void processDisbursement(Invoice invoice) {
+
+		var supplierOptional = participantService.get(invoice.getClientId())
+				.filter(p -> StringUtils.hasText(p.getBrClientId()));
+
+		if (supplierOptional.isEmpty()) {
+			recordDisbursementFailure(invoice,
+					"Supplier has no BR client ID configured — set it on the Invoice Discounting tab");
+			return;
+		}
+
+		// claim + audit the attempt BEFORE the remote call so a crash mid-call still counts
+		invoice.setStatus(InvoiceStatus.SUBMITTED);
+		invoice.setDisbursementAttempts(invoice.getDisbursementAttempts() + 1);
+		invoice = repository.saveAndFlush(invoice);
+
+		var response = bankersRealmDiscountingService.disburse(invoice, supplierOptional.get());
+
+		// persist resume ids regardless of outcome — a retry must skip completed BR stages
+		var invoiceRef = invoice;
+		bankersRealmDiscountingService.readDetails(response).ifPresent(details -> {
+			if (StringUtils.hasText(details.getApplicationId())) {
+				invoiceRef.setExternalReference(details.getApplicationId());
+			}
+			if (StringUtils.hasText(details.getLoanAccountId())) {
+				invoiceRef.setLoanAccount(details.getLoanAccountId());
+			}
+			invoiceRef.setExternalStatus(details.isSanctioned() ? BR_STAGE_SANCTIONED : BR_STAGE_APPLIED);
+		});
+
+		if (TransactionUtil.isSuccessful(response)) {
+			invoice.setStatus(InvoiceStatus.DISBURSED);
+			invoice.setDisbursedAt(LocalDateTime.now());
+			invoice.setDisbursedAmount(invoice.resolveDisbursementAmount());
+			invoice.setDisbursementReference(response.getUpstreamReference());
+			invoice.setResponseCode(response.getResponseCode());
+			invoice.setResponseDescription("Funds disbursed to settlement account");
+			repository.saveAndFlush(invoice);
+
+			log.info("Invoice {} disbursed — amount: {} reference: {}", invoice.getReference(),
+					invoice.getDisbursedAmount(), invoice.getDisbursementReference());
+			notifyClientOfDisbursement(invoice);
+		} else {
+			recordDisbursementFailure(invoice, StringUtils.hasText(response.getResponseDescription())
+					? response.getResponseDescription() : "BankersRealm disbursement failed");
+		}
+	}
+
+	private void recordDisbursementFailure(Invoice invoice, String reason) {
+
+		invoice.setResponseDescription(reason);
+
+		if (invoice.getDisbursementAttempts() >= serviceConfig.getInvoiceDisbursementMaxAttempts()) {
+			// terminal — ops investigate with the persisted resume ids; BO can see the reason
+			invoice.setStatus(InvoiceStatus.ERROR);
+			log.error("Invoice {} disbursement abandoned after {} attempts: {}",
+					invoice.getReference(), invoice.getDisbursementAttempts(), reason);
+		} else {
+			log.warn("Invoice {} disbursement attempt {} failed (will retry): {}",
+					invoice.getReference(), invoice.getDisbursementAttempts(), reason);
+		}
+
+		repository.saveAndFlush(invoice);
+	}
+
+	private void notifyClientOfDisbursement(Invoice invoice) {
+
+		var initiatorOptional = userService.get(invoice.getInitiatedBy());
+
+		if (initiatorOptional.isPresent()) {
+			var subject = String.format("Your Invoice Has Been Disbursed | %s", invoice.getReference());
+			var content = getDisbursedEmailBody(invoice);
+			notificationService.sendEmail(
+					new String[]{initiatorOptional.get().getEmail()}, subject, content, true);
+		}
+	}
+
 	private void sendBoReviewNotification(Invoice invoice) {
 
 		var recipients = serviceConfig.getInvoiceReviewNotificationRecipients();
@@ -945,6 +1074,28 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 						String.valueOf(invoice.getCurrency()))) +
 				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
 				"<br/><p>The invoice will now proceed to the next stage of processing.</p>" +
+				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	private String getDisbursedEmailBody(Invoice invoice) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				"Funds for your discounted invoice have been credited to your settlement account. See details below:" +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Disbursed Amount: %s</h4>", WebUtil.formatAmount(invoice.getDisbursedAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Settlement Account: %s</h4>",
+						maskAccountNumber(invoice.getSettlementAccount(), '*')) +
+				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
+				"<br/><p>Per the accepted recourse terms, your organisation remains liable for repayment " +
+				"if the debtor has not paid by the invoice due date.</p>" +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +

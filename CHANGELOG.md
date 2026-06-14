@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Invoice Discounting — corporate suppliers can turn unpaid invoices into cash before the due date
+  - Submit an invoice against an approved debtor through a guided 4-step wizard; a supporting document (PDF or image, up to 50 MB) is required on every submission and large files upload in resumable chunks
+  - Accept the bank's recourse terms when you submit — every approver confirms the same terms during authorization, and the exact wording the final approver accepted is kept on the invoice for the record
+  - An available-facility panel shows your headroom before you submit, turning amber as you near your limit and red when you've exceeded it
+  - Estimated pricing (discount, fees, and what you'll receive) shows on the summary step before you commit
+  - Approvals follow your organisation's usual flow — single or dual approver — then the bank reviews and confirms with two different staff members
+  - Once the bank confirms, funds are credited to your settlement account automatically and you're notified by email when the money lands
+  - You can cancel an in-flight invoice you initiated, and resubmit a rejected or cancelled invoice with the form pre-filled — only the settlement account and document need re-selecting
+  - Back office: the credit team manages each corporate's supplier and debtor limits (and their BankersRealm client ID) on a dedicated Invoice Discounting tab; saving a supplier limit updates the overdraft facility at the bank first, so the two can never disagree
+  - Back office: invoices can be approved with an adjusted amount, placed on hold, released, or rejected with a reason; dedicated Suppliers, Debtors and Invoices lists sit under one Invoice Discounting menu
+  - The same invoice number can't be submitted twice against the same debtor while one is still in flight, and uploaded documents can only ever be linked to your own records
 - Standing Orders — set up a recurring monthly payment once and the system runs it for you
   - Available for Internal transfers and RTGS transfers, up to 12 months or 12 occurrences per schedule
   - Pick the day of the month (capped at the 28th to handle February cleanly), the amount, and the source + beneficiary accounts
