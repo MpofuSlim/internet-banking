@@ -11,6 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Custom roles for back office staff — build exactly the access each person needs instead of picking from fixed job titles
+  - Admin can create, rename and delete roles from a new Roles screen, ticking the precise permissions each role grants — grouped by area (Corporates, Transfers, Batch Payments, RTGS Review, ZIMRA, Approval Levels, System Settings, Users, Roles)
+  - Every area separates "can view" from "can act", so you can grant someone sight of a screen without the power to change anything on it
+  - A ready-made read-only Auditor role lets compliance or audit staff sign in and see every back office area without being able to touch anything
+  - The familiar job titles (Teller, Teller Supervisor, Operations Officer, Operations Supervisor, System Support, System Support Supervisor) come built in with the access they have today — nobody's permissions change on upgrade, and existing staff are moved over automatically
+  - Built-in role names are fixed (support procedures refer to them) but what they grant can be tuned at any time; renaming or retiring a custom role never needs a software release
+  - Assign one or several roles to a back office user when creating them, or change an existing user's roles from their profile page — changes apply the next time that person signs in
+  - Approving and rejecting remains protected: the person who submitted a request still can never approve it, and approvals still require the second-factor code
+- Staff profile page now lists exactly what your sign-in lets you do, in plain language
+
+- Back office home dashboard — staff now land on a live overview page instead of the client welcome screen
+  - A status strip at the top gives a single verdict on the day: all clear, or a count of things needing attention, with shortcut chips that take you straight to each one
+  - Live cards show the RTGS queue awaiting review, batch payments in flight, recent transaction activity, and the number of corporate clients — each card only appears if your role can work that queue
+  - Today's exchange rates are shown at a glance with buy, mid and sell columns
+  - Quick action tiles jump to the pages you use most — you only see tiles for pages you have access to
+  - Numbers refresh automatically every minute while the page is open
+  - If one of the data sources is briefly unavailable, only that card shows a notice — the rest of the dashboard keeps working
+- Back office staff can now reach Exchange Rates from their sidebar — previously the link only appeared for clients
 - Standing Orders — set up a recurring monthly payment once and the system runs it for you
   - Available for Internal transfers and RTGS transfers, up to 12 months or 12 occurrences per schedule
   - Pick the day of the month (capped at the 28th to handle February cleanly), the amount, and the source + beneficiary accounts
@@ -43,11 +61,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Every change to a client's authority levels is recorded in a change history shown on the client's page, and a PDF summary of the full setup can be downloaded at any time
 
 ### Changed
+- Any back office approver with the right permission can now approve a transfer or batch regardless of which teller or officer captured it (previously teller work could only be approved by teller supervisors, and operations work by operations supervisors) — routing approvals to specific teams returns as part of an upcoming teams feature
 - Beneficiaries list now shows account number and currency together in a single column
 - Beneficiary creation form: the Bank field appears immediately after Beneficiary Type for RTGS, matching the RTGS transfer flow
+- Approving a payment no longer makes other approvers wait while the bank processes it
+  - A payment being sent to the bank now shows a "Processing" badge, and it can't be approved or cancelled again while in flight
+  - If the system is interrupted mid-payment, the payment stays visible as "Processing" for back office to review instead of disappearing
 
 ### Fixed
 - Beneficiary Type dropdown no longer goes blank when the create modal is dismissed by clicking outside and reopened
+- Beneficiary names and payment narrations now always display as plain text in the standing-orders and batch-transaction lists, even if they contain unusual characters
+- Account statements can now only be downloaded by the client who requested them
+- Failed balance enquiries now show the reason for the failure instead of a blank message
+- The user count on the admin dashboard now updates immediately after a user is added or removed
 
 
 ## [1.0.9] - 2026-04-22

@@ -21,7 +21,6 @@ import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
 import zw.co.innbucks.online.banking.domain.dto.TransferCsvLiveMultiSource;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
-import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
@@ -36,6 +35,7 @@ import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 import zw.co.innbucks.core.dto.enums.Currency;
 
@@ -44,7 +44,6 @@ import java.math.BigDecimal;
 
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -60,6 +59,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	protected final TransactionService     transactionService;
 	protected final AuthorizationService   authorizationService;
 	protected final SystemSettingService   systemSettingService;
+	protected final ApprovalDelegator      approvalDelegator;
 
 	@Override
 	public JpaCrudRepository<Batch> getRepository() {
@@ -77,7 +77,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			log.warn("Failed to locate batch with id: {} for clientId: {}, requestedBy: {}",
 					batchId, WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked batch")
 					.build();
 		}
@@ -96,7 +96,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			log.warn("Failed to locate linked action for batchId: {} linked to clientId: {}, requestedBy: {}",
 					batch.getId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked request")
 					.build();
 		}
@@ -132,54 +132,59 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 	@Override
 	public ActionResponseDto processApproval(ActionApprovalRequest request) {
+		return approvalDelegator.process(request, new ApprovalFlowHooks());
+	}
 
-		//verify queued action exist
-		Optional<QueuedAction> queuedActionOptional;
+	/** Variance points for {@link ApprovalDelegator} — the flow order lives there. */
+	private final class ApprovalFlowHooks implements ApprovalDelegator.Hooks<Batch, ActionResponseDto> {
 
-		if (ApprovalStatus.APPROVED == request.getStatus()) {
-			queuedActionOptional = actionService.get(request.getActionId());
-		} else {
-			queuedActionOptional = actionService.getActionByResource(request.getResourceId(),
-					WebUtil.getParticipantId());
+		@Override
+		public Optional<QueuedAction> resolveAction(ActionApprovalRequest request) {
+			return approvalDelegator.resolveParticipantScopedAction(request);
 		}
 
-		if (queuedActionOptional.isEmpty()) {
+		@Override
+		public Optional<Batch> loadResource(QueuedAction action, ActionApprovalRequest request) {
+			return get(action.getResourceId());
+		}
+
+		@Override
+		public boolean isEligible(Batch batch) {
+			return batch.getStatus() == TranStatus.INITIATED
+					|| batch.getStatus() == TranStatus.PARTIALLY_APPROVED;
+		}
+
+		@Override
+		public ActionResponseDto actionNotFound(ActionApprovalRequest request) {
 			log.warn("Failed to locate linked action for resourceId: {} linked to clientId: {}, requestedBy: {}",
 					request.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
-					.responseCode("04")
+					.responseCode(ResponseCodes.NOT_FOUND)
 					.responseDescription("Failed to locate linked request")
 					.build();
 		}
 
-		var queuedAction = queuedActionOptional.get();
-		var batchOptional = get(queuedAction.getResourceId());
-
-		if (batchOptional.isEmpty()) {
+		@Override
+		public ActionResponseDto resourceNotFound(QueuedAction action) {
 			log.warn("Failed to locate batch with id: {} for clientId: {}, requestedBy: {}",
-					queuedAction.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+					action.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked batch payment")
 					.build();
 		}
 
-		var batch = batchOptional.get();
-
-		if (batch.getStatus() != TranStatus.INITIATED &&
-				batch.getStatus() != TranStatus.PARTIALLY_APPROVED) {
+		@Override
+		public ActionResponseDto notEligible(Batch batch) {
 			log.warn("Attempted approval on batch {} in non-approvable status {}", batch.getId(), batch.getStatus());
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Batch payment is no longer eligible for approval")
 					.build();
 		}
 
-		//authorize request
-		var authResponse = authorizationService.authorizeAction(request, queuedAction);
-
-		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
-			//batch approved
+		@Override
+		public ActionResponseDto approved(Batch batch, ActionApprovalRequest request, ActionResponseDto authResponse) {
 			batch.setApprovedBy(WebUtil.prependCurrentUser(batch.getApprovedBy()));
 
 			//set appropriate status based on debit mode selected
@@ -191,8 +196,11 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 			put(batch);
 			transactionService.syncBatchApproval(batch);
-		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
-			//batch partially approved
+			return authResponse;
+		}
+
+		@Override
+		public ActionResponseDto partiallyApproved(Batch batch, ActionResponseDto authResponse) {
 			batch.setApprovedBy(WebUtil.prependCurrentUser(batch.getApprovedBy()));
 			// Mark the batch itself partially approved — matches Transaction and the other resource
 			// services, so status-based queries/UI don't keep seeing it as INITIATED mid-approval.
@@ -202,20 +210,25 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			// who acted ("from another user" misleads the final approver). Matches Transaction.
 			batch.setResponseDescription("Batch partially approved and pending final authorization");
 			put(batch);
-		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
-			//rejected
-			List<String> rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			rejectedBy.addAll(batch.getRejectedBy());
-			batch.setRejectedBy(rejectedBy);
+			return authResponse;
+		}
+
+		@Override
+		public ActionResponseDto rejected(Batch batch, ActionApprovalRequest request, ActionResponseDto authResponse) {
+			batch.setRejectedBy(WebUtil.prependCurrentUser(batch.getRejectedBy()));
 			batch.setStatus(TranStatus.REJECTED);
 			batch.setRejectedReason(request.getMessage());
 			batch.setResponseCode(authResponse.getResponseCode());
 			batch.setResponseDescription(authResponse.getResponseDescription());
 			put(batch);
 			transactionService.syncBatchApproval(batch);
+			return authResponse;
 		}
 
-		return authResponse;
+		@Override
+		public ActionResponseDto unhandled(ActionResponseDto authResponse) {
+			return authResponse;
+		}
 	}
 
 	@Override
@@ -231,7 +244,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 		if (batchFile.isEmpty()) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to read file, please check the file and try again!")
 					.build();
 		}
@@ -240,7 +253,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 				(Objects.isNull(batchFile.getOriginalFilename()) ||
 						!batchFile.getOriginalFilename().endsWith(".csv"))) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Only CSV files are allowed, please check the file and try again!")
 					.build();
 		}
@@ -248,7 +261,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		long maxFileSize = 5 * 1024 * 1024; // 5MB
 		if (batchFile.getSize() > maxFileSize) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("File size exceeds the maximum limit (5MB), please check the file and try again!!")
 					.build();
 		}
@@ -267,7 +280,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 						WebUtil.getParticipantId(), batchSourceAccountId, WebUtil.getUserFullName());
 
 				return ActionResponseDto.builder()
-						.responseCode("06")
+						.responseCode(ResponseCodes.INVALID_REQUEST)
 						.responseDescription("Failed to locate linked account")
 						.build();
 			}
@@ -280,7 +293,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			// Back office flow: account number and currency passed directly
 			if (currency.isEmpty()) {
 				return ActionResponseDto.builder()
-						.responseCode("06")
+						.responseCode(ResponseCodes.INVALID_REQUEST)
 						.responseDescription("Currency is required for back office batch upload")
 						.build();
 			}
@@ -342,7 +355,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		} catch (IOException e) {
 			log.error("Error processing batch upload", e);
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("The uploaded file format is not recognized. Please download the correct template from 'How it works' and try again.")
 					.build();
 		}
@@ -350,7 +363,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		if (CollectionUtils.isEmpty(batch.getInternalTransferEntries()) &&
 				CollectionUtils.isEmpty(batch.getRtgsTransferEntries())) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("No batch transaction in uploaded file!")
 					.build();
 		}
@@ -367,7 +380,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 		if (!hasValidEntries) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("The uploaded file format is not recognized. Please download the correct template from 'How it works' and try again.")
 					.build();
 		}
@@ -398,7 +411,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		transactionService.postBatchTransactions(batch, accountType, this);
 
 		return ActionResponseDto.builder()
-				.responseCode("00")
+				.responseCode(ResponseCodes.SUCCESS)
 				.responseDescription("Batch has been successfully submitted")
 				.resourceId(batch.getId())
 				.build();

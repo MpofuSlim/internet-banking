@@ -9,6 +9,11 @@ import java.util.Optional;
 
 public interface CacheService {
 
+	// additionalData key tagging a cached statement with the participant that generated it.
+	// Statements are cached and fetched by reference ALONE, so this tag is what stops one
+	// client downloading another client's statement by replaying a leaked reference.
+	String STATEMENT_OWNER_TAG = "ownerParticipantId";
+
 	Optional<List<BankDto>> getBanks();
 
 	void cacheBanks(List<BankDto> banks);

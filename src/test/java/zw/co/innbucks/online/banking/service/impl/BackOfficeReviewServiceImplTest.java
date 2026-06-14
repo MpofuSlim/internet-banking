@@ -42,11 +42,18 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+/**
+ * Per-endpoint role gating (TELEGRAPHIC_TRANSFER_PROCESS vs _APPROVE) now lives in
+ * SecurityConfig and is locked in by SecurityConfigCoverageTest — these tests cover the
+ * subsystem's own responsibilities: state machine, the userId-based maker-checker rule, the
+ * audit/notes trail, and the read queries. The OFFICER/SUPERVISOR authorities below are set
+ * only for realism; the subsystem itself no longer reads them.
+ */
 @ExtendWith(MockitoExtension.class)
 class BackOfficeReviewServiceImplTest {
 
-	private static final String OFFICER_ROLE    = "ROLE_BACK_OFFICE_TT_OFFICER";
-	private static final String SUPERVISOR_ROLE = "ROLE_BACK_OFFICE_TT_SUPERVISOR";
+	private static final String OFFICER_ROLE    = "TELEGRAPHIC_TRANSFER_PROCESS";
+	private static final String SUPERVISOR_ROLE = "TELEGRAPHIC_TRANSFER_APPROVE";
 	private static final String ADMIN_ROLE      = "ROLE_ADMIN";
 
 	@Mock
@@ -137,7 +144,7 @@ class BackOfficeReviewServiceImplTest {
 	class Process {
 
 		@Test
-		void officerAdvancesToPendingApproval() {
+		void advancesToPendingApprovalAndRecordsProcessedEvent() {
 			asUser("officer-1", OFFICER_ROLE);
 
 			var processed = service.process("review-1", "documents verified");
@@ -145,21 +152,13 @@ class BackOfficeReviewServiceImplTest {
 			assertThat(processed.getStatus()).isEqualTo(BackOfficeReviewStatus.PENDING_APPROVAL);
 			assertThat(lastEvent().getEventType()).isEqualTo(ReviewEventType.PROCESSED);
 			assertThat(lastEvent().getVisibility()).isEqualTo(ReviewVisibility.INTERNAL);
-			assertThat(lastEvent().getActorRole()).isEqualTo(OFFICER_ROLE);
+			// capacity lives in the event TYPE now; actorRole only flags the admin bypass
+			assertThat(lastEvent().getActorRole()).isNull();
 			assertThat(lastEvent().getMessage()).isEqualTo("documents verified");
 		}
 
 		@Test
-		void supervisorRoleCannotProcess() {
-			asUser("supervisor-1", SUPERVISOR_ROLE);
-
-			assertThatThrownBy(() -> service.process("review-1", "x"))
-					.isInstanceOf(ValidationException.class)
-					.hasMessageContaining("permission");
-		}
-
-		@Test
-		void adminBypassesTheRoleGate() {
+		void adminActionRecordsAdminRole() {
 			asUser("admin-1", ADMIN_ROLE);
 
 			var processed = service.process("review-1", null);
@@ -204,13 +203,12 @@ class BackOfficeReviewServiceImplTest {
 
 			assertThat(approved.getStatus()).isEqualTo(BackOfficeReviewStatus.APPROVED);
 			assertThat(lastEvent().getEventType()).isEqualTo(ReviewEventType.APPROVED);
-			assertThat(lastEvent().getActorRole()).isEqualTo(SUPERVISOR_ROLE);
+			assertThat(lastEvent().getActorRole()).isNull();
 		}
 
 		@Test
 		void processorCannotApproveTheirOwnWork() {
-			// same user now holds the supervisor role too — the role gate passes,
-			// maker-checker must still block
+			// same user — the maker-checker rule must block regardless of authorities held
 			asUser("officer-1", OFFICER_ROLE, SUPERVISOR_ROLE);
 
 			assertThatThrownBy(() -> service.approve("review-1", "x"))
@@ -244,22 +242,13 @@ class BackOfficeReviewServiceImplTest {
 			var approved = service.approve("review-1", "fine now");
 			assertThat(approved.getStatus()).isEqualTo(BackOfficeReviewStatus.APPROVED);
 		}
-
-		@Test
-		void officerRoleCannotApprove() {
-			asUser("supervisor-1", OFFICER_ROLE);
-
-			assertThatThrownBy(() -> service.approve("review-1", "x"))
-					.isInstanceOf(ValidationException.class)
-					.hasMessageContaining("permission");
-		}
 	}
 
 	@Nested
 	class Reject {
 
 		@Test
-		void officerRejectsWithReasonClientVisible() {
+		void rejectsWithReasonClientVisible() {
 			asUser("officer-1", OFFICER_ROLE);
 
 			var rejected = service.reject("review-1", "documents do not match the amount");
@@ -279,7 +268,7 @@ class BackOfficeReviewServiceImplTest {
 		}
 
 		@Test
-		void supervisorRejectsFromPendingApproval() {
+		void rejectsFromPendingApproval() {
 			review.setStatus(BackOfficeReviewStatus.PENDING_APPROVAL);
 			asUser("supervisor-1", SUPERVISOR_ROLE);
 
@@ -385,15 +374,6 @@ class BackOfficeReviewServiceImplTest {
 			service.addNote("review-1", "SWIFT sent, ref ABC123", ReviewVisibility.INTERNAL);
 
 			assertThat(lastEvent().getMessage()).isEqualTo("SWIFT sent, ref ABC123");
-		}
-
-		@Test
-		void noteRequiresEitherRole() {
-			asUser("someone-else", "ROLE_BACK_OFFICE_TELLER");
-
-			assertThatThrownBy(() -> service.addNote("review-1", "x", ReviewVisibility.INTERNAL))
-					.isInstanceOf(ValidationException.class)
-					.hasMessageContaining("permission");
 		}
 	}
 

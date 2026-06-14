@@ -43,6 +43,7 @@ import java.util.Map;
 		indexes = {
 				@Index(name = "queued_action_status_index", columnList = "status"),
 				@Index(name = "queued_action_action_index", columnList = "action"),
+				@Index(name = "queued_action_client_id_index", columnList = "clientId"),
 		})
 @Where(clause = "deleted is null")
 public class QueuedAction extends AbstractEntity {

@@ -13,6 +13,7 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
+import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -48,6 +49,8 @@ import java.util.List;
 				@Index(name = "transaction_standing_order_id_index", columnList = "standingOrderId"),
 				@Index(name = "transaction_tran_type_index", columnList = "type"),
 				@Index(name = "transaction_extended_type_index", columnList = "extendedType"),
+				// RTGS review queue + dashboard counts filter on this every refresh
+				@Index(name = "transaction_notification_status_index", columnList = "notificationStatus"),
 				@Index(name = "transaction_deleted_index", columnList = "deleted"),
 				@Index(name = "transaction_created_index", columnList = "created"),
 				@Index(name = "transaction_updated_index", columnList = "updated"),
@@ -149,4 +152,10 @@ public class Transaction extends AbstractEntity {
 	// transaction atomically (same F1 pattern as invoice discounting).
 	@Transient
 	private List<String>         attachmentSessionIds;
+
+	// Optimistic locking — concurrent status writes (user cancel vs scheduled job, double
+	// submits) fail fast instead of silently last-write-winning. Mirrors QueuedAction.
+	// Pre-existing rows need the version backfill in docs/db/transaction-optimistic-lock.sql.
+	@Version
+	private Long                 version;
 }

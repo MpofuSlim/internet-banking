@@ -193,25 +193,27 @@
                     <div class="card-body" id="ttActionsDiv">
                         <div class="d-grid gap-2">
                             <button type="button" class="btn btn-soft-success d-none" id="processBtn"
-                                    sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_TT_OFFICER')"
+                                    sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_PROCESS')"
                                     data-bs-toggle="modal" data-bs-target="#processModal">
                                 <i class="bi-check2-circle me-1"></i> Process
                             </button>
                             <button type="button" class="btn btn-soft-success d-none" id="approveBtn"
-                                    sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_TT_SUPERVISOR')"
+                                    sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_APPROVE')"
                                     data-bs-toggle="modal" data-bs-target="#approveModal">
                                 <i class="bi-patch-check me-1"></i> Approve
                             </button>
                             <button type="button" class="btn btn-soft-warning d-none" id="requestInfoBtn"
+                                    sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_PROCESS')"
                                     data-bs-toggle="modal" data-bs-target="#requestInfoModal">
                                 <i class="bi-question-circle me-1"></i> Request Info
                             </button>
                             <button type="button" class="btn btn-soft-info d-none" id="resumeBtn"
-                                    sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_TT_OFFICER')"
+                                    sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_PROCESS')"
                                     data-bs-toggle="modal" data-bs-target="#resumeModal">
                                 <i class="bi-play-circle me-1"></i> Resume Review
                             </button>
                             <button type="button" class="btn btn-soft-danger d-none" id="rejectBtn"
+                                    sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_PROCESS', 'TELEGRAPHIC_TRANSFER_APPROVE')"
                                     data-bs-toggle="modal" data-bs-target="#rejectModal">
                                 <i class="bi-x-octagon me-1"></i> Reject
                             </button>

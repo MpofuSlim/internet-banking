@@ -155,7 +155,7 @@ const events = {
                                 if (!isNullOrUndefined(oData.sourceAccountName)) {
                                     display += ` - ${truncateString(oData.sourceAccountName, 10)}`;
                                 }
-                                $(nTd).html(display);
+                                $(nTd).html(escapeHtml(display));
                             }
                         });
                     }
@@ -166,9 +166,9 @@ const events = {
                             fnCreatedCell: function (nTd, sData, oData) {
                                 let displayAccount = !isNullOrUndefined(oData.beneficiaryMsisdn) ? oData.beneficiaryMsisdn : oData.beneficiaryAccount
                                 if (!isNullOrUndefined(oData.beneficiaryName)) {
-                                    $(nTd).html(`${displayAccount} - ${truncateString(oData.beneficiaryName, 10)}`);
+                                    $(nTd).html(`${escapeHtml(displayAccount)} - ${escapeHtml(truncateString(oData.beneficiaryName, 10))}`);
                                 } else {
-                                    $(nTd).html(displayAccount);
+                                    $(nTd).html(escapeHtml(displayAccount));
                                 }
                             }
                         },
@@ -181,7 +181,7 @@ const events = {
                         {
                             "data": "narration",
                             fnCreatedCell: function (nTd, sData, oData) {
-                                $(nTd).html(truncateString(oData.narration, 8));
+                                $(nTd).html(escapeHtml(truncateString(oData.narration, 8)));
                             }
                         },
                         {

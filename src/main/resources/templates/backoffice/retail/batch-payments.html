@@ -39,7 +39,7 @@
                         <div class="d-grid d-sm-flex gap-2">
                             <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
                                data-bs-target="#batchUploadModal"
-                               sec:authorize="hasAnyRole('ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER')">
+                               sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'BATCH_INITIATE')">
                                 <i class="bi bi-upload me-2"></i>Upload New Batch
                             </a>
                             <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"

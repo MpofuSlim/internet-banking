@@ -16,4 +16,6 @@ public class PermissionDto extends BaseDto {
 
 	private String name;
 	private String description;
+	/** Role-matrix group label; only set for back office catalog responses. */
+	private String domain;
 }

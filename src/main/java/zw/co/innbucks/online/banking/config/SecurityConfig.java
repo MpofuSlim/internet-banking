@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.boot.web.servlet.ServletListenerRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -18,9 +19,13 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.security.handlers.AccessDeniedHandlerImpl;
 import zw.co.innbucks.online.banking.security.handlers.AjaxAwareAuthenticationEntryPoint;
 import zw.co.innbucks.online.banking.security.handlers.CustomAuthenticationSuccessHandler;
+
+import java.util.ArrayList;
+import java.util.stream.Collectors;
 
 @Configuration
 @EnableWebSecurity
@@ -36,67 +41,159 @@ public class SecurityConfig {
 	public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
 
 		// @formatter:off
+		// Back office rules check ONE granular authority each (hasAnyAuthority — no implicit
+		// ROLE_ prefix) plus the hardcoded ROLE_ADMIN break-glass bypass. GET maps to the
+		// domain's _VIEW permission; mutations map to the matching act permission. Rule order
+		// matters: specific paths MUST precede their catch-alls.
 			http.authorizeHttpRequests(authorizeRequests -> authorizeRequests
 						.requestMatchers("/auth/**",  "/api/auth/**", "/actuator/**","/css/**", "/js/**",
 								"/img/**","/svg/**", "/vendor/**")
 							.permitAll()
-						// Per-corporate IDC tab - credit + admin only (must come before sibling tab rule)
-						.requestMatchers(
-								"/back-office/clients/corporates/*/invoice-discounting",
-								"/api/back-office/client/*/invoice-discounting")
-							.hasAnyRole("ADMIN", "BACK_OFFICE_CREDIT_OFFICER", "BACK_OFFICE_CREDIT_SUPERVISOR")
-						// Other per-corporate tabs - admin + system support only
-						.requestMatchers(
-								"/back-office/clients/corporates/*/accounts/**",
-								"/back-office/clients/corporates/*/users/**",
-								"/back-office/clients/corporates/*/beneficiaries/**",
-								"/back-office/clients/corporates/*/standing-orders/**",
-								"/back-office/clients/corporates/*/zimra/**",
-								"/back-office/clients/corporates/*/details/**")
-							.hasAnyRole("ADMIN", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
-						// Corporates list + bare corporate landing - admin + system support + credit
-						.requestMatchers(
-								"/back-office/clients/corporates",
-								"/back-office/clients/corporates/*")
-							.hasAnyRole("ADMIN", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR",
-									"BACK_OFFICE_CREDIT_OFFICER", "BACK_OFFICE_CREDIT_SUPERVISOR")
-						// RTGS Review - tellers + operations + system support (must come before /transactions)
-						.requestMatchers("/back-office/transactions/rtgs/**", "/api/back-office/transactions/rtgs/**")
-							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
-									"BACK_OFFICE_OPERATIONS_OFFICER", "BACK_OFFICE_OPERATIONS_SUPERVISOR",
-									"BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
-						// Telegraphic transfers - STRICTLY the International Banking roles; must come
-						// before the /transactions catch-all below or tellers would match it first
-						.requestMatchers("/back-office/transactions/tt/**", "/api/back-office/transactions/tt/**")
-							.hasAnyRole("ADMIN", "BACK_OFFICE_TT_OFFICER", "BACK_OFFICE_TT_SUPERVISOR")
-						// Transactions (non-RTGS) - tellers + operations
-						.requestMatchers("/back-office/transactions/**", "/api/back-office/transactions/**")
-							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
-									"BACK_OFFICE_OPERATIONS_OFFICER", "BACK_OFFICE_OPERATIONS_SUPERVISOR")
-						// Batch payments - tellers + operations
-						.requestMatchers("/back-office/batch-payments/**", "/api/back-office/batch-payments/**")
-							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
-									"BACK_OFFICE_OPERATIONS_OFFICER", "BACK_OFFICE_OPERATIONS_SUPERVISOR")
-						// ZIMRA - tellers + system support
-						.requestMatchers("/back-office/zimra/**", "/api/back-office/zimra/**")
-							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_TELLER_SUPERVISOR",
-									"BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
-						// Invoice discounting list pages - credit + system support
-						.requestMatchers(
+
+						// ---- admin: back office users, roles, system settings ----
+						.requestMatchers(HttpMethod.GET, "/admin/users/**", "/api/admin/user/paginated")
+							.hasAnyAuthority("ROLE_ADMIN", "USERS_VIEW")
+						.requestMatchers("/api/admin/user/**")
+							.hasAnyAuthority("ROLE_ADMIN", "USERS_MANAGE")
+						// the user form assigns roles, so USERS_MANAGE may also list them
+						.requestMatchers(HttpMethod.GET, "/admin/roles", "/admin/permissions", "/api/admin/role/paginated", "/api/admin/permission/all")
+							.hasAnyAuthority("ROLE_ADMIN", "ROLES_VIEW", "USERS_MANAGE")
+						.requestMatchers("/api/admin/role/**")
+							.hasAnyAuthority("ROLE_ADMIN", "ROLES_MANAGE")
+						.requestMatchers(HttpMethod.GET, "/admin/system-settings", "/api/admin/system-settings/**")
+							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_VIEW")
+						.requestMatchers("/api/admin/system-settings/**")
+							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_MANAGE")
+
+						// ---- RTGS review queue (client-submitted; must precede /back-office/transactions) ----
+						.requestMatchers(HttpMethod.GET, "/back-office/transactions/rtgs/**", "/api/back-office/transactions/rtgs/**")
+							.hasAnyAuthority("ROLE_ADMIN", "RTGS_VIEW")
+						.requestMatchers("/api/back-office/transactions/rtgs/**")
+							.hasAnyAuthority("ROLE_ADMIN", "RTGS_APPROVE")
+
+						// ---- telegraphic transfer review queue (client-submitted, international;
+						// must precede /back-office/transactions). Maker (process/request-info/
+						// resume/notes) needs PROCESS; the supervisor decision needs APPROVE; reject
+						// stays open to either, mirroring the review subsystem's reject gate. ----
+						.requestMatchers(HttpMethod.GET, "/back-office/transactions/tt/**", "/api/back-office/transactions/tt/**")
+							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_VIEW")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/tt/*/approve")
+							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_APPROVE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/tt/*/reject")
+							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_PROCESS", "TELEGRAPHIC_TRANSFER_APPROVE")
+						.requestMatchers("/api/back-office/transactions/tt/**")
+							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_PROCESS")
+
+						// ---- invoice discounting review queue (client-submitted). Lists, suppliers
+						// and debtors are read; review/hold/release are maker actions; approve/reject
+						// are the supervisor decision. ----
+						.requestMatchers(HttpMethod.GET,
+								"/back-office/invoice-discounting/**", "/api/back-office/invoice-discounting/**",
 								"/back-office/suppliers/**", "/api/back-office/suppliers/**",
-								"/back-office/debtors/**", "/api/back-office/debtors/**",
-								"/back-office/invoice-discounting/**", "/api/back-office/invoice-discounting/**")
-							.hasAnyRole("ADMIN", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR",
-									"BACK_OFFICE_CREDIT_OFFICER", "BACK_OFFICE_CREDIT_SUPERVISOR")
-						// RTGS Transfer initiation - tellers + operations officers
-						.requestMatchers("/back-office/transfer/**", "/api/back-office/transfer/**")
-							.hasAnyRole("ADMIN", "BACK_OFFICE_TELLER", "BACK_OFFICE_OPERATIONS_OFFICER")
-						// Back office fallback - any BO user (kept loose for unenumerated paths)
-						.requestMatchers("/back-office/**","/api/back-office/**")
-							.hasAnyRole("ADMIN", "BACK_OFFICE", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
-						.requestMatchers("/admin/**","/api/admin/**")
-							.hasAnyRole("ADMIN", "BACK_OFFICE_SYSTEM_SUPPORT", "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
-						.requestMatchers("/accounts/**","/batch-payments/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/invoice-discounting/**","/api/client/**")
+								"/back-office/debtors/**", "/api/back-office/debtors/**")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_VIEW")
+						.requestMatchers(HttpMethod.POST,
+								"/api/back-office/invoice-discounting/*/approve", "/api/back-office/invoice-discounting/*/reject")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_APPROVE")
+						.requestMatchers("/api/back-office/invoice-discounting/**")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_PROCESS")
+
+						// ---- back office initiated transfers ----
+						.requestMatchers("/back-office/transfer/**")
+							.hasAnyAuthority("ROLE_ADMIN", "TRANSFER_INITIATE")
+						.requestMatchers(HttpMethod.GET, "/back-office/transactions/**", "/api/back-office/transactions/**")
+							.hasAnyAuthority("ROLE_ADMIN", "TRANSFER_VIEW")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/initiate", "/api/back-office/transactions/cancel")
+							.hasAnyAuthority("ROLE_ADMIN", "TRANSFER_INITIATE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/initiate/approval",
+								"/api/back-office/transactions/approve", "/api/back-office/transactions/reject")
+							.hasAnyAuthority("ROLE_ADMIN", "TRANSFER_APPROVE")
+						// token resends serve both the capture and approval 2FA flows
+						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/resend-token",
+								"/api/back-office/transactions/resendToken/alternateChannel")
+							.hasAnyAuthority("ROLE_ADMIN", "TRANSFER_INITIATE", "TRANSFER_APPROVE")
+
+						// ---- batch payments ----
+						.requestMatchers(HttpMethod.GET, "/back-office/batch-payments/**", "/api/back-office/batch/**")
+							.hasAnyAuthority("ROLE_ADMIN", "BATCH_VIEW")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/batch", "/api/back-office/batch/cancel")
+							.hasAnyAuthority("ROLE_ADMIN", "BATCH_INITIATE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/batch/initiate/approval",
+								"/api/back-office/batch/approve", "/api/back-office/batch/reject")
+							.hasAnyAuthority("ROLE_ADMIN", "BATCH_APPROVE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/batch/resendToken",
+								"/api/back-office/batch/resendToken/alternateChannel")
+							.hasAnyAuthority("ROLE_ADMIN", "BATCH_INITIATE", "BATCH_APPROVE")
+
+						// ---- ZIMRA (utility inquiry/register serve the ZIMRA flows) ----
+						.requestMatchers(HttpMethod.GET, "/back-office/zimra/**")
+							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_VIEW")
+						.requestMatchers("/api/back-office/utility/standing-orders/run-now")
+							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_MANAGE")
+						.requestMatchers("/api/back-office/utility/**")
+							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_PROCESS")
+
+						// ---- corporates: per-tab pages (specific tabs before the bare corporate landing) ----
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/transactions")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_TRANSACTIONS_VIEW")
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/authorizations")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_AUTHORIZATIONS_VIEW")
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/approval-tiers")
+							.hasAnyAuthority("ROLE_ADMIN", "APPROVAL_TIERS_VIEW")
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/users/**")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_USERS_VIEW")
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/beneficiaries/**")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_BENEFICIARIES_VIEW")
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/standing-orders/**")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_STANDING_ORDERS_VIEW")
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/details")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_DETAILS_VIEW")
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/zimra")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_ZIMRA_VIEW")
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/invoice-discounting")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_VIEW")
+						// the bare corporate landing renders the accounts tab
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/accounts",
+								"/back-office/clients/corporates/*")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_ACCOUNTS_VIEW")
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/**")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATES_VIEW")
+
+						// ---- corporates: APIs (per-resource before the generic client API catch-alls) ----
+						.requestMatchers(HttpMethod.GET, "/api/back-office/client/*/approval-tiers/**")
+							.hasAnyAuthority("ROLE_ADMIN", "APPROVAL_TIERS_VIEW")
+						.requestMatchers("/api/back-office/client/*/approval-tiers/**")
+							.hasAnyAuthority("ROLE_ADMIN", "APPROVAL_TIERS_MANAGE")
+						.requestMatchers(HttpMethod.GET, "/api/back-office/client/*/user/**")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_USERS_VIEW")
+						.requestMatchers("/api/back-office/client/*/user/**")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_USERS_MANAGE")
+						.requestMatchers(HttpMethod.GET, "/api/back-office/client/*/beneficiary/**")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_BENEFICIARIES_VIEW")
+						.requestMatchers(HttpMethod.GET, "/api/back-office/client/*/standing-order/**")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_STANDING_ORDERS_VIEW")
+						// corporate invoice discounting config update (maker action)
+						.requestMatchers("/api/back-office/client/*/invoice-discounting")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_PROCESS")
+						.requestMatchers(HttpMethod.GET, "/api/back-office/client/**")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATES_VIEW")
+						// remaining client API mutations: corporate details + status updates
+						.requestMatchers("/api/back-office/client/**")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_DETAILS_MANAGE")
+						// account inquiry also serves the transfer capture form
+						.requestMatchers(HttpMethod.GET, "/api/back-office/accounts/*/details")
+							.hasAnyAuthority("ROLE_ADMIN", "TRANSFER_INITIATE", "CORPORATE_ACCOUNTS_VIEW")
+						.requestMatchers(HttpMethod.GET, "/api/back-office/accounts/**")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_ACCOUNTS_VIEW")
+						.requestMatchers("/api/back-office/accounts/**")
+							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_ACCOUNTS_MANAGE")
+
+						// ---- backstop: any back office page/API not matched above needs at least one
+						// back office view authority (every role grants one); blocks client users ----
+						.requestMatchers("/back-office/**", "/api/back-office/**", "/admin/**", "/api/admin/**")
+							.hasAnyAuthority(backOfficeViewAuthorities())
+
+						.requestMatchers("/accounts/**","/batch-payments/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/api/client/**")
 							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())
@@ -127,6 +224,22 @@ public class SecurityConfig {
 						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
 				);
 		return http.build();
+	}
+
+	/**
+	 * Backstop authority list: ROLE_ADMIN plus every back office _VIEW permission.
+	 * Built from the enum so new domains are covered without touching this class.
+	 * Any back office role grants at least one view, so this admits exactly the
+	 * back office population while excluding client users.
+	 */
+	private static String[] backOfficeViewAuthorities() {
+
+		var authorities = SystemPermission.backOfficePermissions().stream()
+				.map(Enum::name)
+				.filter(name -> name.endsWith("_VIEW"))
+				.collect(Collectors.toCollection(ArrayList::new));
+		authorities.add("ROLE_ADMIN");
+		return authorities.toArray(String[]::new);
 	}
 
 	@Bean

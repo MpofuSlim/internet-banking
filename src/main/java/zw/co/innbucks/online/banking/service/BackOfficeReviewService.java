@@ -16,9 +16,10 @@ import java.util.List;
 
 /**
  * Generic back-office maker-checker workflow — the BO sibling of the client-side
- * QueuedAction system. Owns workflow state, the audit/notes event trail, role gating per
- * ReviewPolicies, and maker-checker enforcement. Does NOT own the resource's data or
- * lifecycle status, emails, or HTTP endpoints — those stay with the consuming feature.
+ * QueuedAction system. Owns workflow state, the audit/notes event trail, and maker-checker
+ * enforcement. Per-endpoint role gating lives in SecurityConfig (the single source of
+ * back-office authorization). Does NOT own the resource's data or lifecycle status, emails,
+ * or HTTP endpoints — those stay with the consuming feature.
  */
 public interface BackOfficeReviewService {
 
@@ -30,19 +31,20 @@ public interface BackOfficeReviewService {
 	BackOfficeReview openReview(ReviewResourceType resourceType, String resourceId,
 			String participantId, String participantName, String reference);
 
-	/** PENDING_PROCESSING → PENDING_APPROVAL. Caller must hold the policy's processor role. */
+	/** PENDING_PROCESSING → PENDING_APPROVAL. The processor role gate lives in SecurityConfig. */
 	BackOfficeReview process(String reviewId, String comment);
 
 	/**
-	 * PENDING_APPROVAL → APPROVED. Caller must hold the approver role and must not be the
-	 * actor of the latest PROCESSED event (maker-checker — ROLE_ADMIN does not bypass it).
+	 * PENDING_APPROVAL → APPROVED. The approver role gate lives in SecurityConfig; this method
+	 * still enforces that the caller is not the actor of the latest PROCESSED event
+	 * (maker-checker — ROLE_ADMIN does not bypass it).
 	 */
 	BackOfficeReview approve(String reviewId, String comment);
 
-	/** Any non-terminal state → REJECTED. Either role. Reason is mandatory. */
+	/** Any non-terminal state → REJECTED. Reason is mandatory. */
 	BackOfficeReview reject(String reviewId, String reason);
 
-	/** PENDING_PROCESSING/PENDING_APPROVAL → PENDING_CLIENT_ACTION. Either role. Message is mandatory and client-visible. */
+	/** PENDING_PROCESSING/PENDING_APPROVAL → PENDING_CLIENT_ACTION. Message is mandatory and client-visible. */
 	BackOfficeReview requestClientAction(String reviewId, String message);
 
 	/**

@@ -89,7 +89,8 @@ class StandingOrderServiceImplTest {
 		service = new StandingOrderServiceImpl(
 				repository, transactionRepository, userService, actionService, participantService,
 				clientAccountService, notificationService, authorizationService, transactionService,
-				hazelcastInstance, serviceConfig, transactionTemplate);
+				hazelcastInstance, serviceConfig, transactionTemplate,
+				new ApprovalDelegator(actionService, authorizationService));
 	}
 
 	private void stubLockAcquired() {

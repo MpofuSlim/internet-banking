@@ -23,7 +23,11 @@ public interface UserRepository extends JpaCrudRepository<User> {
 
 	Page<User> findAllByParticipantId(String participantId, Pageable pageable);
 
-	@Query("SELECT u FROM User u JOIN u.permissions p WHERE u.participantId = :participantId AND p.name = :permission")
+	// Matches the permission whether held directly (client model) or through an
+	// assigned role (back office model) — callers don't care which.
+	@Query("SELECT DISTINCT u FROM User u " +
+			"LEFT JOIN u.permissions p LEFT JOIN u.roles r LEFT JOIN r.permissions rp " +
+			"WHERE u.participantId = :participantId AND (p.name = :permission OR rp.name = :permission)")
 	List<User> findUsersByParticipantIdAndPermission(@Param("participantId") String participantId,
 	                                                 @Param("permission") SystemPermission permission);
 
@@ -37,6 +41,13 @@ public interface UserRepository extends JpaCrudRepository<User> {
 	                             Pageable pageable);
 
 	long countAllByParticipantId(String participantId);
+
+	long countAllByRoles_Id(String roleId);
+
+	@Query("SELECT r.id, count(u) FROM User u JOIN u.roles r GROUP BY r.id")
+	List<Object[]> countUsersGroupedByRole();
+
+	List<User> findDistinctByPermissions_NameIn(List<SystemPermission> permissionNames);
 
 	Optional<User> findFirstByParticipantIdAndId(String participant, String userId);
 

@@ -1,0 +1,199 @@
+package zw.co.innbucks.online.banking.service.impl;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
+import zw.co.innbucks.online.banking.repository.ServiceRequestRepository;
+import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
+import zw.co.innbucks.online.banking.support.TestFixtures;
+
+import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * Characterization tests for the service-request approval flow — written BEFORE the
+ * ApprovalDelegator extraction so the refactor has a behavioural net. They lock in the
+ * current contract: soft error responses (synthetic entities carrying response codes),
+ * the 00/01/02 decision tails, and the rejection-returns-synthetic-entity quirk.
+ */
+@ExtendWith({MockitoExtension.class, MockSecurityContextExtension.class})
+class ServiceRequestServiceImplTest {
+
+	@Mock private ServiceRequestRepository repository;
+	@Mock private ServiceConfig serviceConfig;
+	@Mock private UserService userService;
+	@Mock private ActionService actionService;
+	@Mock private ClientAccountService accountService;
+	@Mock private ParticipantService participantService;
+	@Mock private NotificationService notificationService;
+	@Mock private AuthorizationService authorizationService;
+	@Mock private FileExportService fileExportService;
+
+	private ServiceRequestServiceImpl service;
+
+	@BeforeEach
+	void setUp() {
+		// real delegator on purpose — the characterization stays end-to-end through the flow
+		service = new ServiceRequestServiceImpl(repository, serviceConfig, userService, actionService,
+				accountService, participantService, notificationService, authorizationService, fileExportService,
+				new ApprovalDelegator(actionService, authorizationService));
+	}
+
+	private ServiceRequest serviceRequest(TranStatus status) {
+		ServiceRequest sr = ServiceRequest.builder()
+				.clientId(TestFixtures.PARTICIPANT_ID)
+				.status(status)
+				.amount(BigDecimal.TEN)
+				.currency(Currency.USD)
+				.reference("SR-REF")
+				.initiatedBy(TestFixtures.USER_ID)
+				.initiatorName("John Smith")
+				.approvedBy(new ArrayList<>())
+				.rejectedBy(new ArrayList<>())
+				.build();
+		sr.setId("sr-1");
+		return sr;
+	}
+
+	private QueuedAction action(ServiceRequest sr) {
+		QueuedAction qa = TestFixtures.queuedAction(Action.SERVICE_REQUEST, AuthType.BASIC, "user-2");
+		qa.setResourceId(sr.getId());
+		return qa;
+	}
+
+	@Nested
+	@DisplayName("processApproval()")
+	class ProcessApproval {
+
+		@Test
+		void fullApprovalCompletesRequest() {
+			ServiceRequest sr = serviceRequest(TranStatus.INITIATED);
+			QueuedAction qa = action(sr);
+
+			when(actionService.get(qa.getId())).thenReturn(Optional.of(qa));
+			when(repository.findById(sr.getId())).thenReturn(Optional.of(sr));
+			when(repository.saveAndFlush(any(ServiceRequest.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(serviceConfig.getServiceRequestNotificationRecipients()).thenReturn(List.of());
+			when(serviceConfig.getServiceRequestNotificationCcRecipients()).thenReturn(List.of());
+			when(userService.get(TestFixtures.USER_ID)).thenReturn(Optional.empty());
+			when(fileExportService.generateServiceRequestConfirmation(anyString(), anyString()))
+					.thenReturn(new ByteArrayInputStream(new byte[0]));
+
+			ServiceRequest result = service.processApproval(ActionApprovalRequest.builder()
+					.actionId(qa.getId()).resourceId(sr.getId())
+					.status(ApprovalStatus.APPROVED).token("123456").build());
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(result.getApprovedBy()).isNotEmpty();
+		}
+
+		@Test
+		void partialApprovalParksRequestPartiallyApproved() {
+			ServiceRequest sr = serviceRequest(TranStatus.INITIATED);
+			QueuedAction qa = action(sr);
+
+			when(actionService.get(qa.getId())).thenReturn(Optional.of(qa));
+			when(repository.findById(sr.getId())).thenReturn(Optional.of(sr));
+			when(repository.saveAndFlush(any(ServiceRequest.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("01").build());
+
+			ServiceRequest result = service.processApproval(ActionApprovalRequest.builder()
+					.actionId(qa.getId()).resourceId(sr.getId())
+					.status(ApprovalStatus.APPROVED).token("123456").build());
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.PARTIALLY_APPROVED);
+			assertThat(result.getResponseCode()).isEqualTo("01");
+			assertThat(result.getResponseDescription()).contains("partially approved");
+		}
+
+		@Test
+		void rejectionPersistsRejectedStateAndEmailsInitiator() {
+			ServiceRequest sr = serviceRequest(TranStatus.INITIATED);
+			QueuedAction qa = action(sr);
+
+			when(actionService.getActionByResource(sr.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(qa));
+			when(repository.findById(sr.getId())).thenReturn(Optional.of(sr));
+			when(repository.saveAndFlush(any(ServiceRequest.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("02")
+							.responseDescription("rejected").build());
+			when(userService.get(TestFixtures.USER_ID)).thenReturn(Optional.of(TestFixtures.user()));
+
+			ServiceRequest result = service.processApproval(ActionApprovalRequest.builder()
+					.resourceId(sr.getId()).message("Wrong details")
+					.status(ApprovalStatus.REJECTED).build());
+
+			// the PERSISTED entity carries the rejection; the method returns a synthetic
+			// entity echoing the auth response (current contract — locked in on purpose)
+			assertThat(sr.getStatus()).isEqualTo(TranStatus.REJECTED);
+			assertThat(sr.getRejectedReason()).isEqualTo("Wrong details");
+			assertThat(sr.getRejectedBy()).isNotEmpty();
+			assertThat(result.getResponseCode()).isEqualTo("02");
+			verify(notificationService).sendEmail(any(String[].class), anyString(), anyString(),
+					org.mockito.ArgumentMatchers.eq(true));
+		}
+
+		@Test
+		void missingActionReturnsNotFoundResponse() {
+			when(actionService.get("missing")).thenReturn(Optional.empty());
+
+			ServiceRequest result = service.processApproval(ActionApprovalRequest.builder()
+					.actionId("missing").resourceId("sr-1")
+					.status(ApprovalStatus.APPROVED).build());
+
+			assertThat(result.getResponseCode()).isEqualTo("04");
+			verify(authorizationService, never()).authorizeAction(any(), any());
+		}
+
+		@Test
+		void ineligibleStatusReturnsInvalidRequestResponse() {
+			ServiceRequest sr = serviceRequest(TranStatus.COMPLETED);
+			QueuedAction qa = action(sr);
+
+			when(actionService.get(qa.getId())).thenReturn(Optional.of(qa));
+			when(repository.findById(sr.getId())).thenReturn(Optional.of(sr));
+
+			ServiceRequest result = service.processApproval(ActionApprovalRequest.builder()
+					.actionId(qa.getId()).resourceId(sr.getId())
+					.status(ApprovalStatus.APPROVED).build());
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			verify(authorizationService, never()).authorizeAction(any(), any());
+		}
+	}
+}

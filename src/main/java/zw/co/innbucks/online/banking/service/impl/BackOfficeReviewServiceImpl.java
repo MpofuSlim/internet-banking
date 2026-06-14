@@ -21,8 +21,6 @@ import zw.co.innbucks.online.banking.domain.model.BackOfficeReviewEvent;
 import zw.co.innbucks.online.banking.repository.BackOfficeReviewEventRepository;
 import zw.co.innbucks.online.banking.repository.BackOfficeReviewRepository;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
-import zw.co.innbucks.online.banking.service.review.ReviewPolicies;
-import zw.co.innbucks.online.banking.service.review.ReviewPolicy;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -44,8 +42,6 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 
 	private final BackOfficeReviewRepository      reviewRepository;
 	private final BackOfficeReviewEventRepository eventRepository;
-
-	private enum RoleGate {PROCESSOR, APPROVER, EITHER}
 
 	@Override
 	@SneakyThrows
@@ -81,10 +77,9 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 
 		var review = getReview(reviewId);
 		requireState(review, BackOfficeReviewStatus.PENDING_PROCESSING);
-		var actorRole = requireRole(review, RoleGate.PROCESSOR);
 
 		appendEvent(review, ReviewEventType.PROCESSED, ReviewActorType.BACK_OFFICE,
-				ReviewVisibility.INTERNAL, comment, actorRole);
+				ReviewVisibility.INTERNAL, comment, actingRole());
 		review.setStatus(BackOfficeReviewStatus.PENDING_APPROVAL);
 		return reviewRepository.saveAndFlush(review);
 	}
@@ -95,11 +90,11 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 
 		var review = getReview(reviewId);
 		requireState(review, BackOfficeReviewStatus.PENDING_APPROVAL);
-		var actorRole = requireRole(review, RoleGate.APPROVER);
 
 		// Maker-checker: the approver cannot be whoever performed the latest PROCESSED step.
 		// Latest matters — after a client-action loop the review is re-processed, and it is
-		// THAT actor the four-eyes rule must exclude. ROLE_ADMIN does not bypass this.
+		// THAT actor the four-eyes rule must exclude. ROLE_ADMIN does not bypass this. The
+		// per-endpoint role gate (TELEGRAPHIC_TRANSFER_APPROVE) lives in SecurityConfig.
 		var processed = latestEvent(review, ReviewEventType.PROCESSED)
 				.orElseThrow(() -> new ValidationException("Review has not been processed"));
 		if (processed.getActorId().equalsIgnoreCase(WebUtil.getUserId())) {
@@ -107,7 +102,7 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 		}
 
 		appendEvent(review, ReviewEventType.APPROVED, ReviewActorType.BACK_OFFICE,
-				ReviewVisibility.INTERNAL, comment, actorRole);
+				ReviewVisibility.INTERNAL, comment, actingRole());
 		review.setStatus(BackOfficeReviewStatus.APPROVED);
 		return reviewRepository.saveAndFlush(review);
 	}
@@ -119,7 +114,6 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 		var review = getReview(reviewId);
 		requireState(review, BackOfficeReviewStatus.PENDING_PROCESSING,
 				BackOfficeReviewStatus.PENDING_APPROVAL, BackOfficeReviewStatus.PENDING_CLIENT_ACTION);
-		var actorRole = requireRole(review, RoleGate.EITHER);
 
 		if (!StringUtils.hasText(reason)) {
 			throw new ValidationException("A rejection reason is required");
@@ -127,7 +121,7 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 
 		// Client-visible — the rejection reason is shown on the client's details page.
 		appendEvent(review, ReviewEventType.REJECTED, ReviewActorType.BACK_OFFICE,
-				ReviewVisibility.CLIENT_VISIBLE, reason, actorRole);
+				ReviewVisibility.CLIENT_VISIBLE, reason, actingRole());
 		review.setStatus(BackOfficeReviewStatus.REJECTED);
 		return reviewRepository.saveAndFlush(review);
 	}
@@ -139,14 +133,13 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 		var review = getReview(reviewId);
 		requireState(review, BackOfficeReviewStatus.PENDING_PROCESSING,
 				BackOfficeReviewStatus.PENDING_APPROVAL);
-		var actorRole = requireRole(review, RoleGate.EITHER);
 
 		if (!StringUtils.hasText(message)) {
 			throw new ValidationException("A message for the client is required");
 		}
 
 		appendEvent(review, ReviewEventType.CLIENT_ACTION_REQUESTED, ReviewActorType.BACK_OFFICE,
-				ReviewVisibility.CLIENT_VISIBLE, message, actorRole);
+				ReviewVisibility.CLIENT_VISIBLE, message, actingRole());
 		review.setStatus(BackOfficeReviewStatus.PENDING_CLIENT_ACTION);
 		return reviewRepository.saveAndFlush(review);
 	}
@@ -157,7 +150,8 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 		var review = getReview(reviewId);
 		requireState(review, BackOfficeReviewStatus.PENDING_CLIENT_ACTION);
 		// No role gate: the caller is the feature — either its client respond endpoint
-		// (already scoped to the resource owner) or its BO controller (already role-gated).
+		// (already scoped to the resource owner) or its BO controller (already role-gated
+		// in SecurityConfig).
 
 		var visibility = ReviewActorType.CLIENT == actorType
 				? ReviewVisibility.CLIENT_VISIBLE : ReviewVisibility.INTERNAL;
@@ -173,14 +167,13 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 		var review = getReview(reviewId);
 		// Notes are allowed in any state, including terminal — post-decision annotations
 		// (e.g. "SWIFT sent, ref XYZ") are part of the audit value.
-		var actorRole = requireRole(review, RoleGate.EITHER);
 
 		if (!StringUtils.hasText(message)) {
 			throw new ValidationException("A note message is required");
 		}
 
 		appendEvent(review, ReviewEventType.NOTE, ReviewActorType.BACK_OFFICE,
-				visibility == null ? ReviewVisibility.INTERNAL : visibility, message, actorRole);
+				visibility == null ? ReviewVisibility.INTERNAL : visibility, message, actingRole());
 		reviewRepository.saveAndFlush(review);
 	}
 
@@ -231,41 +224,14 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 	}
 
 	/**
-	 * Enforces the resource type's ReviewPolicy and returns the role the caller acted
-	 * under (for the event's audit column). ROLE_ADMIN passes every gate here; the
-	 * maker-checker rule in approve() is enforced separately and is never bypassed.
+	 * The capacity recorded on the audit event's actorRole column. Per-endpoint authority
+	 * gating is now the single responsibility of SecurityConfig (e.g. TELEGRAPHIC_TRANSFER_
+	 * PROCESS vs _APPROVE), and the event TYPE already records the capacity (PROCESSED = maker,
+	 * APPROVED = checker), so this only flags the ROLE_ADMIN break-glass path for the trail.
 	 */
-	@SneakyThrows
-	private String requireRole(BackOfficeReview review, RoleGate gate) {
-
-		ReviewPolicy policy = ReviewPolicies.find(review.getResourceType());
-		boolean processor = WebUtil.hasPermission(policy.getProcessorRole());
-		boolean approver = WebUtil.hasPermission(policy.getApproverRole());
-		boolean admin = WebUtil.hasPermission(SystemPermission.ROLE_ADMIN.name());
-
-		boolean allowed = switch (gate) {
-			case PROCESSOR -> processor || admin;
-			case APPROVER -> approver || admin;
-			case EITHER -> processor || approver || admin;
-		};
-
-		if (!allowed) {
-			log.warn("User {} denied {} on review {} ({})",
-					WebUtil.getUserId(), gate, review.getId(), review.getResourceType());
-			throw new ValidationException("You do not have permission to perform this action");
-		}
-
-		// Audit the most specific qualifying role; ROLE_ADMIN only when it was the bypass.
-		if (gate == RoleGate.PROCESSOR && processor) {
-			return policy.getProcessorRole();
-		}
-		if (gate == RoleGate.APPROVER && approver) {
-			return policy.getApproverRole();
-		}
-		if (gate == RoleGate.EITHER && (processor || approver)) {
-			return processor ? policy.getProcessorRole() : policy.getApproverRole();
-		}
-		return SystemPermission.ROLE_ADMIN.name();
+	private String actingRole() {
+		return WebUtil.hasPermission(SystemPermission.ROLE_ADMIN.name())
+				? SystemPermission.ROLE_ADMIN.name() : null;
 	}
 
 	private void appendEvent(BackOfficeReview review, ReviewEventType eventType,

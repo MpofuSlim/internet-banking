@@ -128,36 +128,7 @@
         </div>
     </div>
 
-    <!-- Terms And Conditions Modal -->
-    <div class="modal fade" id="termsModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static"
-         th:if="${!termsAccepted}">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-body p-sm-5 text-center">
-                    <h4 class="h1">Welcome to InnBucks Web Banking</h4>
-                    <img class="img-fluid mb-3" src="/svg/illustrations/oc-hi-five.svg"
-                         alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
-                    <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-hi-five.svg"
-                         alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
-                    <p class="m-0">
-                        Before continuing, please review our terms and conditions
-                        <a href="https://www.innbucks.co.zw/index.php/home/online_banking_terms_and_conditions" target="_blank">
-                            here</a>
-                        <br><br>
-                        Thank you for choosing InnBucks MicroBank.
-                    </p>
-                </div>
-                <div class="modal-footer justify-content-center">
-                    <button type="button" class="btn btn-soft-danger" id="declineTermsBtn">
-                        Decline
-                    </button>
-                    <button type="button" class="btn btn-soft-primary" id="acceptTermsBtn">
-                        Accept Terms and Continue
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
+    <div th:replace="~{fragments/terms-modal :: termsModal}"></div>
 </div>
 
 <section layout:fragment="optional">

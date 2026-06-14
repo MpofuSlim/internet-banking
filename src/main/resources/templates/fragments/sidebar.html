@@ -137,18 +137,18 @@
             </div>
           </section>
 
-          <section sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'ZIMRA_VIEW', 'TELEGRAPHIC_TRANSFER_VIEW', 'INVOICE_DISCOUNTING_VIEW')">
             <span class="dropdown-header mt-4">Back Office</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
-            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR', 'ROLE_BACK_OFFICE_CREDIT_OFFICER', 'ROLE_BACK_OFFICE_CREDIT_SUPERVISOR')">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW')">
               <a class="nav-link" th:href="@{/back-office/clients/corporates}" data-placement="left"
                  th:classappend="${servletPath == '/back-office/clients/corporates' ? 'active':''}">
                 <i class="bi-buildings nav-icon"></i>
                 <span class="nav-link-title">Corporates</span>
               </a>
             </div>
-            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER')">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TRANSFER_INITIATE')">
               <a class="nav-link dropdown-toggle" href="#navbarBackOfficeTransfersMenu" role="button"
                  data-bs-toggle="collapse" data-bs-target="#navbarBackOfficeTransfersMenu"
                  th:attr="aria-expanded=${#strings.contains(servletPath, '/back-office/transfer/')
@@ -167,42 +167,42 @@
                    th:href="@{/back-office/transfer/rtgs}">RTGS Transfer</a>
               </div>
             </div>
-            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR')">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TRANSFER_VIEW')">
               <a class="nav-link" th:href="@{/back-office/transactions}" data-placement="left"
                  th:classappend="${servletPath == '/back-office/transactions' ? 'active':''}">
                 <i class="bi bi-list-ul nav-icon"></i>
                 <span class="nav-link-title">Transactions</span>
               </a>
             </div>
-            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR')">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'BATCH_VIEW')">
               <a class="nav-link" th:href="@{/back-office/batch-payments}" data-placement="left"
                  th:classappend="${#strings.contains(servletPath, '/batch-payments') ? 'active':''}">
                 <i class="bi bi-journals nav-icon"></i>
                 <span class="nav-link-title">Batch Payments</span>
               </a>
             </div>
-            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_OPERATIONS_OFFICER', 'ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'RTGS_VIEW')">
               <a class="nav-link" th:href="@{/back-office/transactions/rtgs}" data-placement="left"
                  th:classappend="${#strings.contains(servletPath, '/back-office/transactions/rtgs') ? 'active':''}">
                 <i class="bi bi-bank nav-icon"></i>
-                <span class="nav-link-title">RTGS Transactions</span>
+                <span class="nav-link-title">RTGS Review</span>
               </a>
             </div>
-            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TT_OFFICER', 'ROLE_BACK_OFFICE_TT_SUPERVISOR')">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_VIEW')">
               <a class="nav-link" th:href="@{/back-office/transactions/tt}" data-placement="left"
                  th:classappend="${#strings.contains(servletPath, '/back-office/transactions/tt') ? 'active':''}">
                 <i class="bi bi-globe2 nav-icon"></i>
                 <span class="nav-link-title">Telegraphic Transfers</span>
               </a>
             </div>
-            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_TELLER', 'ROLE_BACK_OFFICE_TELLER_SUPERVISOR', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ZIMRA_VIEW')">
               <a class="nav-link" th:href="@{/back-office/zimra/tin-verification}" data-placement="left"
                  th:classappend="${#strings.contains(servletPath, '/back-office/zimra/') ? 'active':''}">
                 <i class="bi-file-earmark-check nav-icon"></i>
                 <span class="nav-link-title">ZIMRA TIN Verification</span>
               </a>
             </div>
-            <div class="nav-item" sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR', 'ROLE_BACK_OFFICE_CREDIT_OFFICER', 'ROLE_BACK_OFFICE_CREDIT_SUPERVISOR')">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_VIEW')">
               <a class="nav-link dropdown-toggle" href="#navbarBackOfficeInvoiceDiscountingMenu" role="button"
                  data-bs-toggle="collapse" data-bs-target="#navbarBackOfficeInvoiceDiscountingMenu"
                  th:attr="aria-expanded=${#strings.contains(servletPath, '/back-office/suppliers') || #strings.contains(servletPath, '/back-office/debtors') || #strings.contains(servletPath, '/back-office/invoice-discounting')
@@ -227,31 +227,39 @@
                    th:href="@{/back-office/invoice-discounting}">Invoices</a>
               </div>
             </div>
+            <div class="nav-item">
+              <a class="nav-link" th:href="@{/exchange-rates}" data-placement="left"
+                 th:classappend="${servletPath == '/exchange-rates' ? 'active':''}">
+                <i class="bi bi-currency-exchange nav-icon"></i>
+                <span class="nav-link-title">Exchange Rates</span>
+              </a>
+            </div>
           </section>
 
-          <section sec:authorize="hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT', 'ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR')">
+          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'USERS_VIEW', 'ROLES_VIEW', 'SYSTEM_SETTINGS_VIEW')">
             <span class="dropdown-header mt-4">Admin</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
-            <div class="nav-item">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'USERS_VIEW')">
               <a class="nav-link" th:href="@{/admin/users}" data-placement="left">
                 <i class="bi-people nav-icon"></i>
                 <span class="nav-link-title">Users</span>
               </a>
             </div>
-            <div class="nav-item">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ROLES_VIEW')">
               <a class="nav-link" th:href="@{/admin/roles}" data-placement="left">
                 <i class="bi-shield-lock nav-icon"></i>
                 <span class="nav-link-title">Roles</span>
               </a>
             </div>
-            <div class="nav-item">
-              <a class="nav-link" th:href="@{/admin/audit}" data-placement="left">
-                <i class="bi bi-upc-scan nav-icon"></i>
-                <span class="nav-link-title">Audit</span>
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ROLES_VIEW')">
+              <a class="nav-link" th:href="@{/admin/permissions}" data-placement="left"
+                 th:classappend="${servletPath == '/admin/permissions' ? 'active':''}">
+                <i class="bi-shield-check nav-icon"></i>
+                <span class="nav-link-title">Permissions</span>
               </a>
             </div>
-            <div class="nav-item">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'SYSTEM_SETTINGS_VIEW')">
               <a class="nav-link" th:href="@{/admin/system-settings}" data-placement="left"
                  th:classappend="${servletPath == '/admin/system-settings' ? 'active':''}">
                 <i class="bi bi-gear nav-icon"></i>

@@ -17,6 +17,9 @@ import zw.co.innbucks.online.banking.domain.enums.ApprovalState;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
+import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
+import zw.co.innbucks.online.banking.domain.model.AuthToken;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.online.banking.service.ActionService;
@@ -116,6 +119,72 @@ class AuthorizationServiceImplTest {
 
 			assertThat(result.getResponseCode()).isEqualTo("03");
 			verify(actionService, never()).post(any());
+		}
+	}
+
+	@Nested
+	@DisplayName("back office granular permission checks")
+	class BackOfficePermissions {
+
+		@Test
+		void transferApproveHolderMayAuthorizeBackOfficeTransaction() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-user");
+			MockSecurityContext.setUserWithIdAndPermissions("supervisor-1", SystemPermission.TRANSFER_APPROVE);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		@Test
+		void batchApproveDoesNotAuthorizeTransactions() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-user");
+			MockSecurityContext.setUserWithIdAndPermissions("supervisor-1", SystemPermission.BATCH_APPROVE);
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("unauthorized");
+		}
+
+		@Test
+		void transferInitiateNoLongerGrantsApproval() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-user");
+			MockSecurityContext.setUserWithIdAndPermissions("officer-1", SystemPermission.TRANSFER_INITIATE);
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+		}
+
+		@Test
+		void anyApproveHolderMayDecideRegardlessOfInitiatorStream() {
+			// Stream segregation (teller vs operations) was deliberately dropped — team-scoped
+			// approval is a planned follow-up. Any TRANSFER_APPROVE holder decides.
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "teller-initiator");
+			MockSecurityContext.setUserWithIdAndPermissions("ops-supervisor", SystemPermission.TRANSFER_APPROVE);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		@Test
+		void selfApprovalStillBlockedForBackOfficeApprover() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "supervisor-1");
+			MockSecurityContext.setUserWithIdAndPermissions("supervisor-1", SystemPermission.TRANSFER_APPROVE);
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("initiate and authorize");
 		}
 	}
 
@@ -441,9 +510,10 @@ class AuthorizationServiceImplTest {
 			verify(actionService, never()).put(any());
 		}
 
-		// Account add/remove actions are approved by back-office system support — they hold no
-		// client authority level. They bypass level eligibility (their own permission check
-		// still applies) and count toward the quorum like any other approval.
+		// Account add/remove actions are approved by back office staff holding
+		// CORPORATE_ACCOUNTS_MANAGE — they hold no client authority level. They bypass level
+		// eligibility (their own permission check still applies) and count toward the quorum
+		// like any other approval.
 		@Test
 		void backOfficeApprovedActionBypassesLevelEligibility() {
 			QueuedAction qa = TestFixtures.queuedAction(Action.ADD_CLIENT_ACCOUNT, AuthType.TIERED, "initiator-user");
@@ -452,7 +522,7 @@ class AuthorizationServiceImplTest {
 			qa.getTierQuorumSnapshot().put(1, 1);
 			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
 			MockSecurityContext.setUserWithIdAndPermissions("bo-support",
-					SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT);
+					SystemPermission.CORPORATE_ACCOUNTS_MANAGE);
 
 			ActionResponseDto result = service.authorizeAction(
 					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
@@ -550,6 +620,69 @@ class AuthorizationServiceImplTest {
 			assertThat(result.getResponseCode()).isEqualTo("00");
 			assertThat(locked.getStatus()).isEqualTo(ActionStatus.APPROVED);   // locked instance progressed
 			assertThat(stale.getStatus()).isEqualTo(ActionStatus.PENDING);     // stale param untouched
+		}
+	}
+
+	@Nested
+	@DisplayName("resendActionToken()")
+	class ResendToken {
+
+		private QueuedAction qa;
+		private AuthToken currentToken;
+
+		private ActionTokenRequestDto request() {
+			ActionTokenRequestDto request = new ActionTokenRequestDto();
+			request.setActionId("action-1");
+			request.setReference("REF001");
+			return request;
+		}
+
+		private void stubTokens(int resendAttempts, TokenDeliveryChannel channel) {
+			qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, TestFixtures.USER_ID);
+			currentToken = AuthToken.builder().reference("REF001")
+					.resendAttempts(resendAttempts).deliveryChannel(channel).build();
+			when(actionService.getAndValidateAction("action-1", TestFixtures.PARTICIPANT_ID)).thenReturn(qa);
+			when(tokenService.getAndValidateToken(qa.getId(), "REF001")).thenReturn(currentToken);
+			when(serviceConfig.getMaxTokenResendAttempts()).thenReturn(3);
+		}
+
+		// Locks in the success code "00" — the resend endpoint historically returned "000"
+		// (helper.js accepts both) and now uses the shared constant like every sibling response.
+		@Test
+		void resendReturnsSuccessAndInvalidatesPreviousToken() {
+			stubTokens(0, TokenDeliveryChannel.EMAIL);
+			when(tokenService.generateAndSaveToken(qa, TokenDeliveryChannel.EMAIL, 1))
+					.thenReturn(AuthToken.builder().reference("REF002")
+							.deliveryChannel(TokenDeliveryChannel.EMAIL).build());
+
+			ActionResponseDto result = service.resendActionToken(request(), false);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(result.getReference()).isEqualTo("REF002");
+			assertThat(result.getDeliveryChannel()).isEqualTo("email");
+			verify(tokenService).invalidateToken(currentToken);
+		}
+
+		@Test
+		void alternateChannelFlipsEmailToSms() {
+			stubTokens(0, TokenDeliveryChannel.EMAIL);
+			when(tokenService.generateAndSaveToken(qa, TokenDeliveryChannel.SMS, 1))
+					.thenReturn(AuthToken.builder().reference("REF002")
+							.deliveryChannel(TokenDeliveryChannel.SMS).build());
+
+			ActionResponseDto result = service.resendActionToken(request(), true);
+
+			assertThat(result.getDeliveryChannel()).isEqualTo("phone via SMS");
+			verify(tokenService).generateAndSaveToken(qa, TokenDeliveryChannel.SMS, 1);
+		}
+
+		@Test
+		void resendBlockedAfterMaxAttempts() {
+			stubTokens(3, TokenDeliveryChannel.EMAIL);
+
+			assertThatThrownBy(() -> service.resendActionToken(request(), false))
+					.isInstanceOf(ValidationException.class);
+			verify(tokenService, never()).generateAndSaveToken(any(), any(), anyInt());
 		}
 	}
 }

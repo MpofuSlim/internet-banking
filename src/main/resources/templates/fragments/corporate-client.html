@@ -91,7 +91,7 @@
         </a>
       </li>
       <li class="nav-item"
-          sec:authorize="hasAnyRole('ADMIN', 'BACK_OFFICE_CREDIT_OFFICER', 'BACK_OFFICE_CREDIT_SUPERVISOR')">
+          sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_VIEW')">
         <a class="nav-link"
            th:classappend="${activeClientPage == 'invoice-discounting' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/invoice-discounting(corporateId=${client.id})}">

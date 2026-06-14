@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Roles</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" href="#">Admin</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">Roles</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">Roles
+                        <span class="badge bg-soft-dark text-dark ms-2" th:text="${numberOfRoles}">0</span></h1>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Card -->
+        <div class="card">
+            <!-- Header -->
+            <div class="card-header card-header-content-md-between">
+                <div class="mb-2 mb-md-0">
+                    <form>
+                        <!-- Search -->
+                        <div class="input-group input-group-merge input-group-flush">
+                            <div class="input-group-prepend input-group-text">
+                                <i class="bi-search"></i>
+                            </div>
+                            <input id="datatableSearch" type="search" class="form-control" placeholder="Search roles"
+                                   aria-label="Search roles">
+                        </div>
+                        <!-- End Search -->
+                    </form>
+                </div>
+                <div class="d-grid d-sm-flex gap-2" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ROLES_MANAGE')">
+                    <a id="addRoleBtn" class="btn btn-sm btn-soft-primary" href="javascript:;">
+                        <i class="bi-plus me-1"></i> Add role
+                    </a>
+                </div>
+            </div>
+            <!-- End Header -->
+
+            <!-- Server-decided manage flag: row action buttons only render when present -->
+            <div id="canManageRoles" class="d-none" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ROLES_MANAGE')"></div>
+
+            <!-- Table -->
+            <div class="table-responsive datatable-custom">
+                <table id="rolesDataTable"
+                       class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <th>Name</th>
+                        <th>Description</th>
+                        <th>Permissions</th>
+                        <th>Type</th>
+                        <th>Users</th>
+                        <th>Created</th>
+                        <th>Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+            <!-- End Table -->
+
+            <!-- Footer -->
+            <div class="card-footer">
+                <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                            <span class="me-2">Showing:</span>
+
+                            <!-- Select -->
+                            <div class="tom-select-custom">
+                                <select id="datatableEntries"
+                                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                                        data-hs-tom-select-options='{
+                                            "searchInDropdown": false,
+                                            "hideSearch": true
+                                          }'>
+                                    <option value="10" selected>10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                    <option value="-1">All</option>
+                                </select>
+                            </div>
+                            <!-- End Select -->
+
+                            <span class="text-secondary me-2">of</span>
+
+                            <!-- Pagination Quantity -->
+                            <span id="datatableWithPaginationInfoTotalQty"></span>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+
+                    <div class="col-sm-auto">
+                        <div class="d-flex justify-content-center justify-content-sm-end">
+                            <!-- Pagination -->
+                            <nav id="datatablePagination" aria-label="Activity pagination"></nav>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+                </div>
+                <!-- End Row -->
+            </div>
+            <!-- End Footer -->
+        </div>
+        <!-- End Card -->
+    </div>
+
+    <!-- Confirmation Dialog -->
+    <div class="modal fade" id="confirmationDialog" tabindex="-1" role="dialog"
+         aria-labelledby="confirmationDialogLabel" aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center">
+                    <img class="img-fluid mb-3" src="/svg/illustrations/oc-looking-for-answers.svg"
+                         alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
+                    <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-looking-for-answers.svg"
+                         alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+                    <div class="mb-4">
+                        <h2 id="confirmationTitle">Confirm</h2>
+                        <p id="confirmMessage">Are you sure you want to proceed?</p>
+                    </div>
+                    <div class="d-flex justify-content-center gap-3">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">
+                            <i class="bi-chevron-left"></i> No
+                        </button>
+                        <button type="button" class="btn btn-primary" id="confirmBtn">
+                            <i class="bi-check2-square"></i> Yes
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add / Edit Role Modal -->
+    <div class="modal fade" id="roleModal" tabindex="-1" aria-labelledby="roleModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <form id="roleForm" class="js-validate needs-validation" novalidate method="POST" th:action="@{/}">
+                    <div class="modal-header">
+                        <h4 class="modal-title" id="roleModalLabel">Add Role</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-4">
+                            <label class="form-label" for="roleName">Name</label>
+                            <input type="text" class="form-control form-control-light" name="roleName" id="roleName"
+                                   placeholder="Payments Clerk" aria-label="Payments Clerk" required maxlength="60">
+                            <span class="invalid-feedback">Please enter a role name.</span>
+                            <span id="roleNameLockedHint" class="form-text d-none">
+                                System role names cannot be changed.</span>
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label" for="roleDescription">Description</label>
+                            <input type="text" class="form-control form-control-light" name="roleDescription"
+                                   id="roleDescription" placeholder="What this role is for" maxlength="160">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label">Permissions</label>
+                            <div id="permissionMatrix" class="row"></div>
+                            <span id="permissionMatrixError" class="text-danger small d-none">
+                                Select at least one permission.</span>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <div class="d-flex justify-content-end gap-3 ms-auto">
+                            <button id="roleFormResetBtn" type="button" class="btn btn-white" data-bs-dismiss="modal"
+                                    aria-label="Close"> Cancel
+                            </button>
+                            <button id="roleFormSubmitBtn" type="submit" class="btn btn-primary">
+                                Save Role
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script src="/vendor/daterangepicker/moment.min.js"></script>
+    <script src="/vendor/datatables/media/js/jquery.dataTables.min.js"></script>
+    <script th:src="@{/js/controllers/admin/roles.js}"></script>
+</section>
+</body>
+</html>

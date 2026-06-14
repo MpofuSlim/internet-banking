@@ -57,8 +57,9 @@ public class BackOfficeReviewEvent extends AbstractEntity {
 	@Column(name = "actor_type", nullable = false, length = 20)
 	private ReviewActorType actorType;
 
-	// Role the actor acted under (e.g. ROLE_BACK_OFFICE_TT_OFFICER, or ROLE_ADMIN when the
-	// admin bypass was used). Null for CLIENT actors — pure audit, never used for gating.
+	// ROLE_ADMIN when the break-glass bypass was used, otherwise null. The acting capacity is
+	// recorded by the event TYPE (PROCESSED = maker, APPROVED = checker); per-endpoint role
+	// gating lives in SecurityConfig. Pure audit, never used for gating.
 	@Column(name = "actor_role", length = 80)
 	private String actorRole;
 

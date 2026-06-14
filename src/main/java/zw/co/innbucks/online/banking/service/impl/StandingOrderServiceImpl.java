@@ -43,6 +43,7 @@ import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.DayOfWeek;
@@ -87,6 +88,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	final HazelcastInstance          hazelcastInstance;
 	final ServiceConfig              serviceConfig;
 	final TransactionTemplate        transactionTemplate;
+	final ApprovalDelegator          approvalDelegator;
 
 	@Override
 	@SneakyThrows
@@ -142,7 +144,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 
 		return ActionResponseDto.builder()
 				.resourceId(order.getId())
-				.responseCode("003")
+				.responseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION)
 				.twoFactorAuthEnabled(actionResponse.isTwoFactorAuthEnabled())
 				.responseDescription("Standing order initiated and pending authorization from another user.")
 				.build();
@@ -156,49 +158,87 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			throw new ValidationException("You do not have permission to approve standing orders");
 		}
 
-		QueuedAction queuedAction;
-		if (request.getStatus() == ApprovalStatus.REJECTED) {
-			queuedAction = actionService.getActionByResource(request.getResourceId(), WebUtil.getParticipantId())
-					.orElseThrow(() -> new ValidationException("Approval action not found"));
-		} else {
-			queuedAction = actionService.getAndValidateAction(request.getActionId(), WebUtil.getParticipantId());
+		return approvalDelegator.process(request, new ApprovalFlowHooks());
+	}
+
+	/** Variance points for {@link ApprovalDelegator} — the flow order lives there. */
+	private final class ApprovalFlowHooks implements ApprovalDelegator.Hooks<StandingOrder, StandingOrder> {
+
+		@Override
+		@SneakyThrows
+		public Optional<QueuedAction> resolveAction(ActionApprovalRequest request) {
+			if (request.getStatus() == ApprovalStatus.REJECTED) {
+				return actionService.getActionByResource(request.getResourceId(), WebUtil.getParticipantId());
+			}
+			//throws on miss — preserves the strict approve-path contract
+			return Optional.of(actionService.getAndValidateAction(request.getActionId(), WebUtil.getParticipantId()));
 		}
 
-		String orderId = request.getStatus() == ApprovalStatus.REJECTED
-				? request.getResourceId() : queuedAction.getResourceId();
+		@Override
+		public Optional<StandingOrder> loadResource(QueuedAction action, ActionApprovalRequest request) {
+			return repository.findFirstByIdAndClientId(action.getResourceId(), WebUtil.getParticipantId());
+		}
 
-		StandingOrder order = repository.findFirstByIdAndClientId(orderId, WebUtil.getParticipantId())
-				.orElseThrow(() -> new ValidationException("Standing order not found"));
+		@Override
+		public boolean isEligible(StandingOrder order) {
+			return order.getStatus() == StandingOrderStatus.INITIATED
+					|| order.getStatus() == StandingOrderStatus.PARTIALLY_APPROVED;
+		}
 
-		if (order.getStatus() != StandingOrderStatus.INITIATED
-				&& order.getStatus() != StandingOrderStatus.PARTIALLY_APPROVED) {
+		@Override
+		@SneakyThrows
+		public StandingOrder actionNotFound(ActionApprovalRequest request) {
+			throw new ValidationException("Approval action not found");
+		}
+
+		@Override
+		@SneakyThrows
+		public StandingOrder resourceNotFound(QueuedAction action) {
+			throw new ValidationException("Standing order not found");
+		}
+
+		@Override
+		@SneakyThrows
+		public StandingOrder notEligible(StandingOrder order) {
 			throw new ValidationException("Standing order is no longer eligible for approval");
 		}
 
-		var authResponse = authorizationService.authorizeAction(request, queuedAction);
-
-		if ("00".equals(authResponse.getResponseCode())) {
+		@Override
+		public StandingOrder approved(StandingOrder order, ActionApprovalRequest request,
+		                              ActionResponseDto authResponse) {
 			order.setApprovedBy(WebUtil.prependCurrentUser(order.getApprovedBy()));
 			order.setStatus(StandingOrderStatus.ACTIVE);
 			put(order);
 			notifyInitiator(order, "Your Standing Order Is Active",
 					getStandingOrderActivatedEmailNotification(order));
-		} else if ("01".equals(authResponse.getResponseCode())) {
+			return order;
+		}
+
+		@Override
+		public StandingOrder partiallyApproved(StandingOrder order, ActionResponseDto authResponse) {
 			order.setApprovedBy(WebUtil.prependCurrentUser(order.getApprovedBy()));
 			order.setStatus(StandingOrderStatus.PARTIALLY_APPROVED);
 			put(order);
-		} else if ("02".equals(authResponse.getResponseCode())) {
+			return order;
+		}
+
+		@Override
+		public StandingOrder rejected(StandingOrder order, ActionApprovalRequest request,
+		                              ActionResponseDto authResponse) {
 			order.setRejectedBy(WebUtil.prependCurrentUser(order.getRejectedBy()));
 			order.setRejectedReason(request.getMessage());
 			order.setStatus(StandingOrderStatus.REJECTED);
 			put(order);
 			notifyInitiator(order, "Your Standing Order Has Been Rejected",
 					getStandingOrderRejectedEmailNotification(order));
-		} else {
-			throw new ValidationException(authResponse.getResponseDescription());
+			return order;
 		}
 
-		return order;
+		@Override
+		@SneakyThrows
+		public StandingOrder unhandled(ActionResponseDto authResponse) {
+			throw new ValidationException(authResponse.getResponseDescription());
+		}
 	}
 
 	@Override
