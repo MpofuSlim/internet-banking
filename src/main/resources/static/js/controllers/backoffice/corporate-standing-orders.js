@@ -19,9 +19,9 @@ const setup = {
                 data: 'beneficiaryName',
                 render: function (data, type, row) {
                     var sub = row.beneficiaryAccount
-                        ? '<small class="text-secondary d-block">' + row.beneficiaryAccount + '</small>'
+                        ? '<small class="text-secondary d-block">' + escapeHtml(row.beneficiaryAccount) + '</small>'
                         : '';
-                    return (data || '-') + sub;
+                    return (escapeHtml(data) || '-') + sub;
                 }
             },
             {
