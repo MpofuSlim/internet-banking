@@ -31,6 +31,10 @@ public class AuthenticatedUser implements UserDetails {
 	private String                       username;
 	private String                       participantId;
 	private String                       participantName;
+	// Department context carried on the principal so filtering, tagging and segregation
+	// avoid a DB lookup per request. Null for cross-department / non-back-office users.
+	private String                       groupId;
+	private String                       groupName;
 	private boolean                      isAccountNonExpired;
 	private boolean                      isAccountNonLocked;
 	private boolean                      isTwoFactorAuthEnabled;

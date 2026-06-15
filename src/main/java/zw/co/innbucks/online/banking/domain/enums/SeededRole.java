@@ -13,6 +13,7 @@ import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.BATCH_
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATES_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATE_DETAILS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATE_USERS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.DEPARTMENTS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_APPROVE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_PROCESS;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_VIEW;
@@ -98,7 +99,8 @@ public enum SeededRole {
 	SYSTEM_SUPPORT_SUPERVISOR("System Support Supervisor",
 			"System Support capabilities plus system settings, approval tiers and role management",
 			SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR,
-			plus(SYSTEM_SUPPORT.permissions, SYSTEM_SETTINGS_MANAGE, APPROVAL_TIERS_MANAGE, ROLES_MANAGE)),
+			plus(SYSTEM_SUPPORT.permissions, SYSTEM_SETTINGS_MANAGE, APPROVAL_TIERS_MANAGE, ROLES_MANAGE,
+					DEPARTMENTS_MANAGE)),
 
 	AUDITOR("Auditor",
 			"Read-only access to every back office area",

@@ -21,6 +21,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - International Banking team get a dedicated back office area to work the requests: review the form and documents, process for a supervisor's approval, ask the client for more information, approve or reject with a reason, leave internal or client-visible notes, and download a date-range report
   - Two different people are always required to release a payment — whoever processes a request can never be the one who approves it
   - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
+
+## [1.1.0] - 2026-06-14
+
+### Added
+- Departments for back office staff — keep each team's work to themselves
+  - Admin can create, rename, activate or retire departments (for example Retail, Operations, Finance) from a new Departments screen, and assign each back office user to one from their profile page
+  - Once someone belongs to a department, their transaction and batch payment lists show only their own team's work — another team's items, and the pages, reports and downloads behind them, are out of reach
+  - Approvals stay within the team: a request can only be approved by someone in the same department as the person who submitted it — on top of the existing rule that the submitter can never approve their own request
+  - Cross-team staff (administrators and system support) belong to no department and continue to see and act on everything, so nothing is hidden from oversight
+  - A master switch lets support turn department separation off in an emergency without unpicking everyone's assignments
+  - Leaving a teller or operations user without a department gives them sight of every team's work, so each of those staff should be assigned a department for the separation to take effect
 - Custom roles for back office staff — build exactly the access each person needs instead of picking from fixed job titles
   - Admin can create, rename and delete roles from a new Roles screen, ticking the precise permissions each role grants — grouped by area (Corporates, Transfers, Batch Payments, RTGS Review, ZIMRA, Approval Levels, System Settings, Users, Roles)
   - Every area separates "can view" from "can act", so you can grant someone sight of a screen without the power to change anything on it
@@ -74,11 +85,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Any back office approver with the right permission can now approve a transfer or batch regardless of which teller or officer captured it (previously teller work could only be approved by teller supervisors, and operations work by operations supervisors) — routing approvals to specific teams returns as part of an upcoming teams feature
 - Beneficiaries list now shows account number and currency together in a single column
 - Beneficiary creation form: the Bank field appears immediately after Beneficiary Type for RTGS, matching the RTGS transfer flow
+- Amount fields on the transfer, payment and service-request forms now show the currency right inside the box, so you can see what you're entering at a glance
+- A username freed up by removing a back office user can now be reused when creating a new user
 - Approving a payment no longer makes other approvers wait while the bank processes it
   - A payment being sent to the bank now shows a "Processing" badge, and it can't be approved or cancelled again while in flight
   - If the system is interrupted mid-payment, the payment stays visible as "Processing" for back office to review instead of disappearing
 
 ### Fixed
+- Payments needing two approvers now always require each approver to pass their own security-code check before the payment can be released — a mistyped code can no longer leave a half-completed approval that lets the payment through on a single check
+- Opening Online Banking in a second browser tab no longer signs you out of the first
 - Beneficiary Type dropdown no longer goes blank when the create modal is dismissed by clicking outside and reopened
 - Beneficiary names and payment narrations now always display as plain text in the standing-orders and batch-transaction lists, even if they contain unusual characters
 - Account statements can now only be downloaded by the client who requested them
@@ -433,7 +448,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.0.7...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/innbucks/online-banking/compare/v1.0.9...v1.1.0
+[1.0.9]: https://github.com/innbucks/online-banking/compare/v1.0.7...v1.0.9
 [1.0.7]: https://github.com/innbucks/online-banking/compare/v1.0.6...v1.0.7
 [1.0.6]: https://github.com/innbucks/online-banking/compare/v1.0.5...v1.0.6
 [1.0.5]: https://github.com/innbucks/online-banking/compare/v1.0.4...v1.0.5

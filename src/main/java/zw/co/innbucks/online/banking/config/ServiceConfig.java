@@ -116,4 +116,11 @@ public class ServiceConfig {
 	private List<String> ttSupportedCurrencies     = List.of("USD", "GBP", "EUR", "ZAR");
 	// ISO 20022 / RBZ purpose codes; the form hides the purpose-code dropdown while empty.
 	private List<String> ttPurposeCodes            = List.of();
+
+	// Back office department segregation — when true, a back office approver may only approve work
+	// initiated within their own department (layered on top of the granular approve permission and
+	// maker-checker). Global kill-switch: set false to let any approver decide cross-department
+	// without unassigning departments from every user — for an emergency where cross-team approval
+	// is needed. The per-user null-department skip already covers gradual rollout.
+	private boolean departmentSegregationEnabled = true;
 }

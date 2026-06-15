@@ -320,6 +320,9 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 				.initiatedBy(WebUtil.getUserId())
 				.initiatorName(WebUtil.getUserFullName())
 				.clientId(WebUtil.getParticipantId())
+				// Department of the back office uploader; propagated to every child transaction in
+				// postBatchTransactions so a department sees its own batch entries in the txn list.
+				.groupId(WebUtil.getGroupId())
 				.currency(batchCurrency)
 				.sourceAccount(sourceAccountNumber)
 				.sourceAccountName(sourceAccountName)
@@ -433,6 +436,24 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	public Page<Batch> searchClientBatchesByReference(String clientId, String reference, Pageable pageable) {
 
 		return repository.findAllByClientIdAndReferenceContainingIgnoreCase(clientId, reference, pageable);
+	}
+
+	@Override
+	public Page<Batch> getClientBatches(String clientId, String groupId, Pageable pageable) {
+
+		if (groupId == null) {
+			return getClientBatches(clientId, pageable);
+		}
+		return repository.findAllByClientIdAndGroupId(clientId, groupId, pageable);
+	}
+
+	@Override
+	public Page<Batch> searchClientBatchesByReference(String clientId, String groupId, String reference, Pageable pageable) {
+
+		if (groupId == null) {
+			return searchClientBatchesByReference(clientId, reference, pageable);
+		}
+		return repository.findAllByClientIdAndGroupIdAndReferenceContainingIgnoreCase(clientId, groupId, reference, pageable);
 	}
 
 	@Override

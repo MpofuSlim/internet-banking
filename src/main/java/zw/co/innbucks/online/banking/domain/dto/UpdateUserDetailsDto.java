@@ -32,4 +32,7 @@ public class UpdateUserDetailsDto {
 			message = "Username must start and end with a letter or number, and can only contain letters, numbers, underscores and dots")
 	private String username;
 
+	// Department (Group) id — nullable; only back office users carry one. Blank clears it.
+	private String groupId;
+
 }

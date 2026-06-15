@@ -59,6 +59,11 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	Page<Transaction> searchClientTransactions(String clientId, String search, Pageable pageable);
 
+	/** Department-scoped variants — pass a non-null groupId to filter to one department; null = all. */
+	Page<Transaction> getClientTransactions(String clientId, String groupId, Pageable pageable);
+
+	Page<Transaction> searchClientTransactions(String clientId, String groupId, String search, Pageable pageable);
+
 	Optional<Transaction> getClientTransaction(String clientId, String transactionId);
 
 	List<Transaction> getTransactions(TranType type, ExtendedType extendedType,

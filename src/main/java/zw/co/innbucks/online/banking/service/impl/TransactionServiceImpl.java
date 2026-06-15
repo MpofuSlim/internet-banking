@@ -301,6 +301,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		transaction.setTtRequest(null);
 
 		if (!StringUtils.hasText(transaction.getId())) {
+			// Stamp the initiator's department so back office transaction lists and detail/cancel/
+			// report guards can scope by department. Null for client initiators and back office
+			// staff with no department.
+			transaction.setGroupId(WebUtil.getGroupId());
 			transaction = post(transaction);
 		} else {
 			var tranOptional = get(transaction.getId());
@@ -912,6 +916,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
+						.groupId(batch.getGroupId())
 						.debitMode(batch.getDebitMode())
 						.initiatedBy(batch.getInitiatedBy())
 						.initiatorName(batch.getInitiatorName())
@@ -947,6 +952,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
+						.groupId(batch.getGroupId())
 						.debitMode(batch.getDebitMode())
 						.clientId(batch.getClientId())
 						.initiatedBy(batch.getInitiatedBy())
@@ -1318,6 +1324,27 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	public Page<Transaction> searchClientTransactions(String clientId, String search, Pageable pageable) {
 		search = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
 		return repository.searchClientTransactions(clientId, search, pageable);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Page<Transaction> getClientTransactions(String clientId, String groupId, Pageable pageable) {
+
+		if (groupId == null) {
+			return getClientTransactions(clientId, pageable);
+		}
+		return repository.findAllByClientIdAndGroupIdAndBatchIdIsNull(clientId, groupId, pageable);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Page<Transaction> searchClientTransactions(String clientId, String groupId, String search, Pageable pageable) {
+
+		if (groupId == null) {
+			return searchClientTransactions(clientId, search, pageable);
+		}
+		search = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+		return repository.searchClientTransactionsByGroup(clientId, groupId, search, pageable);
 	}
 
 	@Override

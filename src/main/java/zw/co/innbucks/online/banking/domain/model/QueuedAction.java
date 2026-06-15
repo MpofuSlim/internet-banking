@@ -44,6 +44,7 @@ import java.util.Map;
 				@Index(name = "queued_action_status_index", columnList = "status"),
 				@Index(name = "queued_action_action_index", columnList = "action"),
 				@Index(name = "queued_action_client_id_index", columnList = "clientId"),
+				@Index(name = "queued_action_group_id_index", columnList = "groupId"),
 		})
 @Where(clause = "deleted is null")
 public class QueuedAction extends AbstractEntity {
@@ -54,6 +55,9 @@ public class QueuedAction extends AbstractEntity {
 	private ActionStatus            status;
 	private String                  createdBy;
 	private String                  clientId;
+	// Department (Group) of the back office initiator; stamped at action creation so approval
+	// segregation can match the approver's department to the initiator's without re-loading them.
+	private String                  groupId;
 	private String                  resourceId;
 	@Transient
 	private boolean                 isResourceEntry;

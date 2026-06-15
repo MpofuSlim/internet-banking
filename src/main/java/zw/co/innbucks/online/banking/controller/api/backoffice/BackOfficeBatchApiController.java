@@ -102,11 +102,14 @@ public class BackOfficeBatchApiController {
 
 		Pageable pageable = PageUtil.toPageable(start, length);
 
+		// Scope to the viewer's department when they have one; admin/support see all batches.
+		String groupId = WebUtil.isGroupFilterRequired() ? WebUtil.getGroupId() : null;
+
 		Page<Batch> batchesPage;
 		if (StringUtils.hasText(search)) {
-			batchesPage = batchService.searchClientBatchesByReference(WebUtil.getParticipantId(), search, pageable);
+			batchesPage = batchService.searchClientBatchesByReference(WebUtil.getParticipantId(), groupId, search, pageable);
 		} else {
-			batchesPage = batchService.getClientBatches(WebUtil.getParticipantId(), pageable);
+			batchesPage = batchService.getClientBatches(WebUtil.getParticipantId(), groupId, pageable);
 		}
 
 		DataTableDto<BatchDto> dataTable = DataTableDto.<BatchDto>builder()
@@ -123,8 +126,16 @@ public class BackOfficeBatchApiController {
 	@GetMapping("{batchId}/transactions")
 	ResponseEntity<List<TransactionDto>> getBatchTransactions(@PathVariable String batchId) {
 
+		assertDepartmentAccess(batchId);
 		var batchTransactions = batchService.getClientBatchTransactions(WebUtil.getParticipantId(), batchId);
 		return ResponseEntity.ok(transactionMapper.mapFromDomainList(batchTransactions));
+	}
+
+	/** A user may only reach a batch from their own department (no-op for admin/support). */
+	private void assertDepartmentAccess(String batchId) {
+
+		batchService.getClientBatch(WebUtil.getParticipantId(), batchId)
+				.ifPresent(b -> WebUtil.validateGroupAccess(b.getGroupId()));
 	}
 
 	@PostMapping("initiate/approval")
@@ -158,6 +169,7 @@ public class BackOfficeBatchApiController {
 	@PostMapping("cancel")
 	ResponseEntity<BatchDto> cancelBatch(@RequestBody @Valid ActionRequestDto request) {
 
+		assertDepartmentAccess(request.getRequestId());
 		var response = batchService.cancelBatch(request.getRequestId());
 		return ResponseEntity.ok(batchMapper.mapFromDomain(response));
 	}
@@ -180,6 +192,7 @@ public class BackOfficeBatchApiController {
 	@GetMapping("{batchId}/report/summary")
 	public ResponseEntity<Resource> downloadSummaryReport(@PathVariable String batchId) {
 
+		assertDepartmentAccess(batchId);
 		var stream = fileExportService.generateBatchReport(WebUtil.getParticipantId(), batchId);
 		var file = new InputStreamResource(stream);
 		var filename = String.format("Batch-Payment-Summary-Report-%s.pdf", LocalDateTime.now());
@@ -193,6 +206,7 @@ public class BackOfficeBatchApiController {
 	@GetMapping("{batchId}/report/detailed")
 	public ResponseEntity<Resource> downloadDetailedReport(@PathVariable String batchId) {
 
+		assertDepartmentAccess(batchId);
 		var stream = fileExportService.generateDetailedBatchReport(WebUtil.getParticipantId(), batchId);
 		var file = new InputStreamResource(stream);
 		var filename = String.format("Batch-Payment-Detailed-Report-%s.csv", LocalDateTime.now());
@@ -206,6 +220,7 @@ public class BackOfficeBatchApiController {
 	@GetMapping("{batchId}/report/failed")
 	public ResponseEntity<Resource> downloadFailedPaymentsReport(@PathVariable String batchId) {
 
+		assertDepartmentAccess(batchId);
 		var stream = fileExportService.generateFailedPaymentsExtract(WebUtil.getParticipantId(), batchId);
 		var file = new InputStreamResource(stream);
 		var filename = String.format("Batch-Payment-Failed-Report-%s.csv", LocalDateTime.now());
