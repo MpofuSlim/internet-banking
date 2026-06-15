@@ -101,4 +101,11 @@ public class ServiceConfig {
 	// Tiered approval — whether the initiator's transaction-detail page exposes the names of
 	// pending-tier approvers. Per-participant override may follow if a large corporate requires anonymity.
 	private boolean showApproverNamesToInitiator = true;
+
+	// Back office department segregation — when true, a back office approver may only approve work
+	// initiated within their own department (layered on top of the granular approve permission and
+	// maker-checker). Global kill-switch: set false to let any approver decide cross-department
+	// without unassigning departments from every user — for an emergency where cross-team approval
+	// is needed. The per-user null-department skip already covers gradual rollout.
+	private boolean departmentSegregationEnabled = true;
 }

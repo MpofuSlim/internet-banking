@@ -2,6 +2,7 @@ package zw.co.innbucks.online.banking.util;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang.WordUtils;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -11,6 +12,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import ua_parser.Parser;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.online.banking.domain.model.Permission;
@@ -287,6 +289,65 @@ public class WebUtil {
         }
 
         return getCurrentUser().getParticipantName();
+    }
+
+    public static String getGroupId() {
+
+        if (Objects.isNull(getCurrentUser())) {
+            return null;
+        }
+
+        return getCurrentUser().getGroupId();
+    }
+
+    public static String getGroupName() {
+
+        if (Objects.isNull(getCurrentUser())) {
+            return null;
+        }
+
+        return getCurrentUser().getGroupName();
+    }
+
+    /**
+     * Department filtering applies only when the current user is assigned to a department.
+     * Cross-department staff (admin, system support) and non-back-office users carry no
+     * department, so they see everything — the break-glass path is "hold no department",
+     * not a role exemption (mirrors the approval-segregation rule).
+     */
+    public static boolean isGroupFilterRequired() {
+
+        return StringUtils.hasText(getGroupId());
+    }
+
+    /**
+     * True when the current user may see/act on a resource owned by {@code resourceGroupId}.
+     * Skips the check for department-less users (full visibility) and for resources with no
+     * department (client-initiated or pre-migration rows). View controllers call this to
+     * redirect on denial; API controllers use {@link #validateGroupAccess(String)}.
+     */
+    public static boolean hasGroupAccess(String resourceGroupId) {
+
+        if (!isGroupFilterRequired()) {
+            return true;
+        }
+        if (resourceGroupId == null) {
+            return true;
+        }
+        return resourceGroupId.equals(getGroupId());
+    }
+
+    /**
+     * API-side guard — throws when the current user has no access to the resource's department.
+     * View controllers must use {@link #hasGroupAccess(String)} and redirect instead, because the
+     * exception handler renders JSON rather than an HTML redirect.
+     */
+    @SneakyThrows
+    public static void validateGroupAccess(String resourceGroupId) {
+
+        if (!hasGroupAccess(resourceGroupId)) {
+            throw new ValidationException("You do not have access to this resource");
+        }
     }
 
     public static String getDisplayText(String value) {

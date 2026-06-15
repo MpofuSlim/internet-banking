@@ -35,7 +35,8 @@ import java.util.Set;
 		indexes = {
 				@Index(name = "user_email_index", columnList = "email"),
 				@Index(name = "user_msisdn_index", columnList = "msisdn"),
-				@Index(name = "user_participant_id_index", columnList = "participantId")
+				@Index(name = "user_participant_id_index", columnList = "participantId"),
+				@Index(name = "user_group_id_index", columnList = "groupId")
 		})
 @Where(clause = "deleted is null")
 public class User extends AbstractEntity {
@@ -46,6 +47,9 @@ public class User extends AbstractEntity {
 	private String          msisdn;
 	private boolean         active;
 	private String          participantId;
+	// Department (Group) the user belongs to; null for non-back-office users and for
+	// cross-department staff (admin, system support) who bypass department segregation.
+	private String          groupId;
 	@OneToOne(fetch = FetchType.EAGER, cascade = CascadeType.ALL)
 	@JoinColumn(name = "credentialId", referencedColumnName = "id")
 	private Credential      credential;
