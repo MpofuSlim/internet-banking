@@ -26,6 +26,7 @@ import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
+import zw.co.innbucks.online.banking.service.BackOfficeTTService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
@@ -48,6 +49,7 @@ class ClientTransactionApiControllerTest {
 	@Mock private AuthorizationService authorizationService;
 	@Mock private BackOfficeReviewService reviewService;
 	@Mock private BackOfficeReviewMapper reviewMapper;
+	@Mock private BackOfficeTTService ttService;
 
 	private MockMvc mockMvc;
 	private final ObjectMapper objectMapper = new ObjectMapper();
@@ -56,7 +58,7 @@ class ClientTransactionApiControllerTest {
 	void setUp() {
 		ClientTransactionApiController controller = new ClientTransactionApiController(
 				mapper, fileExportService, transactionService, authorizationService,
-				reviewService, reviewMapper);
+				reviewService, reviewMapper, ttService);
 		mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 		MockSecurityContext.setDefaultUser();
 	}

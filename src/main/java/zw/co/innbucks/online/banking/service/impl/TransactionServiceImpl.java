@@ -636,6 +636,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	private static final Pattern SWIFT_PATTERN =
 			Pattern.compile("^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$");
 
+	// IBAN shape: 2-letter country + 2 check digits + 11–30 alphanumerics (total 15–34).
+	// Only an account that LOOKS like an IBAN is mod-97 checked; plain account numbers pass through.
+	private static final Pattern IBAN_SHAPE =
+			Pattern.compile("^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$");
+
 	@SneakyThrows
 	private void validateTelegraphicTransfer(Transaction transaction) {
 
@@ -649,6 +654,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (!StringUtils.hasText(transaction.getBeneficiaryAccount())) {
 			throw new ValidationException("Beneficiary account or IBAN is required");
 		}
+		validateIbanIfPresent(transaction.getBeneficiaryAccount());
 		if (!StringUtils.hasText(transaction.getBeneficiaryBankName())) {
 			throw new ValidationException("Beneficiary bank is required");
 		}
@@ -701,6 +707,35 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (!SWIFT_PATTERN.matcher(swiftCode.trim().toUpperCase()).matches()) {
 			throw new ValidationException(fieldLabel + " is invalid. Must be 8 or 11 characters.");
 		}
+	}
+
+	/**
+	 * Validates the beneficiary account as an IBAN only when it is IBAN-shaped (country + check digits +
+	 * body). Many corridors use plain account numbers, so a non-IBAN value passes untouched — but a value
+	 * that looks like an IBAN must have a valid mod-97 check digit, catching typos before a costly SWIFT repair.
+	 */
+	@SneakyThrows
+	private void validateIbanIfPresent(String account) {
+		var candidate = account.trim().replaceAll("\\s", "").toUpperCase();
+		if (!IBAN_SHAPE.matcher(candidate).matches()) {
+			return; // not IBAN-shaped — treat as a plain account number
+		}
+		if (!isValidIbanChecksum(candidate)) {
+			throw new ValidationException("Beneficiary IBAN is invalid — please check the account number");
+		}
+	}
+
+	/** ISO 13616 mod-97 check: move the first four characters to the end, map letters A–Z to 10–35,
+	 *  and confirm the resulting number mod 97 equals 1. Uses a running remainder (no BigInteger). */
+	private boolean isValidIbanChecksum(String iban) {
+		var rearranged = iban.substring(4) + iban.substring(0, 4);
+		long remainder = 0;
+		for (int i = 0; i < rearranged.length(); i++) {
+			char c = rearranged.charAt(i);
+			int value = Character.isLetter(c) ? c - 'A' + 10 : c - '0';
+			remainder = value > 9 ? (remainder * 100 + value) % 97 : (remainder * 10 + value) % 97;
+		}
+		return remainder == 1;
 	}
 
 	/** TT Email #1 — fires once the request lands in the back-office review queue. */

@@ -378,6 +378,14 @@
                                             <i class="bi bi-arrow-repeat me-1"></i> View Standing Order
                                         </a>
                                     </div>
+                                    <!-- Telegraphic transfer: printable application copy -->
+                                    <div id="ttApplicationDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
+                                         th:if="${transaction.extendedType.name() eq 'TELEGRAPHIC'}">
+                                        <a class="btn btn-soft-primary"
+                                           th:href="@{/api/client/transaction/{id}/tt-application(id=${transaction.id})}">
+                                            <i class="bi-file-earmark-pdf me-1"></i> Download Application (PDF)
+                                        </a>
+                                    </div>
                                     <!-- Tier progression stepper — populated by JS when the action is TIERED. -->
                                     <div id="tierStepperWrapper" class="d-none">
                                         <hr class="my-4">
@@ -392,11 +400,22 @@
                                         <div id="ttReviewStatusDiv" class="mb-3"></div>
                                         <div class="alert alert-soft-warning d-none" id="ttActionRequiredDiv" role="alert">
                                             <h5 class="alert-heading">Action Required</h5>
-                                            <p class="mb-1" id="ttActionRequiredMessage"></p>
-                                            <small class="text-muted">
-                                                Please contact International Banking with the requested
-                                                information or documents, quoting your reference.
-                                            </small>
+                                            <p class="mb-2" id="ttActionRequiredMessage"></p>
+                                            <div class="mb-2">
+                                                <label class="form-label small mb-1" for="ttRespondMessage">Your response</label>
+                                                <textarea class="form-control form-control-sm" id="ttRespondMessage" rows="3"
+                                                          placeholder="Type your response to International Banking..."></textarea>
+                                            </div>
+                                            <div class="mb-2">
+                                                <input type="file" class="form-control form-control-sm" id="ttRespondFiles" multiple
+                                                       accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+                                                <small class="text-muted">Optional — attach supporting documents (PDF/JPG/PNG, up to 50 MB each).</small>
+                                            </div>
+                                            <div class="d-grid">
+                                                <button type="button" class="btn btn-soft-success btn-sm" id="ttRespondSubmitBtn">
+                                                    <i class="bi-send me-1"></i> Submit Response
+                                                </button>
+                                            </div>
                                         </div>
                                         <div id="ttReviewTimeline" class="small"></div>
                                     </div>

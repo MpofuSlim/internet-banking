@@ -275,6 +275,102 @@ public class FileUtils {
 		document.add(paragraph);
 	}
 
+	/** Renders the full Telegraphic Transfer application — applicant, beneficiary, beneficiary bank,
+	 *  optional intermediary bank, and payment details — for the client's printable PDF copy. */
+	public static void addTtApplicationDetails(Document document, Transaction transaction) throws DocumentException {
+
+		var tt = transaction.getTtRequest();
+		var paragraph = new Paragraph();
+		var dateFmt = DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm");
+
+		paragraph.add(new Phrase("Telegraphic Transfer Application", SMALL_HEADER_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		addTtRow(paragraph, "Reference", transaction.getReference());
+		var stamp = transaction.getCreated() != null ? transaction.getCreated() : LocalDateTime.now();
+		addTtRow(paragraph, "Date", stamp.format(dateFmt));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Applicant", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		addTtRow(paragraph, "Account Name", transaction.getSourceAccountName());
+		addTtRow(paragraph, "Source Account", transaction.getSourceAccount());
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Beneficiary", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		addTtRow(paragraph, "Name", transaction.getBeneficiaryName());
+		addTtRow(paragraph, "Account / IBAN", transaction.getBeneficiaryAccount());
+		if (tt != null) {
+			addTtRow(paragraph, "Country", tt.getBeneficiaryCountry());
+			addTtRow(paragraph, "Town / City", tt.getBeneficiaryTown());
+			if (StringUtils.hasText(tt.getBeneficiaryAddressLine1())) {
+				addTtRow(paragraph, "Address", tt.getBeneficiaryAddressLine1());
+			}
+			if (StringUtils.hasText(tt.getBeneficiaryAddressLine2())) {
+				addTtRow(paragraph, "", tt.getBeneficiaryAddressLine2());
+			}
+		}
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Beneficiary Bank", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		addTtRow(paragraph, "Bank", transaction.getBeneficiaryBankName());
+		addTtRow(paragraph, "SWIFT / BIC", transaction.getBeneficiaryBankSwiftCode());
+		if (tt != null) {
+			addTtRow(paragraph, "Bank Country", tt.getBeneficiaryBankCountry());
+			if (StringUtils.hasText(tt.getBranchCode())) {
+				addTtRow(paragraph, "Branch Code", tt.getBranchCode());
+			}
+			if (StringUtils.hasText(tt.getSortCode())) {
+				addTtRow(paragraph, "Sort Code", tt.getSortCode());
+			}
+		}
+		paragraph.add(Chunk.NEWLINE);
+
+		if (tt != null && tt.isHasIntermediaryBank()) {
+			paragraph.add(new Phrase("Intermediary Bank", NORMAL_BOLD_TEXT));
+			paragraph.add(Chunk.NEWLINE);
+			addTtRow(paragraph, "Bank", tt.getIntermediaryBankName());
+			addTtRow(paragraph, "SWIFT / BIC", tt.getIntermediaryBankSwiftCode());
+			if (StringUtils.hasText(tt.getIntermediaryBankIban())) {
+				addTtRow(paragraph, "Account / IBAN", tt.getIntermediaryBankIban());
+			}
+			paragraph.add(Chunk.NEWLINE);
+		}
+
+		paragraph.add(new Phrase("Payment Details", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		if (tt != null) {
+			addTtRow(paragraph, "Amount", WebUtil.formatAmount(transaction.getAmount(), tt.getDestinationCurrency()));
+			addTtRow(paragraph, "Charge Type", tt.getChargeType() != null ? tt.getChargeType().name() : "");
+			addTtRow(paragraph, "Payment Type", tt.getPaymentType() != null ? tt.getPaymentType().name() : "");
+			addTtRow(paragraph, "Purpose of Payment", tt.getPurposeOfPayment());
+			if (StringUtils.hasText(tt.getPurposeCode())) {
+				addTtRow(paragraph, "Purpose Code", tt.getPurposeCode());
+			}
+			if (StringUtils.hasText(tt.getInvoiceNo())) {
+				addTtRow(paragraph, "Invoice No.", tt.getInvoiceNo());
+			}
+			if (StringUtils.hasText(tt.getBillOfEntryNo())) {
+				addTtRow(paragraph, "Bill of Entry No.", tt.getBillOfEntryNo());
+			}
+			if (tt.getDeliveryPeriodDays() != null) {
+				addTtRow(paragraph, "Delivery Period (days)", String.valueOf(tt.getDeliveryPeriodDays()));
+			}
+		}
+		addTtRow(paragraph, "Narration", transaction.getNarration());
+
+		paragraph.setAlignment(Element.ALIGN_LEFT);
+		document.add(paragraph);
+	}
+
+	/** One "Label: value" line for the TT application PDF; a blank label continues the previous field. */
+	private static void addTtRow(Paragraph paragraph, String label, String value) {
+		paragraph.add(new Phrase(label.isEmpty() ? "    " : label + ": ", NORMAL_BOLD_TEXT));
+		paragraph.add(new Phrase(value == null ? "" : value, NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+	}
+
 	public static void addBatchDetails(Document document, Batch batch, BatchTransactionSummary batchSummary) throws DocumentException {
 
 		var paragraph = new Paragraph();

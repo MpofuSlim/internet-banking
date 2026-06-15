@@ -694,6 +694,40 @@ class TransactionServiceImplTest {
 						.isInstanceOf(ValidationException.class)
 						.hasMessageContaining("must differ");
 			}
+
+			@Test
+			void rejectsIbanWithBadCheckDigits() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.setBeneficiaryAccount("GB28NWBK60161331926819"); // valid is GB29… — tampered check digits
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("IBAN is invalid");
+			}
+
+			@Test
+			void acceptsPlainAccountNumberThatIsNotIbanShaped() {
+				// A non-IBAN account must NOT trip the mod-97 check — it should pass validation
+				// (proven by reaching the persist path rather than throwing a ValidationException).
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.setBeneficiaryAccount("0123456789");
+				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> {
+					Transaction t = i.getArgument(0);
+					if (t.getId() == null) t.setId("tx-tt-plain");
+					return t;
+				});
+				when(ttRequestRepository.findFirstByTransactionId("tx-tt-plain")).thenReturn(Optional.empty());
+				when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+				when(authorizationService.initiateActionApproval(any(QueuedAction.class)))
+						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+				service.initiate(tx); // does not throw
+
+				verify(ttRequestRepository).saveAndFlush(any(TtRequest.class));
+			}
 		}
 
 		@Test

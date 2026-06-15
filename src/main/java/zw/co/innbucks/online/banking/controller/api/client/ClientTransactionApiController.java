@@ -24,14 +24,18 @@ import org.springframework.web.bind.annotation.RestController;
 import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
+import zw.co.innbucks.online.banking.domain.dto.TtRespondRequest;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
+import zw.co.innbucks.online.banking.service.BackOfficeTTService;
 import zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
@@ -61,6 +65,7 @@ public class ClientTransactionApiController {
 	protected final AuthorizationService    authorizationService;
 	protected final BackOfficeReviewService reviewService;
 	protected final BackOfficeReviewMapper  reviewMapper;
+	protected final BackOfficeTTService      ttService;
 
 	/**
 	 * Back-office processing state for the client's TT details page — the simplified
@@ -79,6 +84,47 @@ public class ClientTransactionApiController {
 		var dto = reviewMapper.mapFromDomain(review);
 		dto.setReviewEvents(reviewMapper.mapEvents(reviewService.timeline(review.getId(), false)));
 		return ok(dto);
+	}
+
+	/** Printable copy of the client's telegraphic transfer application (PDF). Ownership-checked. */
+	@SneakyThrows
+	@GetMapping("{transactionId}/tt-application")
+	ResponseEntity<Resource> downloadTtApplication(@PathVariable String transactionId) {
+
+		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
+				.orElseThrow(() -> new ResourceNotFoundException("Failed to locate linked transaction"));
+
+		var file = new InputStreamResource(fileExportService.generateTtApplication(transaction));
+		var filename = String.format("Telegraphic-Transfer-Application-%s.pdf",
+				transaction.getReference() != null ? transaction.getReference() : transaction.getId());
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.APPLICATION_PDF)
+				.body(file);
+	}
+
+	/**
+	 * Client replies in-app to a telegraphic-transfer information request — a message plus optional
+	 * response documents (uploaded first as TT_RESPONSE sessions). Ownership-checked, and only valid
+	 * while the review is awaiting the client; the request then returns to the officer.
+	 */
+	@SneakyThrows
+	@PostMapping("{transactionId}/respond")
+	ResponseEntity<Void> respondToInfoRequest(@PathVariable String transactionId,
+			@Valid @RequestBody TtRespondRequest request) {
+
+		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
+				.orElseThrow(() -> new ResourceNotFoundException("Failed to locate linked transaction"));
+		var review = reviewService.findByResource(ReviewResourceType.TELEGRAPHIC_TRANSFER, transaction.getId())
+				.orElseThrow(() -> new ResourceNotFoundException("No processing record for this transaction yet"));
+
+		if (review.getStatus() != BackOfficeReviewStatus.PENDING_CLIENT_ACTION) {
+			throw new ValidationException("This request is not awaiting your response");
+		}
+
+		ttService.respondToInfo(transaction.getId(), request.getMessage(), request.getAttachmentSessionIds());
+		return ok().build();
 	}
 
 	@PostMapping(value = "initiate")

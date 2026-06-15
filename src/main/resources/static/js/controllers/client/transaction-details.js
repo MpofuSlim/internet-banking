@@ -551,6 +551,53 @@ function renderTtReview(review) {
         $row.append($body);
         $timeline.append($row);
     });
+
+    bindTtRespond();
+}
+
+// In-app reply to an information request: upload any documents first (deferred-complete, bound
+// server-side by /respond), then post the message + session ids. Bound idempotently per render.
+function bindTtRespond() {
+
+    $('#ttRespondSubmitBtn').off('click').on('click', function () {
+
+        var message = ($('#ttRespondMessage').val() || '').trim();
+        if (!message) {
+            displayToaster('Response required', 'Please enter a response message', 'error');
+            return;
+        }
+
+        var $btn = $(this);
+        disableFormSubmit(true, $btn);
+
+        var files = ($('#ttRespondFiles')[0] || {}).files || [];
+        var uploads = [];
+        for (var i = 0; i < files.length; i++) {
+            uploads.push(uploadAttachment(files[i], 'TRANSACTION', null, 'TT_RESPONSE', {deferComplete: true}));
+        }
+
+        $.when.apply($, uploads).then(function () {
+            var results = uploads.length <= 1 ? (uploads.length ? [arguments[0]] : [])
+                : Array.prototype.slice.call(arguments);
+            var sessionIds = results.filter(Boolean).map(function (r) { return r.sessionId; });
+            return $.ajax({
+                url: '/api/client/transaction/' + transactionId + '/respond',
+                method: 'POST',
+                contentType: 'application/json; charset=utf-8',
+                data: JSON.stringify({message: message, attachmentSessionIds: sessionIds})
+            }).then(function () {
+                results.filter(Boolean).forEach(function (r) {
+                    if (r.fingerprint) localStorage.removeItem(r.fingerprint);
+                });
+            });
+        }).done(function () {
+            displayToaster('Response sent', 'Your response has been submitted to International Banking', 'success');
+            reloadPage();
+        }).fail(function (xhr) {
+            disableFormSubmit(false, $btn);
+            displayToaster('Request failed', getSafeErrorMessage(xhr, 'Could not submit your response'), 'error');
+        });
+    });
 }
 
 // Telegraphic transfers: supporting documents from the attachments subsystem.
@@ -567,13 +614,12 @@ function loadTtDocuments() {
                 return;
             }
             attachments.forEach(function (doc) {
-                var sizeMb = (doc.sizeBytes / (1024 * 1024)).toFixed(1);
                 var $item = $('<li class="list-group-item d-flex align-items-center px-0"/>');
                 $item.append($('<i class="bi-file-earmark-text fs-3 me-3 text-primary"/>'));
                 $item.append($('<div class="flex-grow-1"/>')
                     .append($('<span class="d-block text-dark"/>').text(doc.originalFileName))
                     .append($('<small class="text-muted"/>').text(
-                        sizeMb + ' MB · ' + (doc.created ? formatDate(doc.created) : ''))));
+                        formatBytes(doc.sizeBytes) + ' · ' + (doc.created ? formatDate(doc.created) : ''))));
                 $item.append($('<a class="btn btn-white btn-sm me-2" target="_blank"/>')
                     .attr('href', '/api/client/attachments/' + doc.id + '/download?preview=true')
                     .append($('<i class="bi-eye me-1"/>')).append(document.createTextNode('View')));

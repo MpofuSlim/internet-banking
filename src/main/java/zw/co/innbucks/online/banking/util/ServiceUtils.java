@@ -281,6 +281,24 @@ public class ServiceUtils {
 				"</div>";
 	}
 
+	/** TT Email #5 — the client has responded to an information request; International Banking is told. */
+	public static String getTtClientRespondedEmailNotification(Transaction transaction, String message) {
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				"Hi Team,<br/><br/>" +
+				"A client has responded to an information request on their telegraphic transfer:" +
+				String.format("<h4>Reference: %s</h4>", transaction.getReference()) +
+				String.format("<h4>Client: %s</h4>", transaction.getInitiatorName()) +
+				String.format("<h4>Response: %s</h4>", message) +
+				"<p>The request has returned to the processing queue. Please log in to review the response " +
+				"and any documents provided.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
 	public static String getTranEmailNotification(String recipientName) {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +

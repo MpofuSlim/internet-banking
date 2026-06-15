@@ -39,6 +39,16 @@ function formatDate(strDate){
     return moment(strDate).format("DD MMM YYYY HH:mm")
 }
 
+// Human-readable file size: 0 B / 243 B / 2.5 KB / 1.2 MB. Use everywhere so a small file
+// never reads as "0.0 MB". Shared by the transfer form, transaction details and back office.
+function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    var units = ['B', 'KB', 'MB', 'GB'];
+    var i = 0;
+    while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
+    return bytes.toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+}
+
 function formatAmount(amount, currency, decimalPlaces) {
 
     if (isNullOrUndefined(decimalPlaces)){

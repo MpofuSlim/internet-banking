@@ -38,6 +38,13 @@ public interface BackOfficeTTService {
 	/** Officer records an offline client response; review returns to PENDING_PROCESSING. */
 	void resume(String transactionId, String comment);
 
+	/**
+	 * Client responds in-app to an information request: binds any uploaded response documents
+	 * (TT_RESPONSE), records the reply as a CLIENT action (review returns to PENDING_PROCESSING),
+	 * and emails International Banking (Email #5).
+	 */
+	void respondToInfo(String transactionId, String message, java.util.List<String> attachmentSessionIds);
+
 	void addNote(String transactionId, String note, ReviewVisibility visibility);
 
 	/** Single CSV report of all TT reviews in the window. */

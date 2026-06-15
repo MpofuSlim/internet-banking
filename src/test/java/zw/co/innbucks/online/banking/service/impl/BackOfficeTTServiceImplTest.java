@@ -23,6 +23,8 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.domain.model.TtRequest;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
+import zw.co.innbucks.online.banking.domain.enums.OwnerType;
+import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.TransactionService;
@@ -53,6 +55,7 @@ class BackOfficeTTServiceImplTest {
 	@Mock private TransactionRepository transactionRepository;
 	@Mock private NotificationService notificationService;
 	@Mock private UserService userService;
+	@Mock private AttachmentService attachmentService;
 	@Mock private ServiceConfig serviceConfig;
 
 	private BackOfficeTTServiceImpl service;
@@ -63,7 +66,7 @@ class BackOfficeTTServiceImplTest {
 	@BeforeEach
 	void setUp() {
 		service = new BackOfficeTTServiceImpl(reviewService, transactionService, transactionRepository,
-				notificationService, userService, serviceConfig);
+				notificationService, userService, attachmentService, serviceConfig);
 		MockSecurityContext.setDefaultUser();
 
 		review = BackOfficeReview.builder()
@@ -177,6 +180,15 @@ class BackOfficeTTServiceImplTest {
 	}
 
 	@Test
+	void respondToInfoBindsDocumentsAndResumesAsClient() {
+		service.respondToInfo("tx-1", "here are the documents", java.util.List.of("sess-a", "sess-b"));
+
+		verify(attachmentService).completeSession("sess-a", OwnerType.TRANSACTION, "tx-1");
+		verify(attachmentService).completeSession("sess-b", OwnerType.TRANSACTION, "tx-1");
+		verify(reviewService).resume("review-1", "here are the documents", ReviewActorType.CLIENT);
+	}
+
+	@Test
 	void addNoteDelegatesToTheSubsystem() {
 		service.addNote("tx-1", "called the client", ReviewVisibility.INTERNAL);
 
@@ -205,6 +217,8 @@ class BackOfficeTTServiceImplTest {
 		var out = new ByteArrayOutputStream();
 		stream.transferTo(out);
 		var csv = out.toString(StandardCharsets.UTF_8);
-		assertThat(csv).contains("REFERENCE", "TT-0001", "Acme Ltd", "Barclays Bank", "BARCGB22", "APPROVED");
+		// RTGS-style headers (lowercase_snake) + the joined data
+		assertThat(csv).contains("system_reference", "client_name", "beneficiary_account",
+				"TT-0001", "Acme Ltd", "Barclays Bank", "BARCGB22", "APPROVED");
 	}
 }

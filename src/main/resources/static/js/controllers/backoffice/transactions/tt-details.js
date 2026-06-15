@@ -276,14 +276,7 @@ const helper = {
         });
     }
 };
-
-function formatBytes(bytes) {
-    if (!bytes) return '0 B';
-    var units = ['B', 'KB', 'MB', 'GB'];
-    var i = 0;
-    while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
-    return bytes.toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
-}
+// formatBytes is provided globally by helper.js
 
 function humaniseContentType(ct) {
     switch (ct) {

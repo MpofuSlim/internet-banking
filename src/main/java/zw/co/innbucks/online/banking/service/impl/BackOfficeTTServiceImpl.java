@@ -10,9 +10,11 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.util.CollectionUtils;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
+import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewActorType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
@@ -21,11 +23,14 @@ import zw.co.innbucks.online.banking.domain.enums.TtReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
+import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.BackOfficeTTService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
+
+import java.util.List;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -40,6 +45,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTtApprovedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getTtClientRespondedEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTtInfoRequestedEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTtRejectedEmailNotification;
 
@@ -56,6 +62,7 @@ public class BackOfficeTTServiceImpl implements BackOfficeTTService {
 	private final TransactionRepository   transactionRepository;
 	private final NotificationService     notificationService;
 	private final UserService             userService;
+	private final AttachmentService       attachmentService;
 	private final ServiceConfig           serviceConfig;
 
 	@Override
@@ -127,9 +134,30 @@ public class BackOfficeTTServiceImpl implements BackOfficeTTService {
 
 	@Override
 	public void resume(String transactionId, String comment) {
-		// MVP: the client responded offline (email/phone); the officer records it here.
-		// The in-app client respond flow is a fast-follow and will use ReviewActorType.CLIENT.
+		// Officer records an offline client response (phone/email).
 		reviewService.resume(reviewFor(transactionId).getId(), comment, ReviewActorType.BACK_OFFICE);
+	}
+
+	@Override
+	public void respondToInfo(String transactionId, String message, List<String> attachmentSessionIds) {
+
+		var transaction = transaction(transactionId);
+
+		// Bind any uploaded response documents to the transaction (TT_RESPONSE category was
+		// set when the client opened the upload session) before the review re-opens.
+		if (!CollectionUtils.isEmpty(attachmentSessionIds)) {
+			for (String sessionId : attachmentSessionIds) {
+				attachmentService.completeSession(sessionId, OwnerType.TRANSACTION, transactionId);
+			}
+		}
+
+		// CLIENT actor — the subsystem records a client-visible RESUMED event and returns the
+		// review to PENDING_PROCESSING for the officer to re-review.
+		reviewService.resume(reviewFor(transactionId).getId(), message, ReviewActorType.CLIENT);
+
+		notifyBackOffice(transaction,
+				String.format("Telegraphic Transfer - Client Response - %s", transaction.getReference()),
+				getTtClientRespondedEmailNotification(transaction, message));
 	}
 
 	@Override
@@ -163,18 +191,20 @@ public class BackOfficeTTServiceImpl implements BackOfficeTTService {
 						try {
 							csvPrinter.printRecord(
 									review.getCreated() != null ? review.getCreated().format(CSV_DATE_FORMAT) : "",
-									StringUtils.defaultString(review.getReference()),
 									StringUtils.defaultString(review.getParticipantName()),
 									transaction != null ? transaction.getSourceAccount() : "",
 									ttRequest != null ? ttRequest.getDestinationCurrency() : "",
 									transaction != null ? transaction.getAmount() : "",
-									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryName()) : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryBankName()) : "",
+									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryAccount()) : "",
+									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryName()) : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryBankSwiftCode()) : "",
 									ttRequest != null ? ttRequest.getPurposeOfPayment() : "",
 									ttRequest != null ? ttRequest.getChargeType() : "",
 									ttRequest != null ? ttRequest.getPaymentType() : "",
-									review.getStatus());
+									transaction != null ? StringUtils.defaultString(transaction.getNarration()) : "",
+									review.getStatus(),
+									StringUtils.defaultString(review.getReference()));
 						} catch (Exception e) {
 							log.warn("Skipping TT CSV row for review {}: {}", review.getId(), e.getMessage());
 						}
@@ -204,5 +234,20 @@ public class BackOfficeTTServiceImpl implements BackOfficeTTService {
 		}
 
 		notificationService.sendEmail(new String[]{initiator.get().getEmail()}, subject, content, true);
+	}
+
+	private void notifyBackOffice(Transaction transaction, String subject, String content) {
+
+		if (!serviceConfig.isTtNotificationsEnabled()
+				|| CollectionUtils.isEmpty(serviceConfig.getTtNotificationRecipients())) {
+			log.warn("TT notifications disabled or no recipients configured — back office NOT emailed for {}",
+					transaction.getId());
+			return;
+		}
+
+		notificationService.sendEmail(
+				serviceConfig.getTtNotificationRecipients().toArray(String[]::new),
+				serviceConfig.getTtNotificationCcRecipients().toArray(String[]::new),
+				subject, content, true);
 	}
 }

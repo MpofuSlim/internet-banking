@@ -1029,12 +1029,11 @@ const ttTransfer = {
     _renderFileList: function () {
         ttDocumentsList.empty();
         ttTransfer._files.forEach(function (file, index) {
-            var sizeMb = (file.size / (1024 * 1024)).toFixed(1);
             var item = $('<li>').addClass('list-group-item d-flex align-items-center px-0 py-2');
             item.append($('<i>').addClass('bi-file-earmark-text me-2 text-primary'));
             item.append($('<div>').addClass('flex-grow-1')
                 .append($('<span>').addClass('d-block').text(file.name))
-                .append($('<small>').addClass('text-muted').text(sizeMb + ' MB')));
+                .append($('<small>').addClass('text-muted').text(formatBytes(file.size))));
             item.append($('<button type="button">').addClass('btn btn-soft-danger btn-xs tt-doc-remove')
                 .attr('data-index', index)
                 .append($('<i>').addClass('bi-trash')));
