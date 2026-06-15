@@ -43,6 +43,7 @@ import java.util.List;
 				@Index(name = "transaction_status_index", columnList = "status"),
 				@Index(name = "transaction_response_code_index", columnList = "responseCode"),
 				@Index(name = "transaction_client_id_index", columnList = "clientId"),
+				@Index(name = "transaction_group_id_index", columnList = "groupId"),
 				@Index(name = "transaction_batch_id_index", columnList = "batchId"),
 				@Index(name = "transaction_standing_order_id_index", columnList = "standingOrderId"),
 				@Index(name = "transaction_tran_type_index", columnList = "type"),
@@ -72,6 +73,9 @@ public class Transaction extends AbstractEntity {
 	private TranStatus           status;
 	private String               clientId;
 	private String               batchId;
+	// Department (Group) of the back office initiator; stamped at initiation. Null for
+	// client-initiated transactions and back office staff with no department.
+	private String               groupId;
 	private String               standingOrderId;
 	@Enumerated(EnumType.STRING)
 	private Currency             currency;

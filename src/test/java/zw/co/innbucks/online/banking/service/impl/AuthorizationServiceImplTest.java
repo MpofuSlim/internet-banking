@@ -189,6 +189,78 @@ class AuthorizationServiceImplTest {
 	}
 
 	@Nested
+	@DisplayName("department segregation")
+	class DepartmentSegregation {
+
+		private void stubTokenIssue() {
+			AuthToken authToken = org.mockito.Mockito.mock(AuthToken.class);
+			when(authToken.getReference()).thenReturn("ref-1");
+			when(tokenService.generateAndSaveToken(any(), any(), anyInt())).thenReturn(authToken);
+		}
+
+		@Test
+		void blocksApproverFromADifferentDepartment() {
+			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
+			qa.setGroupId("dept-retail");
+			MockSecurityContext.setUserWithIdAndPermissions("approver-1", SystemPermission.TRANSFER_APPROVE)
+					.setGroupId("dept-operations");
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("department");
+		}
+
+		@Test
+		void allowsApproverInTheSameDepartment() {
+			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			stubTokenIssue();
+
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
+			qa.setGroupId("dept-retail");
+			MockSecurityContext.setUserWithIdAndPermissions("approver-1", SystemPermission.TRANSFER_APPROVE)
+					.setGroupId("dept-retail");
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		@Test
+		void skippedWhenApproverHasNoDepartment() {
+			// admin / system support carry no department — break-glass cross-department approval
+			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			stubTokenIssue();
+
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
+			qa.setGroupId("dept-retail");
+			MockSecurityContext.setUserWithIdAndPermissions("approver-1", SystemPermission.TRANSFER_APPROVE);
+			// approver groupId left null
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		@Test
+		void skippedWhenKillSwitchOff() {
+			// flag defaults false on the mock — mismatched departments are allowed through
+			stubTokenIssue();
+
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
+			qa.setGroupId("dept-retail");
+			MockSecurityContext.setUserWithIdAndPermissions("approver-1", SystemPermission.TRANSFER_APPROVE)
+					.setGroupId("dept-operations");
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+	}
+
+	@Nested
 	@DisplayName("authorizeAction() — AuthType routing")
 	class Authorize {
 

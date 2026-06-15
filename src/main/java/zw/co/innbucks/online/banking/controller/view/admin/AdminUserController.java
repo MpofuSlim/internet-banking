@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
+import zw.co.innbucks.online.banking.service.GroupService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.RoleService;
 import zw.co.innbucks.online.banking.service.impl.UserService;
@@ -22,6 +23,7 @@ public class AdminUserController {
 
 	protected final UserService        service;
 	protected final RoleService        roleService;
+	protected final GroupService       groupService;
 	protected final ParticipantService participantService;
 	protected final UserMapper         mapper;
 
@@ -56,6 +58,10 @@ public class AdminUserController {
 		modelView.addObject("participant", participant.orElse(null));
 		modelView.addObject("allRoles", roleService.getAll());
 		modelView.addObject("userRoleIds", userRoleIds);
+		// Department selector data — server-rendered because the core UserDto carries no group.
+		// Options are the participant's active departments; userGroupId pre-selects the current one.
+		modelView.addObject("allDepartments", groupService.getParticipantGroups(user.getParticipantId()));
+		modelView.addObject("userGroupId", user.getGroupId());
 		return modelView;
 	}
 

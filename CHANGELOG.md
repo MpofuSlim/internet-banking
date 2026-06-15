@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Departments for back office staff — keep each team's work to themselves
+  - Admin can create, rename, activate or retire departments (for example Retail, Operations, Finance) from a new Departments screen, and assign each back office user to one from their profile page
+  - Once someone belongs to a department, their transaction and batch payment lists show only their own team's work — another team's items, and the pages, reports and downloads behind them, are out of reach
+  - Approvals stay within the team: a request can only be approved by someone in the same department as the person who submitted it — on top of the existing rule that the submitter can never approve their own request
+  - Cross-team staff (administrators and system support) belong to no department and continue to see and act on everything, so nothing is hidden from oversight
+  - A master switch lets support turn department separation off in an emergency without unpicking everyone's assignments
+  - Leaving a teller or operations user without a department gives them sight of every team's work, so each of those staff should be assigned a department for the separation to take effect
 - Custom roles for back office staff — build exactly the access each person needs instead of picking from fixed job titles
   - Admin can create, rename and delete roles from a new Roles screen, ticking the precise permissions each role grants — grouped by area (Corporates, Transfers, Batch Payments, RTGS Review, ZIMRA, Approval Levels, System Settings, Users, Roles)
   - Every area separates "can view" from "can act", so you can grant someone sight of a screen without the power to change anything on it
