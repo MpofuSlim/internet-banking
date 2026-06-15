@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.1.0] - 2026-06-14
+
 ### Added
 - Departments for back office staff — keep each team's work to themselves
   - Admin can create, rename, activate or retire departments (for example Retail, Operations, Finance) from a new Departments screen, and assign each back office user to one from their profile page
@@ -71,11 +74,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Any back office approver with the right permission can now approve a transfer or batch regardless of which teller or officer captured it (previously teller work could only be approved by teller supervisors, and operations work by operations supervisors) — routing approvals to specific teams returns as part of an upcoming teams feature
 - Beneficiaries list now shows account number and currency together in a single column
 - Beneficiary creation form: the Bank field appears immediately after Beneficiary Type for RTGS, matching the RTGS transfer flow
+- Amount fields on the transfer, payment and service-request forms now show the currency right inside the box, so you can see what you're entering at a glance
+- A username freed up by removing a back office user can now be reused when creating a new user
 - Approving a payment no longer makes other approvers wait while the bank processes it
   - A payment being sent to the bank now shows a "Processing" badge, and it can't be approved or cancelled again while in flight
   - If the system is interrupted mid-payment, the payment stays visible as "Processing" for back office to review instead of disappearing
 
 ### Fixed
+- Payments needing two approvers now always require each approver to pass their own security-code check before the payment can be released — a mistyped code can no longer leave a half-completed approval that lets the payment through on a single check
+- Opening Online Banking in a second browser tab no longer signs you out of the first
 - Beneficiary Type dropdown no longer goes blank when the create modal is dismissed by clicking outside and reopened
 - Beneficiary names and payment narrations now always display as plain text in the standing-orders and batch-transaction lists, even if they contain unusual characters
 - Account statements can now only be downloaded by the client who requested them
@@ -430,7 +437,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.0.7...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/innbucks/online-banking/compare/v1.0.9...v1.1.0
+[1.0.9]: https://github.com/innbucks/online-banking/compare/v1.0.7...v1.0.9
 [1.0.7]: https://github.com/innbucks/online-banking/compare/v1.0.6...v1.0.7
 [1.0.6]: https://github.com/innbucks/online-banking/compare/v1.0.5...v1.0.6
 [1.0.5]: https://github.com/innbucks/online-banking/compare/v1.0.4...v1.0.5
