@@ -294,6 +294,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var stagedTtRequest = transaction.getTtRequest();
 		var stagedTtSessionIds = transaction.getAttachmentSessionIds();
 
+		// Detach the staged (still transient) TtRequest before the parent is flushed. The
+		// read-only @OneToOne (insertable/updatable=false) never WRITES through this field,
+		// but Hibernate still runs a flush-time transient check on the EAGER association and
+		// would throw TransientPropertyValueException. Re-attached, now persistent, below.
+		transaction.setTtRequest(null);
+
 		if (!StringUtils.hasText(transaction.getId())) {
 			transaction = post(transaction);
 		} else {
@@ -317,6 +323,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				&& ttRequestRepository.findFirstByTransactionId(transaction.getId()).isEmpty()) {
 			stagedTtRequest.setTransactionId(transaction.getId());
 			ttRequestRepository.saveAndFlush(stagedTtRequest);
+			// Re-attach the now-persistent form data so downstream reads in this same request
+			// (validation already ran; SIMPLE-auth processing + Email #1) see the TT details.
+			transaction.setTtRequest(stagedTtRequest);
 			for (String sessionId : stagedTtSessionIds) {
 				attachmentService.completeSession(sessionId, OwnerType.TRANSACTION, transaction.getId());
 			}

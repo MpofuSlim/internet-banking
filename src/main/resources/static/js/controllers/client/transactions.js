@@ -57,7 +57,7 @@ const events = {
             {
                 data: "status",
                 render: function (data, type, row) {
-                    return getTranDisplayBadge(data, data, row.responseCode);
+                    return getTranDisplayBadge(data, data, row.responseCode, false, row.extendedType);
                 }
             },
             {

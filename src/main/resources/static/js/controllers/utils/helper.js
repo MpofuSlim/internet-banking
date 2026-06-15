@@ -108,7 +108,7 @@ function getDisplayStatus(status) {
     }
 }
 
-function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) {
+function getTranDisplayBadge(displayText, state, responseCode, isBatch = false, extendedType = null) {
 
     if (isNullOrUndefined(displayText)) {
         displayText = '---';
@@ -125,6 +125,19 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
         displayText = "BATCH DEBIT FAILED";
         legendColor = 'bg-danger';
         badgeColor = 'bg-soft-danger text-danger';
+    } else if (extendedType === 'TELEGRAPHIC' && state === 'COMPLETED') {
+        // TELEGRAPHIC is approved by International Banking (back office), not settled through
+        // core banking — it deliberately keeps a non-"000" response code, so it must NOT fall
+        // through to the generic "TRAN FAILED" branch below. Reuses the existing back-office
+        // approval label ("BANK APPROVED", as used by invoice discounting).
+        displayText = "BANK APPROVED";
+        legendColor = 'bg-success';
+        badgeColor = 'bg-soft-success text-success';
+    } else if (extendedType === 'TELEGRAPHIC' && state === 'AUTH_APPROVED') {
+        // Long-lived state for TELEGRAPHIC: client-approved, awaiting International Banking.
+        displayText = "SUBMITTED FOR PROCESSING";
+        legendColor = 'bg-info';
+        badgeColor = 'bg-soft-info text-info';
     } else if (state === 'COMPLETED' && responseCode === "000") {
         displayText = "TRAN SUCCESSFUL";
         legendColor = 'bg-success';
