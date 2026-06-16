@@ -26,7 +26,7 @@ import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
-import zw.co.innbucks.online.banking.service.BackOfficeTTService;
+import zw.co.innbucks.online.banking.service.BackOfficeTelegraphicTransferService;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -42,9 +42,9 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping(BASE_URI + "/back-office/transactions/tt")
-public class BackOfficeTTApiController {
+public class BackOfficeTelegraphicTransferApiController {
 
-	private final BackOfficeTTService    service;
+	private final BackOfficeTelegraphicTransferService    service;
 	private final BackOfficeReviewMapper reviewMapper;
 
 	@GetMapping
@@ -149,7 +149,7 @@ public class BackOfficeTTApiController {
 			throw new ValidationException("Date range cannot exceed 92 days");
 		}
 
-		var stream = service.generateTtCsvReport(fromDate.atStartOfDay(), toDate.atTime(LocalTime.MAX));
+		var stream = service.generateTelegraphicTransferCsvReport(fromDate.atStartOfDay(), toDate.atTime(LocalTime.MAX));
 		var filename = String.format("Telegraphic-Transfers-%s-to-%s.csv", fromDate, toDate);
 
 		return ok()

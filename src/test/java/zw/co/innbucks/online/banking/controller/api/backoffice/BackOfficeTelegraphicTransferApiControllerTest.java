@@ -15,7 +15,7 @@ import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
-import zw.co.innbucks.online.banking.service.BackOfficeTTService;
+import zw.co.innbucks.online.banking.service.BackOfficeTelegraphicTransferService;
 
 import java.util.EnumSet;
 import java.util.List;
@@ -31,9 +31,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
-class BackOfficeTTApiControllerTest {
+class BackOfficeTelegraphicTransferApiControllerTest {
 
-	@Mock private BackOfficeTTService service;
+	@Mock private BackOfficeTelegraphicTransferService service;
 	@Mock private BackOfficeReviewMapper reviewMapper;
 
 	private MockMvc mockMvc;
@@ -43,7 +43,7 @@ class BackOfficeTTApiControllerTest {
 	@BeforeEach
 	void setUp() {
 		mockMvc = MockMvcBuilders.standaloneSetup(
-				new BackOfficeTTApiController(service, reviewMapper)).build();
+				new BackOfficeTelegraphicTransferApiController(service, reviewMapper)).build();
 
 		review = BackOfficeReview.builder()
 				.resourceType(ReviewResourceType.TELEGRAPHIC_TRANSFER)

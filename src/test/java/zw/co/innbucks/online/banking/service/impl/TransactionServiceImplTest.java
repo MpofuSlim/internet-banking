@@ -34,9 +34,9 @@ import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
-import zw.co.innbucks.online.banking.domain.model.TtRequest;
+import zw.co.innbucks.online.banking.domain.model.TelegraphicTransferRequest;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
-import zw.co.innbucks.online.banking.repository.TtRequestRepository;
+import zw.co.innbucks.online.banking.repository.TelegraphicTransferRequestRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
@@ -91,7 +91,7 @@ class TransactionServiceImplTest {
 	@Mock private BeneficiaryService beneficiaryService;
 	@Mock private UtilityAggregatorClient utilityAggregatorClient;
 	@Mock private SystemSettingService systemSettingService;
-	@Mock private TtRequestRepository ttRequestRepository;
+	@Mock private TelegraphicTransferRequestRepository telegraphicTransferRequestRepository;
 	@Mock private AttachmentService attachmentService;
 	@Mock private BackOfficeReviewService reviewService;
 	@Mock private PlatformTransactionManager transactionManager;
@@ -108,7 +108,7 @@ class TransactionServiceImplTest {
 		service = new TransactionServiceImpl(bankClient, repository, userService, walletClient, serviceConfig,
 				actionService, accountService, fileExportService, participantService, notificationService,
 				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService,
-				ttRequestRepository, attachmentService, reviewService,
+				telegraphicTransferRequestRepository, attachmentService, reviewService,
 				new ApprovalDelegator(actionService, authorizationService),
 				new TransactionTemplate(transactionManager));
 	}
@@ -596,7 +596,7 @@ class TransactionServiceImplTest {
 					.beneficiaryAccount("GB29NWBK60161331926819")
 					.beneficiaryBankName("Barclays Bank")
 					.beneficiaryBankSwiftCode("BARCGB22")
-					.ttRequest(TtRequest.builder()
+					.telegraphicTransferRequest(TelegraphicTransferRequest.builder()
 							.beneficiaryCountry("GB")
 							.beneficiaryTown("London")
 							.purposeOfPayment("Import of machinery")
@@ -620,7 +620,7 @@ class TransactionServiceImplTest {
 			MockSecurityContext.setUserWithPermissions(); // no ROLE_CLIENT — back-office style path
 			lenient().when(participantService.get("participant-1"))
 					.thenReturn(Optional.of(simpleAuthParticipant()));
-			lenient().when(serviceConfig.getTtSupportedCurrencies()).thenReturn(List.of("USD", "GBP"));
+			lenient().when(serviceConfig.getTelegraphicTransferSupportedCurrencies()).thenReturn(List.of("USD", "GBP"));
 		}
 
 		@Nested
@@ -631,7 +631,7 @@ class TransactionServiceImplTest {
 			void rejectsMissingTtDetails() {
 				stubInitiateScaffolding();
 				var tx = newTelegraphicTransaction();
-				tx.setTtRequest(null);
+				tx.setTelegraphicTransferRequest(null);
 
 				assertThatThrownBy(() -> service.initiate(tx))
 						.isInstanceOf(ValidationException.class)
@@ -653,7 +653,7 @@ class TransactionServiceImplTest {
 			void rejectsUnsupportedDestinationCurrency() {
 				stubInitiateScaffolding();
 				var tx = newTelegraphicTransaction();
-				tx.getTtRequest().setDestinationCurrency("JPY");
+				tx.getTelegraphicTransferRequest().setDestinationCurrency("JPY");
 
 				assertThatThrownBy(() -> service.initiate(tx))
 						.isInstanceOf(ValidationException.class)
@@ -664,7 +664,7 @@ class TransactionServiceImplTest {
 			void rejectsMissingStructuredAddress() {
 				stubInitiateScaffolding();
 				var tx = newTelegraphicTransaction();
-				tx.getTtRequest().setBeneficiaryTown(null);
+				tx.getTelegraphicTransferRequest().setBeneficiaryTown(null);
 
 				assertThatThrownBy(() -> service.initiate(tx))
 						.isInstanceOf(ValidationException.class)
@@ -686,9 +686,9 @@ class TransactionServiceImplTest {
 			void rejectsIntermediarySameAsBeneficiaryBank() {
 				stubInitiateScaffolding();
 				var tx = newTelegraphicTransaction();
-				tx.getTtRequest().setHasIntermediaryBank(true);
-				tx.getTtRequest().setIntermediaryBankName("Barclays Bank");
-				tx.getTtRequest().setIntermediaryBankSwiftCode("BARCGB22");
+				tx.getTelegraphicTransferRequest().setHasIntermediaryBank(true);
+				tx.getTelegraphicTransferRequest().setIntermediaryBankName("Barclays Bank");
+				tx.getTelegraphicTransferRequest().setIntermediaryBankSwiftCode("BARCGB22");
 
 				assertThatThrownBy(() -> service.initiate(tx))
 						.isInstanceOf(ValidationException.class)
@@ -718,7 +718,7 @@ class TransactionServiceImplTest {
 					if (t.getId() == null) t.setId("tx-tt-plain");
 					return t;
 				});
-				when(ttRequestRepository.findFirstByTransactionId("tx-tt-plain")).thenReturn(Optional.empty());
+				when(telegraphicTransferRequestRepository.findFirstByTransactionId("tx-tt-plain")).thenReturn(Optional.empty());
 				when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
 						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 				when(authorizationService.initiateActionApproval(any(QueuedAction.class)))
@@ -726,7 +726,7 @@ class TransactionServiceImplTest {
 
 				service.initiate(tx); // does not throw
 
-				verify(ttRequestRepository).saveAndFlush(any(TtRequest.class));
+				verify(telegraphicTransferRequestRepository).saveAndFlush(any(TelegraphicTransferRequest.class));
 			}
 		}
 
@@ -742,7 +742,7 @@ class TransactionServiceImplTest {
 				}
 				return t;
 			});
-			when(ttRequestRepository.findFirstByTransactionId("tx-tt-1")).thenReturn(Optional.empty());
+			when(telegraphicTransferRequestRepository.findFirstByTransactionId("tx-tt-1")).thenReturn(Optional.empty());
 			when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 			when(authorizationService.initiateActionApproval(any(QueuedAction.class)))
@@ -750,8 +750,8 @@ class TransactionServiceImplTest {
 
 			service.initiate(tx);
 
-			var ttCaptor = org.mockito.ArgumentCaptor.forClass(TtRequest.class);
-			verify(ttRequestRepository).saveAndFlush(ttCaptor.capture());
+			var ttCaptor = org.mockito.ArgumentCaptor.forClass(TelegraphicTransferRequest.class);
+			verify(telegraphicTransferRequestRepository).saveAndFlush(ttCaptor.capture());
 			assertThat(ttCaptor.getValue().getTransactionId()).isEqualTo("tx-tt-1");
 			verify(attachmentService).completeSession("session-1", OwnerType.TRANSACTION, "tx-tt-1");
 			verify(attachmentService).completeSession("session-2", OwnerType.TRANSACTION, "tx-tt-1");
@@ -769,10 +769,10 @@ class TransactionServiceImplTest {
 				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 				when(participantService.get("participant-1"))
 						.thenReturn(Optional.of(simpleAuthParticipant()));
-				when(serviceConfig.isTtNotificationsEnabled()).thenReturn(true);
-				when(serviceConfig.getTtNotificationRecipients())
+				when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(true);
+				when(serviceConfig.getTelegraphicTransferNotificationRecipients())
 						.thenReturn(List.of("intlbanking@innbucks.co.zw"));
-				when(serviceConfig.getTtNotificationCcRecipients()).thenReturn(List.of());
+				when(serviceConfig.getTelegraphicTransferNotificationCcRecipients()).thenReturn(List.of());
 
 				var result = service.processApprovedTransaction(tx);
 
@@ -794,7 +794,7 @@ class TransactionServiceImplTest {
 				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 				when(participantService.get("participant-1"))
 						.thenReturn(Optional.of(simpleAuthParticipant()));
-				when(serviceConfig.isTtNotificationsEnabled()).thenReturn(false);
+				when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(false);
 
 				service.processApprovedTransaction(tx);
 

@@ -20,7 +20,7 @@ import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
-import zw.co.innbucks.online.banking.domain.model.TtRequest;
+import zw.co.innbucks.online.banking.domain.model.TelegraphicTransferRequest;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
@@ -48,7 +48,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class BackOfficeTTServiceImplTest {
+class BackOfficeTelegraphicTransferServiceImplTest {
 
 	@Mock private BackOfficeReviewService reviewService;
 	@Mock private TransactionService transactionService;
@@ -58,14 +58,14 @@ class BackOfficeTTServiceImplTest {
 	@Mock private AttachmentService attachmentService;
 	@Mock private ServiceConfig serviceConfig;
 
-	private BackOfficeTTServiceImpl service;
+	private BackOfficeTelegraphicTransferServiceImpl service;
 
 	private BackOfficeReview review;
 	private Transaction transaction;
 
 	@BeforeEach
 	void setUp() {
-		service = new BackOfficeTTServiceImpl(reviewService, transactionService, transactionRepository,
+		service = new BackOfficeTelegraphicTransferServiceImpl(reviewService, transactionService, transactionRepository,
 				notificationService, userService, attachmentService, serviceConfig);
 		MockSecurityContext.setDefaultUser();
 
@@ -90,7 +90,7 @@ class BackOfficeTTServiceImplTest {
 				.beneficiaryBankName("Barclays Bank")
 				.beneficiaryBankSwiftCode("BARCGB22")
 				.sourceAccount("0011223344")
-				.ttRequest(TtRequest.builder()
+				.telegraphicTransferRequest(TelegraphicTransferRequest.builder()
 						.destinationCurrency("USD")
 						.purposeOfPayment("Machinery import")
 						.chargeType(ChargeType.OUR)
@@ -102,7 +102,7 @@ class BackOfficeTTServiceImplTest {
 		lenient().when(reviewService.findByResource(ReviewResourceType.TELEGRAPHIC_TRANSFER, "tx-1"))
 				.thenReturn(Optional.of(review));
 		lenient().when(transactionService.get("tx-1")).thenReturn(Optional.of(transaction));
-		lenient().when(serviceConfig.isTtNotificationsEnabled()).thenReturn(true);
+		lenient().when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(true);
 		lenient().when(userService.get("user-1")).thenReturn(Optional.of(
 				User.builder().email("initiator@acme.co.zw").build()));
 	}
@@ -126,7 +126,7 @@ class BackOfficeTTServiceImplTest {
 
 		@Test
 		void skipsEmailWhenNotificationsDisabled() {
-			when(serviceConfig.isTtNotificationsEnabled()).thenReturn(false);
+			when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(false);
 
 			service.approve("tx-1", null);
 
@@ -211,7 +211,7 @@ class BackOfficeTTServiceImplTest {
 				any(), any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(review)));
 		when(transactionRepository.findAllById(List.of("tx-1"))).thenReturn(List.of(transaction));
 
-		var stream = service.generateTtCsvReport(
+		var stream = service.generateTelegraphicTransferCsvReport(
 				LocalDateTime.now().minusDays(7), LocalDateTime.now());
 
 		var out = new ByteArrayOutputStream();

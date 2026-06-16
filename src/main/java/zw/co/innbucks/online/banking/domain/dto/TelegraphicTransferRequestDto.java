@@ -22,7 +22,7 @@ import zw.co.innbucks.online.banking.domain.enums.PaymentType;
 @AllArgsConstructor
 @SuperBuilder(toBuilder = true)
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class TtRequestDto extends BaseDto {
+public class TelegraphicTransferRequestDto extends BaseDto {
 
 	@Size(max = 2, message = "Beneficiary country must be a 2-letter ISO code")
 	private String      beneficiaryCountry;

@@ -512,7 +512,7 @@ const helper = {
                     beneficiaryName: beneficiaryNameInput.val(),
                     beneficiaryBankName: ttTransfer.selectedBankName(),
                     beneficiaryBankSwiftCode: ttSwiftCodeInput.val(),
-                    ttRequest: ttTransfer.getTtRequest()
+                    telegraphicTransferRequest: ttTransfer.getTelegraphicTransferRequest()
                 }
         }
     },
@@ -1083,7 +1083,7 @@ const ttTransfer = {
         return ttTransfer._beneficiaryBank ? ttTransfer._beneficiaryBank.bankName : '';
     },
 
-    getTtRequest: function () {
+    getTelegraphicTransferRequest: function () {
         var intermediarySelected = ttIntermediarySwitch.is(':checked') && ttTransfer._intermediaryBank;
         return {
             beneficiaryCountry: ttBeneficiaryCountryInput.val(),

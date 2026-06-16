@@ -15,7 +15,7 @@ import java.util.Collection;
  * workflow logic — every action delegates to the subsystem (which enforces from-states,
  * role gates and maker-checker), then syncs Transaction.status and sends the TT email.
  */
-public interface BackOfficeTTService {
+public interface BackOfficeTelegraphicTransferService {
 
 	Page<BackOfficeReview> findReviews(Collection<BackOfficeReviewStatus> statuses,
 			String reference, String participantName,
@@ -48,5 +48,5 @@ public interface BackOfficeTTService {
 	void addNote(String transactionId, String note, ReviewVisibility visibility);
 
 	/** Single CSV report of all TT reviews in the window. */
-	InputStream generateTtCsvReport(LocalDateTime from, LocalDateTime to);
+	InputStream generateTelegraphicTransferCsvReport(LocalDateTime from, LocalDateTime to);
 }

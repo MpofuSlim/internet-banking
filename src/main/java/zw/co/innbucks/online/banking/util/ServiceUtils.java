@@ -201,10 +201,10 @@ public class ServiceUtils {
 	}
 
 	/** TT Email #1 — International Banking is told a new request awaits processing. */
-	public static String getTtRequestSubmittedEmailNotification(Transaction transaction, String participantName) {
+	public static String getTelegraphicTransferRequestSubmittedEmailNotification(Transaction transaction, String participantName) {
 
-		var ttRequest = transaction.getTtRequest();
-		var destinationCurrency = ttRequest != null ? ttRequest.getDestinationCurrency()
+		var telegraphicTransferRequest = transaction.getTelegraphicTransferRequest();
+		var destinationCurrency = telegraphicTransferRequest != null ? telegraphicTransferRequest.getDestinationCurrency()
 				: String.valueOf(transaction.getCurrency());
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
@@ -225,10 +225,10 @@ public class ServiceUtils {
 	}
 
 	/** TT Email #2 — the client's request was approved by International Banking. */
-	public static String getTtApprovedEmailNotification(Transaction transaction) {
+	public static String getTelegraphicTransferApprovedEmailNotification(Transaction transaction) {
 
-		var currency = transaction.getTtRequest() != null
-				? transaction.getTtRequest().getDestinationCurrency() : String.valueOf(transaction.getCurrency());
+		var currency = transaction.getTelegraphicTransferRequest() != null
+				? transaction.getTelegraphicTransferRequest().getDestinationCurrency() : String.valueOf(transaction.getCurrency());
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +
@@ -245,10 +245,10 @@ public class ServiceUtils {
 	}
 
 	/** TT Email #3 — the client's request was rejected by International Banking. */
-	public static String getTtRejectedEmailNotification(Transaction transaction, String reason) {
+	public static String getTelegraphicTransferRejectedEmailNotification(Transaction transaction, String reason) {
 
-		var currency = transaction.getTtRequest() != null
-				? transaction.getTtRequest().getDestinationCurrency() : String.valueOf(transaction.getCurrency());
+		var currency = transaction.getTelegraphicTransferRequest() != null
+				? transaction.getTelegraphicTransferRequest().getDestinationCurrency() : String.valueOf(transaction.getCurrency());
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +
@@ -265,7 +265,7 @@ public class ServiceUtils {
 	}
 
 	/** TT Email #4 — International Banking needs more information from the client. */
-	public static String getTtInfoRequestedEmailNotification(Transaction transaction, String message) {
+	public static String getTelegraphicTransferInfoRequestedEmailNotification(Transaction transaction, String message) {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +
@@ -282,7 +282,7 @@ public class ServiceUtils {
 	}
 
 	/** TT Email #5 — the client has responded to an information request; International Banking is told. */
-	public static String getTtClientRespondedEmailNotification(Transaction transaction, String message) {
+	public static String getTelegraphicTransferClientRespondedEmailNotification(Transaction transaction, String message) {
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +

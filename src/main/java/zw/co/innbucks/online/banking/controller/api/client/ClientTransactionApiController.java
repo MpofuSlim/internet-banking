@@ -31,11 +31,12 @@ import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
-import zw.co.innbucks.online.banking.domain.dto.TtRespondRequest;
+import zw.co.innbucks.online.banking.domain.dto.TelegraphicTransferRespondRequest;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
-import zw.co.innbucks.online.banking.service.BackOfficeTTService;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.service.BackOfficeTelegraphicTransferService;
 import zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
@@ -65,7 +66,7 @@ public class ClientTransactionApiController {
 	protected final AuthorizationService    authorizationService;
 	protected final BackOfficeReviewService reviewService;
 	protected final BackOfficeReviewMapper  reviewMapper;
-	protected final BackOfficeTTService      ttService;
+	protected final BackOfficeTelegraphicTransferService      telegraphicTransferService;
 
 	/**
 	 * Back-office processing state for the client's TT details page — the simplified
@@ -89,13 +90,35 @@ public class ClientTransactionApiController {
 	/** Printable copy of the client's telegraphic transfer application (PDF). Ownership-checked. */
 	@SneakyThrows
 	@GetMapping("{transactionId}/tt-application")
-	ResponseEntity<Resource> downloadTtApplication(@PathVariable String transactionId) {
+	ResponseEntity<Resource> downloadTelegraphicTransferApplication(@PathVariable String transactionId) {
 
 		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
 				.orElseThrow(() -> new ResourceNotFoundException("Failed to locate linked transaction"));
 
-		var file = new InputStreamResource(fileExportService.generateTtApplication(transaction));
+		var file = new InputStreamResource(fileExportService.generateTelegraphicTransferApplication(transaction));
 		var filename = String.format("Telegraphic-Transfer-Application-%s.pdf",
+				transaction.getReference() != null ? transaction.getReference() : transaction.getId());
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.APPLICATION_PDF)
+				.body(file);
+	}
+
+	/** Confirmation-style advice for a Bank-Approved telegraphic transfer — the client's equivalent of the
+	 *  payment confirmation other transfers produce. Available once the transfer is approved (COMPLETED). */
+	@SneakyThrows
+	@GetMapping("{transactionId}/tt-advice")
+	ResponseEntity<Resource> downloadTelegraphicTransferAdvice(@PathVariable String transactionId) {
+
+		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
+				.orElseThrow(() -> new ResourceNotFoundException("Failed to locate linked transaction"));
+		if (transaction.getStatus() != TranStatus.COMPLETED) {
+			throw new ValidationException("The transfer advice is available once the transfer is approved");
+		}
+
+		var file = new InputStreamResource(fileExportService.generateTelegraphicTransferAdvice(transaction));
+		var filename = String.format("Telegraphic-Transfer-Advice-%s.pdf",
 				transaction.getReference() != null ? transaction.getReference() : transaction.getId());
 
 		return ok()
@@ -112,7 +135,7 @@ public class ClientTransactionApiController {
 	@SneakyThrows
 	@PostMapping("{transactionId}/respond")
 	ResponseEntity<Void> respondToInfoRequest(@PathVariable String transactionId,
-			@Valid @RequestBody TtRespondRequest request) {
+			@Valid @RequestBody TelegraphicTransferRespondRequest request) {
 
 		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
 				.orElseThrow(() -> new ResourceNotFoundException("Failed to locate linked transaction"));
@@ -123,7 +146,7 @@ public class ClientTransactionApiController {
 			throw new ValidationException("This request is not awaiting your response");
 		}
 
-		ttService.respondToInfo(transaction.getId(), request.getMessage(), request.getAttachmentSessionIds());
+		telegraphicTransferService.respondToInfo(transaction.getId(), request.getMessage(), request.getAttachmentSessionIds());
 		return ok().build();
 	}
 

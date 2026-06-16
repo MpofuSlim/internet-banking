@@ -7,7 +7,7 @@ import java.util.List;
 
 /** Client's in-app response to a telegraphic-transfer information request. */
 @Data
-public class TtRespondRequest {
+public class TelegraphicTransferRespondRequest {
 
 	@NotBlank(message = "A message is required")
 	private String message;

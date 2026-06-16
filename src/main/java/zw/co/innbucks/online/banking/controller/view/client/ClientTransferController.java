@@ -67,9 +67,9 @@ public class ClientTransferController {
 	public ModelAndView getTelegraphicTransfer() {
 
 		var modelView = getModelView("Telegraphic");
-		modelView.addObject("ttSupportedCurrencies", serviceConfig.getTtSupportedCurrencies());
+		modelView.addObject("telegraphicTransferSupportedCurrencies", serviceConfig.getTelegraphicTransferSupportedCurrencies());
 		// Purpose-code dropdown renders only once the business supplies the list
-		modelView.addObject("ttPurposeCodes", serviceConfig.getTtPurposeCodes());
+		modelView.addObject("telegraphicTransferPurposeCodes", serviceConfig.getTelegraphicTransferPurposeCodes());
 		return modelView;
 	}
 

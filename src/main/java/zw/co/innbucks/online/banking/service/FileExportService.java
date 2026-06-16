@@ -14,7 +14,9 @@ public interface FileExportService {
 
 	ByteArrayInputStream generateTransactionConfirmation(Transaction transaction);
 
-	ByteArrayInputStream generateTtApplication(Transaction transaction);
+	ByteArrayInputStream generateTelegraphicTransferApplication(Transaction transaction);
+
+	ByteArrayInputStream generateTelegraphicTransferAdvice(Transaction transaction);
 
 	ByteArrayInputStream generateBatchReport(String clientId, String batchId);
 

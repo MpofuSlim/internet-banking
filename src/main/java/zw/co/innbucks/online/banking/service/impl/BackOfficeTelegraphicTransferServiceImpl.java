@@ -19,13 +19,13 @@ import zw.co.innbucks.online.banking.domain.enums.ReviewActorType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
-import zw.co.innbucks.online.banking.domain.enums.TtReportCsvHeader;
+import zw.co.innbucks.online.banking.domain.enums.TelegraphicTransferReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
-import zw.co.innbucks.online.banking.service.BackOfficeTTService;
+import zw.co.innbucks.online.banking.service.BackOfficeTelegraphicTransferService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -44,16 +44,16 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import static zw.co.innbucks.online.banking.util.ServiceUtils.getTtApprovedEmailNotification;
-import static zw.co.innbucks.online.banking.util.ServiceUtils.getTtClientRespondedEmailNotification;
-import static zw.co.innbucks.online.banking.util.ServiceUtils.getTtInfoRequestedEmailNotification;
-import static zw.co.innbucks.online.banking.util.ServiceUtils.getTtRejectedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferApprovedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferClientRespondedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferInfoRequestedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferRejectedEmailNotification;
 
 @Slf4j
 @Service
 @Transactional
 @RequiredArgsConstructor
-public class BackOfficeTTServiceImpl implements BackOfficeTTService {
+public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTelegraphicTransferService {
 
 	private static final DateTimeFormatter CSV_DATE_FORMAT = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm");
 
@@ -101,7 +101,7 @@ public class BackOfficeTTServiceImpl implements BackOfficeTTService {
 
 		notifyClient(transaction,
 				String.format("Telegraphic Transfer Approved - %s", transaction.getReference()),
-				getTtApprovedEmailNotification(transaction));
+				getTelegraphicTransferApprovedEmailNotification(transaction));
 	}
 
 	@Override
@@ -118,7 +118,7 @@ public class BackOfficeTTServiceImpl implements BackOfficeTTService {
 
 		notifyClient(transaction,
 				String.format("Telegraphic Transfer Not Approved - %s", transaction.getReference()),
-				getTtRejectedEmailNotification(transaction, reason));
+				getTelegraphicTransferRejectedEmailNotification(transaction, reason));
 	}
 
 	@Override
@@ -129,7 +129,7 @@ public class BackOfficeTTServiceImpl implements BackOfficeTTService {
 		var transaction = transaction(transactionId);
 		notifyClient(transaction,
 				String.format("Action Required: Additional Information Needed - %s", transaction.getReference()),
-				getTtInfoRequestedEmailNotification(transaction, message));
+				getTelegraphicTransferInfoRequestedEmailNotification(transaction, message));
 	}
 
 	@Override
@@ -157,7 +157,7 @@ public class BackOfficeTTServiceImpl implements BackOfficeTTService {
 
 		notifyBackOffice(transaction,
 				String.format("Telegraphic Transfer - Client Response - %s", transaction.getReference()),
-				getTtClientRespondedEmailNotification(transaction, message));
+				getTelegraphicTransferClientRespondedEmailNotification(transaction, message));
 	}
 
 	@Override
@@ -167,7 +167,7 @@ public class BackOfficeTTServiceImpl implements BackOfficeTTService {
 
 	@Override
 	@SneakyThrows
-	public InputStream generateTtCsvReport(LocalDateTime from, LocalDateTime to) {
+	public InputStream generateTelegraphicTransferCsvReport(LocalDateTime from, LocalDateTime to) {
 
 		var reviews = reviewService.findReviews(ReviewResourceType.TELEGRAPHIC_TRANSFER,
 						null, null, null, from, to, Pageable.unpaged())
@@ -180,28 +180,28 @@ public class BackOfficeTTServiceImpl implements BackOfficeTTService {
 
 		var csvOut = new ByteArrayOutputStream();
 		try (var csvPrinter = new CSVPrinter(new PrintWriter(csvOut),
-				CSVFormat.DEFAULT.builder().setHeader(TtReportCsvHeader.class).build())) {
+				CSVFormat.DEFAULT.builder().setHeader(TelegraphicTransferReportCsvHeader.class).build())) {
 
 			reviews.stream()
 					.sorted(Comparator.comparing(BackOfficeReview::getCreated,
 							Comparator.nullsLast(Comparator.naturalOrder())))
 					.forEach(review -> {
 						var transaction = transactionsById.get(review.getResourceId());
-						var ttRequest = transaction != null ? transaction.getTtRequest() : null;
+						var telegraphicTransferRequest = transaction != null ? transaction.getTelegraphicTransferRequest() : null;
 						try {
 							csvPrinter.printRecord(
 									review.getCreated() != null ? review.getCreated().format(CSV_DATE_FORMAT) : "",
 									StringUtils.defaultString(review.getParticipantName()),
 									transaction != null ? transaction.getSourceAccount() : "",
-									ttRequest != null ? ttRequest.getDestinationCurrency() : "",
+									telegraphicTransferRequest != null ? telegraphicTransferRequest.getDestinationCurrency() : "",
 									transaction != null ? transaction.getAmount() : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryBankName()) : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryAccount()) : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryName()) : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryBankSwiftCode()) : "",
-									ttRequest != null ? ttRequest.getPurposeOfPayment() : "",
-									ttRequest != null ? ttRequest.getChargeType() : "",
-									ttRequest != null ? ttRequest.getPaymentType() : "",
+									telegraphicTransferRequest != null ? telegraphicTransferRequest.getPurposeOfPayment() : "",
+									telegraphicTransferRequest != null ? telegraphicTransferRequest.getChargeType() : "",
+									telegraphicTransferRequest != null ? telegraphicTransferRequest.getPaymentType() : "",
 									transaction != null ? StringUtils.defaultString(transaction.getNarration()) : "",
 									review.getStatus(),
 									StringUtils.defaultString(review.getReference()));
@@ -222,7 +222,7 @@ public class BackOfficeTTServiceImpl implements BackOfficeTTService {
 
 	private void notifyClient(Transaction transaction, String subject, String content) {
 
-		if (!serviceConfig.isTtNotificationsEnabled()) {
+		if (!serviceConfig.isTelegraphicTransferNotificationsEnabled()) {
 			log.warn("TT notifications disabled — client NOT emailed for {}", transaction.getId());
 			return;
 		}
@@ -238,16 +238,16 @@ public class BackOfficeTTServiceImpl implements BackOfficeTTService {
 
 	private void notifyBackOffice(Transaction transaction, String subject, String content) {
 
-		if (!serviceConfig.isTtNotificationsEnabled()
-				|| CollectionUtils.isEmpty(serviceConfig.getTtNotificationRecipients())) {
+		if (!serviceConfig.isTelegraphicTransferNotificationsEnabled()
+				|| CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferNotificationRecipients())) {
 			log.warn("TT notifications disabled or no recipients configured — back office NOT emailed for {}",
 					transaction.getId());
 			return;
 		}
 
 		notificationService.sendEmail(
-				serviceConfig.getTtNotificationRecipients().toArray(String[]::new),
-				serviceConfig.getTtNotificationCcRecipients().toArray(String[]::new),
+				serviceConfig.getTelegraphicTransferNotificationRecipients().toArray(String[]::new),
+				serviceConfig.getTelegraphicTransferNotificationCcRecipients().toArray(String[]::new),
 				subject, content, true);
 	}
 }

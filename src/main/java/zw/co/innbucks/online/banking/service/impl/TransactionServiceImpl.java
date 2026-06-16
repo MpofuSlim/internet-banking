@@ -69,10 +69,10 @@ import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
-import zw.co.innbucks.online.banking.domain.model.TtRequest;
+import zw.co.innbucks.online.banking.domain.model.TelegraphicTransferRequest;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
-import zw.co.innbucks.online.banking.repository.TtRequestRepository;
+import zw.co.innbucks.online.banking.repository.TelegraphicTransferRequestRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
@@ -120,7 +120,7 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranRejectedEmailNotification;
-import static zw.co.innbucks.online.banking.util.ServiceUtils.getTtRequestSubmittedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferRequestSubmittedEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.mapTransferType;
 
 @Slf4j
@@ -143,7 +143,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final BeneficiaryService        beneficiaryService;
 	protected final UtilityAggregatorClient   utilityAggregatorClient;
 	protected final SystemSettingService      systemSettingService;
-	protected final TtRequestRepository       ttRequestRepository;
+	protected final TelegraphicTransferRequestRepository       telegraphicTransferRequestRepository;
 	protected final AttachmentService         attachmentService;
 	protected final BackOfficeReviewService   reviewService;
 	protected final ApprovalDelegator         approvalDelegator;
@@ -291,14 +291,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		// TELEGRAPHIC: stage the TT form data + upload sessions before the persist below —
 		// the reload branch replaces the instance, and neither field is column-mapped.
-		var stagedTtRequest = transaction.getTtRequest();
+		var stagedTelegraphicTransferRequest = transaction.getTelegraphicTransferRequest();
 		var stagedTtSessionIds = transaction.getAttachmentSessionIds();
 
-		// Detach the staged (still transient) TtRequest before the parent is flushed. The
+		// Detach the staged (still transient) TelegraphicTransferRequest before the parent is flushed. The
 		// read-only @OneToOne (insertable/updatable=false) never WRITES through this field,
 		// but Hibernate still runs a flush-time transient check on the EAGER association and
 		// would throw TransientPropertyValueException. Re-attached, now persistent, below.
-		transaction.setTtRequest(null);
+		transaction.setTelegraphicTransferRequest(null);
 
 		if (!StringUtils.hasText(transaction.getId())) {
 			// Stamp the initiator's department so back office transaction lists and detail/cancel/
@@ -323,13 +323,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// the SAME transaction as the persist above — a failure here (e.g. an expired or
 		// policy-violating attachment session) rolls the whole initiation back. The
 		// exists-guard keeps a re-initiation of an existing transaction from double-binding.
-		if (TELEGRAPHIC == transaction.getExtendedType() && stagedTtRequest != null
-				&& ttRequestRepository.findFirstByTransactionId(transaction.getId()).isEmpty()) {
-			stagedTtRequest.setTransactionId(transaction.getId());
-			ttRequestRepository.saveAndFlush(stagedTtRequest);
+		if (TELEGRAPHIC == transaction.getExtendedType() && stagedTelegraphicTransferRequest != null
+				&& telegraphicTransferRequestRepository.findFirstByTransactionId(transaction.getId()).isEmpty()) {
+			stagedTelegraphicTransferRequest.setTransactionId(transaction.getId());
+			telegraphicTransferRequestRepository.saveAndFlush(stagedTelegraphicTransferRequest);
 			// Re-attach the now-persistent form data so downstream reads in this same request
 			// (validation already ran; SIMPLE-auth processing + Email #1) see the TT details.
-			transaction.setTtRequest(stagedTtRequest);
+			transaction.setTelegraphicTransferRequest(stagedTelegraphicTransferRequest);
 			for (String sessionId : stagedTtSessionIds) {
 				attachmentService.completeSession(sessionId, OwnerType.TRANSACTION, transaction.getId());
 			}
@@ -648,8 +648,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@SneakyThrows
 	private void validateTelegraphicTransfer(Transaction transaction) {
 
-		var ttRequest = transaction.getTtRequest();
-		if (ttRequest == null) {
+		var telegraphicTransferRequest = transaction.getTelegraphicTransferRequest();
+		if (telegraphicTransferRequest == null) {
 			throw new ValidationException("Telegraphic transfer details are required");
 		}
 		if (!StringUtils.hasText(transaction.getBeneficiaryName())) {
@@ -663,37 +663,37 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			throw new ValidationException("Beneficiary bank is required");
 		}
 		validateSwiftCode(transaction.getBeneficiaryBankSwiftCode(), "Beneficiary bank SWIFT code");
-		if (!StringUtils.hasText(ttRequest.getBeneficiaryCountry())
-				|| !StringUtils.hasText(ttRequest.getBeneficiaryTown())) {
+		if (!StringUtils.hasText(telegraphicTransferRequest.getBeneficiaryCountry())
+				|| !StringUtils.hasText(telegraphicTransferRequest.getBeneficiaryTown())) {
 			// Structured minimum per ISO 20022/FATF R16 — country + town, never one free-text blob.
 			throw new ValidationException("Beneficiary country and town are required");
 		}
-		if (!StringUtils.hasText(ttRequest.getPurposeOfPayment())) {
+		if (!StringUtils.hasText(telegraphicTransferRequest.getPurposeOfPayment())) {
 			throw new ValidationException("Purpose of payment is required");
 		}
-		if (ttRequest.getChargeType() == null) {
+		if (telegraphicTransferRequest.getChargeType() == null) {
 			throw new ValidationException("Charge type is required");
 		}
-		if (ttRequest.getPaymentType() == null) {
+		if (telegraphicTransferRequest.getPaymentType() == null) {
 			throw new ValidationException("Payment type is required");
 		}
-		if (!StringUtils.hasText(ttRequest.getDestinationCurrency())
-				|| serviceConfig.getTtSupportedCurrencies().stream()
-						.noneMatch(c -> c.equalsIgnoreCase(ttRequest.getDestinationCurrency()))) {
+		if (!StringUtils.hasText(telegraphicTransferRequest.getDestinationCurrency())
+				|| serviceConfig.getTelegraphicTransferSupportedCurrencies().stream()
+						.noneMatch(c -> c.equalsIgnoreCase(telegraphicTransferRequest.getDestinationCurrency()))) {
 			throw new ValidationException("Destination currency is not supported for telegraphic transfers");
 		}
-		if (StringUtils.hasText(ttRequest.getPurposeCode())
-				&& !CollectionUtils.isEmpty(serviceConfig.getTtPurposeCodes())
-				&& serviceConfig.getTtPurposeCodes().stream()
-						.noneMatch(c -> c.equalsIgnoreCase(ttRequest.getPurposeCode()))) {
+		if (StringUtils.hasText(telegraphicTransferRequest.getPurposeCode())
+				&& !CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferPurposeCodes())
+				&& serviceConfig.getTelegraphicTransferPurposeCodes().stream()
+						.noneMatch(c -> c.equalsIgnoreCase(telegraphicTransferRequest.getPurposeCode()))) {
 			throw new ValidationException("Purpose code is not recognised");
 		}
-		if (ttRequest.isHasIntermediaryBank()) {
-			if (!StringUtils.hasText(ttRequest.getIntermediaryBankName())) {
+		if (telegraphicTransferRequest.isHasIntermediaryBank()) {
+			if (!StringUtils.hasText(telegraphicTransferRequest.getIntermediaryBankName())) {
 				throw new ValidationException("Intermediary bank is required");
 			}
-			validateSwiftCode(ttRequest.getIntermediaryBankSwiftCode(), "Intermediary bank SWIFT code");
-			if (ttRequest.getIntermediaryBankSwiftCode()
+			validateSwiftCode(telegraphicTransferRequest.getIntermediaryBankSwiftCode(), "Intermediary bank SWIFT code");
+			if (telegraphicTransferRequest.getIntermediaryBankSwiftCode()
 					.equalsIgnoreCase(transaction.getBeneficiaryBankSwiftCode())) {
 				throw new ValidationException("Intermediary bank must differ from the beneficiary bank");
 			}
@@ -743,20 +743,20 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	/** TT Email #1 — fires once the request lands in the back-office review queue. */
-	private void notifyBackOfficeTtRequest(Transaction transaction, String participantName) {
+	private void notifyBackOfficeOfTelegraphicTransfer(Transaction transaction, String participantName) {
 
-		if (!serviceConfig.isTtNotificationsEnabled()
-				|| CollectionUtils.isEmpty(serviceConfig.getTtNotificationRecipients())) {
+		if (!serviceConfig.isTelegraphicTransferNotificationsEnabled()
+				|| CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferNotificationRecipients())) {
 			log.warn("TT notifications disabled or no recipients configured — back office NOT emailed for {}",
 					transaction.getId());
 			return;
 		}
 
 		var subject = String.format("New Telegraphic Transfer Request - %s", transaction.getReference());
-		var content = getTtRequestSubmittedEmailNotification(transaction, participantName);
+		var content = getTelegraphicTransferRequestSubmittedEmailNotification(transaction, participantName);
 		notificationService.sendEmail(
-				serviceConfig.getTtNotificationRecipients().toArray(String[]::new),
-				serviceConfig.getTtNotificationCcRecipients().toArray(String[]::new),
+				serviceConfig.getTelegraphicTransferNotificationRecipients().toArray(String[]::new),
+				serviceConfig.getTelegraphicTransferNotificationCcRecipients().toArray(String[]::new),
 				subject, content, true);
 	}
 
@@ -1374,7 +1374,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			reviewService.openReview(ReviewResourceType.TELEGRAPHIC_TRANSFER, transaction.getId(),
 					transaction.getClientId(), participantName, transaction.getReference());
 
-			notifyBackOfficeTtRequest(transaction, participantName);
+			notifyBackOfficeOfTelegraphicTransfer(transaction, participantName);
 			return transaction;
 		}
 

@@ -54,7 +54,9 @@ import static zw.co.innbucks.online.banking.util.FileUtils.addServiceRequestDeta
 import static zw.co.innbucks.online.banking.util.FileUtils.addServiceRequestFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addStatementFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionDetails;
-import static zw.co.innbucks.online.banking.util.FileUtils.addTtApplicationDetails;
+import static zw.co.innbucks.online.banking.util.FileUtils.addTelegraphicTransferAdviceDetails;
+import static zw.co.innbucks.online.banking.util.FileUtils.addTelegraphicTransferApplicationDetails;
+import static zw.co.innbucks.online.banking.util.FileUtils.addTelegraphicTransferFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.createTable;
 import static zw.co.innbucks.online.banking.util.FileUtils.getFile;
@@ -160,7 +162,7 @@ public class FileExportServiceImpl implements FileExportService {
 
 	@SneakyThrows
 	@Override
-	public ByteArrayInputStream generateTtApplication(Transaction transaction) {
+	public ByteArrayInputStream generateTelegraphicTransferApplication(Transaction transaction) {
 
 		ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
 		Document document = new Document();
@@ -170,14 +172,39 @@ public class FileExportServiceImpl implements FileExportService {
 			PdfWriter.getInstance(document, outputStream);
 			document.open();
 			addLogo(document, getFile("static/img/bank-logo.jpeg"), logoImageScale);
-			addTtApplicationDetails(document, transaction);
-			addTransactionFooter(document);
+			addTelegraphicTransferApplicationDetails(document, transaction);
+			addTelegraphicTransferFooter(document, "Telegraphic Transfer Application");
 			document.close();
 
 			return new ByteArrayInputStream(outputStream.toByteArray());
 
 		} catch (DocumentException e) {
 			log.error("Error generating TT application pdf ", e);
+			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Service currently not available, " +
+					"please try again later");
+		}
+	}
+
+	@SneakyThrows
+	@Override
+	public ByteArrayInputStream generateTelegraphicTransferAdvice(Transaction transaction) {
+
+		ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+		Document document = new Document();
+		Float[] logoImageScale = new Float[]{22.5F, 22.5F};
+
+		try {
+			PdfWriter.getInstance(document, outputStream);
+			document.open();
+			addLogo(document, getFile("static/img/bank-logo.jpeg"), logoImageScale);
+			addTelegraphicTransferAdviceDetails(document, transaction);
+			addTelegraphicTransferFooter(document, "Telegraphic Transfer Advice");
+			document.close();
+
+			return new ByteArrayInputStream(outputStream.toByteArray());
+
+		} catch (DocumentException e) {
+			log.error("Error generating TT advice pdf ", e);
 			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Service currently not available, " +
 					"please try again later");
 		}

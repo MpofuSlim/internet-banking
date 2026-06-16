@@ -143,14 +143,14 @@ public class Transaction extends AbstractEntity {
 	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<SafTransaction> safTransactions;
 
-	// TELEGRAPHIC only. Read side: the one-to-one TT form data, joined by this
-	// transaction's id (TtRequest is saved via its own repository at initiation —
-	// Hibernate never writes through this association). Staging side: the mapper sets the
-	// in-memory reference from the DTO so the initiate path can persist it.
-	@OneToOne(fetch = FetchType.EAGER)
-	@JoinColumn(name = "id", referencedColumnName = "transaction_id",
-			insertable = false, updatable = false)
-	private TtRequest            ttRequest;
+	// TELEGRAPHIC only. Read side: the one-to-one TT form data. The owning side lives on
+	// TelegraphicTransferRequest (its transaction_id -> this PK), so this is the inverse via
+	// mappedBy — which resolves against the target PK and is therefore independent of entity
+	// processing order (a referencedColumnName to a non-PK column is order-sensitive at metadata
+	// build time). TelegraphicTransferRequest is still saved via its own repository at initiation;
+	// the mapper sets the in-memory reference from the DTO so the initiate path can persist it.
+	@OneToOne(mappedBy = "transaction", fetch = FetchType.EAGER)
+	private TelegraphicTransferRequest            telegraphicTransferRequest;
 
 	// TELEGRAPHIC only: upload-first attachment sessions the initiate path binds to this
 	// transaction atomically (same F1 pattern as invoice discounting).

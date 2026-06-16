@@ -5,7 +5,7 @@ package zw.co.innbucks.online.banking.domain.enums;
  * Mirrors the RTGS report's column names and order for the shared fields so the two
  * reports feel the same, then appends the TT-specific columns.
  */
-public enum TtReportCsvHeader {
+public enum TelegraphicTransferReportCsvHeader {
 	date_submitted,
 	client_name,
 	source_account,

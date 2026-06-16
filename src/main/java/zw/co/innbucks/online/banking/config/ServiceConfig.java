@@ -110,12 +110,12 @@ public class ServiceConfig {
 
 	// Telegraphic transfers — recipient lists and form option lists come from config-server;
 	// defaults keep dev environments working without it.
-	private boolean      ttNotificationsEnabled    = true;
-	private List<String> ttNotificationRecipients  = List.of();
-	private List<String> ttNotificationCcRecipients = List.of();
-	private List<String> ttSupportedCurrencies     = List.of("USD", "GBP", "EUR", "ZAR");
+	private boolean      telegraphicTransferNotificationsEnabled    = true;
+	private List<String> telegraphicTransferNotificationRecipients  = List.of();
+	private List<String> telegraphicTransferNotificationCcRecipients = List.of();
+	private List<String> telegraphicTransferSupportedCurrencies     = List.of("USD", "GBP", "EUR", "ZAR");
 	// ISO 20022 / RBZ purpose codes; the form hides the purpose-code dropdown while empty.
-	private List<String> ttPurposeCodes            = List.of();
+	private List<String> telegraphicTransferPurposeCodes            = List.of();
 
 	// Back office department segregation — when true, a back office approver may only approve work
 	// initiated within their own department (layered on top of the granular approve permission and

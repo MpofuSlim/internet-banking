@@ -163,58 +163,58 @@
                                                 </div>
                                             </li>
                                             <!-- Telegraphic transfer form details -->
-                                            <th:block th:if="${transaction.extendedType.name() eq 'TELEGRAPHIC' and transaction.ttRequest != null}">
+                                            <th:block th:if="${transaction.extendedType.name() eq 'TELEGRAPHIC' and transaction.telegraphicTransferRequest != null}">
                                                 <li class="list-group-item text-dark">
                                                     <div class="d-flex justify-content-between align-items-center">
                                                         <span>Beneficiary Location</span>
-                                                        <span th:text="${transaction.ttRequest.beneficiaryTown + ', ' + transaction.ttRequest.beneficiaryCountry}"></span>
+                                                        <span th:text="${transaction.telegraphicTransferRequest.beneficiaryTown + ', ' + transaction.telegraphicTransferRequest.beneficiaryCountry}"></span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark"
-                                                    th:if="${transaction.ttRequest.beneficiaryAddressLine1 != null}">
+                                                    th:if="${transaction.telegraphicTransferRequest.beneficiaryAddressLine1 != null}">
                                                     <div class="d-flex justify-content-between align-items-center">
                                                         <span>Beneficiary Address</span>
-                                                        <span th:text="${transaction.ttRequest.beneficiaryAddressLine1
-                                                            + (transaction.ttRequest.beneficiaryAddressLine2 != null ? ', ' + transaction.ttRequest.beneficiaryAddressLine2 : '')}"></span>
+                                                        <span th:text="${transaction.telegraphicTransferRequest.beneficiaryAddressLine1
+                                                            + (transaction.telegraphicTransferRequest.beneficiaryAddressLine2 != null ? ', ' + transaction.telegraphicTransferRequest.beneficiaryAddressLine2 : '')}"></span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark">
                                                     <!-- Stacked: purpose is a sentence; full row width reads better -->
                                                     <span class="text-muted small d-block mb-1">Purpose of Payment</span>
-                                                    <span th:text="${transaction.ttRequest.purposeOfPayment}"></span>
+                                                    <span th:text="${transaction.telegraphicTransferRequest.purposeOfPayment}"></span>
                                                 </li>
                                                 <li class="list-group-item text-dark"
-                                                    th:if="${transaction.ttRequest.purposeCode != null}">
+                                                    th:if="${transaction.telegraphicTransferRequest.purposeCode != null}">
                                                     <div class="d-flex justify-content-between align-items-center">
                                                         <span>Purpose Code</span>
-                                                        <span th:text="${transaction.ttRequest.purposeCode}"></span>
+                                                        <span th:text="${transaction.telegraphicTransferRequest.purposeCode}"></span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark">
                                                     <div class="d-flex justify-content-between align-items-center">
                                                         <span>Charges / Payment</span>
-                                                        <span th:text="${transaction.ttRequest.chargeType + ' · ' + (transaction.ttRequest.paymentType.name() eq 'PART' ? 'Part payment' : 'Full payment')}"></span>
+                                                        <span th:text="${transaction.telegraphicTransferRequest.chargeType + ' · ' + (transaction.telegraphicTransferRequest.paymentType.name() eq 'PART' ? 'Part payment' : 'Full payment')}"></span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark"
-                                                    th:if="${transaction.ttRequest.invoiceNo != null or transaction.ttRequest.billOfEntryNo != null}">
+                                                    th:if="${transaction.telegraphicTransferRequest.invoiceNo != null or transaction.telegraphicTransferRequest.billOfEntryNo != null}">
                                                     <div class="d-flex justify-content-between align-items-center">
                                                         <span>Invoice / Bill of Entry No.</span>
-                                                        <span th:text="${(transaction.ttRequest.invoiceNo ?: '—') + ' / ' + (transaction.ttRequest.billOfEntryNo ?: '—')}"></span>
+                                                        <span th:text="${(transaction.telegraphicTransferRequest.invoiceNo ?: '—') + ' / ' + (transaction.telegraphicTransferRequest.billOfEntryNo ?: '—')}"></span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark"
-                                                    th:if="${transaction.ttRequest.deliveryPeriodDays != null}">
+                                                    th:if="${transaction.telegraphicTransferRequest.deliveryPeriodDays != null}">
                                                     <div class="d-flex justify-content-between align-items-center">
                                                         <span>Delivery Period</span>
-                                                        <span th:text="${transaction.ttRequest.deliveryPeriodDays + ' days'}"></span>
+                                                        <span th:text="${transaction.telegraphicTransferRequest.deliveryPeriodDays + ' days'}"></span>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark"
-                                                    th:if="${transaction.ttRequest.hasIntermediaryBank}">
+                                                    th:if="${transaction.telegraphicTransferRequest.hasIntermediaryBank}">
                                                     <div class="d-flex justify-content-between align-items-center">
                                                         <span>Intermediary Bank</span>
-                                                        <span th:text="${transaction.ttRequest.intermediaryBankName + ' (' + transaction.ttRequest.intermediaryBankSwiftCode + ')'}"></span>
+                                                        <span th:text="${transaction.telegraphicTransferRequest.intermediaryBankName + ' (' + transaction.telegraphicTransferRequest.intermediaryBankSwiftCode + ')'}"></span>
                                                     </div>
                                                 </li>
                                             </th:block>

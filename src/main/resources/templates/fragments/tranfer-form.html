@@ -135,7 +135,7 @@
           <select class="js-select form-select" id="ttDestinationCurrency" required
                   data-hs-tom-select-options='{"placeholder": "Select transfer currency..."}'>
             <option value="">Select transfer currency...</option>
-            <option th:each="ccy : ${ttSupportedCurrencies}" th:value="${ccy}" th:text="${ccy}"></option>
+            <option th:each="ccy : ${telegraphicTransferSupportedCurrencies}" th:value="${ccy}" th:text="${ccy}"></option>
           </select>
           <span class="invalid-feedback">Please select the transfer currency</span>
         </div>
@@ -299,7 +299,7 @@
         </div>
       </div>
     </div>
-    <div class="row mb-4" th:if="${ttPurposeCodes != null and !ttPurposeCodes.isEmpty()}">
+    <div class="row mb-4" th:if="${telegraphicTransferPurposeCodes != null and !telegraphicTransferPurposeCodes.isEmpty()}">
       <label for="ttPurposeCode"
              class="col-sm-3 offset-sm-1 col-form-label form-label">
         Purpose Code <span class="text-muted fw-normal">(optional)</span>
@@ -308,7 +308,7 @@
         <select class="js-select form-select" id="ttPurposeCode"
                 data-hs-tom-select-options='{"placeholder": "Select purpose code..."}'>
           <option value="">Select purpose code...</option>
-          <option th:each="code : ${ttPurposeCodes}" th:value="${code}" th:text="${code}"></option>
+          <option th:each="code : ${telegraphicTransferPurposeCodes}" th:value="${code}" th:text="${code}"></option>
         </select>
       </div>
     </div>

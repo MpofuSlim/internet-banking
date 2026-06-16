@@ -85,7 +85,7 @@ public class TransactionDto extends BaseDto {
 	// TELEGRAPHIC only — the TT form fields plus the upload-first attachment sessions
 	// completed atomically at initiation.
 	@Valid
-	private TtRequestDto                   ttRequest;
+	private TelegraphicTransferRequestDto                   telegraphicTransferRequest;
 	private List<String>                   attachmentSessionIds;
 
 }

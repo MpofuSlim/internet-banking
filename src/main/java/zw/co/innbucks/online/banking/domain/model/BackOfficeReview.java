@@ -28,7 +28,7 @@ import java.util.List;
  * The back-office sibling of the client-side QueuedAction: one review per
  * client-submitted resource, carrying ONLY workflow state and its event trail.
  * The resource's own data and lifecycle status stay on the feature's entity
- * (TtRequest/Transaction, Invoice) — the feature syncs them after a terminal
+ * (TelegraphicTransferRequest/Transaction, Invoice) — the feature syncs them after a terminal
  * transition. resourceId is a soft FK by design: no DB-level coupling to the
  * many tables this can point at.
  */

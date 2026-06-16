@@ -14,7 +14,7 @@ import zw.co.innbucks.online.banking.service.TransactionService;
 @Controller
 @RequiredArgsConstructor
 @RequestMapping(path = "/back-office/transactions/tt")
-public class BackOfficeTTController {
+public class BackOfficeTelegraphicTransferController {
 
 	private final TransactionService transactionService;
 
