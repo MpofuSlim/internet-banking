@@ -4,10 +4,10 @@
 
 let reviewForm, reviewModal, reviewSubmitBtn, reviewCancelBtn;
 let approvedAmountInput, adjustmentReasonInput;
-let approveModal, approveConfirmBtn, approveCancelBtn;
+let approveBtn;
 let rejectForm, rejectModal, rejectSubmitBtn, rejectCancelBtn, rejectReasonInput;
 let holdForm, holdModal, holdSubmitBtn, holdCancelBtn, holdReasonInput;
-let releaseHoldModal, releaseHoldConfirmBtn, releaseHoldCancelBtn;
+let releaseHoldBtn;
 
 const setup = {
     bindUI: () => {
@@ -17,9 +17,7 @@ const setup = {
         reviewCancelBtn = $('#reviewCancelBtn');
         approvedAmountInput = $('#approvedAmountInput');
         adjustmentReasonInput = $('#adjustmentReasonInput');
-        approveModal = $('#approveModal');
-        approveConfirmBtn = $('#approveConfirmBtn');
-        approveCancelBtn = $('#approveCancelBtn');
+        approveBtn = $('#approveBtn');
         rejectForm = $('#rejectForm');
         rejectModal = $('#rejectModal');
         rejectSubmitBtn = $('#rejectSubmitBtn');
@@ -30,9 +28,7 @@ const setup = {
         holdSubmitBtn = $('#holdSubmitBtn');
         holdCancelBtn = $('#holdCancelBtn');
         holdReasonInput = $('#holdReasonInput');
-        releaseHoldModal = $('#releaseHoldModal');
-        releaseHoldConfirmBtn = $('#releaseHoldConfirmBtn');
-        releaseHoldCancelBtn = $('#releaseHoldCancelBtn');
+        releaseHoldBtn = $('#releaseHoldBtn');
     },
     bindEvents: () => {
         reviewForm.on('submit', function (e) {
@@ -47,8 +43,10 @@ const setup = {
             }
         });
 
-        approveConfirmBtn.on('click', function () {
-            events.approveInvoice();
+        approveBtn.on('click', function () {
+            const amountSuffix = approvedAmountDisplay ? ' of ' + approvedAmountDisplay : '';
+            confirmationPrompt(events.approveInvoice, 'Confirm Approval',
+                'This invoice was approved by a reviewer. Confirm to finalise the bank approval' + amountSuffix + '.');
         });
 
         rejectForm.on('submit', function (e) {
@@ -69,8 +67,9 @@ const setup = {
             }
         });
 
-        releaseHoldConfirmBtn.on('click', function () {
-            events.releaseHoldInvoice();
+        releaseHoldBtn.on('click', function () {
+            confirmationPrompt(events.releaseHoldInvoice, 'Release Hold',
+                'Release this invoice from hold? It will return to the review queue.');
         });
 
         // Dynamic validation: require adjustment reason when amount differs
@@ -116,26 +115,17 @@ const events = {
     },
 
     approveInvoice: () => {
-        disableFormSubmit(true, approveConfirmBtn);
-        disableFormSubmit(true, approveCancelBtn);
-
         $.ajax({
             type: 'POST',
             url: '/api/back-office/invoice-discounting/' + invoiceId + '/approve',
             contentType: 'application/json; charset=utf-8',
             success: function () {
-                approveModal.modal('hide');
                 displayToaster('Invoice Approved', 'Invoice has been approved successfully', 'success');
                 reloadPage();
             },
             error: function (xhr) {
-                approveModal.modal('hide');
                 const message = getSafeErrorMessage(xhr, 'Failed to approve invoice');
                 displayToaster('Approval Failed', message, 'error');
-            },
-            complete: function () {
-                disableFormSubmit(false, approveConfirmBtn);
-                disableFormSubmit(false, approveCancelBtn);
             }
         });
     },
@@ -201,26 +191,17 @@ const events = {
     },
 
     releaseHoldInvoice: () => {
-        disableFormSubmit(true, releaseHoldConfirmBtn);
-        disableFormSubmit(true, releaseHoldCancelBtn);
-
         $.ajax({
             type: 'POST',
             url: '/api/back-office/invoice-discounting/' + invoiceId + '/release-hold',
             contentType: 'application/json; charset=utf-8',
             success: function () {
-                releaseHoldModal.modal('hide');
                 displayToaster('Hold Released', 'Invoice has been released from hold', 'success');
                 reloadPage();
             },
             error: function (xhr) {
-                releaseHoldModal.modal('hide');
                 const message = getSafeErrorMessage(xhr, 'Failed to release invoice from hold');
                 displayToaster('Release Failed', message, 'error');
-            },
-            complete: function () {
-                disableFormSubmit(false, releaseHoldConfirmBtn);
-                disableFormSubmit(false, releaseHoldCancelBtn);
             }
         });
     }
@@ -286,6 +267,8 @@ const helper = {
             return;
         }
         toggleElementVisibility('attachmentsEmpty');
+        // compact one row per document — file icon, (truncated) name + meta, and small icon-only
+        // Preview/Download actions. Stays tidy even with the TT maximum of 10 documents.
         attachments.forEach(function (a, idx) {
             var preview  = '/api/back-office/attachments/' + a.id + '/download?preview=true';
             var download = '/api/back-office/attachments/' + a.id + '/download';
@@ -293,25 +276,18 @@ const helper = {
                 ? 'bi-file-earmark-pdf-fill text-danger'
                 : 'bi-file-earmark-image text-primary';
             var size     = formatBytes(a.sizeBytes);
-            var name     = $('<p class="mt-2 mb-1 fw-semi-bold text-dark"></p>').text(a.originalFileName);
-            var meta     = $('<p class="text-muted small mb-3"></p>')
-                .text(humaniseContentType(a.contentType) + ' — ' + size);
-            var actions  = $(
-                '<div class="d-grid gap-2">' +
-                '  <a class="btn btn-soft-info btn-sm" target="_blank" href="' + preview + '">' +
-                '    <i class="bi-eye me-1"></i> Preview' +
-                '  </a>' +
-                '  <a class="btn btn-soft-success btn-sm" href="' + download + '">' +
-                '    <i class="bi-download me-1"></i> Download' +
-                '  </a>' +
-                '</div>');
-            var block = $('<div class="text-center"></div>')
-                .append('<i class="' + icon + '" style="font-size: 3rem;"></i>')
-                .append(name)
-                .append(meta)
-                .append(actions);
-            if (idx > 0) list.append('<hr class="my-3">');
-            list.append(block);
+            var nameSpan = $('<span class="d-block text-dark text-truncate"></span>')
+                .text(a.originalFileName).attr('title', a.originalFileName);
+            var details  = $('<div class="flex-grow-1 text-truncate mx-2" style="min-width:0;"></div>')
+                .append(nameSpan)
+                .append($('<small class="text-muted"></small>').text(humaniseContentType(a.contentType) + ' · ' + size));
+            var rowClass = 'd-flex align-items-center py-2' + (idx < attachments.length - 1 ? ' border-bottom' : '');
+            var row = $('<div class="' + rowClass + '"></div>')
+                .append('<i class="' + icon + ' fs-3 flex-shrink-0"></i>')
+                .append(details)
+                .append('<a class="btn btn-ghost-info btn-icon btn-sm flex-shrink-0 me-1" title="Preview" target="_blank" href="' + preview + '"><i class="bi-eye"></i></a>')
+                .append('<a class="btn btn-ghost-success btn-icon btn-sm flex-shrink-0" title="Download" href="' + download + '"><i class="bi-download"></i></a>');
+            list.append(row);
         });
     }
 };

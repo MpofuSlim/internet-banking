@@ -37,7 +37,7 @@ public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 
 	long countByStatus(InvoiceStatus status);
 
-	/** Disbursement-job queue: BO_APPROVED (fresh) + SUBMITTED (retry/resume). */
+	/** Disbursement-job queue: BANK_APPROVED (fresh) + SUBMITTED (retry/resume). */
 	List<Invoice> findAllByStatusInOrderByCreatedAsc(List<InvoiceStatus> statuses);
 
 	// --- Paginated queries ---

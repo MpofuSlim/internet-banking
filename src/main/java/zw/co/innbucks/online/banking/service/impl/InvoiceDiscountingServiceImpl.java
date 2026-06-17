@@ -61,6 +61,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	private static final List<InvoiceStatus> TERMINAL_STATUSES = List.of(
 			InvoiceStatus.REJECTED, InvoiceStatus.CANCELLED, InvoiceStatus.COMPLETED, InvoiceStatus.ERROR);
 
+	// upper bound on supporting documents per invoice — mirrors AttachmentPolicies.INVOICE_POLICY.maxCount
+	public static final int MAX_SUPPORTING_DOCUMENTS = 5;
+
 	// BR disbursement-chain stage markers persisted on invoice.externalStatus — the resume
 	// state that lets a retried disbursement skip BR stages that already completed.
 	public static final String BR_STAGE_APPLIED    = "APPLIED";
@@ -86,12 +89,24 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	@Override
 	public ActionResponseDto initiate(Invoice invoice) {
 
-		if (!StringUtils.hasText(invoice.getAttachmentSessionId())) {
+		// collect the supporting-document upload sessions; tolerate the legacy single-id field
+		var sessionIds = invoice.getAttachmentSessionIds();
+		if ((sessionIds == null || sessionIds.isEmpty()) && StringUtils.hasText(invoice.getAttachmentSessionId())) {
+			sessionIds = java.util.List.of(invoice.getAttachmentSessionId());
+		}
+		if (sessionIds == null || sessionIds.isEmpty()) {
 			return ActionResponseDto.builder()
 					.responseCode("06")
-					.responseDescription("A supporting document is required")
+					.responseDescription("At least one supporting document is required")
 					.build();
 		}
+		if (sessionIds.size() > MAX_SUPPORTING_DOCUMENTS) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("You can attach at most " + MAX_SUPPORTING_DOCUMENTS + " supporting documents")
+					.build();
+		}
+		invoice.setAttachmentSessionIds(sessionIds);
 
 		// recourse terms — the initiator must accept that the bank may pursue the supplier
 		// if the debtor has not paid by the due date. Enforced again for every approver in
@@ -293,10 +308,11 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		// save invoice
 		invoice = this.post(invoice);
 
-		// bind the staged upload to this invoice — atomic with the invoice creation
-		// because we're inside the @Transactional boundary
-		attachmentService.completeSession(invoice.getAttachmentSessionId(),
-				OwnerType.INVOICE, invoice.getId());
+		// bind every staged upload to this invoice — atomic with the invoice creation because
+		// we're inside the @Transactional boundary, so a bad session rolls the whole submission back
+		for (var sessionId : invoice.getAttachmentSessionIds()) {
+			attachmentService.completeSession(sessionId, OwnerType.INVOICE, invoice.getId());
+		}
 
 		// create queued action for client approval workflow
 		var queuedAction = QueuedAction.builder()
@@ -468,7 +484,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			invoice.setRecourseTerms(systemSettingService.getInvoiceDiscountingRecourseTerms());
 			invoice.setStatus(InvoiceStatus.APPROVED);
 			invoice.setResponseCode("00");
-			invoice.setResponseDescription("Invoice approved and pending back office review");
+			invoice.setResponseDescription("Approved and pending bank review");
 			put(invoice);
 
 			// send BO review notification email
@@ -631,7 +647,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		invoice.setAdjustmentReason(request.getAdjustmentReason());
 		invoice.setBoReviewedBy(WebUtil.getUserId());
 		invoice.setBoReviewedByName(WebUtil.getUserFullName());
-		invoice.setStatus(InvoiceStatus.PENDING_BO_APPROVAL);
+		invoice.setStatus(InvoiceStatus.PENDING_BANK_APPROVAL);
 
 		log.info("Invoice {} reviewed by {} — approvedAmount: {}",
 				invoice.getReference(), WebUtil.getUserFullName(),
@@ -647,7 +663,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		var invoice = get(invoiceId)
 				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
 
-		if (invoice.getStatus() != InvoiceStatus.PENDING_BO_APPROVAL) {
+		if (invoice.getStatus() != InvoiceStatus.PENDING_BANK_APPROVAL) {
 			throw new ValidationException(
 					"Invoice is not eligible for approval. Current status: " + invoice.getStatus());
 		}
@@ -693,7 +709,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		invoice.setBoApprovedBy(WebUtil.getUserId());
 		invoice.setBoApprovedByName(WebUtil.getUserFullName());
-		invoice.setStatus(InvoiceStatus.BO_APPROVED);
+		invoice.setStatus(InvoiceStatus.BANK_APPROVED);
 
 		log.info("Invoice {} BO-approved by {}", invoice.getReference(), WebUtil.getUserFullName());
 
@@ -714,10 +730,10 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		var invoice = get(invoiceId)
 				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
 
-		// can reject from APPROVED, ON_HOLD, or PENDING_BO_APPROVAL
+		// can reject from APPROVED, ON_HOLD, or PENDING_BANK_APPROVAL
 		if (invoice.getStatus() != InvoiceStatus.APPROVED
 				&& invoice.getStatus() != InvoiceStatus.ON_HOLD
-				&& invoice.getStatus() != InvoiceStatus.PENDING_BO_APPROVAL) {
+				&& invoice.getStatus() != InvoiceStatus.PENDING_BANK_APPROVAL) {
 			throw new ValidationException(
 					"Invoice is not eligible for rejection. Current status: " + invoice.getStatus());
 		}
@@ -811,7 +827,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	public void processPendingDisbursements() {
 
 		var pending = repository.findAllByStatusInOrderByCreatedAsc(
-				List.of(InvoiceStatus.BO_APPROVED, InvoiceStatus.SUBMITTED));
+				List.of(InvoiceStatus.BANK_APPROVED, InvoiceStatus.SUBMITTED));
 
 		for (var invoice : pending) {
 			try {

@@ -107,6 +107,8 @@ public class InvoiceDto extends BaseDto {
 	@Size(max = 1000, message = "Narration must not exceed 1000 characters")
 	private String narration;
 	private String attachmentSessionId;
+	/** Upload-first sessions for the supporting documents (1..5), bound to the invoice at initiate. */
+	private List<String> attachmentSessionIds;
 
 	// --- Recourse terms ---
 	private boolean recourseTermsAccepted;   // input: initiator's acceptance at submission

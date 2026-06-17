@@ -53,11 +53,11 @@
                                         <span class="legend-indicator bg-warning"></span>ON HOLD
                                     </span>
                                     <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
-                                          th:if="${invoice.status.name() eq 'PENDING_BO_APPROVAL'}">
+                                          th:if="${invoice.status.name() eq 'PENDING_BANK_APPROVAL'}">
                                         <span class="legend-indicator bg-info"></span>PENDING BANK APPROVAL
                                     </span>
                                     <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
-                                          th:if="${invoice.status.name() eq 'BO_APPROVED' or invoice.status.name() eq 'COMPLETED' or invoice.status.name() eq 'DISBURSED' or invoice.status.name() eq 'SUBMITTED'}">
+                                          th:if="${invoice.status.name() eq 'BANK_APPROVED' or invoice.status.name() eq 'COMPLETED' or invoice.status.name() eq 'DISBURSED' or invoice.status.name() eq 'SUBMITTED'}">
                                         <span class="legend-indicator bg-success"></span>
                                         <span th:text="${#strings.replace(invoice.status.name(), '_', ' ')}"></span>
                                     </span>
@@ -320,7 +320,7 @@
 
                                 <!-- Review Actions — card-wrapped, stacked one per row -->
                                 <div id="reviewActionsDiv"
-                                     th:if="${invoice.status.name() eq 'APPROVED' or invoice.status.name() eq 'ON_HOLD' or invoice.status.name() eq 'PENDING_BO_APPROVAL'}">
+                                     th:if="${invoice.status.name() eq 'APPROVED' or invoice.status.name() eq 'ON_HOLD' or invoice.status.name() eq 'PENDING_BANK_APPROVAL'}">
                                     <div class="card mb-3">
                                         <div class="card-header">
                                             <h5 class="card-header-title">Actions</h5>
@@ -341,15 +341,13 @@
 
                                                 <!-- ON_HOLD: Release -->
                                                 <button type="button" class="btn btn-soft-success" id="releaseHoldBtn"
-                                                        th:if="${invoice.status.name() eq 'ON_HOLD'}"
-                                                        data-bs-toggle="modal" data-bs-target="#releaseHoldModal">
+                                                        th:if="${invoice.status.name() eq 'ON_HOLD'}">
                                                     <i class="bi-play-circle me-1"></i> Release Hold
                                                 </button>
 
-                                                <!-- PENDING_BO_APPROVAL: Confirm (dual control) -->
+                                                <!-- PENDING_BANK_APPROVAL: Confirm (dual control) -->
                                                 <button type="button" class="btn btn-soft-success" id="approveBtn"
-                                                        th:if="${invoice.status.name() eq 'PENDING_BO_APPROVAL'}"
-                                                        data-bs-toggle="modal" data-bs-target="#approveModal">
+                                                        th:if="${invoice.status.name() eq 'PENDING_BANK_APPROVAL'}">
                                                     <i class="bi-check2-circle me-1"></i> Confirm
                                                 </button>
 
@@ -363,10 +361,10 @@
                                     </div>
                                 </div>
 
-                                <!-- Supporting Document — populated from /api/back-office/attachments -->
+                                <!-- Supporting Documents — populated from /api/back-office/attachments -->
                                 <div class="card mb-3">
                                     <div class="card-header">
-                                        <h5 class="card-header-title">Supporting Document</h5>
+                                        <h5 class="card-header-title">Supporting Documents</h5>
                                     </div>
                                     <div class="card-body">
                                         <div id="attachmentsEmpty" class="text-muted small text-center d-none">
@@ -436,27 +434,6 @@
     </div>
     <!-- End Review Modal -->
 
-    <!-- Approve Confirmation Modal -->
-    <div class="modal fade" id="approveModal" tabindex="-1" aria-labelledby="approveModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-sm modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="approveModalLabel">Confirm Approval</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body text-center">
-                    <p>This invoice was approved by a reviewer. Confirm to finalise the approval.</p>
-                    <p class="fw-semi-bold" th:if="${invoice.approvedAmount != null}"
-                       th:text="${'Approved Amount: ' + #numbers.formatDecimal(invoice.approvedAmount, 1, 2) + ' ' + invoice.currency}"></p>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" id="approveCancelBtn" class="btn btn-white" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" id="approveConfirmBtn" class="btn btn-soft-success">Confirm</button>
-                </div>
-            </div>
-        </div>
-    </div>
-    <!-- End Approve Modal -->
 
     <!-- Reject Modal -->
     <div class="modal fade" id="rejectModal" tabindex="-1" aria-labelledby="rejectModalLabel" aria-hidden="true">
@@ -516,25 +493,8 @@
     </div>
     <!-- End Hold Modal -->
 
-    <!-- Release Hold Modal -->
-    <div class="modal fade" id="releaseHoldModal" tabindex="-1" aria-labelledby="releaseHoldModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-sm modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="releaseHoldModalLabel">Release From Hold</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body text-center">
-                    <p>Are you sure you want to release this invoice from hold? It will return to the review queue.</p>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" id="releaseHoldCancelBtn" class="btn btn-white" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" id="releaseHoldConfirmBtn" class="btn btn-soft-success">Release</button>
-                </div>
-            </div>
-        </div>
-    </div>
-    <!-- End Release Hold Modal -->
+    <!-- Shared yes/no confirmation modal — drives Confirm (bank approval) and Release Hold via confirmationPrompt -->
+    <div th:replace="~{fragments/confirmation-modal :: confirmationModal}"></div>
 </div>
 
 <section layout:fragment="optional">
@@ -544,6 +504,9 @@
         /*<![CDATA[*/
         var invoiceId = /*[[${invoice.id}]]*/ '';
         var originalAmount = /*[[${invoice.amount}]]*/ 0;
+        // pre-formatted reviewer-approved amount, surfaced in the bank-approval confirm prompt
+        var approvedAmountDisplay = /*[[${invoice.approvedAmount != null ?
+                #numbers.formatDecimal(invoice.approvedAmount, 1, 'COMMA', 2, 'POINT') + ' ' + invoice.currency : ''}]]*/ '';
         /*]]>*/
     </script>
 

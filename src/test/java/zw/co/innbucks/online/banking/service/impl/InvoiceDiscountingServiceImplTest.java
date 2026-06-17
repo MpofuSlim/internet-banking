@@ -185,6 +185,39 @@ class InvoiceDiscountingServiceImplTest {
 		}
 	}
 
+	@Nested
+	class SupportingDocuments {
+
+		@Test
+		void initiateRejectsWhenNoDocumentAttached() {
+
+			Invoice invoice = Invoice.builder()
+					.recourseTermsAccepted(true)
+					.build();
+
+			var response = service.initiate(invoice);
+
+			assertThat(response.getResponseCode()).isEqualTo("06");
+			assertThat(response.getResponseDescription())
+					.contains("At least one supporting document");
+		}
+
+		@Test
+		void initiateRejectsWhenMoreThanFiveDocuments() {
+
+			Invoice invoice = Invoice.builder()
+					.attachmentSessionIds(java.util.List.of("s1", "s2", "s3", "s4", "s5", "s6"))
+					.recourseTermsAccepted(true)
+					.build();
+
+			var response = service.initiate(invoice);
+
+			assertThat(response.getResponseCode()).isEqualTo("06");
+			assertThat(response.getResponseDescription())
+					.contains("at most " + InvoiceDiscountingServiceImpl.MAX_SUPPORTING_DOCUMENTS);
+		}
+	}
+
 	// ─── BR disbursement pipeline ────────────────────────────────────────
 
 	@Nested
@@ -199,7 +232,7 @@ class InvoiceDiscountingServiceImplTest {
 					.currency(zw.co.innbucks.core.dto.enums.Currency.USD)
 					.dueDate(java.time.LocalDate.now().plusDays(30))
 					.settlementAccount("010050122160001")
-					.status(InvoiceStatus.BO_APPROVED)
+					.status(InvoiceStatus.BANK_APPROVED)
 					.reference("REF1")
 					.initiatedBy("user-1")
 					.approvedBy(new ArrayList<>())
@@ -312,7 +345,7 @@ class InvoiceDiscountingServiceImplTest {
 
 			service.processPendingDisbursements();
 
-			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.BO_APPROVED);
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.BANK_APPROVED);
 			assertThat(invoice.getResponseDescription()).contains("BR client ID");
 			org.mockito.Mockito.verify(bankersRealmDiscountingService,
 					org.mockito.Mockito.never()).disburse(any(), any());

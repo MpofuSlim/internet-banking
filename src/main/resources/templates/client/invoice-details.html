@@ -47,11 +47,11 @@
                                     <span class="legend-indicator bg-warning"></span>ON HOLD
                                 </span>
                                 <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
-                                      th:if="${invoice.status.name() eq 'PENDING_BO_APPROVAL'}">
+                                      th:if="${invoice.status.name() eq 'PENDING_BANK_APPROVAL'}">
                                     <span class="legend-indicator bg-info"></span>PENDING BANK APPROVAL
                                 </span>
                                 <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
-                                      th:if="${invoice.status.name() eq 'BO_APPROVED'}">
+                                      th:if="${invoice.status.name() eq 'BANK_APPROVED'}">
                                     <span class="legend-indicator bg-success"></span>BANK APPROVED
                                 </span>
                                 <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
@@ -100,6 +100,12 @@
                                                 <span th:text="${invoice.invoiceNumber}"></span>
                                             </div>
                                         </li>
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Debtor</span>
+                                                <span th:text="${invoice.debtorName}"></span>
+                                            </div>
+                                        </li>
                                         <li class="list-group-item list-group-item-light text-dark">
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <strong>Amount</strong>
@@ -126,18 +132,6 @@
                                         </li>
                                         <li class="list-group-item text-dark">
                                             <div class="d-flex justify-content-between align-items-center">
-                                                <span>Settlement Account</span>
-                                                <span th:text="${invoice.settlementAccount}"></span>
-                                            </div>
-                                        </li>
-                                        <li class="list-group-item text-dark">
-                                            <div class="d-flex justify-content-between align-items-center">
-                                                <span>Debtor</span>
-                                                <span th:text="${invoice.debtorName}"></span>
-                                            </div>
-                                        </li>
-                                        <li class="list-group-item text-dark">
-                                            <div class="d-flex justify-content-between align-items-center">
                                                 <span>Issue Date</span>
                                                 <span th:text="${#temporals.format(invoice.issueDate, 'dd MMM yyyy')}"></span>
                                             </div>
@@ -155,14 +149,6 @@
                                                 <span th:text="${invoice.tenorDays + ' days'}"></span>
                                             </div>
                                         </li>
-                                        <li class="list-group-item text-dark"
-                                            th:if="${invoice.narration != null and !invoice.narration.isEmpty()}">
-                                            <div class="d-flex justify-content-between align-items-center">
-                                                <span>Narration</span>
-                                                <span th:text="${invoice.narration}"></span>
-                                            </div>
-                                        </li>
-
                                         <!-- Pricing block (shown only when populated) -->
                                         <li class="list-group-item text-dark"
                                             th:if="${invoice.discountRate != null}">
@@ -192,6 +178,19 @@
                                                 <strong>
                                                     <span th:text="${invoice.currency?.name() + ' ' + T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.netAmount, '')}"></span>
                                                 </strong>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Settlement Account</span>
+                                                <span th:text="${invoice.settlementAccount}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.narration != null and !invoice.narration.isEmpty()}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Narration</span>
+                                                <span th:text="${invoice.narration}"></span>
                                             </div>
                                         </li>
 
@@ -305,17 +304,6 @@
                         </div>
                     </div>
 
-                    <div class="card mb-lg-5">
-                        <div class="card-header card-header-content-between">
-                            <h4 class="card-header-title">Supporting Documents</h4>
-                        </div>
-                        <div class="card-body">
-                            <div id="attachmentsEmpty" class="text-muted small d-none">
-                                No supporting documents have been uploaded for this invoice yet.
-                            </div>
-                            <ul id="attachmentsList" class="list-group"></ul>
-                        </div>
-                    </div>
                 </div>
 
                 <div class="col-md-4">
@@ -386,6 +374,19 @@
                                     Processing request . . .
                                 </h3>
                             </div>
+
+                            <!-- Supporting Documents — sidebar card, matching the back-office layout -->
+                            <div class="card">
+                                <div class="card-header card-header-content-between">
+                                    <h4 class="card-header-title">Supporting Documents</h4>
+                                </div>
+                                <div class="card-body">
+                                    <div id="attachmentsEmpty" class="text-muted small d-none">
+                                        No supporting documents have been uploaded for this invoice yet.
+                                    </div>
+                                    <div id="attachmentsList"></div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -394,36 +395,8 @@
         </div>
     </div>
 
-    <!-- Confirmation Modal -->
-    <div class="modal fade" id="confirmationDialog" tabindex="-1" role="dialog"
-         aria-labelledby="confirmationDialogLabel" aria-hidden="true">
-        <div class="modal-dialog" role="document">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body text-center">
-                    <img class="img-fluid mb-3" src="/svg/illustrations/oc-looking-for-answers.svg"
-                         alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
-                    <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-looking-for-answers.svg"
-                         alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
-                    <div class="mb-4">
-                        <h2 id="confirmationTitle">Cancel Invoice</h2>
-                        <p id="confirmMessage">Are you sure you want to cancel this invoice?</p>
-                    </div>
-                    <div class="d-flex justify-content-center gap-3">
-                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">
-                            <i class="bi-chevron-left"></i> No
-                        </button>
-                        <button type="submit" class="btn btn-primary" id="confirmBtn">
-                            <i class="bi-check2-square"></i> Yes
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <!-- End Confirmation Modal -->
+    <!-- Shared yes/no confirmation modal (driven by confirmationPrompt) -->
+    <div th:replace="~{fragments/confirmation-modal :: confirmationModal}"></div>
 
     <!-- Reject Request Modal -->
     <div class="modal fade" id="rejectRequestModal" tabindex="-1" role="dialog"

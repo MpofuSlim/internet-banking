@@ -19,9 +19,9 @@ public final class AttachmentPolicies {
 	public static final CategoryPolicy INVOICE_POLICY = CategoryPolicy.builder()
 			.ownerType(OwnerType.INVOICE)
 			.category(AttachmentCategory.INVOICE)
-			.required(true).minCount(1).maxCount(1)
+			.required(true).minCount(1).maxCount(5)
 			.maxSizeBytes(DEFAULT_FILE_CAP)
-			.maxTotalSizeBytes(DEFAULT_FILE_CAP)
+			.maxTotalSizeBytes(5 * DEFAULT_FILE_CAP)
 			.allowedMimeTypes(DEFAULT_MIME_TYPES)
 			.build();
 

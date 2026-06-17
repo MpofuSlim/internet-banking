@@ -39,9 +39,9 @@
                             <span class="h5 mb-0"
                                   th:classappend="${facilityHeadroom.state.name() == 'EXCEEDED'} ? 'text-danger'
                                                       : (${facilityHeadroom.state.name() == 'WARNING'} ? 'text-warning' : '')"
-                                  th:text="${#numbers.formatDecimal(facilityHeadroom.available, 1, 'COMMA', 2, 'POINT')}">—</span>
+                                  th:text="${(facilityCurrency ?: '') + ' ' + #numbers.formatDecimal(facilityHeadroom.available, 1, 'COMMA', 2, 'POINT')}">—</span>
                             <small class="text-muted ms-2"
-                                   th:text="'of ' + ${#numbers.formatDecimal(facilityHeadroom.supplierLimit, 1, 'COMMA', 2, 'POINT')} + ' (' + ${#numbers.formatDecimal(facilityHeadroom.outstanding, 1, 'COMMA', 2, 'POINT')} + ' currently outstanding)'">
+                                   th:text="${'of ' + (facilityCurrency ?: '') + ' ' + #numbers.formatDecimal(facilityHeadroom.supplierLimit, 1, 'COMMA', 2, 'POINT') + ' (' + (facilityCurrency ?: '') + ' ' + #numbers.formatDecimal(facilityHeadroom.outstanding, 1, 'COMMA', 2, 'POINT') + ' currently outstanding)'}">
                             </small>
                             <small th:if="${facilityHeadroom.state.name() == 'WARNING'}"
                                    class="d-block text-warning mt-1">
@@ -87,7 +87,7 @@
                                 "targetSelector": "#invoiceScheduleStep"}' href="javascript:;">
                                 <span class="step-icon step-icon-soft-dark">2</span>
                                 <div class="step-content">
-                                    <span class="step-title">Schedule</span>
+                                    <span class="step-title">Dates &amp; Document</span>
                                 </div>
                             </a>
                         </li>
@@ -127,6 +127,17 @@
                                     </div>
                                     <div class="card-body">
                                         <div class="row mb-4">
+                                            <label for="invoiceNumberInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Invoice Number <span class="text-danger">*</span>
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <input type="text" class="form-control" id="invoiceNumberInput"
+                                                       placeholder="e.g. INV-2026-001" required maxlength="50"
+                                                       aria-label="Invoice Number">
+                                                <span class="invalid-feedback">Please enter an invoice number</span>
+                                            </div>
+                                        </div>
+                                        <div class="row mb-4">
                                             <label for="debtorInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
                                                 Debtor <span class="text-danger">*</span>
                                             </label>
@@ -136,6 +147,17 @@
                                                     <option value="">Search for a debtor...</option>
                                                 </select>
                                                 <span class="invalid-feedback">Please select a debtor</span>
+                                            </div>
+                                        </div>
+                                        <div class="row mb-4">
+                                            <label for="amountInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Amount <span class="text-danger">*</span>
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <input type="text" class="form-control" id="amountInput"
+                                                       placeholder="e.g. 50000.00" required
+                                                       pattern="^\d+(\.\d{1,2})?$" aria-label="Amount">
+                                                <span class="invalid-feedback">Please enter a valid amount (e.g. 50000.00)</span>
                                             </div>
                                         </div>
                                         <div class="row mb-4">
@@ -155,28 +177,6 @@
                                                 <span class="invalid-feedback">Please select a settlement account</span>
                                                 <!-- Hidden currency, populated from selected account's data-currency. Used by submit payload. -->
                                                 <input type="hidden" id="currencyInput">
-                                            </div>
-                                        </div>
-                                        <div class="row mb-4">
-                                            <label for="invoiceNumberInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
-                                                Invoice Number <span class="text-danger">*</span>
-                                            </label>
-                                            <div class="col-sm-6">
-                                                <input type="text" class="form-control" id="invoiceNumberInput"
-                                                       placeholder="e.g. INV-2026-001" required maxlength="50"
-                                                       aria-label="Invoice Number">
-                                                <span class="invalid-feedback">Please enter an invoice number</span>
-                                            </div>
-                                        </div>
-                                        <div class="row mb-4">
-                                            <label for="amountInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
-                                                Amount <span class="text-danger">*</span>
-                                            </label>
-                                            <div class="col-sm-6">
-                                                <input type="text" class="form-control" id="amountInput"
-                                                       placeholder="e.g. 50000.00" required
-                                                       pattern="^\d+(\.\d{1,2})?$" aria-label="Amount">
-                                                <span class="invalid-feedback">Please enter a valid amount (e.g. 50000.00)</span>
                                             </div>
                                         </div>
                                     </div>
@@ -199,7 +199,7 @@
                             <div id="invoiceScheduleStep" style="display: none;">
                                 <div class="card mb-3 mb-lg-5">
                                     <div class="card-header">
-                                        <h4 class="card-header-title">Dates &amp; document</h4>
+                                        <h4 class="card-header-title">Dates &amp; Document</h4>
                                     </div>
                                     <div class="card-body">
                                         <div class="row mb-4">
@@ -224,13 +224,14 @@
                                         </div>
                                         <div class="row mb-4">
                                             <label for="invoiceDocumentInput" class="col-sm-3 offset-sm-1 col-form-label form-label">
-                                                Supporting Document
+                                                Supporting Document <span class="text-danger">*</span>
                                             </label>
                                             <div class="col-sm-6">
-                                                <input type="file" class="form-control form-control-light" id="invoiceDocumentInput"
+                                                <input type="file" class="form-control form-control-light" id="invoiceDocumentInput" required multiple
                                                        accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+                                                <span class="invalid-feedback">Please attach at least one supporting document (PDF or image)</span>
                                                 <small class="form-text text-muted">
-                                                    PDF or image, up to 50MB.
+                                                    PDF or image. Up to 5 files, 50MB each.
                                                 </small>
                                             </div>
                                         </div>
@@ -283,14 +284,17 @@
                                                     </li>
                                                     <li class="list-group-item text-dark">
                                                         <div class="d-flex justify-content-between align-items-center">
-                                                            <span>Settlement Account</span>
-                                                            <span id="summarySettlementAccount"></span>
-                                                        </div>
-                                                    </li>
-                                                    <li class="list-group-item text-dark">
-                                                        <div class="d-flex justify-content-between align-items-center">
                                                             <span>Debtor</span>
                                                             <span id="summaryDebtorName"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item list-group-item-light text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <strong>Amount</strong>
+                                                            <strong>
+                                                                <span id="summaryCurrency"></span>
+                                                                <span id="summaryAmount"></span>
+                                                            </strong>
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark">
@@ -313,17 +317,8 @@
                                                     </li>
                                                     <li class="list-group-item text-dark d-none" id="summaryDocumentRow">
                                                         <div class="d-flex justify-content-between align-items-center">
-                                                            <span>Document</span>
+                                                            <span>Documents</span>
                                                             <span id="summaryDocument"></span>
-                                                        </div>
-                                                    </li>
-                                                    <li class="list-group-item list-group-item-light text-dark">
-                                                        <div class="d-flex justify-content-between align-items-center">
-                                                            <strong>Amount</strong>
-                                                            <strong>
-                                                                <span id="summaryCurrency"></span>
-                                                                <span id="summaryAmount"></span>
-                                                            </strong>
                                                         </div>
                                                     </li>
                                                 </ul>
@@ -371,6 +366,16 @@
                                                         Final figures are confirmed by the bank during review.
                                                     </small>
                                                 </div>
+
+                                                <!-- Settlement account sits next to the net amount the supplier receives -->
+                                                <ul class="list-group mb-4">
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Settlement Account</span>
+                                                            <span id="summarySettlementAccount"></span>
+                                                        </div>
+                                                    </li>
+                                                </ul>
 
                                                 <div class="js-form-message form-check form-switch mb-4"
                                                      id="confirmationSwitchDiv">
@@ -574,6 +579,9 @@
                                         <a class="btn btn-soft-primary mx-auto d-none" id="viewInvoiceBtn">
                                             View Invoice Details
                                         </a>
+                                        <button class="btn btn-soft-secondary mx-auto d-none" id="authBackToEditBtn" type="button">
+                                            <i class="bi-chevron-left"></i> Back to Details
+                                        </button>
                                         <button class="btn btn-soft-info d-none" id="deferAuthBtn" type="button">
                                             <i class="bi-skip-forward"></i> Authorize Later
                                         </button>

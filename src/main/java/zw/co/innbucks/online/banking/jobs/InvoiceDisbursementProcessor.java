@@ -8,7 +8,7 @@ import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 
 /**
  * Drives BankersRealm disbursement for BO-approved invoices. The BO confirm click only
- * marks BO_APPROVED — this job does the money movement, so a BR outage can never block
+ * marks BANK_APPROVED — this job does the money movement, so a BR outage can never block
  * or hang back-office approvals; failed attempts retry on the next tick until the
  * configured attempt cap lands the invoice in ERROR.
  */

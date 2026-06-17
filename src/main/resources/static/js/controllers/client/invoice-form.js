@@ -9,12 +9,16 @@ let authHeader, authSpinnerDiv, authSpinnerText, authProcessingDisplayDiv;
 let authReferenceDisplayDiv, authInputDisplayDiv, noAuthDisplayDiv;
 let deliveryChannelSpan, verificationCodeSpan, authCodeInput;
 let actionIdHiddenInput, invoiceIdHiddenInput, tokenReferenceHiddenInput;
-let invoiceFinishFooter, viewInvoiceBtn, deferAuthBtn, invoiceAuthorizeDiv, invoiceAuthorizeBtn;
+let invoiceFinishFooter, viewInvoiceBtn, deferAuthBtn, invoiceAuthorizeDiv, invoiceAuthorizeBtn, authBackToEditBtn;
 let invoiceProcessingDisplayDiv, invoiceResponseDisplayDiv;
 let invoiceSuccessImageDiv, invoiceErrorImageDiv, invoiceResponseMessageHeader, viewInvoiceResultBtn;
 
 let debtors = [];
 let readyToInitiate = false;
+
+// supporting-document limits — mirror AttachmentPolicies.INVOICE_POLICY (server enforces too)
+const MAX_DOCUMENTS = 5;
+const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
 
 const setup = {
     bindUI: () => {
@@ -61,6 +65,7 @@ const setup = {
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
         invoiceFinishFooter = $('#invoiceFinishFooter');
         viewInvoiceBtn = $('#viewInvoiceBtn');
+        authBackToEditBtn = $('#authBackToEditBtn');
         deferAuthBtn = $('#deferAuthBtn');
         invoiceAuthorizeDiv = $('#invoiceAuthorizeDiv');
         invoiceAuthorizeBtn = $('#invoiceAuthorizeBtn');
@@ -105,6 +110,14 @@ const setup = {
             setTimeout(function () {
                 window.location.href = '/invoice-discounting/' + invoiceIdHiddenInput.val();
             }, 1500);
+        });
+
+        // Recover from a failed submission without hunting the progress stepper
+        authBackToEditBtn.click(function () {
+            readyToInitiate = false;
+            var detailsLink = document.querySelector(
+                '#invoiceStepFormProgress [data-hs-step-form-next-options*="invoiceDetailsStep"]');
+            if (detailsLink) detailsLink.click();
         });
     },
     loadDebtors: () => {
@@ -151,7 +164,7 @@ const setup = {
         if (prefill.narration) narrationInput.val(prefill.narration);
 
         displayToaster('Resubmitting',
-            'Form pre-filled from your previous invoice — re-select the settlement account and re-upload the document.',
+            'Form pre-filled from your previous invoice — re-select the settlement account and re-upload your supporting documents.',
             'info');
     },
     initializeComponents: () => {
@@ -168,30 +181,31 @@ const setup = {
                 events.approveInvoice();
             },
             onNextStep: function () {
-                if (readyToInitiate) {
+                // onNextStep fires for EVERY transition, including backward jumps via the progress
+                // stepper. Only initiate once we have actually landed on the authorization step, so a
+                // stale readyToInitiate flag can never fire submission on an unrelated transition.
+                var authEl = document.getElementById('invoiceAuthorizationStep');
+                if (readyToInitiate && authEl && getComputedStyle(authEl).display !== 'none') {
+                    readyToInitiate = false;
                     events.initiateInvoice();
                     helper.scrollToTop();
                     return;
                 }
-                // Only populate the summary when we are now ON the summary step.
-                // With 4 steps (details -> schedule -> summary -> auth), onNextStep fires
-                // for every transition; summary should only fill when arriving at it.
+                // Populate the summary only when arriving on it; landing on any other step clears the
+                // pending-initiate flag so a later forward step can't auto-submit a half-edited form.
                 var summaryEl = document.getElementById('invoiceSummaryStep');
                 if (summaryEl && getComputedStyle(summaryEl).display !== 'none') {
                     helper.populateSummary();
+                } else {
+                    readyToInitiate = false;
                 }
                 helper.scrollToTop();
             },
             onPrevStep: function () {
-                // Reset authorization step state
-                authHeader.text("Processing Request");
+                // Reset the authorization step and clear the summary acceptances on any backward step
+                helper.resetAuthDisplay();
                 confirmationSwitch.prop('checked', false);
                 recourseTermsSwitch.prop('checked', false);
-                toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'invoiceFinishFooter'], false);
-                toggleElementVisibility('authProcessingDisplayDiv', true);
-                manageElementClass(authSpinnerText, 'text-danger');
-                manageElementClass(authSpinnerText, 'text-primary', true);
-                authSpinnerText.text('');
                 readyToInitiate = false;
             }
         });
@@ -202,28 +216,50 @@ const events = {
     initiateInvoice: () => {
         const submitBtn = $('#summaryContinueBtn');
 
+        // Start every attempt from a clean processing state so a prior failure's "Request failed"
+        // header / red message / Back to Details button never bleed into this run.
+        helper.resetAuthDisplay();
+
         const fileEl = invoiceDocumentInput && invoiceDocumentInput[0];
-        const file   = fileEl && fileEl.files && fileEl.files[0];
-        if (!file) {
-            displayToaster('Document required', 'Please attach a supporting document before submitting.', 'error');
+        const files  = fileEl && fileEl.files ? Array.prototype.slice.call(fileEl.files) : [];
+        // The documents are required at the schedule step, so these are backstops. Surface them as a
+        // proper failed state (with Back to Details recovery) — never leave the spinner spinning.
+        if (files.length === 0) {
+            helper.showRequestFailed('Please attach at least one supporting document before submitting.');
+            return;
+        }
+        if (files.length > MAX_DOCUMENTS) {
+            helper.showRequestFailed('You can attach at most ' + MAX_DOCUMENTS + ' supporting documents.');
+            return;
+        }
+        const oversize = files.find(function (f) { return f.size > MAX_DOCUMENT_BYTES; });
+        if (oversize) {
+            helper.showRequestFailed('Each document must be 50MB or smaller — "' + oversize.name + '" is too large.');
             return;
         }
 
         disableFormSubmit(true, submitBtn);
-        authHeader.text('Uploading supporting document');
-        authSpinnerText.text('');
+        authHeader.text(files.length > 1 ? 'Uploading supporting documents' : 'Uploading supporting document');
 
-        uploadAttachment(file, 'INVOICE', null, 'INVOICE', {
-            deferComplete: true,
-            onProgress: function (percent) {
-                authSpinnerText.text(Math.round(percent) + '% uploaded');
-            }
-        }).then(function (staged) {
+        // Upload every file as its own session; show a simple "x of n" counter rather than a per-file
+        // percentage, since parallel uploads make a single percentage meaningless.
+        var uploaded = 0;
+        authSpinnerText.text('0 of ' + files.length + ' uploaded');
+        var uploads = files.map(function (file) {
+            return uploadAttachment(file, 'INVOICE', null, 'INVOICE', { deferComplete: true })
+                .then(function (staged) {
+                    uploaded += 1;
+                    authSpinnerText.text(uploaded + ' of ' + files.length + ' uploaded');
+                    return staged;
+                });
+        });
+
+        Promise.all(uploads).then(function (stagedList) {
             authHeader.text('Submitting invoice');
             authSpinnerText.text('');
 
             const invoiceRequest = helper.getInvoiceRequest();
-            invoiceRequest.attachmentSessionId = staged.sessionId;
+            invoiceRequest.attachmentSessionIds = stagedList.map(function (s) { return s.sessionId; });
 
             $.ajax({
                 type: 'POST',
@@ -231,7 +267,7 @@ const events = {
                 contentType: "application/json; charset=utf-8",
                 data: JSON.stringify(invoiceRequest),
                 success: function (response) {
-                    localStorage.removeItem(staged.fingerprint);
+                    stagedList.forEach(function (s) { localStorage.removeItem(s.fingerprint); });
                     invoiceIdHiddenInput.val(response.resourceId);
                     viewInvoiceBtn.attr('href', '/invoice-discounting/' + response.resourceId);
                     viewInvoiceResultBtn.attr('href', '/invoice-discounting/' + response.resourceId);
@@ -354,10 +390,13 @@ const helper = {
             toggleElementVisibility('summaryNarrationRow', false);
         }
 
-        // Supporting document filename (UI-only for now; backend persistence in Phase 6)
+        // Supporting documents — list every selected filename
         var fileEl = invoiceDocumentInput && invoiceDocumentInput[0];
         if (fileEl && fileEl.files && fileEl.files.length > 0) {
-            invoiceDocumentDisplay.text(fileEl.files[0].name);
+            var names = Array.prototype.slice.call(fileEl.files)
+                .map(function (f) { return f.name; })
+                .join(', ');
+            invoiceDocumentDisplay.text(names);
             toggleElementVisibility('summaryDocumentRow', true);
         } else {
             toggleElementVisibility('summaryDocumentRow', false);
@@ -412,11 +451,27 @@ const helper = {
         // Staged upload session (if any) is left server-side and GC'd after 24h.
         authHeader.text("Request failed");
         toggleElementsVisibility(['authSpinnerDiv', 'authImageDiv', 'invoiceInitiatedImageDiv',
-                'viewInvoiceBtn']);
-        toggleElementsVisibility(['invoiceFinishFooter', 'invoiceAuthErrorImageDiv'], true);
+                'viewInvoiceBtn', 'deferAuthBtn', 'invoiceAuthorizeDiv']);
+        // show the error illustration + footer, with a Back to Details button so the user can
+        // fix the input and retry instead of being stranded on the failure screen
+        toggleElementsVisibility(['invoiceFinishFooter', 'invoiceAuthErrorImageDiv', 'authBackToEditBtn'], true);
         manageElementClass(authSpinnerText, 'text-primary');
         manageElementClass(authSpinnerText, 'text-danger', true);
         authSpinnerText.text(message);
+    },
+
+    resetAuthDisplay: () => {
+        // Restore the authorization step to its pristine "processing" look, clearing any residual
+        // success/initiated/failed state from a previous attempt. Called before each (re)submission.
+        authHeader.text("Processing Request");
+        authSpinnerText.text('');
+        manageElementClass(authSpinnerText, 'text-danger');
+        manageElementClass(authSpinnerText, 'text-primary', true);
+        toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'noAuthDisplayDiv',
+                'invoiceAuthErrorImageDiv', 'invoiceInitiatedImageDiv', 'invoiceFinishFooter',
+                'viewInvoiceBtn', 'deferAuthBtn', 'invoiceAuthorizeDiv', 'invoiceAuthorizeBtn',
+                'authBackToEditBtn'], false);
+        toggleElementsVisibility(['authProcessingDisplayDiv', 'authSpinnerDiv'], true);
     },
 
     calculateIndicativePricing: () => {

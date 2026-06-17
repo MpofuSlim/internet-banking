@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
@@ -25,6 +26,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 public class ClientInvoiceDiscountingController {
 
 	protected final SystemSettingService       systemSettingService;
+	protected final ServiceConfig              serviceConfig;
 	protected final InvoiceMapper              invoiceMapper;
 	protected final ClientAccountMapper        accountMapper;
 	protected final ClientAccountService       accountService;
@@ -93,6 +95,8 @@ public class ClientInvoiceDiscountingController {
 		// supplier facility headroom — shown above the wizard so initiator sees capacity before submitting
 		modelView.addObject("facilityHeadroom",
 				invoiceService.getFacilityHeadroom(WebUtil.getParticipantId()));
+		// the facility is denominated in the configured limit currency — used to prefix the headroom figures
+		modelView.addObject("facilityCurrency", serviceConfig.getInvoiceDiscountingLimitCurrency());
 
 		return modelView;
 	}

@@ -71,7 +71,7 @@ public class BackOfficeInvoiceDiscountingApiController {
 
 	@GetMapping("/pending-approval/count")
 	ResponseEntity<Long> getPendingApprovalCount() {
-		return ResponseEntity.ok(invoiceRepository.countByStatus(InvoiceStatus.PENDING_BO_APPROVAL));
+		return ResponseEntity.ok(invoiceRepository.countByStatus(InvoiceStatus.PENDING_BANK_APPROVAL));
 	}
 
 	@GetMapping("/on-hold/count")

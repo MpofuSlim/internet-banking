@@ -55,11 +55,7 @@ const setup = {
         });
 
         cancelBtn.click(function () {
-            confirmationDialog.modal('show');
-        });
-
-        confirmBtn.click(function () {
-            events.cancelInvoice();
+            confirmationPrompt(events.cancelInvoice, 'Cancel Invoice', 'Are you sure you want to cancel this invoice?');
         });
 
         rejectRequestForm.submit(function (event) {
@@ -199,16 +195,12 @@ const events = {
     },
 
     cancelInvoice: () => {
-        disableFormSubmit(true, confirmBtn);
-        disableFormSubmit(true, confirmCloseBtn);
-
         $.ajax({
             url: '/api/client/invoice-discounting/cancel',
             type: 'POST',
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify({requestId: invoiceId}),
             success: function (response) {
-                confirmationDialog.modal('hide');
                 if (response.status === 'CANCELLED') {
                     displayToaster('Invoice Cancelled', 'Invoice has been cancelled', 'success');
                     reloadPage();
@@ -218,10 +210,6 @@ const events = {
             },
             error: function (xhr) {
                 displayToaster('Error', getSafeErrorMessage(xhr, 'Failed to cancel invoice'), 'error');
-            },
-            complete: function () {
-                disableFormSubmit(false, confirmBtn);
-                disableFormSubmit(false, confirmCloseBtn);
             }
         });
     },
@@ -328,20 +316,27 @@ const helper = {
             return;
         }
         toggleElementVisibility('attachmentsEmpty');
-        attachments.forEach(function (a) {
+        // compact one row per document — a file icon, the (truncated) name + meta, and small
+        // icon-only Preview/Download actions. Stays tidy even with the maximum of 5 documents.
+        attachments.forEach(function (a, idx) {
             var preview  = '/api/client/attachments/' + a.id + '/download?preview=true';
             var download = '/api/client/attachments/' + a.id + '/download';
-            // jQuery .text() escapes the filename to prevent XSS via originalFileName.
-            var nameSpan = $('<span class="text-dark"></span>').text(a.originalFileName);
+            var icon     = a.contentType === 'application/pdf'
+                ? 'bi-file-earmark-pdf-fill text-danger'
+                : 'bi-file-earmark-image text-primary';
             var size     = formatBytes(a.sizeBytes);
-            var meta     = $('<small class="text-muted ms-2"></small>')
-                .text(size + ' · ' + a.contentType);
-            var actions  = $('<div></div>')
-                .append('<a class="btn btn-soft-info btn-sm me-2" target="_blank" href="' + preview + '">Preview</a>')
-                .append('<a class="btn btn-soft-success btn-sm" href="' + download + '">Download</a>');
-            var row = $('<li class="list-group-item d-flex justify-content-between align-items-center"></li>')
-                .append($('<div></div>').append(nameSpan).append(meta))
-                .append(actions);
+            // jQuery .text() escapes the filename to prevent XSS via originalFileName.
+            var nameSpan = $('<span class="d-block text-dark text-truncate"></span>')
+                .text(a.originalFileName).attr('title', a.originalFileName);
+            var details  = $('<div class="flex-grow-1 text-truncate mx-2" style="min-width:0;"></div>')
+                .append(nameSpan)
+                .append($('<small class="text-muted"></small>').text(humaniseContentType(a.contentType) + ' · ' + size));
+            var rowClass = 'd-flex align-items-center py-2' + (idx < attachments.length - 1 ? ' border-bottom' : '');
+            var row = $('<div class="' + rowClass + '"></div>')
+                .append('<i class="' + icon + ' fs-3 flex-shrink-0"></i>')
+                .append(details)
+                .append('<a class="btn btn-ghost-info btn-icon btn-sm flex-shrink-0 me-1" title="Preview" target="_blank" href="' + preview + '"><i class="bi-eye"></i></a>')
+                .append('<a class="btn btn-ghost-success btn-icon btn-sm flex-shrink-0" title="Download" href="' + download + '"><i class="bi-download"></i></a>');
             list.append(row);
         });
     }
@@ -353,6 +348,16 @@ function formatBytes(bytes) {
     var i = 0;
     while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
     return bytes.toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+}
+
+// show a friendly file type rather than the raw MIME (mirrors the back-office details page)
+function humaniseContentType(ct) {
+    switch (ct) {
+        case 'application/pdf': return 'PDF';
+        case 'image/jpeg':      return 'JPEG';
+        case 'image/png':       return 'PNG';
+        default:                return ct;
+    }
 }
 
 $(document).ready(function () {

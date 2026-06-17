@@ -144,6 +144,10 @@ public class Invoice extends AbstractEntity {
 	@jakarta.persistence.Transient
 	private String attachmentSessionId;
 
+	// Upload-first sessions for the supporting documents (1..5); bound to the invoice at initiate, never persisted.
+	@jakarta.persistence.Transient
+	private List<String> attachmentSessionIds;
+
 	// Acceptance flag carried from the submission request; enforced at initiate, never persisted.
 	@jakarta.persistence.Transient
 	private boolean recourseTermsAccepted;
