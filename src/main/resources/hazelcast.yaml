@@ -27,3 +27,7 @@ hazelcast:
       time-to-live-seconds: 300
     account-branches:
       time-to-live-seconds: 3600
+    # Safety net for the user-count cache — mutations evict it (@CacheEvict in
+    # UserService), the TTL self-heals any mutation path that slips past eviction
+    userCache:
+      time-to-live-seconds: 3600

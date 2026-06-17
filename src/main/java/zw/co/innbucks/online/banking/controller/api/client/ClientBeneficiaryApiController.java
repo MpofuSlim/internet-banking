@@ -5,9 +5,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
+import zw.co.innbucks.core.util.PageUtil;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
@@ -89,9 +88,7 @@ public class ClientBeneficiaryApiController {
 			@RequestParam("length") int length,
 			@RequestParam(value = "search", required = false) String search) {
 
-		length = Math.min(Math.max(length, 1), 100);
-		int page = start / length;
-		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "created");
+		Pageable pageable = PageUtil.toPageable(start, length);
 
 		Page<Beneficiary> beneficiariesPage;
 		if (StringUtils.hasText(search)) {

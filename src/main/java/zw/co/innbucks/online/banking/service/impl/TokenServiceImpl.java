@@ -80,9 +80,11 @@ public class TokenServiceImpl implements TokenService {
 			// SECURITY: Only log token metadata in non-production environments
 			boolean isProdProfile = Arrays.asList(environment.getActiveProfiles()).contains("prod");
 			if (serviceConfig.isLogClearToken() && !isProdProfile) {
-				log.debug("Queued Action Token generated: actionId [{}], action [{}], reference [{}], deliveryChannel [{}]",
+				// QA-SCAFFOLD: TEMPORARY — logs clear token value for Playwright-driven UAT.
+				// REMOVE BEFORE COMMIT.
+				log.info("[QA] Token generated: actionId [{}], action [{}], reference [{}], deliveryChannel [{}], clearToken [{}]",
 						queuedAction.getId(), queuedAction.getAction().toString(),
-						authToken.getReference(), deliveryChannel);
+						authToken.getReference(), deliveryChannel, clearToken);
 			}
 
 			switch (queuedAction.getAction()) {

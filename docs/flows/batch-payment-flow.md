@@ -1021,4 +1021,4 @@ The system successfully processes thousands of batch payments daily, particularl
 - **[Scheduled Jobs](../guides/scheduled-jobs.md)** - Background jobs that process batches
 - **[API Endpoints](../guides/api-endpoints.md)** - Batch payment API endpoints
 - **[Potential Issues](../guides/potential-issues.md)** - Known batch processing issues
-- **[Back Office Batch Payment Plan](../plans/BACKOFFICE_BATCH_PAYMENT.md)** - Implementation details for back office batch payments
+- **[Back Office Batch Payment Plan](../plans/backoffice-batch-payment.md)** - Implementation details for back office batch payments

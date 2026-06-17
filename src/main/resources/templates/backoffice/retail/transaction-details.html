@@ -288,6 +288,13 @@
                                             <i class="bi-journals me-1"></i> View Linked Batch Payment
                                         </a>
                                     </div>
+                                    <div id="standingOrderDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
+                                         th:if="${transaction.standingOrderId != null}">
+                                        <a class="btn btn-soft-info"
+                                           th:href="@{/back-office/clients/corporates/{clientId}/standing-orders/{id}(clientId=${transaction.clientId},id=${transaction.standingOrderId})}">
+                                            <i class="bi bi-arrow-repeat me-1"></i> View Standing Order
+                                        </a>
+                                    </div>
                                     <div id="approvalDiv"
                                          th:if="${transaction.status.name() eq 'INITIATED' or transaction.status.name() eq 'PARTIALLY_APPROVED'}">
                                         <hr class="my-4">

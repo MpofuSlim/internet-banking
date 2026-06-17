@@ -40,7 +40,7 @@
                       "isValidate": true
                     }' id="utilityPaymentForm" novalidate>
                 <div class="w-md-75 mx-md-auto">
-                    <ul class="js-step-progress step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
+                    <ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
                         id="utilityStepFormProgress">
                         <li class="step-item">
                             <a class="step-content-wrapper" data-hs-step-form-next-options='{
@@ -120,9 +120,10 @@
                                                            th:placeholder="${identifierPlaceholder}"
                                                            th:value="${identifierValue}"
                                                            th:readonly="${identifierReadonly}"
+                                                           th:pattern="${identifierPattern}"
                                                            required aria-label="Identifier">
                                                     <span class="invalid-feedback"
-                                                          th:text="'Please enter ' + ${identifierLabel}"></span>
+                                                          th:text="${identifierFeedback ?: 'Please enter ' + identifierLabel}"></span>
                                                     <small class="form-text" th:text="${identifierHelperText}"></small>
                                                 </div>
                                             </div>
@@ -147,60 +148,6 @@
                                     </div>
                                 </div>
 
-                                <!-- Fixed-amount: Processing spinner (shown during inquiry) -->
-                                <div class="d-none" id="inquiryProcessingDiv" th:if="${amountLocked}">
-                                    <div class="card mb-3 mb-lg-5">
-                                        <div class="card-body text-center py-4">
-                                            <div class="d-flex justify-content-center mb-3">
-                                                <div class="spinner-border text-primary" role="status"
-                                                     style="width: 3rem; height: 3rem;">
-                                                    <span class="visually-hidden">Loading...</span>
-                                                </div>
-                                            </div>
-                                            <h5 class="text-primary" th:text="'Looking up ' + ${identifierLabel?.toLowerCase()} + '...'">Looking up...</h5>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- Fixed-amount: Inquiry error card -->
-                                <div class="d-none" id="inquiryErrorDiv" th:if="${amountLocked}">
-                                    <div class="card mb-3 mb-lg-5">
-                                        <div class="card-header card-header-content-between">
-                                            <div class="d-sm-flex align-items-sm-center">
-                                                <span class="badge bg-soft-danger text-danger">
-                                                    <span class="legend-indicator bg-danger"></span>FAILED
-                                                </span>
-                                                <span class="ms-2 ms-sm-3">
-                                                    <i class="bi-calendar-week"></i>
-                                                    <span id="inquiryErrorTimestamp"></span>
-                                                </span>
-                                            </div>
-                                        </div>
-                                        <div class="card-body">
-                                            <ul class="list-group">
-                                                <li class="list-group-item text-dark">
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <span th:text="${identifierLabel}">Identifier</span>
-                                                        <span class="fw-semibold" id="inquiryErrorIdentifier"></span>
-                                                    </div>
-                                                </li>
-                                                <li class="list-group-item text-dark d-none" id="inquiryErrorReferenceRow">
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <span>Reference</span>
-                                                        <span id="inquiryErrorReference"></span>
-                                                    </div>
-                                                </li>
-                                                <li class="list-group-item text-dark">
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <span>Response Description</span>
-                                                        <span id="inquiryErrorMessage"></span>
-                                                    </div>
-                                                </li>
-                                            </ul>
-                                        </div>
-                                    </div>
-                                </div>
-
                                 <!-- Footer -->
                                 <div class="d-flex align-items-center" id="step1Footer">
                                     <a class="btn btn-ghost-secondary" th:href="@{/transactions}">
@@ -211,8 +158,7 @@
                                                 data-hs-step-form-next-options='{
                                                     "targetSelector": "#paymentConfirmationStep"}'
                                                 type="button">
-                                            <span th:text="${amountLocked ? 'Look Up' : 'Continue'}">Continue</span>
-                                            <i th:classappend="${amountLocked ? 'bi-search ms-1' : 'bi-chevron-right'}"></i>
+                                            Continue <i class="bi-chevron-right"></i>
                                         </button>
                                     </div>
                                 </div>
@@ -227,8 +173,46 @@
                                     <div class="card-body">
                                         <div class="row">
                                             <div class="col-sm-10 offset-sm-1">
-                                                <!-- Fixed-amount: Source Account at top (filtered by inquiry currency) -->
-                                                <div class="row mb-4" th:if="${amountLocked}">
+                                                <!-- Inquiry processing -->
+                                                <div class="d-none mb-4" id="inquiryProcessingDiv" role="status">
+                                                    <div class="d-flex align-items-center">
+                                                        <div class="flex-shrink-0">
+                                                            <div class="spinner-border text-primary" role="status"
+                                                                 style="width: 3rem; height: 3rem;">
+                                                                <span class="visually-hidden">Loading...</span>
+                                                            </div>
+                                                        </div>
+                                                        <div class="flex-grow-1 ms-3">
+                                                            <h3 class="mb-1 text-dark">Verifying details</h3>
+                                                            <p class="mb-0 text-muted">Please wait while we look up your information</p>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <!-- Inquiry alert -->
+                                                <div class="alert alert-soft-warning d-none" id="inquiryAlertDiv"
+                                                     role="alert">
+                                                    <div class="d-flex align-items-center">
+                                                        <div class="flex-shrink-0">
+                                                            <img alt=""
+                                                                 class="avatar avatar-xl"
+                                                                 data-hs-theme-appearance="default"
+                                                                 src="/svg/illustrations/oc-megaphone.svg">
+                                                            <img alt=""
+                                                                 class="avatar avatar-xl"
+                                                                 data-hs-theme-appearance="dark"
+                                                                 src="/svg/illustrations-light/oc-megaphone.svg">
+                                                        </div>
+                                                        <div class="flex-grow-1 ms-3">
+                                                            <h3 class="alert-heading mb-1 text-dark"
+                                                                id="inquiryAlertHeader">Verification Failed</h3>
+                                                            <p class="mb-0 text-dark" id="inquiryAlertText"></p>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <!-- Fixed-amount: Source Account (filtered by inquiry currency) -->
+                                                <div class="row mb-4 d-none" id="fixedSourceAccountDiv" th:if="${amountLocked}">
                                                     <label for="fixedSourceAccountInput"
                                                            class="col-sm-4 col-form-label form-label">
                                                         Source Account
@@ -272,7 +256,7 @@
                                                     <li class="list-group-item text-dark">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Taxpayer Name</span>
-                                                            <span id="summaryTaxpayerName"></span>
+                                                            <span id="summaryTaxpayerName">- - -</span>
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item list-group-item-light text-dark">
@@ -286,7 +270,8 @@
                                                     </li>
                                                 </ul>
 
-                                                <div class="js-form-message form-check form-switch mb-4">
+                                                <div class="js-form-message form-check form-switch mb-4 d-none"
+                                                     id="confirmationSwitchDiv">
                                                     <label class="form-check-valid" for="confirmationSwitch">
                                                         I have checked and can confirm that the payment details are correct
                                                     </label>
@@ -307,7 +292,7 @@
                                         <i class="bi-chevron-left"></i> Return to Payment Details
                                     </button>
                                     <div class="ms-auto">
-                                        <button class="btn btn-primary" data-hs-step-form-next-options='{
+                                        <button class="btn btn-primary d-none" data-hs-step-form-next-options='{
                                                   "targetSelector": "#paymentAuthorizationStep"}'
                                                 id="summaryContinueBtn"
                                                 type="button">

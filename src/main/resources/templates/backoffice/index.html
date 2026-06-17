@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:sec="http://www.thymeleaf.org/thymeleaf-extras-springsecurity6"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Dashboard</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+
+        <!-- Status-first header — the live verdict IS the page title. The
+             greeting is an eyebrow line; the operations pulse (one verdict
+             computed from every card the user can see, plus chips deep-linking
+             to the page that fixes each item) carries the hierarchy. Cards a
+             role cannot see never feed the verdict. -->
+        <div class="dash-reveal py-3 mb-2" style="--dash-delay: 0" id="pulseCard">
+            <div class="d-flex align-items-baseline mb-3">
+                <span class="dash-eyebrow">
+                    <span id="dashGreeting">Welcome</span><span
+                        th:text="', ' + ${#authentication.getPrincipal().getFirstName()}">, there</span>
+                    <span class="mx-1">&middot;</span><span id="dashDateLine">&nbsp;</span>
+                </span>
+                <span class="text-muted small ms-auto" id="dashRefreshNote"></span>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-3">
+                <span class="dash-pulse-dot" id="pulseDot" data-tone="loading"></span>
+                <h1 class="dash-verdict mb-0" id="pulseHeadline">Checking the queues&hellip;</h1>
+                <div class="d-flex flex-wrap gap-2 ms-auto" id="pulseChips"></div>
+            </div>
+            <span class="d-block text-muted small mt-2 dash-verdict-sub" id="pulseSubline">Pulling live numbers from every desk.</span>
+        </div>
+
+        <div class="row gx-3 gy-3 mb-3">
+
+            <!-- RTGS review queue — mirrors the SecurityConfig matcher for
+                 /back-office/transactions/rtgs/** -->
+            <div class="col-sm-6 col-lg-3 dash-reveal" style="--dash-delay: 1"
+                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'RTGS_VIEW')">
+                <div class="card card-hover-shadow h-100 dash-section" id="rtgsCard">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">RTGS Review</h6>
+                            <span class="icon icon-sm icon-soft-primary icon-circle ms-auto flex-shrink-0"><i class="bi bi-bank"></i></span>
+                        </div>
+                        <div class="d-flex align-items-baseline">
+                            <span class="display-4 text-dark js-value"><span class="dash-skeleton dash-skeleton-num">&nbsp;</span></span>
+                            <span class="text-muted small ms-2">awaiting review</span>
+                        </div>
+                        <span class="d-block text-muted small mt-1 js-footnote"><span class="dash-skeleton col-8">&nbsp;</span></span>
+                        <a class="stretched-link" th:href="@{/back-office/transactions/rtgs}" aria-label="Open the RTGS review queue"></a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Batch payments — sidebar gate for /back-office/batch-payments -->
+            <div class="col-sm-6 col-lg-3 dash-reveal" style="--dash-delay: 2"
+                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'BATCH_VIEW')">
+                <div class="card card-hover-shadow h-100 dash-section" id="batchCard">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">Batch payments</h6>
+                            <span class="icon icon-sm icon-soft-info icon-circle ms-auto flex-shrink-0"><i class="bi bi-journals"></i></span>
+                        </div>
+                        <div class="row text-center gx-2 mt-2 js-batch-stats">
+                            <div class="col"><span class="dash-skeleton col-12">&nbsp;</span></div>
+                            <div class="col"><span class="dash-skeleton col-12">&nbsp;</span></div>
+                            <div class="col"><span class="dash-skeleton col-12">&nbsp;</span></div>
+                        </div>
+                        <span class="d-block text-muted small mt-2 js-footnote">&nbsp;</span>
+                        <a class="stretched-link" th:href="@{/back-office/batch-payments}" aria-label="Open batch payments"></a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recent transactions — same gate as the Transactions sidebar item -->
+            <div class="col-sm-6 col-lg-3 dash-reveal" style="--dash-delay: 3"
+                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TRANSFER_VIEW')">
+                <div class="card card-hover-shadow h-100 dash-section" id="tranCard">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">Transactions</h6>
+                            <span class="icon icon-sm icon-soft-dark icon-circle ms-auto flex-shrink-0"><i class="bi bi-list-ul"></i></span>
+                        </div>
+                        <div class="d-flex align-items-baseline">
+                            <span class="display-4 text-dark js-value"><span class="dash-skeleton dash-skeleton-num">&nbsp;</span></span>
+                            <span class="text-muted small ms-2">in flight</span>
+                        </div>
+                        <!-- completed / failed split across the recent window -->
+                        <div class="progress mt-2" style="height: .35rem" title="Completed vs failed">
+                            <div class="progress-bar bg-success js-bar-success" style="width: 0"></div>
+                            <div class="progress-bar bg-danger js-bar-failed" style="width: 0"></div>
+                        </div>
+                        <span class="d-block text-muted small mt-1 js-footnote"><span class="dash-skeleton col-8">&nbsp;</span></span>
+                        <a class="stretched-link" th:href="@{/back-office/transactions}" aria-label="Open transaction history"></a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Corporate clients — system support's main desk -->
+            <div class="col-sm-6 col-lg-3 dash-reveal" style="--dash-delay: 4"
+                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW')">
+                <div class="card card-hover-shadow h-100 dash-section" id="corporatesCard">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">Corporate clients</h6>
+                            <span class="icon icon-sm icon-soft-secondary icon-circle ms-auto flex-shrink-0"><i class="bi bi-buildings"></i></span>
+                        </div>
+                        <div class="d-flex align-items-baseline">
+                            <span class="display-4 text-dark js-value"><span class="dash-skeleton dash-skeleton-num">&nbsp;</span></span>
+                        </div>
+                        <span class="d-block text-muted small mt-1 js-footnote"><span class="dash-skeleton col-8">&nbsp;</span></span>
+                        <a class="stretched-link" th:href="@{/back-office/clients/corporates}" aria-label="Open corporate clients"></a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row gx-3 gy-3">
+
+            <!-- Exchange rates — visible to every back-office user -->
+            <div class="col-lg-5 dash-reveal" style="--dash-delay: 5">
+                <div class="card h-100 dash-section" id="ratesCard">
+                    <div class="card-header card-header-content-between py-3">
+                        <h4 class="card-header-title">Exchange rates &middot; today</h4>
+                        <a class="small" th:href="@{/exchange-rates}">All rates</a>
+                    </div>
+                    <div class="card-body py-3">
+                        <div class="js-rates-lines">
+                            <span class="dash-skeleton col-10 d-block mb-2">&nbsp;</span>
+                            <span class="dash-skeleton col-8 d-block">&nbsp;</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quick actions — same gates as the sidebar, so a user only sees
+                 tiles for pages they can open -->
+            <div class="col-lg-7 dash-reveal" style="--dash-delay: 6">
+                <div class="card h-100">
+                    <div class="card-header py-3">
+                        <h4 class="card-header-title">Quick actions</h4>
+                    </div>
+                    <div class="card-body py-3">
+                        <div class="row gx-2 gy-2">
+                            <div class="col-6 col-md-4"
+                                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TRANSFER_INITIATE')">
+                                <a class="dash-action-tile" th:href="@{/back-office/transfer/rtgs}">
+                                    <i class="bi bi-send-plus"></i>
+                                    <span>New RTGS Transfer</span>
+                                </a>
+                            </div>
+                            <div class="col-6 col-md-4"
+                                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'RTGS_VIEW')">
+                                <a class="dash-action-tile" th:href="@{/back-office/transactions/rtgs}">
+                                    <i class="bi bi-bank"></i>
+                                    <span>RTGS Review</span>
+                                </a>
+                            </div>
+                            <div class="col-6 col-md-4"
+                                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'BATCH_VIEW')">
+                                <a class="dash-action-tile" th:href="@{/back-office/batch-payments}">
+                                    <i class="bi bi-journals"></i>
+                                    <span>Batch Payments</span>
+                                </a>
+                            </div>
+                            <div class="col-6 col-md-4"
+                                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ZIMRA_VIEW')">
+                                <a class="dash-action-tile" th:href="@{/back-office/zimra/tin-verification}">
+                                    <i class="bi bi-file-earmark-check"></i>
+                                    <span>TIN Verification</span>
+                                </a>
+                            </div>
+                            <div class="col-6 col-md-4"
+                                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW')">
+                                <a class="dash-action-tile" th:href="@{/back-office/clients/corporates}">
+                                    <i class="bi bi-buildings"></i>
+                                    <span>Corporates</span>
+                                </a>
+                            </div>
+                            <div class="col-6 col-md-4"
+                                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'USERS_VIEW')">
+                                <a class="dash-action-tile" th:href="@{/admin/users}">
+                                    <i class="bi bi-people"></i>
+                                    <span>Manage Users</span>
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div th:replace="~{fragments/terms-modal :: termsModal}"></div>
+</div>
+
+<section layout:fragment="optional">
+
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        const termsAccepted = /*[[${termsAccepted}]]*/ false;
+        /*]]>*/
+    </script>
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/index.js}"></script>
+</section>
+</body>
+</html>

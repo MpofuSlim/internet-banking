@@ -6,6 +6,7 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.auth.ActionTokenRequestDto;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -18,14 +19,21 @@ import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
+import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.ApprovalTierService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TokenService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
+import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 import static zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel.EMAIL;
 import static zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel.SMS;
@@ -42,27 +50,37 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	public static final String             REQUEST_APPROVED_MESSAGE           = "Request was approved";
 	public static final String             REQUEST_PARTIALLY_APPROVED_MESSAGE = "Request is partially approved";
 	public static final String             REQUEST_REJECTED_MESSAGE           = "Request was rejected";
-	final               TokenService       tokenService;
-	final               ActionService      actionService;
-	final               ServiceConfig      serviceConfig;
-	final               ParticipantService participantService;
-	final               UserService        userService;
+
+	final               TokenService         tokenService;
+	final               ActionService        actionService;
+	final               ServiceConfig        serviceConfig;
+	final               ParticipantService   participantService;
+	final               UserService          userService;
+	final               ApprovalTierService  approvalTierService;
+
+	@Override
+	public ActionResponseDto initiateAction(QueuedAction actionRequest, BigDecimal amount, Currency currency) {
+		return initiateActionInternal(actionRequest, amount, currency);
+	}
 
 	@Override
 	public ActionResponseDto initiateAction(QueuedAction actionRequest) {
+		return initiateActionInternal(actionRequest, null, null);
+	}
+
+	private ActionResponseDto initiateActionInternal(QueuedAction actionRequest,
+	                                                 BigDecimal amount, Currency currency) {
 
 		if (Action.TRANSACTION == actionRequest.getAction() || Action.BATCH_PAYMENT == actionRequest.getAction()) {
 
 			boolean isClientInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
 					&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));
 
-			boolean isBackOfficeInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE))
-					&& (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER))
-							|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER)));
+			boolean isBackOfficeInitiator = hasBackOfficeInitiatePermission(actionRequest.getAction());
 
 			if (!isClientInitiator && !isBackOfficeInitiator) {
 				return ActionResponseDto.builder()
-						.responseCode("03")
+						.responseCode(ResponseCodes.FORBIDDEN)
 						.responseDescription("User unauthorized for requested action")
 						.build();
 			}
@@ -75,7 +93,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		if (participantOptional.isEmpty()) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Invalid client id provided")
 					.build();
 		}
@@ -86,6 +104,46 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			 */
 			actionRequest.setAuthType(participantOptional.get().getAuthType());
 			actionRequest.setTwoFactorAuthEnabled(participantOptional.get().isTwoFactorAuthEnabled());
+
+			// TIERED authority routing. If the caller passed amount + currency (amount-bearing
+			// actions — Transaction, Batch, CashInstruction, Standing-Order setup and execution),
+			// compute the required authority level here so callers don't need to know about
+			// ApprovalTierService. Actions with no monetary amount — add beneficiary,
+			// add/remove account — default to level 1 instead.
+			if (AuthType.TIERED == actionRequest.getAuthType()) {
+				if (actionRequest.getRequiredTier() == null) {
+					if (amount != null && currency != null) {
+						try {
+							int tier = approvalTierService.determineRequiredTier(
+									actionRequest.getClientId(), amount, currency);
+							actionRequest.setRequiredTier(tier);
+						} catch (ValidationException e) {
+							// Tier-routing failures (no tiers configured, currency not covered,
+							// amount above the top tier's ceiling) MUST surface as a failure
+							// response: a checked exception escaping here COMMITS (jakarta
+							// @Transactional) and the caller's already-saved resource would be
+							// left as an unapprovable orphan with no queued action. Callers
+							// handle non-"00" by erroring/cancelling their resource.
+							return ActionResponseDto.builder()
+									.responseCode(ResponseCodes.INVALID_REQUEST)
+									.responseDescription(e.getMessage())
+									.build();
+						}
+					} else if (isAmountLessAction(actionRequest.getAction())) {
+						actionRequest.setRequiredTier(1);
+					} else {
+						return ActionResponseDto.builder()
+								.responseCode(ResponseCodes.INVALID_REQUEST)
+								.responseDescription("Approval tier could not be determined for this action")
+								.build();
+					}
+				}
+				// Snapshot the required-approval counts now. Completion reads the quorum from
+				// this snapshot, never live tier config, so a later back-office edit can't change
+				// (or auto-complete) an action already in flight — point-in-time policy binding.
+				actionRequest.setTierQuorumSnapshot(approvalTierService.captureQuorumSnapshot(
+						actionRequest.getClientId(), actionRequest.getRequiredTier()));
+			}
 		}
 
 		//save action
@@ -96,7 +154,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				.action(actionRequest.getAction())
 				.actionId(actionRequest.getId())
 				.resourceId(actionRequest.getResourceId())
-				.responseCode("00")
+				.responseCode(ResponseCodes.SUCCESS)
 				.responseDescription("Request initiated and now pending authorization")
 				.build();
 	}
@@ -107,74 +165,51 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		//validate user permission
 		boolean isClientApprover = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT)) &&
 				WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION));
-		boolean isBackOfficeSupervisor = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE)) &&
-				(WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR)) ||
-						WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR)));
+		boolean isBackOfficeApprover = hasBackOfficeApprovePermission(queuedAction.getAction());
 
-		if (!isClientApprover && !isBackOfficeSupervisor) {
+		if (!isClientApprover && !isBackOfficeApprover) {
 			return ActionResponseDto.builder()
-					.responseCode("03")
+					.responseCode(ResponseCodes.FORBIDDEN)
 					.responseDescription("User unauthorized for requested action")
 					.build();
 		}
 
-		// Enforce back office team segregation: Teller → Teller Supervisor, Operations → Operations Supervisor
-		if (isBackOfficeSupervisor) {
-			var initiatorOptional = userService.get(queuedAction.getCreatedBy());
-			if (initiatorOptional.isEmpty()) {
-				return ActionResponseDto.builder()
-						.responseCode("06")
-						.responseDescription("Failed to locate transaction initiator")
-						.build();
-			}
-			var initiator = initiatorOptional.get();
-
-			boolean initiatorIsTeller = initiator.getPermissions().stream()
-					.anyMatch(p -> p.getName() == SystemPermission.ROLE_BACK_OFFICE_TELLER);
-			boolean initiatorIsOperations = initiator.getPermissions().stream()
-					.anyMatch(p -> p.getName() == SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER);
-
-			boolean approverIsTellerSupervisor = WebUtil.hasPermission(
-					String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR));
-			boolean approverIsOperationsSupervisor = WebUtil.hasPermission(
-					String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR));
-
-			if (initiatorIsTeller && !approverIsTellerSupervisor) {
-				return ActionResponseDto.builder()
-						.responseCode("03")
-						.responseDescription("Only teller supervisor can approve or reject teller transactions")
-						.build();
-			}
-
-			if (initiatorIsOperations && !approverIsOperationsSupervisor) {
-				return ActionResponseDto.builder()
-						.responseCode("03")
-						.responseDescription("Only operations supervisor can approve or reject operations transactions")
-						.build();
-			}
-		}
-
-		if (AuthType.SIMPLE != queuedAction.getAuthType() &&
-				queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+		if (AuthType.SIMPLE != queuedAction.getAuthType() && isInitiatorActing(queuedAction)) {
 			return ActionResponseDto.builder()
-					.responseCode("03")
+					.responseCode(ResponseCodes.FORBIDDEN)
 					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
 					.build();
 		}
 
-		if (AuthType.EXTENDED == queuedAction.getAuthType()) {
-			//check if user has not already approved  / rejected action
-			var userApprovalOptional = queuedAction.getActionEvents()
-					.stream().filter(event -> event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()))
-					.findFirst();
-
-			if (userApprovalOptional.isPresent()) {
+		// EXTENDED — one approval per user per request (max 2 approvers anyway, but the rule
+		// is explicit). TIERED extends this to one approval per user across ALL tiers, so a
+		// Director who approves at Tier 1 cannot also stand in as a Tier 2 approver.
+		if (AuthType.EXTENDED == queuedAction.getAuthType()
+				|| AuthType.TIERED == queuedAction.getAuthType()) {
+			Optional<QueuedActionEvent> prior = findUserPriorEvent(queuedAction);
+			if (prior.isPresent()) {
 				return ActionResponseDto.builder()
-						.responseCode("03")
+						.responseCode(ResponseCodes.FORBIDDEN)
 						.responseDescription(String.format("The user has already %s this request",
-								userApprovalOptional.get().getStatus().toString().toLowerCase()))
+								prior.get().getStatus().toString().toLowerCase()))
 						.build();
 			}
+		}
+
+		// TIERED eligibility: the user's authority level must be AT OR ABOVE the action's
+		// required level (a senior approver's signature covers any lower level's requirement).
+		// Re-checked at authorize time because level membership can change between token issue
+		// and submit. Back-office approved actions (account add/remove) are exempt — BO staff
+		// hold no client authority level.
+		if (AuthType.TIERED == queuedAction.getAuthType()
+				&& !isBackOfficeApprovedAction(queuedAction.getAction())
+				&& !approvalTierService.isEligibleApprover(
+						queuedAction.getClientId(), WebUtil.getUserId(),
+						queuedAction.getRequiredTier())) {
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.FORBIDDEN)
+					.responseDescription("This request needs approvers with a higher approval level")
+					.build();
 		}
 
 		// generate token
@@ -190,7 +225,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				.resourceId(queuedAction.getResourceId())
 				.reference(actionAuthToken.getReference())
 				.twoFactorAuthEnabled(queuedAction.isTwoFactorAuthEnabled())
-				.responseCode("00")
+				.responseCode(ResponseCodes.SUCCESS)
 				.responseDescription("Request initiated and now pending authorization")
 				.build();
 	}
@@ -198,12 +233,28 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	@Override
 	public ActionResponseDto authorizeAction(ActionApprovalRequest request, QueuedAction queuedAction) {
 
-		//validate if queued action is still valid
-		if ((Objects.nonNull(request.getResourceEntryId()) && queuedAction.getStatus() != ActionStatus.PENDING)
-				|| (queuedAction.getStatus() != ActionStatus.PENDING &&
-				queuedAction.getStatus() != ActionStatus.PARTIALLY_APPROVED)) {
+		// Serialize concurrent approvals of the SAME action: lockForApproval takes a pessimistic
+		// row lock AND refreshes the entity from committed state (a plain locking query returns
+		// the already-managed stale instance when the caller pre-loaded the action — JPA acquires
+		// the lock without re-reading). The second of two racing approvers therefore waits, then
+		// decides on what the first committed — no double-advance, no opaque @Version failure.
+		// Fall back to the passed instance if the lock fetch finds nothing (defensive).
+		QueuedAction passedAction = queuedAction;
+		queuedAction = actionService.lockForApproval(passedAction.getId()).orElse(passedAction);
+		// isResourceEntry is a @Transient flag the caller sets (batch-entry approvals); the locked
+		// re-read wouldn't carry it, so preserve it on the instance we now work with.
+		queuedAction.setResourceEntry(passedAction.isResourceEntry());
+
+		//validate if queued action is still valid. Resource-entry actions are only approvable
+		// while PENDING; everything else is approvable in any non-terminal state (PENDING or
+		// PARTIALLY_APPROVED — a TIERED quorum mid-fill rests in the latter).
+		boolean resourceEntry = Objects.nonNull(request.getResourceEntryId());
+		boolean approvable = resourceEntry
+				? queuedAction.getStatus() == ActionStatus.PENDING
+				: isApprovableStatus(queuedAction.getStatus());
+		if (!approvable) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription(String.format("Operation not allowed, requested is already: %s",
 							queuedAction.getStatus()))
 					.build();
@@ -212,137 +263,134 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		//check whether user has permissions to action
 		boolean isClientApprover = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT)) &&
 				WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION));
-		boolean isBackOfficeSupervisor = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE)) &&
-				(WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR)) ||
-						WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR)));
+		boolean isBackOfficeApprover = hasBackOfficeApprovePermission(queuedAction.getAction());
 
 		switch (queuedAction.getAction()) {
 			case AUTH -> {
 				// all users should be able to process auth action
 			}
-			case TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_BENEFICIARY -> {
-				if (!isClientApprover && !isBackOfficeSupervisor) {
+			case TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_BENEFICIARY, STANDING_ORDER -> {
+				if (!isClientApprover && !isBackOfficeApprover) {
 					return ActionResponseDto.builder()
-							.responseCode("03")
+							.responseCode(ResponseCodes.FORBIDDEN)
 							.responseDescription("User unauthorized for requested action")
 							.build();
 				}
-
-				// Enforce back office team segregation: Teller → Teller Supervisor, Operations → Operations Supervisor
-				if (isBackOfficeSupervisor) {
-					var initiatorOptional = userService.get(queuedAction.getCreatedBy());
-					if (initiatorOptional.isEmpty()) {
-						return ActionResponseDto.builder()
-								.responseCode("06")
-								.responseDescription("Failed to locate transaction initiator")
-								.build();
-					}
-					var initiator = initiatorOptional.get();
-
-					boolean initiatorIsTeller = initiator.getPermissions().stream()
-							.anyMatch(p -> p.getName() == SystemPermission.ROLE_BACK_OFFICE_TELLER);
-					boolean initiatorIsOperations = initiator.getPermissions().stream()
-							.anyMatch(p -> p.getName() == SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER);
-
-					boolean approverIsTellerSupervisor = WebUtil.hasPermission(
-							String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR));
-					boolean approverIsOperationsSupervisor = WebUtil.hasPermission(
-							String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR));
-
-					if (initiatorIsTeller && !approverIsTellerSupervisor) {
-						return ActionResponseDto.builder()
-								.responseCode("03")
-								.responseDescription("Only teller supervisor can approve teller transactions")
-								.build();
-					}
-					if (initiatorIsOperations && !approverIsOperationsSupervisor) {
-						return ActionResponseDto.builder()
-								.responseCode("03")
-								.responseDescription("Only operations supervisor can approve operations transactions")
-								.build();
-					}
-				}
 			}
 			case ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT -> {
-				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT)) &&
-						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR)) &&
+				if (!WebUtil.hasPermission(String.valueOf(SystemPermission.CORPORATE_ACCOUNTS_MANAGE)) &&
 						!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN))) {
 					return ActionResponseDto.builder()
-							.responseCode("03")
+							.responseCode(ResponseCodes.FORBIDDEN)
 							.responseDescription("User unauthorized for requested action")
 							.build();
 				}
 			}
 			default -> {
 				return ActionResponseDto.builder()
-						.responseCode("03")
+						.responseCode(ResponseCodes.FORBIDDEN)
 						.responseDescription("User unauthorized for requested action")
 						.build();
 			}
 		}
 
-		//check if user has not already approved  / rejected action
-		var userApprovalOptional = queuedAction.getActionEvents()
-				.stream().filter(event -> event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()))
-				.findFirst();
-
-		if (userApprovalOptional.isPresent()) {
+		// Defensive: same user cannot act twice. initiateActionApproval already enforces this
+		// for EXTENDED / TIERED, but the safety net here covers all auth types + race conditions.
+		Optional<QueuedActionEvent> prior = findUserPriorEvent(queuedAction);
+		if (prior.isPresent()) {
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription(String.format("The user has already %s this request",
-							userApprovalOptional.get().getStatus().toString().toLowerCase()))
+							prior.get().getStatus().toString().toLowerCase()))
 					.build();
 		}
 
-		//save queued action event
-		var queuedActionEvent = QueuedActionEvent.builder()
-				.token(request.getToken())
-				.message(request.getMessage())
-				.status(request.getStatus())
-				.createdBy(WebUtil.getUserId())
-				.reference(request.getReference())
-				.build();
+		// TIERED — re-check eligibility at submit time. Level membership may have changed
+		// between initiateActionApproval (token issue) and now; a stale token alone does not
+		// justify approval.
+		if (AuthType.TIERED == queuedAction.getAuthType()) {
+			// Individual batch-entry approvals are not supported under TIERED: entry approvals
+			// deliberately persist no event (entries must not mutate parent action state), but
+			// threshold completion is event-count-based — an entry could never reach the quorum
+			// and the statuses it computed would corrupt the batch-level approval.
+			if (resourceEntry) {
+				return ActionResponseDto.builder()
+						.responseCode(ResponseCodes.INVALID_REQUEST)
+						.responseDescription("Individual entry approval is not available under "
+								+ "tiered approval — approve or reject the whole batch")
+						.build();
+			}
+
+			// Authority threshold: the user's level must be at or above the action's required
+			// level — a senior approver's signature covers any lower level's requirement.
+			// Authority levels apply to CLIENT approvers only. Account add/remove actions are
+			// approved by back-office system support, who hold no client level — gating them
+			// would make those actions permanently unapprovable. Their permission check
+			// happened above; they count toward the quorum like any approval.
+			boolean eligibleAtSubmit = isBackOfficeApprovedAction(queuedAction.getAction())
+					|| approvalTierService.isEligibleApprover(
+							queuedAction.getClientId(), WebUtil.getUserId(),
+							queuedAction.getRequiredTier());
+			if (!eligibleAtSubmit) {
+				return ActionResponseDto.builder()
+						.responseCode(ResponseCodes.FORBIDDEN)
+						.responseDescription("This request needs approvers with a higher approval level")
+						.build();
+			}
+
+			// Initiator refusal and 2FA verification MUST run BEFORE the approval event is
+			// persisted below. Quorum counting trusts persisted APPROVED events, and a checked
+			// ValidationException (bad token) COMMITS rather than rolls back under jakarta
+			// @Transactional — so an event flushed before these gates would survive the refusal
+			// and count toward tier completion, defeating maker-checker / 2FA.
+			if (isInitiatorActing(queuedAction)) {
+				log.warn("Initiator {} attempted to {} own tiered action {}",
+						WebUtil.getUserId(), request.getStatus(), queuedAction.getId());
+				return ActionResponseDto.builder()
+						.responseCode(ResponseCodes.FORBIDDEN)
+						.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
+						.build();
+			}
+			if (ApprovalStatus.APPROVED == request.getStatus() && queuedAction.isTwoFactorAuthEnabled()) {
+				tokenService.verifyAndValidateActionToken(request);
+			}
+		}
+
+		// Factory stamps the per-event audit fields (ipAddress, userAgent) and tierLevel in
+		// one place — every approval path uses it, so we don't drift across SIMPLE/BASIC/EXTENDED/TIERED.
+		QueuedActionEvent queuedActionEvent = buildApprovalEvent(request, queuedAction);
 
 		//resource entry approval do not affect queued action state so do not save
 		if (!queuedAction.isResourceEntry()) {
+			// Persist the event FIRST so it is managed before the parent save's em.merge runs.
+			// Merging a parent whose collection holds a TRANSIENT child persists a COPY of that
+			// child — every later mutation here (COMPLETED state, response description) would
+			// land on an unmanaged orphan and silently never flush, so a 1-of-1 quorum read
+			// 0 completed approvals and stuck on PARTIALLY_APPROVED.
+			actionService.persistEvent(queuedActionEvent);
 			queuedAction.getActionEvents().add(queuedActionEvent);
 			queuedAction = actionService.put(queuedAction);
 		}
 
 		if (Action.AUTH == queuedAction.getAction()) {
 			return processSimpleApproval(request, queuedAction, queuedActionEvent);
-		} else {
-			//based on auth type, work out approval and return approved/partially approved
-			var participantOptional = participantService.get(queuedAction.getClientId());
-
-			if (participantOptional.isEmpty()) {
-				return ActionResponseDto.builder()
-						.responseCode("06")
-						.responseDescription("Invalid client id provided")
-						.build();
-			}
-
-			var participant = participantOptional.get();
-
-			//todo send notification to stakeholders for all cases
-			switch (participant.getAuthType()) {
-				case SIMPLE -> {
-					return processSimpleApproval(request, queuedAction, queuedActionEvent);
-				}
-				case BASIC -> {
-					return processBasicApproval(request, queuedAction, queuedActionEvent);
-				}
-				case EXTENDED -> {
-					return processExtendedApproval(request, queuedAction, queuedActionEvent);
-				}
-				default -> {
-					return ActionResponseDto.builder()
-							.responseCode("03")
-							.responseDescription("User unauthorized to initiate and approved same request")
-							.build();
-				}
-			}
 		}
+
+		// Dispatch on the QueuedAction's snapshotted authType (set at initiateAction),
+		// NOT the live participant.authType. The captured snapshot ensures in-flight actions
+		// complete under the rules that applied when they were initiated, even if BO has
+		// since changed the participant's auth configuration.
+		//todo send notification to stakeholders for all cases
+		return switch (queuedAction.getAuthType()) {
+			case SIMPLE   -> processSimpleApproval(request, queuedAction, queuedActionEvent);
+			case BASIC    -> processBasicApproval(request, queuedAction, queuedActionEvent);
+			case EXTENDED -> processExtendedApproval(request, queuedAction, queuedActionEvent);
+			case TIERED   -> processTieredApproval(request, queuedAction, queuedActionEvent);
+			default       -> ActionResponseDto.builder()
+					.responseCode(ResponseCodes.FORBIDDEN)
+					.responseDescription("Unsupported authorization type")
+					.build();
+		};
 	}
 
 	@Override
@@ -369,7 +417,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		//respond
 		return ActionResponseDto.builder()
-				.responseCode("000")
+				.responseCode(ResponseCodes.SUCCESS)
 				.actionId(queuedAction.getId())
 				.action(queuedAction.getAction())
 				.reference(newAuthToken.getReference())
@@ -399,7 +447,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 			queuedAction.setStatus(ActionStatus.APPROVED);
 			queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
-			response.setResponseCode("00");
+			response.setResponseCode(ResponseCodes.SUCCESS);
 			response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
 		} else {
 			//resource entry approval do not affect queued action state so do not update
@@ -408,7 +456,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			}
 
 			queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
-			response.setResponseCode("02");
+			response.setResponseCode(ResponseCodes.REJECTED);
 			response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 		}
 
@@ -421,13 +469,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	private ActionResponseDto processBasicApproval(ActionApprovalRequest request,
 	                                               QueuedAction queuedAction,
 	                                               QueuedActionEvent queuedActionEvent) {
-		//validate if initiator is not the current user
-		if (queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+		if (isInitiatorActing(queuedAction)) {
 			queuedActionEvent.setState(ApprovalState.FAILED);
 			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
 			actionService.put(queuedAction);
 			return ActionResponseDto.builder()
-					.responseCode("03")
+					.responseCode(ResponseCodes.FORBIDDEN)
 					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
 					.build();
 		}
@@ -440,11 +487,10 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		var response = ActionResponseDto.builder().build();
 
-		//validate if initiator is not the current user
-		if (queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+		if (isInitiatorActing(queuedAction)) {
 			queuedActionEvent.setState(ApprovalState.FAILED);
 			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
-			response.setResponseCode("03");
+			response.setResponseCode(ResponseCodes.FORBIDDEN);
 			response.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
 		} else {
 
@@ -454,20 +500,26 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					tokenService.verifyAndValidateActionToken(request);
 				}
 
-				// get partially approval status
+				// A prior approval only counts if it COMPLETED the full gate sequence. The event is
+				// persisted (status APPROVED) before 2FA is verified, and a bad token throws a checked
+				// ValidationException that COMMITS rather than rolls back under jakarta @Transactional —
+				// leaving an APPROVED/state=null event that never finished. Requiring COMPLETED keeps a
+				// refused-but-persisted event from satisfying the second approver, the same invariant
+				// TIERED enforces via countCompletedApprovals().
 				var isPartiallyApproved = queuedAction.getActionEvents()
 						.stream().anyMatch(event -> !event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()) &&
-								ApprovalStatus.APPROVED == event.getStatus());
+								ApprovalStatus.APPROVED == event.getStatus() &&
+								ApprovalState.COMPLETED == event.getState());
 
 				if (isPartiallyApproved) {
 					queuedAction.setStatus(ActionStatus.APPROVED);
 					queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
-					response.setResponseCode("00");
+					response.setResponseCode(ResponseCodes.SUCCESS);
 					response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
 				} else {
 					queuedAction.setStatus(ActionStatus.PARTIALLY_APPROVED);
 					queuedActionEvent.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
-					response.setResponseCode("01");
+					response.setResponseCode(ResponseCodes.PARTIALLY_APPROVED);
 					response.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
 					queuedActionEvent.setResponseDescription(
 							REQUEST_PARTIALLY_APPROVED_MESSAGE);
@@ -480,9 +532,58 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				}
 
 				queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
-				response.setResponseCode("02");
+				response.setResponseCode(ResponseCodes.REJECTED);
 				response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 			}
+		}
+
+		queuedActionEvent.setState(ApprovalState.COMPLETED);
+		actionService.put(queuedAction);
+		return response;
+	}
+
+	private ActionResponseDto processTieredApproval(ActionApprovalRequest request,
+	                                                QueuedAction queuedAction,
+	                                                QueuedActionEvent queuedActionEvent) {
+
+		// Initiator refusal, authority-level eligibility and 2FA were all enforced by
+		// authorizeAction BEFORE the approval event was persisted — by the time we are
+		// dispatched here the event is legitimate. Do NOT add gates that can fail below this
+		// point: the event is already flushed, and a refused-but-persisted APPROVED event
+		// would poison the quorum.
+		var response = ActionResponseDto.builder().build();
+
+		if (ApprovalStatus.APPROVED == request.getStatus()) {
+			// Mark the event completed before counting so quorum logic holds one invariant:
+			// only COMPLETED approval events count. A stored APPROVED event that never finished
+			// the gate sequence (state null/FAILED) must never satisfy the quorum.
+			queuedActionEvent.setState(ApprovalState.COMPLETED);
+
+			// Authority-threshold completion: ONE qualifying pool, ONE quorum. The action needs
+			// its required level's quorum of distinct approvers at or above that level (one vote
+			// per user + level eligibility are enforced before the event persists, so counting
+			// completed approval events is counting qualified, distinct approvers).
+			long approvals = queuedAction.countCompletedApprovals();
+			int required = requiredApprovalsFor(queuedAction);
+
+			if (approvals >= required) {
+				queuedAction.setStatus(ActionStatus.APPROVED);
+				queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+				response.setResponseCode(ResponseCodes.SUCCESS);
+				response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+			} else {
+				queuedAction.setStatus(ActionStatus.PARTIALLY_APPROVED);
+				queuedActionEvent.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
+				response.setResponseCode(ResponseCodes.PARTIALLY_APPROVED);
+				response.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
+			}
+		} else {
+			// Rejection is terminal — matches existing EXTENDED behaviour. (Resource entries
+			// never reach this method; they are refused in the authorizeAction TIERED gate.)
+			queuedAction.setStatus(ActionStatus.REJECTED);
+			queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
+			response.setResponseCode(ResponseCodes.REJECTED);
+			response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 		}
 
 		queuedActionEvent.setState(ApprovalState.COMPLETED);
@@ -501,5 +602,133 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			throw new ValidationException("You have reached the limit for pending requests awaiting approval or " +
 					"cancellation. Please review your requests or contact support for assistance.");
 		}
+	}
+
+	// ---------------- shared helpers (refactor — was duplicated inline) ----------------
+
+	// Back office authority over the maker-checker actions, by granular permission.
+	// Teller/operations stream segregation was deliberately dropped with the role model —
+	// any holder of the action's approve permission may decide, still subject to
+	// maker≠checker and 2FA. Team-scoped approval is a planned follow-up feature.
+	private static boolean hasBackOfficeInitiatePermission(Action action) {
+
+		return switch (action) {
+			case TRANSACTION -> WebUtil.hasPermission(String.valueOf(SystemPermission.TRANSFER_INITIATE));
+			case BATCH_PAYMENT -> WebUtil.hasPermission(String.valueOf(SystemPermission.BATCH_INITIATE));
+			default -> false;
+		};
+	}
+
+	private static boolean hasBackOfficeApprovePermission(Action action) {
+
+		return switch (action) {
+			case TRANSACTION -> WebUtil.hasPermission(String.valueOf(SystemPermission.TRANSFER_APPROVE));
+			case BATCH_PAYMENT -> WebUtil.hasPermission(String.valueOf(SystemPermission.BATCH_APPROVE));
+			default -> false;
+		};
+	}
+
+
+	// Actions with no monetary amount default to Tier 1 under TIERED. STANDING_ORDER is NOT
+	// amount-less — setup is tiered by the order's per-run amount (it can be the only approval
+	// the order ever gets when per-execution approval is off); executions are submitted as
+	// TRANSACTION with the execution amount. CASH_INSTRUCTION's caller likewise passes
+	// amount + currency, so the standard tier-by-amount resolution applies to both.
+	private static boolean isAmountLessAction(Action action) {
+		return action == Action.ADD_BENEFICIARY
+				|| action == Action.ADD_CLIENT_ACCOUNT
+				|| action == Action.REMOVE_CLIENT_ACCOUNT;
+	}
+
+	private static boolean isInitiatorActing(QueuedAction queuedAction) {
+		return queuedAction.getCreatedBy() != null
+				&& queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId());
+	}
+
+	// Actions approved by back-office staff (never client tier members) rather than client
+	// approvers. Exempt from tier-membership eligibility; their approvals count toward the
+	// tier-1 quorum (these actions are amount-less and always route to tier 1).
+	private static boolean isBackOfficeApprovedAction(Action action) {
+		return action == Action.ADD_CLIENT_ACCOUNT || action == Action.REMOVE_CLIENT_ACCOUNT;
+	}
+
+	// Look up the current user's prior event on this action. Used for the "user has already
+	// approved / rejected" rule — EXTENDED check at initiateActionApproval, the post-event
+	// guard in authorizeAction, and the one-approval-per-user-across-tiers rule for TIERED.
+	private static Optional<QueuedActionEvent> findUserPriorEvent(QueuedAction queuedAction) {
+		String userId = WebUtil.getUserId();
+		if (userId == null || queuedAction.getActionEvents() == null) {
+			return Optional.empty();
+		}
+		return queuedAction.getActionEvents().stream()
+				.filter(e -> userId.equalsIgnoreCase(e.getCreatedBy()))
+				.findFirst();
+	}
+
+	// Factory for QueuedActionEvent — single place that audit (ip address, user agent) and
+	// authority-level stamps land. Every approval path uses this so we don't drift across the
+	// four processXxxApproval methods.
+	private QueuedActionEvent buildApprovalEvent(ActionApprovalRequest request,
+	                                             QueuedAction queuedAction) {
+		Integer tierLevel = null;
+		if (AuthType.TIERED == queuedAction.getAuthType()) {
+			// Informational stamp: the approver's own authority level (null for back-office
+			// staff approving account add/remove — they hold no client level). Completion does
+			// NOT read this — eligibility was enforced before the event persists, so every
+			// recorded approval already qualifies.
+			tierLevel = approvalTierService.authorityLevelOf(
+					queuedAction.getClientId(), WebUtil.getUserId());
+		}
+		return QueuedActionEvent.builder()
+				.token(request.getToken())
+				.message(request.getMessage())
+				.status(request.getStatus())
+				.createdBy(WebUtil.getUserId())
+				.reference(request.getReference())
+				.tierLevel(tierLevel)
+				.ipAddress(safeIp())
+				.userAgent(safeUserAgent())
+				.build();
+	}
+
+	private static String safeIp() {
+		try { return WebUtil.getClientIpAddress(); } catch (Exception ignored) { return null; }
+	}
+
+	private static String safeUserAgent() {
+		try {
+			String ua = WebUtil.getUserAgent();
+			return ua == null || ua.length() <= 512 ? ua : ua.substring(0, 512);
+		} catch (Exception ignored) {
+			return null;
+		}
+	}
+
+	// A queued action is still approvable in any non-terminal state; terminal states
+	// (APPROVED / REJECTED / CANCELLED / EXPIRED) are never approvable.
+	private static boolean isApprovableStatus(ActionStatus status) {
+		return status == ActionStatus.PENDING
+				|| status == ActionStatus.PARTIALLY_APPROVED;
+	}
+
+	// The required level's quorum, read from the action's creation-time snapshot so an in-flight
+	// action's quorum can't move when back office edits levels afterwards. Falls back to live
+	// config (fail-closed) only for actions with no snapshot — defensive; new actions always carry one.
+	private int requiredApprovalsFor(QueuedAction queuedAction) {
+		Integer level = queuedAction.getRequiredTier();
+		if (level == null) {
+			// Fail loud + roll back: a TIERED action without a required level cannot decide
+			// its quorum, and the approval event has already been persisted by this point.
+			throw new IllegalStateException(String.format(
+					"TIERED action %s has no required authority level — refusing to approve",
+					queuedAction.getId()));
+		}
+		Map<Integer, Integer> snapshot = queuedAction.getTierQuorumSnapshot();
+		if (snapshot != null && snapshot.get(level) != null) {
+			return snapshot.get(level);
+		}
+		log.warn("Action {} has no quorum snapshot for level {}; falling back to live tier config",
+				queuedAction.getId(), level);
+		return approvalTierService.getRequiredApprovals(queuedAction.getClientId(), level);
 	}
 }

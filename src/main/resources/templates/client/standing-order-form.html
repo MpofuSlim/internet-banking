@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title th:text="${#authentication?.principal?.participantName + ' - New Standing Order'}">New Standing Order</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <!-- Page Header -->
+    <div class="page-header transfer-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8">New Standing Order</h1>
+            </div>
+        </div>
+    </div>
+    <!-- End Page Header -->
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-8">
+            <!-- Step Form -->
+            <form class="js-step-form js-validate" data-hs-step-form-options='{
+                      "progressSelector": "#standingOrderStepFormProgress",
+                      "stepsSelector": "#standingOrderStepFormContent",
+                      "endSelector": "#standingOrderAuthorizeBtn",
+                      "isValidate": true
+                    }' id="standingOrderForm">
+                <div class="mx-md-auto">
+                    <!-- Step -->
+                    <ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
+                        id="standingOrderStepFormProgress">
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                 "targetSelector": "#soDetailsStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">1</span>
+                                <div class="step-content">
+                                    <span class="step-title">Details</span>
+                                </div>
+                            </a>
+                        </li>
+
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#soScheduleStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">2</span>
+                                <div class="step-content">
+                                    <span class="step-title">Schedule</span>
+                                </div>
+                            </a>
+                        </li>
+
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#soConfirmationStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">3</span>
+                                <div class="step-content">
+                                    <span class="step-title">Summary</span>
+                                </div>
+                            </a>
+                        </li>
+
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#soAuthorizationStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">4</span>
+                                <div class="step-content">
+                                    <span class="step-title">Authorization</span>
+                                </div>
+                            </a>
+                        </li>
+                    </ul>
+                    <!-- End Step -->
+                </div>
+
+                <!-- Content Step Form -->
+                <div class="row">
+                    <div class="col">
+                        <div id="standingOrderStepFormContent">
+                            <!-- Step 1: Transfer details -->
+                            <div class="active" id="soDetailsStep">
+                                <div class="card mb-3 mb-lg-5">
+                                    <!-- Header -->
+                                    <div class="card-header">
+                                        <h4 class="card-header-title">Transfer details</h4>
+                                    </div>
+                                    <!-- End Header -->
+
+                                    <!-- Body -->
+                                    <div class="card-body">
+                                        <div class="row mb-4">
+                                            <label for="soSourceAccount"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Source Account
+                                            </label>
+                                            <div class="col-sm-6 tom-select-custom">
+                                                <div class="js-form-message">
+                                                    <select class="js-select form-select" id="soSourceAccount" required
+                                                            data-hs-tom-select-options='{"placeholder": "Select source account..."}'>
+                                                        <option value="">Select source account...</option>
+                                                        <option th:each="account : ${accounts}"
+                                                                th:value="${account.id}"
+                                                                th:data-currency="${account.currency}"
+                                                                th:text="${account.mask + ' (' + account.currency + ')'}">
+                                                        </option>
+                                                    </select>
+                                                    <span class="invalid-feedback">Please select a source account</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4">
+                                            <label for="soBeneficiaryType"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Beneficiary Type
+                                            </label>
+                                            <div class="col-sm-6 tom-select-custom">
+                                                <div class="js-form-message">
+                                                    <select class="js-select form-select" id="soBeneficiaryType" required
+                                                            data-hs-tom-select-options='{"placeholder": "Select beneficiary type..."}'>
+                                                        <option value="">Select beneficiary type...</option>
+                                                        <option value="INTERNAL">Internal Transfer</option>
+                                                        <option value="RTGS">RTGS Transfer</option>
+                                                    </select>
+                                                    <span class="invalid-feedback">Please select beneficiary type</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4 d-none" id="soBeneficiaryBankDiv">
+                                            <label for="soBeneficiaryBank"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Beneficiary Bank
+                                            </label>
+                                            <div class="col-sm-6 tom-select-custom">
+                                                <div class="js-form-message">
+                                                    <select class="js-select form-select" id="soBeneficiaryBank"
+                                                            data-hs-tom-select-options='{"placeholder": "Select beneficiary bank..."}'>
+                                                        <option value="">Select beneficiary bank...</option>
+                                                        <option th:each="bank : ${rtgsBanks}"
+                                                                th:value="${bank.bin}"
+                                                                th:text="${bank.name}">
+                                                        </option>
+                                                    </select>
+                                                    <span class="invalid-feedback">Please select a beneficiary bank</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4">
+                                            <label for="soBeneficiaryAccount"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Beneficiary Account
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <div class="js-form-message">
+                                                    <input type="text" class="form-control" id="soBeneficiaryAccount"
+                                                           maxlength="50" placeholder="Beneficiary account number"
+                                                           required aria-label="Beneficiary account">
+                                                    <span class="invalid-feedback">Please enter a beneficiary account</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4 d-none" id="soBeneficiaryNameDiv">
+                                            <label for="soBeneficiaryName"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Beneficiary Name
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <div class="js-form-message">
+                                                    <input type="text" class="form-control" id="soBeneficiaryName"
+                                                           maxlength="100" placeholder="Beneficiary account holder name"
+                                                           aria-label="Beneficiary name">
+                                                    <span class="invalid-feedback">Please enter a beneficiary name</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4">
+                                            <label for="soAmount"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Amount
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <div class="input-group">
+                                                    <span class="input-group-text" id="soAmountCurrencyAddon">—</span>
+                                                    <input type="text" class="form-control" id="soAmount"
+                                                           placeholder="Amount (e.g. 123.45)"
+                                                           pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$"
+                                                           required aria-label="Amount">
+                                                    <span class="invalid-feedback">Please enter a valid amount greater than 0</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4">
+                                            <label for="soNarration"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Narration
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <input type="text" class="form-control" id="soNarration"
+                                                       maxlength="100" placeholder="e.g. Monthly rent, school fees"
+                                                       aria-label="Narration">
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4 form-check form-switch">
+                                            <label for="soImttWaiverSwitch"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                IMT Tax Waiver
+                                                <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                                                   title="If you provide false or inaccurate information regarding the IMT Tax waiver, you will be held fully liable for any penalties, fines or legal actions imposed by ZIMRA as a result of such falsification."></i>
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <input class="form-check-input is-valid" id="soImttWaiverSwitch" type="checkbox">
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4 d-none" id="soImttWaiverReasonDiv">
+                                            <label for="soImttWaiverReason"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                IMT Tax Waiver Reason
+                                            </label>
+                                            <div class="col-sm-6 tom-select-custom">
+                                                <div class="js-form-message">
+                                                    <select class="js-select form-select" id="soImttWaiverReason"
+                                                            data-hs-tom-select-options='{"placeholder": "Select IMTT waiver reason..."}'>
+                                                        <option value="Foreign Currency Payment">Foreign Currency Payment</option>
+                                                        <option value="Government Payment">Government Payment</option>
+                                                        <option value="Intermediary Account Transfer">Intermediary Account Transfer</option>
+                                                        <option value="Money Market Instruments">Money Market Instruments</option>
+                                                        <option selected value="Own Account Transfer">Own Account Transfer</option>
+                                                        <option value="Pension Funds">Pension Funds</option>
+                                                        <option value="Salaries Payment">Salaries Payment</option>
+                                                        <option value="Tax Payment">Tax Payment</option>
+                                                        <option value="Trading Stocks or Investments">Trading Stocks or Investments</option>
+                                                        <option value="Trust Account Transfer">Trust Account Transfer</option>
+                                                    </select>
+                                                    <span class="invalid-feedback">Please select IMTT waiver reason</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4 form-check form-switch">
+                                            <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="soBeneficiaryDetailsOnStatementSwitch">
+                                                Show beneficiary details on statement
+                                                <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                                                   title="If selected, beneficiary details will appear on your account statement for each payment in this schedule"></i>
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <input class="form-check-input is-valid" id="soBeneficiaryDetailsOnStatementSwitch" type="checkbox">
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- End Body -->
+                                </div>
+                                <!-- End Card -->
+
+                                <!-- Footer -->
+                                <div class="d-flex align-items-center">
+                                    <a class="btn btn-ghost-secondary" th:href="@{/standing-orders}">
+                                        <i class="bi-chevron-left"></i> Cancel
+                                    </a>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary" data-hs-step-form-next-options='{
+                                                  "targetSelector": "#soScheduleStep"
+                                                }'
+                                                type="button">
+                                            Continue <i class="bi-chevron-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <!-- End Footer -->
+                            </div>
+
+                            <!-- Step 2: Schedule -->
+                            <div id="soScheduleStep" style="display: none;">
+                                <div class="card mb-3 mb-lg-5">
+                                    <!-- Header -->
+                                    <div class="card-header">
+                                        <h4 class="card-header-title">Schedule</h4>
+                                    </div>
+                                    <!-- End Header -->
+
+                                    <!-- Body -->
+                                    <div class="card-body">
+                                        <div class="row mb-4">
+                                            <label for="soStartDate"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Start Date
+                                                <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                                                   title="All future payments run on this same day-of-month. The 29th–31st are capped to the 28th to handle short months like February."></i>
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <div class="js-form-message">
+                                                    <input type="date" class="form-control" id="soStartDate" required>
+                                                    <small class="text-secondary">First payment runs on this date</small>
+                                                    <span class="invalid-feedback">Start date cannot be in the past</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4">
+                                            <label for="soEndCondition"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                End Condition
+                                            </label>
+                                            <div class="col-sm-6 tom-select-custom">
+                                                <div class="js-form-message">
+                                                    <select class="js-select form-select" id="soEndCondition" required
+                                                            data-hs-tom-select-options='{"placeholder": "Select end condition...", "searchInDropdown": false, "hideSearch": true}'>
+                                                        <option value="">Select end condition...</option>
+                                                        <option value="OCCURRENCES">Number of payments</option>
+                                                        <option value="DATE">End date</option>
+                                                    </select>
+                                                    <span class="invalid-feedback">Please select an end condition</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4 d-none" id="soTotalOccurrencesDiv">
+                                            <label for="soTotalOccurrences"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Number of Payments
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <div class="js-form-message">
+                                                    <input type="number" class="form-control" id="soTotalOccurrences"
+                                                           min="2" max="12" step="1" value="2">
+                                                    <small class="text-secondary">Between 2 and 12</small>
+                                                    <span class="invalid-feedback">Enter a number between 2 and 12</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4 d-none" id="soEndDateDiv">
+                                            <label for="soEndDate"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                End Date
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <div class="js-form-message">
+                                                    <input type="date" class="form-control" id="soEndDate">
+                                                    <small class="text-secondary">Maximum 12 months from start date</small>
+                                                    <span class="invalid-feedback">Please select an end date</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-4 form-check form-switch">
+                                            <label for="soRequireAuthPerExecutionSwitch"
+                                                   class="col-sm-3 offset-sm-1 col-form-label form-label">
+                                                Require approval before each payment
+                                                <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                                                   title="When enabled, each scheduled payment must be authorised by an approver before processing."></i>
+                                            </label>
+                                            <div class="col-sm-6">
+                                                <input class="form-check-input is-valid" id="soRequireAuthPerExecutionSwitch" type="checkbox">
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- End Body -->
+                                </div>
+                                <!-- End Card -->
+
+                                <!-- Footer -->
+                                <div class="d-flex align-items-center">
+                                    <button class="btn btn-ghost-secondary" data-hs-step-form-prev-options='{
+                                                "targetSelector": "#soDetailsStep"}'
+                                            type="button">
+                                        <i class="bi-chevron-left"></i> Back to Transfer Details
+                                    </button>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary" data-hs-step-form-next-options='{
+                                                  "targetSelector": "#soConfirmationStep"
+                                                }'
+                                                type="button">
+                                            Continue <i class="bi-chevron-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <!-- End Footer -->
+                            </div>
+
+                            <!-- Step 2: Summary -->
+                            <div id="soConfirmationStep" style="display: none;">
+                                <div class="card mb-3 mb-lg-5">
+                                    <div class="card-header">
+                                        <h4 class="card-header-title">Schedule summary</h4>
+                                    </div>
+                                    <div class="card-body">
+                                        <div class="row">
+                                            <div class="col-sm-10 offset-sm-1">
+                                                <!-- Alert -->
+                                                <div class="alert alert-soft-warning d-none" id="soAlertDiv" role="alert">
+                                                    <div class="d-flex align-items-center">
+                                                        <div class="flex-shrink-0">
+                                                            <img alt="" class="avatar avatar-xl"
+                                                                 data-hs-theme-appearance="default"
+                                                                 src="/svg/illustrations/oc-megaphone.svg">
+                                                            <img alt="" class="avatar avatar-xl"
+                                                                 data-hs-theme-appearance="dark"
+                                                                 src="/svg/illustrations-light/oc-megaphone.svg">
+                                                        </div>
+                                                        <div class="flex-grow-1 ms-3">
+                                                            <h3 class="alert-heading mb-1 text-dark" id="soAlertHeader"></h3>
+                                                            <p class="mb-0 text-dark" id="soAlertText"></p>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <!-- End Alert -->
+                                                <ul class="list-group mb-4">
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Source Account</span>
+                                                            <span id="soSourceAccountSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Beneficiary Type</span>
+                                                            <span id="soBeneficiaryTypeSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark d-none" id="soBeneficiaryBankSpanDiv">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Beneficiary Bank</span>
+                                                            <span id="soBeneficiaryBankSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Beneficiary Account</span>
+                                                            <span id="soBeneficiaryAccountSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Beneficiary Name</span>
+                                                            <span id="soBeneficiaryNameSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark d-none" id="soNarrationSpanDiv">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Narration</span>
+                                                            <span id="soNarrationSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Frequency</span>
+                                                            <span>Monthly</span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Start Date</span>
+                                                            <span id="soStartDateSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span id="soEndConditionLabelSpan">Number of Payments</span>
+                                                            <span id="soEndConditionValueSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Approval per payment</span>
+                                                            <span id="soRequireAuthPerExecutionSpan">No</span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>IMT Tax Waiver</span>
+                                                            <span id="soImttWaivedSpan">No</span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark d-none" id="soImttWaiverReasonSpanDiv">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>IMT Tax Waiver Reason</span>
+                                                            <span id="soImttWaiverReasonSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Show beneficiary on statement</span>
+                                                            <span id="soBeneficiaryDetailsOnStatementSpan">No</span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item list-group-item-light text-dark">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <strong>Amount</strong>
+                                                            <strong>
+                                                                <span id="soCurrencySpan"></span>
+                                                                <span id="soAmountSpan"></span>
+                                                            </strong>
+                                                        </div>
+                                                    </li>
+                                                </ul>
+
+                                                <div class="card bg-soft-info border-0 mb-4" id="soWhatToExpectCard">
+                                                    <div class="card-body p-3">
+                                                        <h5 class="card-title mb-3">
+                                                            <i class="bi-info-circle me-1"></i>What to expect
+                                                        </h5>
+                                                        <ul class="list-unstyled mb-0 small">
+                                                            <li class="d-flex mb-2">
+                                                                <i class="bi-calendar3 text-info me-2 mt-1"></i>
+                                                                <span>
+                                                                    Payments will be processed on the
+                                                                    <strong id="soWtxDayOfMonth">—</strong>
+                                                                    of each month
+                                                                    <span id="soWtxDateRange"></span>.
+                                                                </span>
+                                                            </li>
+                                                            <li class="d-flex mb-2">
+                                                                <i class="bi-arrow-repeat text-info me-2 mt-1"></i>
+                                                                <span>
+                                                                    If a payment fails, we'll retry it up to 3 times on the next business days.
+                                                                    After 3 consecutive failures the schedule will auto-pause and you'll be notified.
+                                                                </span>
+                                                            </li>
+                                                            <li class="d-flex">
+                                                                <i class="bi-pause-circle text-info me-2 mt-1"></i>
+                                                                <span>
+                                                                    You can pause, resume, or cancel anytime from the standing order's detail page.
+                                                                </span>
+                                                            </li>
+                                                        </ul>
+                                                    </div>
+                                                </div>
+
+                                                <div class="js-form-message form-check form-switch mb-4 d-none"
+                                                     id="soConfirmationSwitchDiv">
+                                                    <label class="form-check-valid" for="soConfirmationSwitch">
+                                                        I have checked and can confirm that the standing order
+                                                        details are correct
+                                                    </label>
+                                                    <input class="form-check-input is-valid" id="soConfirmationSwitch"
+                                                           required type="checkbox">
+                                                    <span class="invalid-feedback">
+                                                        Please confirm that the standing order details are correct
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <!-- End Card -->
+                                <!-- Footer -->
+                                <div class="d-flex align-items-center">
+                                    <button class="btn btn-ghost-secondary" data-hs-step-form-prev-options='{
+                                                "targetSelector": "#soScheduleStep"}'
+                                            type="button">
+                                        <i class="bi-chevron-left"></i> Back to Schedule
+                                    </button>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary d-none" data-hs-step-form-next-options='{
+                                                  "targetSelector": "#soAuthorizationStep"}'
+                                                id="soSummaryContinueBtn"
+                                                type="button">
+                                            Continue <i class="bi-chevron-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <!-- End Footer -->
+                            </div>
+
+                            <!-- Step 3: Authorization -->
+                            <div id="soAuthorizationStep" style="display: none;">
+                                <div class="mx-auto" style="max-width: 35rem;">
+                                    <div class="card card-lg mb-5">
+                                        <div class="card-body text-center">
+                                            <div class="mb-4" id="soAuthImageDiv">
+                                                <img alt=""
+                                                     class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="default"
+                                                     src="/svg/illustrations/oc-unlock.svg">
+                                                <img alt=""
+                                                     class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-unlock.svg">
+                                            </div>
+                                            <div class="mb-4 d-none" id="soInitiatedImageDiv">
+                                                <img alt=""
+                                                     class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="default"
+                                                     src="/svg/illustrations/oc-hi-five.svg">
+                                                <img alt=""
+                                                     class="avatar avatar-xxl avatar-4x3"
+                                                     data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-hi-five.svg">
+                                            </div>
+                                            <div class="mb-5">
+                                                <h1 class="display-5" id="soAuthHeader">Processing Request</h1>
+                                                <div id="soAuthProcessingDisplayDiv">
+                                                    <div class="d-flex justify-content-center" id="soAuthSpinnerDiv">
+                                                        <div class="spinner-border text-primary" role="status"
+                                                             style="width: 3rem; height: 3rem;">
+                                                            <span class="visually-hidden">Loading...</span>
+                                                        </div>
+                                                    </div>
+                                                    <h3 class="mt-2 text-primary" id="soAuthSpinnerText"></h3>
+                                                </div>
+
+                                                <div class="d-none" id="soAuthReferenceDisplayDiv">
+                                                    <p class="mb-0">We sent a verification code to your
+                                                        <span id="soDeliveryChannelSpan">email</span>
+                                                        with reference <span class="h4" id="soVerificationCodeSpan"></span>
+                                                    </p>
+                                                    <p>Enter the code below</p>
+                                                </div>
+                                                <div class="d-none" id="soNoAuthDisplayDiv">
+                                                    <p class="mb-0">
+                                                        Almost there! Tap Authorize to activate this standing order.
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div class="d-none" id="soAuthInputDisplayDiv">
+                                                <div class="row gx-2 gx-sm-3" id="so-otp-input">
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off" autofocus
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="soCodeInput1"
+                                                                   max="9" min="0" name="soCode1"
+                                                                   pattern="\d*" placeholder=""
+                                                                   required spellcheck="false"
+                                                                   step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off"
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="soCodeInput2" max="9" min="0" name="soCode2"
+                                                                   pattern="\d*" placeholder="" required
+                                                                   spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off"
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="soCodeInput3" max="9" min="0" name="soCode3"
+                                                                   pattern="\d*" placeholder="" required
+                                                                   spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off"
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="soCodeInput4" max="9" min="0" name="soCode4"
+                                                                   pattern="\d*" placeholder="" required
+                                                                   spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off"
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="soCodeInput5" max="9" min="0" name="soCode5"
+                                                                   pattern="\d*" placeholder="" required
+                                                                   spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col">
+                                                        <div class="mb-4">
+                                                            <input aria-label="" autocapitalize="off" autocomplete="off"
+                                                                   class="form-control code-input form-control-single-number js-input-mask"
+                                                                   id="soCodeInput6" max="9" min="0" name="soCode6"
+                                                                   pattern="\d*" placeholder="" required
+                                                                   spellcheck="false" step="1" type="number">
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <input id="soAuthCodeInput" name="soAuthCodeInput" type="hidden">
+                                                <div class="text-center">
+                                                    <h5>Haven't received it?</h5>
+                                                    <div class="row gx-3">
+                                                        <div class="col-sm mb-2 mb-sm-0">
+                                                            <div class="d-grid">
+                                                                <button class="btn btn-sm btn-ghost-primary resentTokenBtn"
+                                                                        type="button">
+                                                                    Resend a new code
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                        <div class="col-sm">
+                                                            <div class="d-grid">
+                                                                <button class="btn btn-sm btn-ghost-primary resentTokenAlternateChannelBtn"
+                                                                        type="button">
+                                                                    Receive the code another way
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Footer -->
+                                    <div class="d-flex align-items-center d-none" id="soFinishFooter">
+                                        <a class="btn btn-soft-primary mx-auto d-none" id="standingOrderFinishBtn">
+                                            View Standing Order
+                                        </a>
+                                        <button class="btn btn-soft-info soDeferAuthBtn d-none" id="soDeferAuthBtn"
+                                                type="button">
+                                            <i class="bi-skip-forward"></i> Authorize Later
+                                        </button>
+                                        <div class="ms-auto d-none" id="soAuthorizeDiv">
+                                            <button class="btn btn-primary d-none" id="standingOrderAuthorizeBtn"
+                                                    type="button">
+                                                <i class="bi-cursor-fill me-1"></i> Authorize
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <!-- End Footer -->
+                                </div>
+                            </div>
+                        </div>
+                        <!-- End Col -->
+                    </div>
+                    <!-- End Step Form -->
+                    <input id="soActionIdHiddenInput" type="hidden">
+                    <input id="soResourceIdHiddenInput" type="hidden">
+                    <input id="soTokenReferenceHiddenInput" type="hidden">
+                    <input id="soBeneficiaryNameHidden" type="hidden">
+                </div>
+            </form>
+            <!-- End Step Form -->
+            <div class="mx-auto" id="standingOrderStepSuccessMessage" style="display: none; max-width: 40rem;">
+                <div class="card card-lg mb-5">
+                    <div class="card-body text-center">
+                        <div class="mb-5">
+                            <div id="soFinalProcessingDiv">
+                                <div class="d-flex justify-content-center">
+                                    <div class="spinner-border text-primary" role="status"
+                                         style="width: 10rem; height: 10rem;">
+                                        <span class="visually-hidden">Loading...</span>
+                                    </div>
+                                </div>
+                                <h1 class="display-5 mt-2 text-primary">Processing standing order...</h1>
+                            </div>
+                            <div class="mb-4 d-none" id="soFinalResponseDiv">
+                                <div class="d-none" id="soFinalSuccessImageDiv">
+                                    <img alt=""
+                                         class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="default"
+                                         src="/svg/illustrations/oc-hi-five.svg">
+                                    <img alt=""
+                                         class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-hi-five.svg">
+                                </div>
+                                <div id="soFinalErrorImageDiv">
+                                    <img alt=""
+                                         class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="default"
+                                         src="/svg/illustrations/oc-error.svg">
+                                    <img alt=""
+                                         class="img-fluid mb-3 svg-illustrator"
+                                         data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-error.svg">
+                                </div>
+                                <h3 id="soFinalResponseHeader"></h3>
+                                <h3 class="d-none" id="soFinalReferenceHeader"></h3>
+                                <div class="mx-auto">
+                                    <a class="btn btn-soft-primary me-2" id="soViewStandingOrderBtn">View Standing Order</a>
+                                    <a class="btn btn-white" th:href="@{/standing-orders}">Back to Standing Orders</a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        clientId = /*[[${clientId}]]*/ 'default';
+        accounts = /*[[${accounts}]]*/ [];
+        /*]]>*/
+    </script>
+
+    <script th:src="@{/vendor/hs-step-form/dist/hs-step-form.min.js}"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/js/controllers/client/standing-order-form.js}"></script>
+</section>
+</body>
+</html>

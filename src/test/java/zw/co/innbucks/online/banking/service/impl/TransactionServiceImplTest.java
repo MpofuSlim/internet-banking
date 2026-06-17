@@ -7,13 +7,23 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
+import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.UtilityAggregatorClient;
 import zw.co.innbucks.core.rest.client.VeenguClient;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
@@ -29,6 +39,7 @@ import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
+import java.util.HashMap;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,14 +74,22 @@ class TransactionServiceImplTest {
 	@Mock private BeneficiaryService beneficiaryService;
 	@Mock private UtilityAggregatorClient utilityAggregatorClient;
 	@Mock private SystemSettingService systemSettingService;
+	@Mock private PlatformTransactionManager transactionManager;
 
 	private TransactionServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
+		// real TransactionTemplate over a mocked manager — invokes callbacks synchronously,
+		// exercising the claim/call/record segments end-to-end. Lenient: most tests never
+		// reach a templated block and would otherwise fail strict-stub verification.
+		org.mockito.Mockito.lenient().when(transactionManager.getTransaction(any()))
+				.thenReturn(new SimpleTransactionStatus());
 		service = new TransactionServiceImpl(bankClient, repository, userService, walletClient, serviceConfig,
 				actionService, accountService, fileExportService, participantService, notificationService,
-				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService);
+				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService,
+				new ApprovalDelegator(actionService, authorizationService),
+				new TransactionTemplate(transactionManager));
 	}
 
 	@Nested
@@ -111,6 +130,28 @@ class TransactionServiceImplTest {
 			Transaction result = service.cancelTransaction(tx.getId());
 
 			assertThat(result.getStatus()).isEqualTo(TranStatus.CANCELLED);
+		}
+
+		// REGRESSION: partial approvals now park the transaction in PARTIALLY_APPROVED (it used
+		// to stay INITIATED), which silently removed the initiator's long-standing ability to
+		// withdraw a transaction mid-approval. Batch/Beneficiary/ServiceRequest all allow it;
+		// the linked queued action is cancelled too, so prior approvals cannot be replayed.
+		@Test
+		void partiallyApprovedTransactionCanBeCancelled() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.PARTIALLY_APPROVED);
+
+			when(repository.findFirstByIdAndClientId(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(tx));
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(actionService.getActionByResource(tx.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.empty());
+
+			Transaction result = service.cancelTransaction(tx.getId());
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.CANCELLED);
+			assertThat(result.getResponseCode()).isEqualTo("02");
 		}
 
 		@Test
@@ -262,6 +303,260 @@ class TransactionServiceImplTest {
 		void delegatesToRepository() {
 			service.cancelBatchTransactions("batch-1");
 			verify(repository).cancelBatchTransactions("batch-1");
+		}
+	}
+
+	@Nested
+	@DisplayName("two-leg wallet flows")
+	class TwoLegWalletFlows {
+
+		private TransactionDto request() {
+			return TransactionDto.builder()
+					.sourceAccount("1000000001")
+					.destinationAccount("2000000002")
+					.additionalData(new HashMap<>())
+					.build();
+		}
+
+		private TransactionDto response(String code, String reference) {
+			return TransactionDto.builder()
+					.responseCode(code)
+					.upstreamReference(reference)
+					.build();
+		}
+
+		private Transaction persisted() {
+			Transaction tx = TestFixtures.transferTransaction();
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			return tx;
+		}
+
+		@Test
+		void walletToBankRecordsBothLegsAndDoesNotReverseOnCreditFailure() {
+			Transaction tx = persisted();
+			when(serviceConfig.getWalletToBankParticipantId()).thenReturn("wtb-participant");
+			when(walletClient.postTransaction(any(TransactionDto.class)))
+					.thenReturn(response("000", "DEBIT-REF"));
+			when(bankClient.postTransaction(any(TransactionDto.class)))
+					.thenReturn(response("006", "CREDIT-REF"));
+
+			TransactionDto result = ReflectionTestUtils.invokeMethod(service, "processWalletToBank",
+					request(), Optional.of(tx));
+
+			assertThat(result.getResponseCode()).isEqualTo("006");
+			assertThat(tx.getDebitResponseCode()).isEqualTo("000");
+			assertThat(tx.getDebitReference()).isEqualTo("DEBIT-REF");
+			assertThat(tx.getCreditResponseCode()).isEqualTo("006");
+			// Documents the known gap: a failed credit leg after a successful debit is
+			// persisted but NOT auto-reversed (manual recon; see processWalletToBank's todo).
+			assertThat(tx.isDebitReversed()).isFalse();
+			verify(repository).saveAndFlush(tx);
+		}
+
+		@Test
+		void walletToBankDebitFailureStopsBeforeCreditLeg() {
+			Transaction tx = persisted();
+			when(serviceConfig.getWalletToBankParticipantId()).thenReturn("wtb-participant");
+			when(walletClient.postTransaction(any(TransactionDto.class)))
+					.thenReturn(response("006", "DEBIT-REF"));
+
+			TransactionDto result = ReflectionTestUtils.invokeMethod(service, "processWalletToBank",
+					request(), Optional.of(tx));
+
+			assertThat(result.getResponseCode()).isEqualTo("006");
+			assertThat(tx.getDebitResponseCode()).isEqualTo("006");
+			assertThat(tx.getCreditResponseCode()).isNull();
+			verify(bankClient, never()).postTransaction(any(TransactionDto.class));
+		}
+
+		@Test
+		void bankToWalletDebitErrorReturnsProcessingErrorWithoutCreditLeg() {
+			Transaction tx = persisted();
+			when(bankClient.postTransaction(any(TransactionDto.class)))
+					.thenThrow(new RuntimeException("bank down"));
+
+			TransactionDto result = ReflectionTestUtils.invokeMethod(service, "processBankToWallet",
+					request(), Optional.of(tx));
+
+			assertThat(result.getResponseCode()).isEqualTo("006");
+			verify(walletClient, never()).postTransaction(any(TransactionDto.class));
+		}
+
+		@Test
+		void missingPersistedTransactionIsInvalid() {
+			TransactionDto result = ReflectionTestUtils.invokeMethod(service, "processWalletToBank",
+					request(), Optional.empty());
+
+			assertThat(result.getResponseCode()).isEqualTo("004");
+		}
+	}
+
+	@Nested
+	@DisplayName("processApproval() — partial approval")
+	class ProcessApproval {
+
+		// REGRESSION: a partial ("01") approval must move the transaction itself to PARTIALLY_APPROVED, not
+		// leave it sitting in INITIATED. Applies to every multi-approval auth type (EXTENDED, TIERED).
+		@Test
+		void partialApprovalMarksTransactionPartiallyApproved() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.INITIATED);
+			tx.setApprovedBy(new java.util.ArrayList<>());
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.TIERED, "initiator-user");
+
+			when(actionService.get(any())).thenReturn(Optional.of(qa));
+			when(repository.findFirstByIdAndClientId(any(), any())).thenReturn(Optional.of(tx));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("01")
+							.responseDescription("Request is partially approved").build());
+			when(repository.findById(any())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+
+			Transaction result = service.processApproval(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED));
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.PARTIALLY_APPROVED);
+			assertThat(result.getResponseCode()).isEqualTo("01");
+			// Viewer-neutral: stored and shown to every viewer of the details page, so it must
+			// not address the acting approver ("from another user" misleads the final approver).
+			assertThat(result.getResponseDescription())
+					.isEqualTo("Transaction partially approved and pending final authorization");
+		}
+
+		// Guards the rejectedBy bug: a rejection must record only the rejecter, NOT carry over prior
+		// approvers (the old code did rejectedBy.addAll(getApprovedBy())). Red before the fix.
+		@Test
+		void rejectionRecordsOnlyTheRejecterNotPriorApprovers() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.PARTIALLY_APPROVED);
+			tx.setApprovedBy(new java.util.ArrayList<>(java.util.List.of("Prior Approver")));
+			tx.setRejectedBy(new java.util.ArrayList<>());
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.EXTENDED, "initiator-user");
+
+			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.REJECTED);
+			req.setResourceId(tx.getId());
+			req.setMessage("Wrong beneficiary");
+
+			when(actionService.getActionByResource(any(), any())).thenReturn(Optional.of(qa));
+			when(repository.findFirstByIdAndClientId(any(), any())).thenReturn(Optional.of(tx));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("02")
+							.responseDescription("Request was rejected").build());
+			when(repository.findById(any())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(userService.get(any())).thenReturn(Optional.empty());   // skip rejection email
+
+			service.processApproval(req);
+
+			assertThat(tx.getStatus()).isEqualTo(TranStatus.REJECTED);
+			assertThat(tx.getRejectedBy())
+					.as("rejectedBy must contain only the rejecter, not prior approvers")
+					.hasSize(1)
+					.doesNotContain("Prior Approver");
+		}
+
+		// A transaction CLAIMED by an in-flight dispatch (PROCESSING) must not be
+		// approvable again — the eligibility gate fires before authorizeAction.
+		@Test
+		void processingTransactionIsNotEligibleForApproval() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.PROCESSING);
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-user");
+
+			when(actionService.get(any())).thenReturn(Optional.of(qa));
+			when(repository.findFirstByIdAndClientId(any(), any())).thenReturn(Optional.of(tx));
+
+			Transaction result = service.processApproval(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED));
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription()).contains("no longer eligible");
+			verify(authorizationService, never()).authorizeAction(any(), any());
+		}
+	}
+
+	/**
+	 * Claim/call/record: the approval path commits a PROCESSING claim BEFORE the
+	 * core-banking dispatch. A crash mid-call therefore parks the row in PROCESSING
+	 * for back-office reconciliation (no automatic retry) instead of erasing all
+	 * evidence of a transfer that may have happened.
+	 */
+	@Nested
+	@DisplayName("processApprovedTransaction() — claim/call/record")
+	class ClaimCallRecord {
+
+		private java.util.List<TranStatus> recordSavedStatuses(Transaction tx) {
+			java.util.List<TranStatus> savedStatuses = new java.util.ArrayList<>();
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> {
+				Transaction saved = i.getArgument(0);
+				savedStatuses.add(saved.getStatus());   // snapshot — the instance mutates later
+				return saved;
+			});
+			return savedStatuses;
+		}
+
+		@Test
+		void claimsProcessingBeforeDispatchThenRecordsOutcome() {
+			Transaction tx = TestFixtures.transferTransaction();   // INTERNAL, INDIVIDUAL
+			var savedStatuses = recordSavedStatuses(tx);
+			when(bankClient.postTransaction(any(TransactionDto.class)))
+					.thenReturn(TransactionDto.builder()
+							.responseCode("006").responseDescription("insufficient funds").build());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(savedStatuses.get(0))
+					.as("the PROCESSING claim must persist before the core-banking call")
+					.isEqualTo(TranStatus.PROCESSING);
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("006");
+			assertThat(result.getProcessed()).isNotNull();
+		}
+
+		@Test
+		void dispatchExceptionRecordsErrorAfterTheClaim() {
+			Transaction tx = TestFixtures.transferTransaction();
+			var savedStatuses = recordSavedStatuses(tx);
+			when(bankClient.postTransaction(any(TransactionDto.class)))
+					.thenThrow(new RuntimeException("bank down"));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(savedStatuses.get(0)).isEqualTo(TranStatus.PROCESSING);
+			assertThat(savedStatuses.get(savedStatuses.size() - 1)).isEqualTo(TranStatus.ERROR);
+			assertThat(result.getResponseCode()).isEqualTo("96");
+		}
+
+		// End-to-end through processApproval: hook records the approver, the claim
+		// commits PROCESSING, then dispatch and the final record. Locks the full chain
+		// the user-approval request travels.
+		@Test
+		void fullApprovalThroughProcessApprovalClaimsAndCompletes() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.INITIATED);
+			tx.setApprovedBy(new java.util.ArrayList<>());
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-user");
+
+			var savedStatuses = recordSavedStatuses(tx);
+			when(actionService.get(any())).thenReturn(Optional.of(qa));
+			when(repository.findFirstByIdAndClientId(any(), any())).thenReturn(Optional.of(tx));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(bankClient.postTransaction(any(TransactionDto.class)))
+					.thenReturn(TransactionDto.builder()
+							.responseCode("006").responseDescription("insufficient funds").build());
+
+			Transaction result = service.processApproval(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED));
+
+			assertThat(savedStatuses).contains(TranStatus.PROCESSING);
+			assertThat(savedStatuses.indexOf(TranStatus.PROCESSING))
+					.as("the claim must persist before the final record")
+					.isLessThan(savedStatuses.lastIndexOf(TranStatus.COMPLETED));
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getApprovedBy()).isNotEmpty();
 		}
 	}
 }

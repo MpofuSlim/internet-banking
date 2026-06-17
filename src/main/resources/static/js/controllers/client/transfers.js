@@ -117,6 +117,16 @@ const setup = {
             }
         });
 
+        // Currency prefix on amount, derived from selected source account
+        const tranAmountCurrencyAddon = $('#tranAmountCurrencyAddon');
+        const updateAmountCurrency = function () {
+            const account = helper.getSelectedAccount(sourceAccountInput.val());
+            tranAmountCurrencyAddon.text(account && account.currency ? account.currency : '—');
+        };
+        const sourceTomSelect = sourceAccountInput[0] && sourceAccountInput[0].tomselect;
+        if (sourceTomSelect) sourceTomSelect.on('change', updateAmountCurrency);
+        sourceAccountInput.on('change', updateAmountCurrency);
+
         imttWaiverSwitch.on('change', function () {
             toggleElementVisibility('imttWaiverReasonDiv', this.checked);
         });

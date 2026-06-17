@@ -98,8 +98,7 @@ const setup = {
                 // Show currency dropdown
                 toggleElementVisibility('multiSourceCurrencyDiv', true);
                 // Show batch form fields and submit button immediately
-                batchFormFields.removeClass('d-none');
-                formSubmitBtn.removeClass('d-none');
+                toggleElementsVisibility(['batchFormFields', 'formSubmitBtn'], true);
                 // Hide bulk debit toggle (multi-source forces INDIVIDUAL)
                 bulkDebitSwitch.prop('checked', false);
                 toggleElementVisibility('bulkDebitSwitchDiv', false);
@@ -118,9 +117,7 @@ const setup = {
                 toggleElementVisibility('accountValidationSection', true);
                 toggleElementVisibility('multiSourceCurrencyDiv', false);
                 // Hide form fields until account is validated
-                accountDetailsSection.addClass('d-none');
-                batchFormFields.addClass('d-none');
-                formSubmitBtn.addClass('d-none');
+                toggleElementsVisibility(['accountDetailsSection', 'batchFormFields', 'formSubmitBtn']);
                 // Reset validation state
                 isAccountValidated = false;
                 // Restore required on source account field
@@ -219,13 +216,11 @@ const setup = {
 
             // Reset progressive disclosure state
             toggleElementVisibility('accountValidationSection', true);
-            accountDetailsSection.addClass('d-none');
-            batchFormFields.addClass('d-none');
-            formSubmitBtn.addClass('d-none');
+            toggleElementsVisibility(['accountDetailsSection', 'batchFormFields', 'formSubmitBtn']);
 
             // Reset validate button state
-            $('#validateBtnText').removeClass('d-none');
-            $('#validateBtnSpinner').addClass('d-none');
+            toggleElementVisibility('validateBtnText', true);
+            toggleElementVisibility('validateBtnSpinner');
             validateAccountBtn.prop('disabled', false);
 
             // Clear display fields
@@ -334,8 +329,8 @@ const events = {
     },
     validateAccount: (accountNumber) => {
         // Show loading state
-        $('#validateBtnText').addClass('d-none');
-        $('#validateBtnSpinner').removeClass('d-none');
+        toggleElementVisibility('validateBtnText');
+        toggleElementVisibility('validateBtnSpinner', true);
         validateAccountBtn.prop('disabled', true);
 
         $.ajax({
@@ -349,10 +344,8 @@ const events = {
                     currencyHidden.val(response.currency);
 
                     // Hide validation section, show account details and form fields
-                    accountValidationSection.addClass('d-none');
-                    accountDetailsSection.removeClass('d-none');
-                    batchFormFields.removeClass('d-none');
-                    formSubmitBtn.removeClass('d-none');
+                    toggleElementVisibility('accountValidationSection');
+                    toggleElementsVisibility(['accountDetailsSection', 'batchFormFields', 'formSubmitBtn'], true);
 
                     helper.applyBranchToggleVisibility(response.branchId);
 
@@ -370,8 +363,8 @@ const events = {
             },
             complete: function () {
                 // Reset loading state
-                $('#validateBtnText').removeClass('d-none');
-                $('#validateBtnSpinner').addClass('d-none');
+                toggleElementVisibility('validateBtnText', true);
+                toggleElementVisibility('validateBtnSpinner');
                 validateAccountBtn.prop('disabled', false);
             }
         });

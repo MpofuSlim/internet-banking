@@ -1,0 +1,19 @@
+name: CI
+
+# Phase 1 — build + test only. Calls the shared reusable workflow at
+# innbucks/ci-workflows. Deployment (Phase 2) is layered on later; when it
+# is, only the trigger block and a couple of `with:` inputs change here.
+
+on:
+  push:
+    branches: [develop, main, 'release/**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  ci:
+    uses: innbucks/ci-workflows/.github/workflows/client-service-ci.yml@1.0.0
+    with:
+      java-version: '17'
+      service-name: online-banking
+    secrets: inherit

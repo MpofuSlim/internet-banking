@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.dto.OnlineBankingActivity;
+import zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary;
 import zw.co.innbucks.online.banking.domain.dto.TransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
@@ -222,5 +223,36 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	long countPendingByBeneficiary(
 			@Param("clientId") String clientId,
 			@Param("beneficiaryId") String beneficiaryId);
+
+	Page<Transaction> findAllByStandingOrderIdAndClientId(
+			String standingOrderId, String clientId, Pageable pageable);
+
+	List<Transaction> findAllByStandingOrderIdAndStatusIn(
+			String standingOrderId, List<TranStatus> statuses);
+
+	@Query(" SELECT new zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary(" +
+			"COALESCE(COUNT(t), 0), " +
+			"COALESCE(SUM(t.amount), 0), " +
+			"COALESCE(SUM(CASE WHEN t.status = 'COMPLETED' AND t.responseCode = '000' " +
+			"   THEN 1 ELSE 0 END), 0), " +
+			"COALESCE(SUM(CASE WHEN t.status = 'COMPLETED' AND t.responseCode = '000' " +
+			"   THEN t.amount ELSE 0 END), 0), " +
+			"COALESCE(SUM(CASE WHEN (t.status = 'COMPLETED' OR t.status = 'ERROR' OR " +
+			"t.status = 'CANCELLED' OR t.status = 'REJECTED') AND t.responseCode != '000' " +
+			"   THEN 1 ELSE 0 END), 0), " +
+			"COALESCE(SUM(CASE WHEN (t.status = 'COMPLETED' OR t.status = 'ERROR' OR " +
+			"t.status = 'CANCELLED' OR t.status = 'REJECTED') AND t.responseCode != '000' " +
+			"   THEN t.amount ELSE 0 END), 0), " +
+			"COALESCE(SUM(CASE WHEN t.status = 'INITIATED' OR t.status = 'PENDING_VERIFICATION' " +
+			"OR t.status = 'AUTH_APPROVED' " +
+			"   THEN 1 ELSE 0 END), 0), " +
+			"COALESCE(SUM(CASE WHEN t.status = 'INITIATED' OR t.status = 'PENDING_VERIFICATION' " +
+			"OR t.status = 'AUTH_APPROVED' " +
+			"   THEN t.amount ELSE 0 END), 0)) " +
+			"FROM Transaction t WHERE t.standingOrderId = :standingOrderId " +
+			"AND t.clientId = :clientId")
+	StandingOrderExecutionSummary getStandingOrderExecutionSummary(
+			@Param("clientId") String clientId,
+			@Param("standingOrderId") String standingOrderId);
 
 }

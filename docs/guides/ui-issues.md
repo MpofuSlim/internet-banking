@@ -144,7 +144,7 @@ tranAlertText.find('.currency-dest').text(response.currency);
 
 **Status:** RESOLVED
 
-**Detailed Implementation Plan:** [`docs/plans/FIX_AJAX_ERROR_HANDLERS.md`](../plans/FIX_AJAX_ERROR_HANDLERS.md)
+**Detailed Implementation Plan:** [`docs/plans/fix-ajax-error-handlers.md`](../plans/fix-ajax-error-handlers.md)
 
 **Problem:** `response.responseText` often contains HTML stack traces or system details exposing server internals. Users reported seeing raw Cloudflare 504 HTML pages in the 2FA modal.
 
@@ -1054,8 +1054,8 @@ Dark mode now persists across all page navigations including error pages.
 ## Related Documentation
 
 - [`docs/guides/potential-issues.md`](potential-issues.md) - Known security issues
-- [`docs/plans/FIX_AJAX_ERROR_HANDLERS.md`](../plans/FIX_AJAX_ERROR_HANDLERS.md) - **Issue 4 implementation plan**
-- [`docs/plans/ADD_RATE_LIMITING.md`](../plans/ADD_RATE_LIMITING.md) - Rate limiting implementation plan
+- [`docs/plans/fix-ajax-error-handlers.md`](../plans/fix-ajax-error-handlers.md) - **Issue 4 implementation plan**
+- [`docs/plans/add-rate-limiting.md`](../plans/add-rate-limiting.md) - Rate limiting implementation plan
 - [`CLAUDE.md`](../../CLAUDE.md) - Project patterns and conventions
 
 ---

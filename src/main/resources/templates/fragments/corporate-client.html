@@ -80,9 +80,26 @@
       </li>
       <li class="nav-item">
         <a class="nav-link"
+           th:classappend="${activeClientPage == 'standing-orders' ? 'active' : ''}"
+           th:href="@{/back-office/clients/corporates/{corporateId}/standing-orders(corporateId=${client.id})}">
+          Standing Orders
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link"
            th:classappend="${activeClientPage == 'zimra' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/zimra(corporateId=${client.id})}">
           ZIMRA Registration
+        </a>
+      </li>
+      <!-- Always visible: tiers must be configurable BEFORE the auth type can be flipped to
+           TIERED (the flip is rejected while no tiers exist), so hiding the tab until the
+           client is already TIERED would make the safe configure-first order unreachable. -->
+      <li class="nav-item">
+        <a class="nav-link"
+           th:classappend="${activeClientPage == 'approval-tiers' ? 'active' : ''}"
+           th:href="@{/back-office/clients/corporates/{corporateId}/approval-tiers(corporateId=${client.id})}">
+          Approval Levels
         </a>
       </li>
       <li class="nav-item">

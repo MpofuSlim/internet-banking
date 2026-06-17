@@ -16,7 +16,10 @@ import java.util.Objects;
 @RequestMapping(path = "/error")
 public class CustomErrorController implements ErrorController {
 
-	@GetMapping
+	// All methods, not @GetMapping: the container's error dispatch re-uses the ORIGINAL request
+	// method, so a failed DELETE/PUT/POST arrives here as DELETE/PUT/POST. A GET-only mapping
+	// turns every such error into an empty 405 that hides the real status and message.
+	@RequestMapping
 	public String handleError(HttpServletRequest request) {
 
 		Object status = request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE);

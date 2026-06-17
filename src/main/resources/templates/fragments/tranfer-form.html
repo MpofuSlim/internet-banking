@@ -144,11 +144,14 @@
     </label>
     <div class="col-sm-6">
       <div class="js-form-message">
-        <input type="text" class="form-control" name="tranAmount"
-               id="tranAmount" placeholder="Amount to transfer (e.g 123.45)"
-               pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$"
-               required aria-label="Amount to transfer">
-        <span class="invalid-feedback">Please enter a valid amount greater than 0 (for example 123.45)</span>
+        <div class="input-group">
+          <span class="input-group-text" id="tranAmountCurrencyAddon">—</span>
+          <input type="text" class="form-control" name="tranAmount"
+                 id="tranAmount" placeholder="Amount to transfer (e.g 123.45)"
+                 pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$"
+                 required aria-label="Amount to transfer">
+          <span class="invalid-feedback">Please enter a valid amount greater than 0 (for example 123.45)</span>
+        </div>
       </div>
     </div>
   </div>

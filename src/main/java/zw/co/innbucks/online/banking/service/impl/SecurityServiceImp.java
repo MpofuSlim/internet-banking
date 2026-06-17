@@ -23,6 +23,7 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.SecurityService;
 import zw.co.innbucks.online.banking.service.TokenService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
@@ -87,7 +88,7 @@ public class SecurityServiceImp implements SecurityService {
 		if (queuedActionOptional.isEmpty()) {
 			log.warn(String.format("Failed to locate requested action with id: %s", request.getActionId()));
 			return ActionResponseDto.builder()
-					.responseCode("04")
+					.responseCode(ResponseCodes.NOT_FOUND)
 					.responseDescription("Unable to complete authentication. Please try again or start the process " +
 							"over.")
 					.build();

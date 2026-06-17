@@ -6,7 +6,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
-import zw.co.innbucks.online.banking.service.PermissionService;
+import zw.co.innbucks.online.banking.service.RoleService;
 
 @Slf4j
 @Controller
@@ -14,13 +14,13 @@ import zw.co.innbucks.online.banking.service.PermissionService;
 @RequestMapping(path = "/admin/roles")
 public class AdminRoleController {
 
-	protected final PermissionService service;
+	protected final RoleService service;
 
 	@GetMapping()
 	public ModelAndView getBackOfficeUsers() {
 
-		var modelView = new ModelAndView("admin/system-roles");
-		modelView.addObject("numberOfRoles", service.getNumberOfPermissions());
+		var modelView = new ModelAndView("admin/roles");
+		modelView.addObject("numberOfRoles", service.getAll().size());
 		return modelView;
 	}
 

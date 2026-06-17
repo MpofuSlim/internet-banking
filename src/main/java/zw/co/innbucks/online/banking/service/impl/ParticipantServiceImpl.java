@@ -13,8 +13,10 @@ import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.dto.UpdateClientDetailsDto;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
+import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -31,6 +33,9 @@ import java.util.Optional;
 public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> implements ParticipantService {
 
 	final ParticipantRepository repository;
+	// Repository (not ApprovalTierService) on purpose: the service would close a constructor
+	// cycle — ApprovalTierServiceImpl -> UserService -> ParticipantService.
+	final ApprovalTierRepository approvalTierRepository;
 
 	@Override
 	public Participant findByIdAndValidate(String participantId) throws ValidationException {
@@ -133,6 +138,14 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 
 		// Check and track authType change
 		if (!Objects.equals(participant.getAuthType(), request.getAuthType())) {
+			// TIERED with zero tiers configured rejects every subsequent initiation for the
+			// client ("Approval tiers not configured") — a one-click payment outage. Force the
+			// safe order: configure tiers first, then enable tiered approval.
+			if (AuthType.TIERED == request.getAuthType()
+					&& !approvalTierRepository.existsByParticipantId(clientId)) {
+				throw new ValidationException(
+						"Configure approval levels for this client before enabling tiered approval");
+			}
 			changes.add(String.format("authType: '%s' -> '%s'", participant.getAuthType(), request.getAuthType()));
 			participant.setAuthType(request.getAuthType());
 		}

@@ -6,13 +6,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
+import zw.co.innbucks.core.util.PageUtil;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.annotation.Secured;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -75,7 +73,6 @@ public class BackOfficeBatchApiController {
 	 * BEFORE calling this endpoint. Currency comes from account inquiry response.
 	 */
 	@PostMapping
-	@Secured({"ROLE_BACK_OFFICE_TELLER", "ROLE_BACK_OFFICE_OPERATIONS_OFFICER"})
 	ResponseEntity<ActionResponseDto> uploadBatch(
 			@RequestParam("batchFile") MultipartFile batchFile,
 			@RequestParam("batchReference") String batchReference,
@@ -103,9 +100,7 @@ public class BackOfficeBatchApiController {
 			@RequestParam("length") int length,
 			@RequestParam(value = "search", required = false) String search) {
 
-		length = Math.min(Math.max(length, 1), 100);
-		int page = start / length;
-		Pageable pageable = PageRequest.of(page, length, Sort.Direction.DESC, "updated");
+		Pageable pageable = PageUtil.toPageable(start, length);
 
 		Page<Batch> batchesPage;
 		if (StringUtils.hasText(search)) {
@@ -133,7 +128,6 @@ public class BackOfficeBatchApiController {
 	}
 
 	@PostMapping("initiate/approval")
-	@Secured({"ROLE_BACK_OFFICE_TELLER_SUPERVISOR", "ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR"})
 	ResponseEntity<ActionResponseDto> initiateBatchApproval(@RequestBody @Valid ActionRequestDto request) {
 
 		var response = batchService.initiateApproval(request.getRequestId());
@@ -141,7 +135,6 @@ public class BackOfficeBatchApiController {
 	}
 
 	@PostMapping("approve")
-	@Secured({"ROLE_BACK_OFFICE_TELLER_SUPERVISOR", "ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR"})
 	ResponseEntity<ActionResponseDto> approveBatch(@RequestBody @Valid ActionApprovalRequest request) {
 
 		request.setStatus(ApprovalStatus.APPROVED);
@@ -150,7 +143,6 @@ public class BackOfficeBatchApiController {
 	}
 
 	@PostMapping("reject")
-	@Secured({"ROLE_BACK_OFFICE_TELLER_SUPERVISOR", "ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR"})
 	ResponseEntity<ActionResponseDto> rejectBatch(@RequestBody @Valid ActionRejectionRequest request) {
 
 		var approvalRequest = ActionApprovalRequest.builder()

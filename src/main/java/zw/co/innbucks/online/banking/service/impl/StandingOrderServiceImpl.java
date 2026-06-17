@@ -1,0 +1,653 @@
+package zw.co.innbucks.online.banking.service.impl;
+
+import com.hazelcast.core.HazelcastInstance;
+import com.hazelcast.cp.lock.FencedLock;
+import jakarta.transaction.Transactional;
+import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
+import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
+import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary;
+import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.RecurringFrequency;
+import zw.co.innbucks.online.banking.domain.enums.StandingOrderStatus;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.StandingOrder;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.domain.model.User;
+import zw.co.innbucks.online.banking.repository.StandingOrderRepository;
+import zw.co.innbucks.online.banking.repository.TransactionRepository;
+import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.StandingOrderService;
+import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import static zw.co.innbucks.online.banking.util.ServiceUtils.escapeLikeWildcards;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderActivatedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderApprovalRequiredEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderAutoPausedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderCompletedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderExecutionFailureEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderExecutionRetryEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getStandingOrderRejectedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.mapTransferType;
+
+@Slf4j
+@Service
+@Transactional
+@RequiredArgsConstructor
+public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrder>
+		implements StandingOrderService {
+
+	private static final ZoneId  HARARE                = ZoneId.of("Africa/Harare");
+
+	private static final List<StandingOrderStatus> ACTIVE_STATUSES = List.of(
+			StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING);
+
+	final StandingOrderRepository    repository;
+	final TransactionRepository      transactionRepository;
+	final UserService                userService;
+	final ActionService              actionService;
+	final ParticipantService         participantService;
+	final ClientAccountService       clientAccountService;
+	final NotificationService        notificationService;
+	final AuthorizationService       authorizationService;
+	final TransactionService         transactionService;
+	final HazelcastInstance          hazelcastInstance;
+	final ServiceConfig              serviceConfig;
+	final TransactionTemplate        transactionTemplate;
+	final ApprovalDelegator          approvalDelegator;
+
+	@Override
+	@SneakyThrows
+	public ActionResponseDto initiate(StandingOrder order) {
+
+		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION))) {
+			throw new ValidationException("You do not have permission to create standing orders");
+		}
+
+		var participant = participantService.get(WebUtil.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Invalid participant"));
+
+		validateSchedule(order);
+
+		order.setNextExecutionDate(order.getStartDate());
+		order.setNextMonthlyDate(order.getStartDate());
+		order.setExecutionDay(computeExecutionDay(order));
+		order = post(order);
+
+		var queuedAction = QueuedAction.builder()
+				.action(Action.STANDING_ORDER)
+				.status(ActionStatus.PENDING)
+				.createdBy(WebUtil.getUserId())
+				.clientId(participant.getId())
+				.resourceId(order.getId())
+				.build();
+
+		// Tier-by-amount: the order moves order.amount each run, so the SETUP approval routes
+		// through the tier that amount belongs to. Without this, setup was an amount-less
+		// action (tier 1) — and with per-execution approval OFF, setup is the ONLY approval,
+		// so a tier-1 approver could authorise an arbitrarily large recurring payment.
+		var actionResponse = authorizationService.initiateAction(queuedAction,
+				order.getAmount(), order.getCurrency());
+
+		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+			order.setStatus(StandingOrderStatus.CANCELLED);
+			put(order);
+			return actionResponse;
+		}
+
+		// Per-execution approval ON: standing order activates on client's own 2FA only;
+		// per-execution approvers will be invoked at each monthly run.
+		// Per-execution approval OFF: route through the participant's actual AuthType.
+		AuthType effectiveAuthType = order.isRequireAuthPerExecution()
+				? AuthType.SIMPLE
+				: participant.getAuthType();
+
+		if (effectiveAuthType == AuthType.SIMPLE) {
+			return authorizationService.initiateActionApproval(queuedAction);
+		}
+
+		notifyApprovers(order, participant.getName(), queuedAction.getId());
+
+		return ActionResponseDto.builder()
+				.resourceId(order.getId())
+				.responseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION)
+				.twoFactorAuthEnabled(actionResponse.isTwoFactorAuthEnabled())
+				.responseDescription("Standing order initiated and pending authorization from another user.")
+				.build();
+	}
+
+	@Override
+	@SneakyThrows
+	public StandingOrder processApproval(ActionApprovalRequest request) {
+
+		if (!WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION))) {
+			throw new ValidationException("You do not have permission to approve standing orders");
+		}
+
+		return approvalDelegator.process(request, new ApprovalFlowHooks());
+	}
+
+	/** Variance points for {@link ApprovalDelegator} — the flow order lives there. */
+	private final class ApprovalFlowHooks implements ApprovalDelegator.Hooks<StandingOrder, StandingOrder> {
+
+		@Override
+		@SneakyThrows
+		public Optional<QueuedAction> resolveAction(ActionApprovalRequest request) {
+			if (request.getStatus() == ApprovalStatus.REJECTED) {
+				return actionService.getActionByResource(request.getResourceId(), WebUtil.getParticipantId());
+			}
+			//throws on miss — preserves the strict approve-path contract
+			return Optional.of(actionService.getAndValidateAction(request.getActionId(), WebUtil.getParticipantId()));
+		}
+
+		@Override
+		public Optional<StandingOrder> loadResource(QueuedAction action, ActionApprovalRequest request) {
+			return repository.findFirstByIdAndClientId(action.getResourceId(), WebUtil.getParticipantId());
+		}
+
+		@Override
+		public boolean isEligible(StandingOrder order) {
+			return order.getStatus() == StandingOrderStatus.INITIATED
+					|| order.getStatus() == StandingOrderStatus.PARTIALLY_APPROVED;
+		}
+
+		@Override
+		@SneakyThrows
+		public StandingOrder actionNotFound(ActionApprovalRequest request) {
+			throw new ValidationException("Approval action not found");
+		}
+
+		@Override
+		@SneakyThrows
+		public StandingOrder resourceNotFound(QueuedAction action) {
+			throw new ValidationException("Standing order not found");
+		}
+
+		@Override
+		@SneakyThrows
+		public StandingOrder notEligible(StandingOrder order) {
+			throw new ValidationException("Standing order is no longer eligible for approval");
+		}
+
+		@Override
+		public StandingOrder approved(StandingOrder order, ActionApprovalRequest request,
+		                              ActionResponseDto authResponse) {
+			order.setApprovedBy(WebUtil.prependCurrentUser(order.getApprovedBy()));
+			order.setStatus(StandingOrderStatus.ACTIVE);
+			put(order);
+			notifyInitiator(order, "Your Standing Order Is Active",
+					getStandingOrderActivatedEmailNotification(order));
+			return order;
+		}
+
+		@Override
+		public StandingOrder partiallyApproved(StandingOrder order, ActionResponseDto authResponse) {
+			order.setApprovedBy(WebUtil.prependCurrentUser(order.getApprovedBy()));
+			order.setStatus(StandingOrderStatus.PARTIALLY_APPROVED);
+			put(order);
+			return order;
+		}
+
+		@Override
+		public StandingOrder rejected(StandingOrder order, ActionApprovalRequest request,
+		                              ActionResponseDto authResponse) {
+			order.setRejectedBy(WebUtil.prependCurrentUser(order.getRejectedBy()));
+			order.setRejectedReason(request.getMessage());
+			order.setStatus(StandingOrderStatus.REJECTED);
+			put(order);
+			notifyInitiator(order, "Your Standing Order Has Been Rejected",
+					getStandingOrderRejectedEmailNotification(order));
+			return order;
+		}
+
+		@Override
+		@SneakyThrows
+		public StandingOrder unhandled(ActionResponseDto authResponse) {
+			throw new ValidationException(authResponse.getResponseDescription());
+		}
+	}
+
+	@Override
+	@SneakyThrows
+	public void cancel(String orderId) {
+
+		StandingOrder order = repository.findFirstByIdAndClientId(orderId, WebUtil.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Standing order not found"));
+
+		var allowed = List.of(StandingOrderStatus.INITIATED,
+				StandingOrderStatus.ACTIVE,
+				StandingOrderStatus.PAUSED,
+				StandingOrderStatus.RETRYING);
+		if (!allowed.contains(order.getStatus())) {
+			throw new ValidationException("Standing order is no longer eligible for cancellation");
+		}
+
+		if (!order.getInitiatedBy().equals(WebUtil.getUserId())) {
+			throw new ValidationException("Only the initiator can cancel this standing order");
+		}
+
+		order.setStatus(StandingOrderStatus.CANCELLED);
+		order.setCancelledBy(WebUtil.getUserFullName());
+		order.setNextExecutionDate(null);
+		put(order);
+
+		actionService.getActionByResource(orderId, WebUtil.getParticipantId())
+				.ifPresent(action -> {
+					action.setStatus(ActionStatus.CANCELLED);
+					actionService.put(action);
+				});
+	}
+
+	@Override
+	@SneakyThrows
+	public void pause(String orderId) {
+
+		StandingOrder order = repository.findFirstByIdAndClientId(orderId, WebUtil.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Standing order not found"));
+
+		if (order.getStatus() != StandingOrderStatus.ACTIVE
+				&& order.getStatus() != StandingOrderStatus.RETRYING) {
+			throw new ValidationException("Only active or retrying standing orders can be paused");
+		}
+
+		order.setStatus(StandingOrderStatus.PAUSED);
+		put(order);
+	}
+
+	@Override
+	@SneakyThrows
+	public void resume(String orderId) {
+
+		StandingOrder order = repository.findFirstByIdAndClientId(orderId, WebUtil.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Standing order not found"));
+
+		if (order.getStatus() != StandingOrderStatus.PAUSED) {
+			throw new ValidationException("Only paused standing orders can be resumed");
+		}
+
+		// If the canonical monthly date elapsed during the pause, advance it forward
+		// so we don't fire stale occurrences in a single tick.
+		LocalDate today = today();
+		if (order.getNextMonthlyDate() != null && order.getNextMonthlyDate().isBefore(today)) {
+			while (order.getNextMonthlyDate().isBefore(today)) {
+				order.setNextMonthlyDate(order.getNextMonthlyDate().plusMonths(1));
+			}
+			order.setNextExecutionDate(order.getNextMonthlyDate());
+		}
+
+		order.setConsecutiveFailures(0);
+		boolean completed = markCompletedIfTerminal(order);
+		if (!completed) {
+			order.setStatus(StandingOrderStatus.ACTIVE);
+		}
+		put(order);
+		if (completed) {
+			notifyCompletion(order);
+		}
+	}
+
+	@Override
+	public Optional<StandingOrder> getClientStandingOrder(String clientId, String orderId) {
+		return repository.findFirstByIdAndClientId(orderId, clientId);
+	}
+
+	@Override
+	public Page<StandingOrder> getClientStandingOrdersPaged(String clientId, Pageable pageable) {
+		return repository.findAllByClientId(clientId, pageable);
+	}
+
+	@Override
+	public Page<StandingOrder> searchClientStandingOrders(String clientId, String search, Pageable pageable) {
+		return repository.searchClientStandingOrders(clientId, escapeLikeWildcards(search), pageable);
+	}
+
+	@Override
+	public StandingOrderExecutionSummary getExecutionSummary(String clientId, String orderId) {
+		return transactionRepository.getStandingOrderExecutionSummary(clientId, orderId);
+	}
+
+	@Override
+	public Page<Transaction> getExecutionHistory(String clientId, String orderId, Pageable pageable) {
+		return transactionRepository.findAllByStandingOrderIdAndClientId(orderId, clientId, pageable);
+	}
+
+	@Override
+	public List<StandingOrder> getDueOrders(LocalDate executionDate, int limit) {
+		return repository.findAllByStatusInAndNextExecutionDateLessThanEqual(
+				ACTIVE_STATUSES, executionDate, PageRequest.of(0, limit));
+	}
+
+	@Override
+	@Transactional(Transactional.TxType.NOT_SUPPORTED)
+	public void executeOrder(StandingOrder order) {
+
+		// Lock is acquired and released OUTSIDE the inner tx so commit happens before
+		// unlock(). Otherwise another node could tryLock() in the window between unlock
+		// and commit, refetch under READ_COMMITTED, and fire a duplicate payment.
+		FencedLock lock = hazelcastInstance.getCPSubsystem().getLock("standing-order-" + order.getId());
+		if (!lock.tryLock()) {
+			log.debug("Standing order {} is being processed by another instance, skipping", order.getId());
+			return;
+		}
+		try {
+			transactionTemplate.executeWithoutResult(status -> executeOrderLocked(order.getId()));
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	private void executeOrderLocked(String orderId) {
+
+		StandingOrder order = repository.findById(orderId).orElse(null);
+		if (order == null
+				|| (order.getStatus() != StandingOrderStatus.ACTIVE
+						&& order.getStatus() != StandingOrderStatus.RETRYING)) {
+			return;
+		}
+
+		try {
+			Transaction transaction = buildTransactionFromTemplate(order);
+			transaction = transactionRepository.save(transaction);
+
+			if (order.isRequireAuthPerExecution()) {
+				QueuedAction queuedAction = QueuedAction.builder()
+						.action(Action.TRANSACTION)
+						.status(ActionStatus.PENDING)
+						.resourceId(transaction.getId())
+						.clientId(order.getClientId())
+						.createdBy(order.getInitiatedBy())
+						.build();
+				// Per-execution tier is determined by the actual execution amount + currency,
+				// not the standing order's setup-time tier. A $15k monthly rent payment routes
+				// through whatever tier applies to $15k each month it executes.
+				var initResponse = authorizationService.initiateAction(
+						queuedAction, transaction.getAmount(), transaction.getCurrency());
+				// Initiation failures (e.g. tier routing — amount above the top tier's ceiling)
+				// come back as a non-"00" response, not an exception. Throw so the catch below
+				// fires the retry / auto-pause mechanism instead of silently advancing the
+				// schedule with an unapprovable execution.
+				if (!"00".equalsIgnoreCase(initResponse.getResponseCode())) {
+					throw new ValidationException(StringUtils.hasText(initResponse.getResponseDescription())
+							? initResponse.getResponseDescription()
+							: "Standing order execution could not be queued for approval");
+				}
+			} else {
+				Transaction processed = transactionService.processApprovedTransaction(transaction);
+				// Treat upstream-rejected payments (non-"000" responseCode) as failures so
+				// the retry / auto-pause mechanism actually fires. Without this check, a
+				// failed-but-non-throwing transaction silently advances the schedule.
+				if (processed != null
+						&& processed.getResponseCode() != null
+						&& !"000".equalsIgnoreCase(processed.getResponseCode())) {
+					throw new ValidationException(StringUtils.hasText(processed.getResponseDescription())
+							? processed.getResponseDescription()
+							: "Standing order execution rejected by upstream");
+				}
+			}
+
+			order.setCompletedOccurrences(order.getCompletedOccurrences() + 1);
+			order.setLastExecutedAt(LocalDateTime.now());
+			order.setConsecutiveFailures(0);
+			order.setCurrentRetryCount(0);
+			order.setNextMonthlyDate(computeNextMonthlyDate(order));
+			order.setNextExecutionDate(order.getNextMonthlyDate());
+			order.setStatus(StandingOrderStatus.ACTIVE);
+			boolean completed = markCompletedIfTerminal(order);
+			put(order);
+			if (completed) {
+				notifyCompletion(order);
+			}
+
+		} catch (Exception e) {
+			log.error("Standing order execution failed (retry={}): {}",
+					order.getCurrentRetryCount(), order.getId(), e);
+
+			if (order.getCurrentRetryCount() < serviceConfig.getStandingOrderMaxRetries()) {
+				order.setCurrentRetryCount(order.getCurrentRetryCount() + 1);
+				order.setNextExecutionDate(nextBusinessDay(today()));
+				order.setStatus(StandingOrderStatus.RETRYING);
+				put(order);
+				notifyInitiator(order, "Standing Order Retry Scheduled",
+						getStandingOrderExecutionRetryEmailNotification(order, e.getMessage()));
+			} else {
+				order.setCurrentRetryCount(0);
+				order.setConsecutiveFailures(order.getConsecutiveFailures() + 1);
+				order.setNextMonthlyDate(computeNextMonthlyDate(order));
+				order.setNextExecutionDate(order.getNextMonthlyDate());
+				order.setStatus(StandingOrderStatus.ACTIVE);
+				notifyInitiator(order, "Standing Order Failed",
+						getStandingOrderExecutionFailureEmailNotification(order, e.getMessage()));
+
+				if (order.getConsecutiveFailures() >= serviceConfig.getStandingOrderAutoPauseThreshold()) {
+					order.setStatus(StandingOrderStatus.PAUSED);
+					notifyInitiator(order, "Standing Order Auto-Paused",
+							getStandingOrderAutoPausedEmailNotification(order, e.getMessage()));
+				}
+				boolean completed = markCompletedIfTerminal(order);
+				put(order);
+				if (completed) {
+					notifyCompletion(order);
+				}
+			}
+		}
+	}
+
+	private void notifyCompletion(StandingOrder order) {
+		notifyInitiator(order, "Your Standing Order Is Complete",
+				getStandingOrderCompletedEmailNotification(order));
+	}
+
+	@Override
+	public JpaCrudRepository<StandingOrder> getRepository() {
+		return repository;
+	}
+
+	@SneakyThrows
+	private void validateSchedule(StandingOrder order) {
+
+		if (order.getFrequency() != RecurringFrequency.MONTHLY) {
+			throw new ValidationException("Only MONTHLY frequency is supported in this release");
+		}
+
+		LocalDate minStart = nextBusinessDay(today());
+		if (order.getStartDate() == null || order.getStartDate().isBefore(minStart)) {
+			throw new ValidationException("Start date must be at least the next business day");
+		}
+
+		DayOfWeek startDow = order.getStartDate().getDayOfWeek();
+		if (startDow == DayOfWeek.SATURDAY || startDow == DayOfWeek.SUNDAY) {
+			throw new ValidationException("Start date must fall on a business day (no weekends)");
+		}
+
+		if (order.getEndDate() == null && order.getTotalOccurrences() == null) {
+			throw new ValidationException("Either an end date or total occurrences must be provided");
+		}
+
+		if (order.getEndDate() != null && order.getEndDate().isBefore(order.getStartDate())) {
+			throw new ValidationException("End date must be on or after start date");
+		}
+
+		int maxMonths = serviceConfig.getStandingOrderMaxMonths();
+		if (order.getEndDate() != null
+				&& order.getEndDate().isAfter(order.getStartDate().plusMonths(maxMonths))) {
+			throw new ValidationException(
+					String.format("End date cannot exceed %d months from start date", maxMonths));
+		}
+
+		int maxOccurrences = serviceConfig.getStandingOrderMaxOccurrences();
+		if (order.getTotalOccurrences() != null && order.getTotalOccurrences() > maxOccurrences) {
+			throw new ValidationException(
+					String.format("Maximum %d occurrences allowed", maxOccurrences));
+		}
+
+		if (order.getAmount() == null || order.getAmount().signum() <= 0) {
+			throw new ValidationException("Amount must be greater than zero");
+		}
+
+		var account = clientAccountService.getClientAccount(WebUtil.getParticipantId(), order.getSourceAccountId())
+				.orElseThrow(() -> new ValidationException("Failed to locate linked source account"));
+
+		if (account.isReadOnlyAccount()) {
+			throw new ValidationException("Source account is read-only and cannot be used for transactions");
+		}
+
+		// Server is canonical: do NOT trust client-sent sourceAccount/name/currency.
+		// Derive all three from the validated linked account so the front-end never has
+		// to send (or render) an unmasked account number.
+		order.setSourceAccount(account.getAccountNumber());
+		order.setSourceAccountName(account.getName());
+		order.setCurrency(account.getCurrency());
+
+		if (order.getExtendedType() == ExtendedType.RTGS) {
+			if (order.getBeneficiaryBankId() == null || order.getBeneficiaryBankId().isBlank()) {
+				throw new ValidationException("Beneficiary bank is required for RTGS standing orders");
+			}
+			if (order.getBeneficiaryName() == null || order.getBeneficiaryName().isBlank()) {
+				throw new ValidationException("Beneficiary name is required for RTGS standing orders");
+			}
+		}
+	}
+
+	private Transaction buildTransactionFromTemplate(StandingOrder order) {
+
+		Transaction transaction = Transaction.builder()
+				.type(TranType.TRANSFER)
+				.status(TranStatus.INITIATED)
+				.amount(order.getAmount())
+				.currency(order.getCurrency())
+				.extendedType(order.getExtendedType())
+				.clientId(order.getClientId())
+				.standingOrderId(order.getId())
+				.sourceAccount(order.getSourceAccount())
+				.sourceAccountName(order.getSourceAccountName())
+				.sourceAccountId(order.getSourceAccountId())
+				.beneficiaryAccount(order.getBeneficiaryAccount())
+				.beneficiaryName(order.getBeneficiaryName())
+				.beneficiaryBankName(order.getBeneficiaryBankName())
+				.beneficiaryBankId(order.getBeneficiaryBankId())
+				.beneficiaryBankSwiftCode(order.getBeneficiaryBankSwiftCode())
+				.beneficiaryMsisdn(order.getBeneficiaryMsisdn())
+				.beneficiaryId(order.getBeneficiaryId())
+				.narration(order.getNarration())
+				.beneficiaryDetailsOnStatement(order.isBeneficiaryDetailsOnStatement())
+				.imttWaived(order.isImttWaived())
+				.imttWaiverReason(order.getImttWaiverReason())
+				.initiatedBy(order.getInitiatedBy())
+				.initiatorName(order.getInitiatorName())
+				.approvedBy(new ArrayList<>(order.getApprovedBy()))
+				.build();
+
+		// Mirror the canonical transfer flow (TransactionServiceImpl.initiate): resolve the
+		// source account so we can flip INTERNAL → WALLET_TO_BANK / BANK_TO_WALLET and populate
+		// sourceMsisdn when the source is a wallet. Without this, processApprovedTransaction
+		// would dispatch every spawned payment as a plain bank-to-bank request, missing the
+		// veengu leg required for wallet routing.
+		clientAccountService.getClientAccount(order.getClientId(), order.getSourceAccountId())
+				.ifPresent(account -> {
+					if ("WALLET".equalsIgnoreCase(account.getAccountType())) {
+						transaction.setSourceMsisdn(account.getMobileNumber());
+					}
+					mapTransferType(transaction, account.getAccountType());
+				});
+
+		return transaction;
+	}
+
+	private void notifyApprovers(StandingOrder order, String participantName, String actionId) {
+
+		var approvers = userService.getClientUsersByPermission(
+				order.getClientId(), SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+		if (!CollectionUtils.isEmpty(approvers)) {
+			var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
+			var content = getStandingOrderApprovalRequiredEmailNotification(order, participantName);
+			var subject = String.format("Standing Order Approval Needed | %s [%s]",
+					WebUtil.getParticipantName(),
+					org.apache.commons.lang3.StringUtils.substring(actionId, 0, 4));
+			notificationService.sendEmail(approverEmails, subject, content, true);
+		}
+	}
+
+	private void notifyInitiator(StandingOrder order, String subjectPrefix, String content) {
+
+		userService.get(order.getInitiatedBy()).ifPresent(initiator -> {
+			var subject = String.format("%s | %s", subjectPrefix, WebUtil.getParticipantName());
+			notificationService.sendEmail(new String[]{initiator.getEmail()}, subject, content, true);
+		});
+	}
+
+	private LocalDate today() {
+		return LocalDate.now(HARARE);
+	}
+
+	private LocalDate computeNextMonthlyDate(StandingOrder order) {
+		return order.getNextMonthlyDate().plusMonths(1);
+	}
+
+	private boolean markCompletedIfTerminal(StandingOrder order) {
+		if (isComplete(order)) {
+			order.setStatus(StandingOrderStatus.COMPLETED);
+			order.setNextExecutionDate(null);
+			return true;
+		}
+		return false;
+	}
+
+	private boolean isComplete(StandingOrder order) {
+		if (order.getEndDate() != null) {
+			return order.getNextMonthlyDate().isAfter(order.getEndDate());
+		}
+		if (order.getTotalOccurrences() != null) {
+			return order.getCompletedOccurrences() >= order.getTotalOccurrences();
+		}
+		return false;
+	}
+
+	private Integer computeExecutionDay(StandingOrder order) {
+		// Cap at executionDayCap (default 28) to avoid Feb / short-month surprises.
+		return Math.min(order.getStartDate().getDayOfMonth(), serviceConfig.getStandingOrderExecutionDayCap());
+	}
+
+	private LocalDate nextBusinessDay(LocalDate from) {
+		LocalDate next = from.plusDays(1);
+		while (next.getDayOfWeek() == DayOfWeek.SATURDAY || next.getDayOfWeek() == DayOfWeek.SUNDAY) {
+			next = next.plusDays(1);
+		}
+		return next;
+	}
+
+}

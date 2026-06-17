@@ -21,13 +21,18 @@ const events = {
             {
                 data: "type",
                 render: function (data, type, row) {
+                    var label;
                     if (data === 'UTILITY' && (row.provider === 'Econet' || row.provider === 'NetOne')) {
-                        return 'Airtime Purchase';
+                        label = 'Airtime Purchase';
+                    } else if (data === 'UTILITY' && row.provider === 'ZIMRA') {
+                        label = row.providerProduct === 'DOMESTIC_TAX' ? 'ZIMRA Domestic Tax' : 'ZIMRA Customs Duty';
+                    } else {
+                        label = toTitleCase(`${row.extendedType} ${data}`);
                     }
-                    if (data === 'UTILITY' && row.provider === 'ZIMRA') {
-                        return row.providerProduct === 'DOMESTIC_TAX' ? 'ZIMRA Domestic Tax' : 'ZIMRA Customs Duty';
+                    if (row.standingOrderId) {
+                        label += ' <span class="badge bg-soft-info text-info ms-1">Standing Order</span>';
                     }
-                    return toTitleCase(`${row.extendedType} ${data}`);
+                    return label;
                 }
             },
             {

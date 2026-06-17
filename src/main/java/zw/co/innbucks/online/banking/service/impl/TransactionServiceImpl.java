@@ -4,7 +4,9 @@ import java.math.BigDecimal;
 
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
 import org.springframework.beans.BeanUtils;
@@ -50,7 +52,6 @@ import zw.co.innbucks.online.banking.domain.model.Beneficiary;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
-import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
@@ -78,6 +79,7 @@ import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
@@ -132,6 +134,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final BeneficiaryService        beneficiaryService;
 	protected final UtilityAggregatorClient   utilityAggregatorClient;
 	protected final SystemSettingService      systemSettingService;
+	protected final ApprovalDelegator         approvalDelegator;
+	protected final TransactionTemplate       transactionTemplate;
 
 	@Override
 	@SneakyThrows
@@ -149,12 +153,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var transaction = transactionOptional.get();
 
-		//check if status is valid to be canceled
-		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()) {
+		//check if status is valid to be canceled. PARTIALLY_APPROVED is cancellable — partial
+		//approvals park the transaction there (TIERED/EXTENDED), and the initiator must still be
+		//able to withdraw it mid-approval (cancelBatch allows the same).
+		if (TranStatus.INITIATED != transaction.getStatus() && TranStatus.PENDING != transaction.getStatus()
+				&& TranStatus.PARTIALLY_APPROVED != transaction.getStatus()) {
 			throw new ValidationException("The transaction is no longer eligible for cancellation");
 		}
 
-		transaction.setResponseCode("02");
+		transaction.setResponseCode(ResponseCodes.REJECTED);
 		transaction.setStatus(TranStatus.CANCELLED);
 		transaction.setProcessed(LocalDateTime.now());
 		transaction.setReference(getReference(transaction));
@@ -210,7 +217,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			log.warn("Failed to locate linked client with clientId: {}, requestedBy: {}",
 					transaction.getClientId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked client")
 					.build();
 		}
@@ -227,7 +234,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				log.warn("Failed to locate linked account with clientId: {} accountId: {}, requestedBy: {}",
 						WebUtil.getParticipantId(), transaction.getSourceAccountId(), WebUtil.getUserFullName());
 				return ActionResponseDto.builder()
-						.responseCode("06")
+						.responseCode(ResponseCodes.INVALID_REQUEST)
 						.responseDescription("Failed to locate linked account")
 						.build();
 			}
@@ -238,7 +245,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				log.warn("Attempt to transact with read-only account blocked for clientId: {} accountNumber: {}, requestedBy: {}"
 						, WebUtil.getParticipantId(), account.getAccountNumber(), WebUtil.getUserFullName());
 				return ActionResponseDto.builder()
-						.responseCode("06")
+						.responseCode(ResponseCodes.INVALID_REQUEST)
 						.responseDescription("Account is read-only and cannot be used for transactions")
 						.build();
 			}
@@ -277,7 +284,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			if (tranOptional.isEmpty()) {
 				return ActionResponseDto.builder()
-						.responseCode("06")
+						.responseCode(ResponseCodes.INVALID_REQUEST)
 						.responseDescription("Failed to locate linked transaction")
 						.build();
 			} else {
@@ -328,7 +335,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				.clientId(WebUtil.getParticipantId())
 				.build();
 
-		var actionResponse = authorizationService.initiateAction(queuedAction);
+		var actionResponse = authorizationService.initiateAction(
+				queuedAction, transaction.getAmount(), transaction.getCurrency());
 
 		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 
@@ -338,24 +346,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			if (AuthType.SIMPLE == participant.getAuthType()) {
 				return authorizationService.initiateActionApproval(queuedAction);
 			} else {
-				transaction.setResponseCode("003");
+				transaction.setResponseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION);
 				transaction.setResponseDescription("Request initiated and is now pending authorization");
 				put(transaction);
 
-				// Get approvers based on who initiated and send notification
-				boolean isBackOfficeInitiated = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE));
+				// Get approvers based on who initiated and send notification. Back office
+				// transfers notify every TRANSFER_APPROVE holder — team-scoped routing is a
+				// planned follow-up feature.
+				boolean isBackOfficeInitiated = !WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT));
 				List<User> approvers;
 				if (isBackOfficeInitiated) {
-					// Segregated: Teller → Teller Supervisor, Operations → Operations Supervisor
-					if (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_TELLER))) {
-						approvers = userService.getClientUsersByPermission(
-								WebUtil.getParticipantId(), SystemPermission.ROLE_BACK_OFFICE_TELLER_SUPERVISOR);
-					} else if (WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER))) {
-						approvers = userService.getClientUsersByPermission(
-								WebUtil.getParticipantId(), SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR);
-					} else {
-						approvers = Collections.emptyList();
-					}
+					approvers = userService.getClientUsersByPermission(
+							WebUtil.getParticipantId(), SystemPermission.TRANSFER_APPROVE);
 				} else {
 					approvers = userService.getClientUsersByPermission(participant.getId(),
 							SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
@@ -401,7 +403,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			log.warn("Failed to locate transaction with id: {} for clientId: {}, requestedBy: {}",
 					transactionId, WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked transaction")
 					.build();
 		}
@@ -420,7 +422,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			log.warn("Failed to locate linked action for resourceId: {} linked to clientId: {}, requestedBy: {}",
 					transaction.getId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return ActionResponseDto.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked request")
 					.build();
 		}
@@ -428,84 +430,110 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		return authorizationService.initiateActionApproval(queuedActionOptional.get());
 	}
 
+	// NOT_SUPPORTED — claim/call/record: with no wrapping transaction, authorizeAction
+	// (its own @Transactional via proxy) commits and releases the QueuedAction lock in
+	// milliseconds instead of holding it through the core-banking HTTP call, and the
+	// approved() hook's PROCESSING claim commits BEFORE the external dispatch. The cost
+	// is that the approval event and the resource update are no longer one atomic unit —
+	// a crash between them parks the resource for back-office reconciliation (deliberate:
+	// better a parked row than a rolled-back record of money that actually moved).
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public Transaction processApproval(ActionApprovalRequest request) {
+		return approvalDelegator.process(request, new ApprovalFlowHooks());
+	}
 
-		//verify queued action exist
-		Optional<QueuedAction> queuedActionOptional;
-		var isBatchTran = StringUtils.hasText(request.getResourceId())
-				&& StringUtils.hasText(request.getResourceEntryId());
+	/** Variance points for {@link ApprovalDelegator} — the flow order lives there. */
+	private final class ApprovalFlowHooks implements ApprovalDelegator.Hooks<Transaction, Transaction> {
 
-		if (ApprovalStatus.APPROVED == request.getStatus()) {
-			queuedActionOptional = actionService.get(request.getActionId());
-		} else {
-			queuedActionOptional = actionService.getActionByResource(request.getResourceId(),
-					WebUtil.getParticipantId());
+		// A batch-ENTRY approval carries both the parent batch id (resourceId) and the child
+		// transaction id (resourceEntryId); the action then resolves to the parent batch.
+		private boolean isBatchEntry(ActionApprovalRequest request) {
+			return StringUtils.hasText(request.getResourceId())
+					&& StringUtils.hasText(request.getResourceEntryId());
 		}
 
-		if (queuedActionOptional.isEmpty()) {
+		@Override
+		public Optional<QueuedAction> resolveAction(ActionApprovalRequest request) {
+			return approvalDelegator.resolveParticipantScopedAction(request);
+		}
+
+		@Override
+		public Optional<Transaction> loadResource(QueuedAction action, ActionApprovalRequest request) {
+			var isBatchTran = isBatchEntry(request);
+			action.setResourceEntry(isBatchTran);
+			return isBatchTran ?
+					repository.findFirstByIdAndBatchIdAndClientId(request.getResourceEntryId(),
+							action.getResourceId(), action.getClientId()) :
+					repository.findFirstByIdAndClientId(action.getResourceId(), action.getClientId());
+		}
+
+		@Override
+		public boolean isEligible(Transaction transaction) {
+			return transaction.getStatus() == TranStatus.INITIATED
+					|| transaction.getStatus() == TranStatus.PARTIALLY_APPROVED;
+		}
+
+		@Override
+		public Transaction actionNotFound(ActionApprovalRequest request) {
 			log.warn("Failed to locate linked action for resourceId: {} linked to clientId: {}, requestedBy: {}",
 					request.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return Transaction.builder()
-					.responseCode("04")
+					.responseCode(ResponseCodes.NOT_FOUND)
 					.responseDescription("Failed to locate linked request")
 					.build();
 		}
 
-		var queuedAction = queuedActionOptional.get();
-		queuedAction.setResourceEntry(isBatchTran);
-		var transactionOptional = isBatchTran ?
-				repository.findFirstByIdAndBatchIdAndClientId(request.getResourceEntryId(),
-						queuedAction.getResourceId(),
-						queuedAction.getClientId()) :
-				repository.findFirstByIdAndClientId(queuedAction.getResourceId(), queuedAction.getClientId());
-
-		if (transactionOptional.isEmpty()) {
+		@Override
+		public Transaction resourceNotFound(QueuedAction action) {
 			log.warn("Failed to locate transaction with id: {} for clientId: {}, requestedBy: {}",
-					queuedAction.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+					action.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return Transaction.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Failed to locate linked transaction")
 					.build();
 		}
 
-		var transaction = transactionOptional.get();
-
-		if (transaction.getStatus() != TranStatus.INITIATED &&
-				transaction.getStatus() != TranStatus.PARTIALLY_APPROVED) {
-			log.warn("Attempted approval on transaction {} in non-approvable status {}", transaction.getId(), transaction.getStatus());
+		@Override
+		public Transaction notEligible(Transaction transaction) {
+			log.warn("Attempted approval on transaction {} in non-approvable status {}",
+					transaction.getId(), transaction.getStatus());
 			return Transaction.builder()
-					.responseCode("06")
+					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription("Transaction is no longer eligible for approval")
 					.build();
 		}
 
-		//authorize request
-		var authResponse = authorizationService.authorizeAction(request, queuedAction);
+		@Override
+		public Transaction approved(Transaction transaction, ActionApprovalRequest request,
+		                            ActionResponseDto authResponse) {
+			transaction.setApprovedBy(WebUtil.prependCurrentUser(transaction.getApprovedBy()));
+			// pass put()'s RETURN — outside a wrapping transaction put() merges a detached
+			// instance, so the caller's copy carries a stale @Version after the save
+			return processApprovedTransaction(put(transaction));
+		}
 
-		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
-			//approved
-			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(transaction.getApprovedBy());
-			transaction.setApprovedBy(approvedBy);
-			put(transaction);
-			return processApprovedTransaction(transaction);
-		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
-			//partially approved
-			List<String> approvedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(transaction.getApprovedBy());
-			transaction.setApprovedBy(approvedBy);
+		@Override
+		public Transaction partiallyApproved(Transaction transaction, ActionResponseDto authResponse) {
+			transaction.setApprovedBy(WebUtil.prependCurrentUser(transaction.getApprovedBy()));
+			// Reflect the partial state on the resource itself — siblings (Beneficiary/StandingOrder/
+			// ServiceRequest) already do this. Without it the transaction sat in INITIATED through
+			// every partial approval, so status-based queries/jobs/UI badges misread it. Already an
+			// approvable resting status (see isEligible above).
+			transaction.setStatus(TranStatus.PARTIALLY_APPROVED);
 			transaction.setResponseCode(authResponse.getResponseCode());
-			transaction.setResponseDescription(authResponse.getResponseDescription());
+			// Viewer-neutral wording — this is stored and shown to EVERY viewer of the details
+			// page, not just the approver who acted ("from another user" misleads the final
+			// approver). Matches the ServiceRequest phrasing.
+			transaction.setResponseDescription("Transaction partially approved and pending final authorization");
 			put(transaction);
-			transaction.setResponseDescription("Your transaction has been partially approved and is now pending " +
-					"final authorization from another user.");
 			return transaction;
-		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
-			//rejected
-			List<String> rejectedBy = new java.util.ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			rejectedBy.addAll(transaction.getApprovedBy());
-			transaction.setRejectedBy(rejectedBy);
+		}
+
+		@Override
+		public Transaction rejected(Transaction transaction, ActionApprovalRequest request,
+		                            ActionResponseDto authResponse) {
+			transaction.setRejectedBy(WebUtil.prependCurrentUser(transaction.getRejectedBy()));
 			transaction.setStatus(REJECTED);
 			transaction.setRejectedReason(request.getMessage());
 			transaction.setProcessed(LocalDateTime.now());
@@ -516,19 +544,26 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			var initiatorOptional = userService.get(transaction.getInitiatedBy());
 
-			if (initiatorOptional.isPresent() && !isBatchTran) {
+			//batch-entry rejections stay quiet — the batch-level outcome notifies the initiator
+			if (initiatorOptional.isPresent() && !isBatchEntry(request)) {
 				var notificationContent = getTranRejectedEmailNotification(transaction);
 				var subject = String.format("Your Transaction Has Been Rejected on Online Banking | %s [%s]",
 						WebUtil.getParticipantName(), Util.getRandomText(5));
 				notificationService.sendEmail(new String[]{initiatorOptional.get().getEmail()}, subject,
 						notificationContent, true);
 			}
+
+			//existing contract: rejection echoes the auth response on a synthetic entity
+			return unhandled(authResponse);
 		}
 
-		return Transaction.builder()
-				.responseCode(authResponse.getResponseCode())
-				.responseDescription(authResponse.getResponseDescription())
-				.build();
+		@Override
+		public Transaction unhandled(ActionResponseDto authResponse) {
+			return Transaction.builder()
+					.responseCode(authResponse.getResponseCode())
+					.responseDescription(authResponse.getResponseDescription())
+					.build();
+		}
 	}
 
 	private static final BigDecimal PAYMENT_MIN_AMOUNT = new BigDecimal("0.50");
@@ -568,9 +603,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			var product = transaction.getProviderProduct();
 			if ("DOMESTIC_TAX".equalsIgnoreCase(product)) {
-				transaction.setNarration(String.format("ZIMRA Domestic Tax Payment - TIN %s", transaction.getBeneficiaryAccount()));
+				var taxpayerName = StringUtils.hasText(transaction.getBeneficiaryName())
+						? transaction.getBeneficiaryName() : "";
+				transaction.setNarration(String.format("%s %s Domestic Tax",
+						transaction.getBeneficiaryAccount(), taxpayerName).replaceAll("\\s+", " ").trim());
 			} else if ("CUSTOMS_DUTY".equalsIgnoreCase(product)) {
-				transaction.setNarration(String.format("ZIMRA Customs Payment - %s", transaction.getBeneficiaryAccount()));
+				var assessmentNumber = transaction.getBeneficiaryAccount().toUpperCase();
+				if (!assessmentNumber.matches("^[A-Z]+\\d+-[A-Z]+-\\d+$")) {
+					throw new ValidationException("Invalid assessment number format. Expected: C237-ZWBB-2026");
+				}
+				transaction.setBeneficiaryAccount(assessmentNumber);
+				transaction.setNarration(String.format("%s Customs Duty", assessmentNumber));
 			} else {
 				transaction.setNarration(String.format("%s Payment - %s", transaction.getProvider(), transaction.getBeneficiaryAccount()));
 			}
@@ -807,7 +850,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					accountNumber);
 
 			var mockResponse = AccountInquiryResponseDto.builder()
-					.responseCode("000")
+					.responseCode(ResponseCodes.TRAN_SUCCESS)
 					.responseDescription("Approved or completed successfully")
 					.build();
 			mockResponse.setAccountNumber(accountNumber);
@@ -825,7 +868,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		return getAccountDetails(accountNumber, currencyOptional);
 	}
 
+	// NOT_SUPPORTED: pure upstream enquiry, no DB access — without it the class-level
+	// @Transactional holds a pooled DB connection for the whole core-banking round trip,
+	// and slow upstreams can exhaust the pool. Only effective through the proxy; the
+	// internal call from getAccountDetailsForLinking keeps its caller's transaction.
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	@Cacheable(value = "account-inquiry",
 			key = "#accountNumber + '-' + (#currencyOptional.isPresent() ? #currencyOptional.get().name() : 'NONE')",
 			unless = "#result == null || !'000'.equals(#result.responseCode)")
@@ -863,7 +911,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		return response;
 	}
 
+	// NOT_SUPPORTED: pure upstream enquiry, no DB access — see getAccountDetails.
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public BalanceInquiryResponse getAccountBalance(ClientAccount clientAccount) {
 
 		var tranRequest = TransactionDto.builder()
@@ -889,14 +939,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			balanceDto.setLedgerBalance(TransactionUtil.getAmountInMajorCurrency(balanceDto.getLedgerBalance()));
 
 			return BalanceInquiryResponse.builder()
-					.responseCode("00")
+					.responseCode(ResponseCodes.SUCCESS)
 					.responseDescription("Approved or completed successfully")
 					.reference(tranResponse.getUpstreamReference())
 					.balance(balanceDto)
 					.build();
 		}
 
-		return BalanceInquiryResponse.builder().responseCode("02").responseCode(tranResponse.getResponseDescription()).build();
+		return BalanceInquiryResponse.builder()
+				.responseCode(ResponseCodes.REJECTED)
+				.responseDescription(tranResponse.getResponseDescription())
+				.build();
 	}
 
 	@Override
@@ -959,7 +1012,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	                                           Optional<Transaction> persistedTranOptional) {
 
 		if (persistedTranOptional.isEmpty()) {
-			TransactionUtil.setResponse(transactionDto, "004", "Invalid transaction");
+			TransactionUtil.setResponse(transactionDto, ResponseCodes.TRAN_INVALID, "Invalid transaction");
 			return transactionDto;
 		}
 
@@ -968,7 +1021,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			if (DebitMode.BULK == persistedTransaction.getDebitMode() && Objects.nonNull(persistedTransaction.getBatchId())) {
 				//this only applies to bulk payments for now
-				persistedTransaction.setDebitResponseCode("000");
+				persistedTransaction.setDebitResponseCode(ResponseCodes.TRAN_SUCCESS);
 				persistedTransaction.setDebitResponseDescription("Bulk debit approved or completed successfully");
 			} else {
 				//process 1st leg as individual payment - bank debit
@@ -980,7 +1033,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					debitResponse = bankClient.postTransaction(debitRequest);
 				} catch (Exception e) {
 					log.error("Error processing Bank To Wallet", e);
-					transactionDto.setResponseCode("006");
+					transactionDto.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
 					transactionDto.setResponseDescription("Error processing request");
 					return transactionDto;
 				}
@@ -1018,10 +1071,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		} catch (Exception e) {
 			log.error("Error processing Bank To Wallet", e);
-			transactionDto.setResponseCode("006");
+			transactionDto.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
 			transactionDto.setResponseDescription("Error processing request");
 		} finally {
-			put(persistedTransaction);
+			//sync — the caller (processApprovedTransaction) puts this instance again
+			syncVersion(persistedTransaction, put(persistedTransaction));
 		}
 
 		return transactionDto;
@@ -1031,7 +1085,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	                                           Optional<Transaction> persistedTranOptional) {
 
 		if (persistedTranOptional.isEmpty()) {
-			TransactionUtil.setResponse(transactionDto, "004", "Invalid transaction");
+			TransactionUtil.setResponse(transactionDto, ResponseCodes.TRAN_INVALID, "Invalid transaction");
 			return transactionDto;
 		}
 
@@ -1049,7 +1103,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				debitResponse = walletClient.postTransaction(debitRequest);
 			} catch (Exception e) {
 				log.error("Error processing Wallet To Bank", e);
-				transactionDto.setResponseCode("006");
+				transactionDto.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
 				transactionDto.setResponseDescription("Error processing request");
 				return transactionDto;
 			}
@@ -1075,10 +1129,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		} catch (Exception e) {
 			log.error("Error processing Wallet To Bank", e);
-			transactionDto.setResponseCode("006");
+			transactionDto.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
 			transactionDto.setResponseDescription("Error processing request");
 		} finally {
-			put(persistedTransaction);
+			//sync — the caller (processApprovedTransaction) puts this instance again
+			syncVersion(persistedTransaction, put(persistedTransaction));
 		}
 
 		return transactionDto;
@@ -1108,107 +1163,133 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	public Transaction processApprovedTransaction(Transaction transaction) {
 
+		// CLAIM — the user-approval path (processApproval) runs WITHOUT a wrapping
+		// transaction, so this put commits PROCESSING before the core-banking call:
+		// the row is visibly in-flight, the approval/cancellation eligibility gates
+		// shut, and a crash mid-call PARKS the row in PROCESSING for back office to
+		// reconcile instead of erasing all evidence of a transfer that may have
+		// happened. Job and standing-order callers arrive inside their own
+		// transaction — for them this is just a normal status write.
+		transaction.setStatus(TranStatus.PROCESSING);
+		final Transaction tran = put(transaction);
+
 		try {
 			var tranRequest = TransactionDto.builder()
-					.currency(transaction.getCurrency())
-					.amount(TransactionUtil.getAmountInMinorCurrency(transaction.getAmount()))
-					.sourceAccount(transaction.getSourceAccount())
-					.sourceAccountBranch(transaction.getSourceAccountBranch())
-					.destinationAccount(transaction.getBeneficiaryAccount())
+					.currency(tran.getCurrency())
+					.amount(TransactionUtil.getAmountInMinorCurrency(tran.getAmount()))
+					.sourceAccount(tran.getSourceAccount())
+					.sourceAccountBranch(tran.getSourceAccountBranch())
+					.destinationAccount(tran.getBeneficiaryAccount())
 					.messageType(MessageType.REQUEST)
 					.paymentType(PaymentTypeDto.ACCOUNT)
-					.reference(getReference(transaction))
-					.narration(transaction.getNarration())
-					.transactionType(TransactionTypeDto.valueOf(transaction.getType().name()))
-					.extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType().name()))
+					.reference(getReference(tran))
+					.narration(tran.getNarration())
+					.transactionType(TransactionTypeDto.valueOf(tran.getType().name()))
+					.extendedType(ExtendedTypeDto.valueOf(tran.getExtendedType().name()))
 					.additionalData(new HashMap<>())
 					.build();
 
-			if (DebitMode.BULK == transaction.getDebitMode() && Objects.nonNull(transaction.getBatchId())) {
-				tranRequest.setReference(transaction.getDebitReference());
+			if (DebitMode.BULK == tran.getDebitMode() && Objects.nonNull(tran.getBatchId())) {
+				tranRequest.setReference(tran.getDebitReference());
 			}
 
-			if (transaction.isImttWaived()) {
+			if (tran.isImttWaived()) {
 				tranRequest.getAdditionalData().put(IMTT_WAIVED, "TRUE");
-				if (StringUtils.hasText(transaction.getImttWaiverReason())) {
-					tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, transaction.getImttWaiverReason().trim());
+				if (StringUtils.hasText(tran.getImttWaiverReason())) {
+					tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, tran.getImttWaiverReason().trim());
 				}
 			}
 
-			if (transaction.isBeneficiaryDetailsOnStatement()) {
-				tranRequest.setNarration(String.format("%s - %s", transaction.getNarration(), transaction.getBeneficiaryName()));
+			if (tran.isBeneficiaryDetailsOnStatement()) {
+				tranRequest.setNarration(String.format("%s - %s", tran.getNarration(), tran.getBeneficiaryName()));
 			}
 
-			if (TranType.UTILITY == transaction.getType()) {
-				tranRequest.setMsisdn(transaction.getBeneficiaryAccount());
-				tranRequest.setDestinationAccount(transaction.getBeneficiaryAccount());
-				tranRequest.setProvider(transaction.getProvider());
-				tranRequest.setProviderProduct(transaction.getProviderProduct());
+			if (TranType.UTILITY == tran.getType()) {
+				tranRequest.setMsisdn(tran.getBeneficiaryAccount());
+				tranRequest.setDestinationAccount(tran.getBeneficiaryAccount());
+				tranRequest.setProvider(tran.getProvider());
+				tranRequest.setProviderProduct(tran.getProviderProduct());
 				tranRequest.setPreApproved(false);
 			}
 
-			var tranResponse = processRequest(tranRequest, Optional.of(transaction));
+			var tranResponse = processRequest(tranRequest, Optional.of(tran));
 
-			transaction.setStatus(TranStatus.COMPLETED);
-			transaction.setProcessed(LocalDateTime.now());
-			transaction.setReference(tranRequest.getReference());
-			transaction.setUpstreamReference(tranResponse.getUpstreamReference());
-			transaction.setResponseCode(tranResponse.getResponseCode());
-			transaction.setResponseDescription(tranResponse.getResponseDescription());
+			tran.setStatus(TranStatus.COMPLETED);
+			tran.setProcessed(LocalDateTime.now());
+			tran.setReference(tranRequest.getReference());
+			tran.setUpstreamReference(tranResponse.getUpstreamReference());
+			tran.setResponseCode(tranResponse.getResponseCode());
+			tran.setResponseDescription(tranResponse.getResponseDescription());
 
 			if (isSuccessful(tranResponse)) {
 
-				if (RTGS == transaction.getExtendedType() && serviceConfig.isRtgsNotificationsEnabled()) {
-					transaction.setNotificationStatus(NotificationStatus.PENDING);
+				if (RTGS == tran.getExtendedType() && serviceConfig.isRtgsNotificationsEnabled()) {
+					tran.setNotificationStatus(NotificationStatus.PENDING);
 				} else {
-					transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
+					tran.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 				}
 
 				//only notify non batch transactions — isolated so notification
 				//failures never affect the transaction status
-				if (!StringUtils.hasText(transaction.getBatchId())) {
+				if (!StringUtils.hasText(tran.getBatchId())) {
 					try {
-						var subject = String.format(
-								"Online Banking Payment Confirmation - Reference: %s | %s",
-								tranResponse.getReference(), WebUtil.getParticipantName());
-						var attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
-						var attachmentData = fileExportService.generateTransactionConfirmation(transaction);
-						var notificationContent = getTranEmailNotification(transaction.getInitiatorName());
+						// templated: action.getActionEvents() is LAZY and the user-approval
+						// path runs with no wrapping transaction — the events must be read
+						// inside an open session
+						transactionTemplate.executeWithoutResult(status -> {
+							var subject = String.format(
+									"Online Banking Payment Confirmation - Reference: %s | %s",
+									tranResponse.getReference(), WebUtil.getParticipantName());
+							var attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
+							var attachmentData = fileExportService.generateTransactionConfirmation(tran);
+							var notificationContent = getTranEmailNotification(tran.getInitiatorName());
 
-						// Send confirmation to initiator (TO) and CC all approvers who participated
-						var initiator = userService.get(transaction.getInitiatedBy());
-						var toEmail = initiator.map(User::getEmail)
-								.orElse(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail());
+							// Send confirmation to initiator (TO) and CC all approvers who participated
+							var initiator = userService.get(tran.getInitiatedBy());
+							var toEmail = initiator.map(User::getEmail)
+									.orElse(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail());
 
-						// Collect approver emails from queued action events (verifiers + final approver)
-						var ccEmails = new java.util.LinkedHashSet<String>();
-						ccEmails.add(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail());
-						actionService.getActionByResource(transaction.getId(), transaction.getClientId())
-								.ifPresent(action -> action.getActionEvents().forEach(event ->
-										userService.get(event.getCreatedBy())
-												.ifPresent(approver -> ccEmails.add(approver.getEmail()))));
-						ccEmails.remove(toEmail);
+							// Collect approver emails from queued action events (verifiers + final approver)
+							var ccEmails = new java.util.LinkedHashSet<String>();
+							ccEmails.add(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail());
+							actionService.getActionByResource(tran.getId(), tran.getClientId())
+									.ifPresent(action -> action.getActionEvents().forEach(event ->
+											userService.get(event.getCreatedBy())
+													.ifPresent(approver -> ccEmails.add(approver.getEmail()))));
+							ccEmails.remove(toEmail);
 
-						notificationService.sendEmail(new String[]{toEmail},
-								ccEmails.toArray(new String[0]), new String[]{},
-								subject, notificationContent, attachmentData, attachmentName);
+							notificationService.sendEmail(new String[]{toEmail},
+									ccEmails.toArray(new String[0]), new String[]{},
+									subject, notificationContent, attachmentData, attachmentName);
+						});
 					} catch (Exception e) {
-						log.error("Failed to send payment confirmation for transaction {}", transaction.getId(), e);
+						log.error("Failed to send payment confirmation for transaction {}", tran.getId(), e);
 					}
 				}
 			}
 
 		} catch (Exception e) {
 			log.error("Error occurred processing request", e);
-			transaction.setStatus(TranStatus.ERROR);
-			transaction.setResponseCode("96");
-			transaction.setResponseDescription("Unexpected error occurred processing request");
+			tran.setStatus(TranStatus.ERROR);
+			tran.setResponseCode(ResponseCodes.SYSTEM_ERROR);
+			tran.setResponseDescription("Unexpected error occurred processing request");
 		} finally {
-			transaction.setProcessed(LocalDateTime.now());
-			put(transaction);
+			tran.setProcessed(LocalDateTime.now());
+			syncVersion(tran, put(tran));
 		}
 
-		return transaction;
+		return tran;
+	}
+
+	/**
+	 * Carries put()'s bumped @Version back onto the instance the caller keeps using.
+	 * Outside a wrapping transaction (the user-approval path) put() merges DETACHED
+	 * instances, so without this every follow-up put() on the same instance fails
+	 * optimistic locking. Identity no-op when put() returns the same managed instance
+	 * (job / standing-order callers inside a transaction).
+	 */
+	private void syncVersion(Transaction transaction, Transaction persisted) {
+		transaction.setVersion(persisted.getVersion());
 	}
 
 	/**

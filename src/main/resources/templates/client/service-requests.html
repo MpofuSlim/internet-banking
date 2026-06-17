@@ -157,6 +157,7 @@
                                         <option value="">Select an account...</option>
                                         <option th:each="account : ${requestAccounts}"
                                                 th:value="${account.id}"
+                                                th:data-currency="${account.currency}"
                                                 th:text="${account.mask} + ' - ' + ${account.currency}">
                                         </option>
                                     </select>
@@ -182,13 +183,16 @@
                         </div>
                         <div class="mb-2">
                             <label class="form-label" for="amount">Amount</label>
-                            <input type="text" class="form-control form-control-light" name="amount"
-                                   id="amount" placeholder="Amount (e.g., 50000.00)" required
-                                   pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$" aria-label="Amount"/>
+                            <div class="input-group">
+                                <span class="input-group-text" id="amountCurrencyAddon">—</span>
+                                <input type="text" class="form-control form-control-light" name="amount"
+                                       id="amount" placeholder="Amount (e.g., 50000.00)" required
+                                       pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$" aria-label="Amount"/>
+                                <span class="invalid-feedback">Please enter a valid amount greater than 0 (e.g., 50000.00)</span>
+                            </div>
                             <span class="form-text">
                                 The amount for this cash instruction (e.g., 50000.00)
                             </span>
-                            <span class="invalid-feedback">Please enter a valid amount greater than 0 (e.g., 50000.00)</span>
                         </div>
                         <div class="mb-2">
                             <label class="form-label" for="narration">Narration</label>

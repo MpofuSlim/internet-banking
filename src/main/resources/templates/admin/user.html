@@ -100,7 +100,7 @@
                                 </li>
                                 <li class="nav-item">
                                     <a class="nav-link" href="#permissionsSection">
-                                        <i class="bi-shield-check nav-icon"></i> Permissions
+                                        <i class="bi-shield-check nav-icon"></i> Roles
                                     </a>
                                 </li>
                                 <li class="nav-item">
@@ -191,50 +191,31 @@
 
                         <div id="permissionsSection" class="card">
                             <div class="card-header">
-                                <h4 class="card-title">System Permissions</h4>
+                                <h4 class="card-title">Roles</h4>
                             </div>
                             <div class="card-body">
-                                <div class="list-group list-group-lg list-group-flush list-group-no-gutters">
-                                    <!-- Item -->
-                                    <div class="list-group-item pt-3 pb-3"
-                                         th:each="userRole, iterStat : ${userRolesMatrix}">
-                                        <div class="d-flex">
-                                            <div class="flex-shrink-0">
-                                                <i class="bi-shield-check list-group-icon"></i>
-                                            </div>
-
-                                            <div class="flex-grow-1">
-                                                <div class="row align-items-center">
-                                                    <div class="col-sm mb-2 mb-sm-0">
-                                                        <h4 class="mb-0" th:text="${userRole.name}">Role Name</h4>
-                                                        <p class="fs-5 text-body mb-0"
-                                                           th:text="${userRole.description}">Role Description</p>
-                                                    </div>
-                                                    <!-- End Col -->
-
-                                                    <div class="col-sm-auto">
-                                                         <span class="badge bg-soft-success text-success"
-                                                               th:if="${userRole.assigned}">
-                                                            <span class="legend-indicator bg-success"></span>
-                                                             ASSIGNED
-                                                          </span>
-                                                        <span class="badge bg-soft-danger text-danger"
-                                                              th:if="${!userRole.assigned}">
-                                                            <span class="legend-indicator bg-danger"></span>
-                                                             NOT ASSIGNED
-                                                          </span>
-                                                    </div>
-                                                    <!-- End Col -->
-                                                </div>
-                                                <!-- End Row -->
-                                            </div>
+                                <form id="userRolesForm" class="needs-validation" novalidate>
+                                    <div class="mb-4">
+                                        <label class="form-label" for="userRoles">Assigned roles</label>
+                                        <div class="tom-select-custom tom-select-custom-with-tags">
+                                            <select class="js-select form-select" autocomplete="off" required
+                                                    id="userRoles" multiple
+                                                    data-hs-tom-select-options='{"placeholder": "Assign roles ..."}'>
+                                                <option th:each="role : ${allRoles}" th:value="${role.id}"
+                                                        th:text="${role.name}" th:title="${role.description}"
+                                                        th:selected="${userRoleIds.contains(role.id)}">
+                                                </option>
+                                            </select>
+                                            <span class="invalid-feedback">Please select at least one role</span>
                                         </div>
+                                        <span class="form-text">
+                                            Changes take effect the next time the user signs in.</span>
                                     </div>
-                                    <!-- End Item -->
-                                </div>
-                                <div class="d-flex justify-content-end">
-                                    <button type="submit" disabled class="btn btn-primary">Save changes</button>
-                                </div>
+                                    <div class="d-flex justify-content-end">
+                                        <button type="submit" id="saveRolesBtn" class="btn btn-primary">
+                                            Save changes</button>
+                                    </div>
+                                </form>
                             </div>
                         </div>
                         <div id="userOptionsSelection" class="card">
@@ -280,6 +261,12 @@
 
     <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
     <script th:src="@{/vendor/hs-scrollspy/dist/hs-scrollspy.min.js}"></script>
+    <script src="/vendor/tom-select/dist/js/tom-select.complete.min.js"></script>
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
 
     <!-- Pass server-side variables to JavaScript -->
     <script th:inline="javascript">

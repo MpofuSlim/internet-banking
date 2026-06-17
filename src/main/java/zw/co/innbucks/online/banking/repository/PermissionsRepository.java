@@ -18,8 +18,4 @@ public interface PermissionsRepository extends JpaCrudRepository<Permission> {
 	@Query(value = "select * from permissions where name like :permissionPrefix || '%'", nativeQuery = true)
 	List<Permission> findAllByNameLike(@Param("permissionPrefix") String permissionPrefix);
 
-	List<Permission> findAllByNameNotIn(List<SystemPermission> permission);
-
-	long countAllByNameNotIn(List<SystemPermission> permission);
-
 }

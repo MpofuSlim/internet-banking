@@ -16,8 +16,11 @@ import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -202,6 +205,20 @@ public class WebUtil {
         return getCurrentUser().getFullName();
     }
 
+    // Returns a new list with the current approver/rejector's full name prepended, preserving any
+    // existing entries. Used by every resource's approve/reject flow (transaction, batch,
+    // beneficiary, standing order, service request) so the "record who acted" idiom lives in one
+    // place rather than being copy-pasted per service.
+    public static List<String> prependCurrentUser(List<String> existing) {
+
+        List<String> updated = new ArrayList<>();
+        updated.add(getUserFullName());
+        if (existing != null) {
+            updated.addAll(existing);
+        }
+        return updated;
+    }
+
     public static String getFirstName() {
 
         if (Objects.isNull(getCurrentUser())) {
@@ -281,6 +298,14 @@ public class WebUtil {
         value = org.apache.commons.lang3.StringUtils.replace(value, "_", " ");
 
         return WordUtils.capitalizeFully(value);
+    }
+
+    private static final DateTimeFormatter EMAIL_DATE_FORMAT =
+            DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH);
+
+    public static String formatEmailDate(LocalDate date) {
+
+        return Objects.isNull(date) ? "" : date.format(EMAIL_DATE_FORMAT);
     }
 
     public static String formatAmount(BigDecimal amount, String currency) {

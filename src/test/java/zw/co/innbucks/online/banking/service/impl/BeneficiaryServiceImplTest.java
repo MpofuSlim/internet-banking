@@ -9,7 +9,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryStatus;
 import zw.co.innbucks.online.banking.domain.model.Beneficiary;
@@ -57,7 +63,8 @@ class BeneficiaryServiceImplTest {
 	@BeforeEach
 	void setUp() {
 		service = new BeneficiaryServiceImpl(repository, userService, actionService, serviceConfig,
-				participantService, authProfileService, notificationService, authorizationService, transactionService);
+				participantService, authProfileService, notificationService, authorizationService,
+				transactionService, new ApprovalDelegator(actionService, authorizationService));
 	}
 
 	@Nested
@@ -369,6 +376,146 @@ class BeneficiaryServiceImplTest {
 
 			assertThat(b.getUsageCount()).isEqualTo(3);
 			assertThat(b.getLastUsed()).isNotNull();
+		}
+	}
+
+	/**
+	 * Characterization tests written BEFORE the ApprovalDelegator extraction — they lock
+	 * in the current strict contract: ValidationException on every failure (permission,
+	 * not-found, eligibility, unhandled auth code) and the 00/01/02 decision tails.
+	 */
+	@Nested
+	@DisplayName("processApproval()")
+	class ProcessApproval {
+
+		@BeforeEach
+		void approverContext() {
+			MockSecurityContext.setUserWithPermissions(
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+		}
+
+		private Beneficiary pendingBeneficiary() {
+			Beneficiary b = TestFixtures.internalBeneficiary();
+			b.setStatus(BeneficiaryStatus.INITIATED);
+			return b;
+		}
+
+		private QueuedAction action(Beneficiary b) {
+			QueuedAction qa = TestFixtures.queuedAction(Action.ADD_BENEFICIARY, AuthType.BASIC, "user-2");
+			qa.setResourceId(b.getId());
+			return qa;
+		}
+
+		@Test
+		void fullApprovalActivatesBeneficiary() {
+			Beneficiary b = pendingBeneficiary();
+			QueuedAction qa = action(b);
+
+			when(actionService.getAndValidateAction(qa.getId(), TestFixtures.PARTICIPANT_ID)).thenReturn(qa);
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
+			when(repository.saveAndFlush(any(Beneficiary.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").responseDescription("ok").build());
+
+			Beneficiary result = service.processApproval(ActionApprovalRequest.builder()
+					.actionId(qa.getId()).resourceId(b.getId())
+					.status(ApprovalStatus.APPROVED).token("123456").build());
+
+			assertThat(result.getStatus()).isEqualTo(BeneficiaryStatus.ACTIVE);
+			assertThat(result.getApprovedBy()).isNotEmpty();
+		}
+
+		@Test
+		void partialApprovalParksBeneficiaryPartiallyApproved() {
+			Beneficiary b = pendingBeneficiary();
+			QueuedAction qa = action(b);
+
+			when(actionService.getAndValidateAction(qa.getId(), TestFixtures.PARTICIPANT_ID)).thenReturn(qa);
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
+			when(repository.saveAndFlush(any(Beneficiary.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("01").build());
+
+			Beneficiary result = service.processApproval(ActionApprovalRequest.builder()
+					.actionId(qa.getId()).resourceId(b.getId())
+					.status(ApprovalStatus.APPROVED).token("123456").build());
+
+			assertThat(result.getStatus()).isEqualTo(BeneficiaryStatus.PARTIALLY_APPROVED);
+		}
+
+		@Test
+		void rejectionMovesBeneficiaryToRejectedAndEmailsInitiator() {
+			Beneficiary b = pendingBeneficiary();
+			QueuedAction qa = action(b);
+
+			when(actionService.getActionByResource(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(qa));
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
+			when(repository.saveAndFlush(any(Beneficiary.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("02")
+							.responseDescription("rejected").build());
+			when(userService.get(b.getInitiatedBy())).thenReturn(Optional.of(TestFixtures.user()));
+
+			Beneficiary result = service.processApproval(ActionApprovalRequest.builder()
+					.resourceId(b.getId()).message("Wrong account")
+					.status(ApprovalStatus.REJECTED).build());
+
+			assertThat(result.getStatus()).isEqualTo(BeneficiaryStatus.REJECTED);
+			assertThat(result.getRejectedReason()).isEqualTo("Wrong account");
+			verify(notificationService).sendEmail(any(String[].class), anyString(), anyString(), eq(true));
+		}
+
+		@Test
+		void unhandledAuthCodeThrowsWithoutPersisting() {
+			Beneficiary b = pendingBeneficiary();
+			QueuedAction qa = action(b);
+
+			when(actionService.getAndValidateAction(qa.getId(), TestFixtures.PARTICIPANT_ID)).thenReturn(qa);
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("03")
+							.responseDescription("Unauthorized to approve").build());
+
+			assertThatThrownBy(() -> service.processApproval(ActionApprovalRequest.builder()
+					.actionId(qa.getId()).resourceId(b.getId())
+					.status(ApprovalStatus.APPROVED).token("123456").build()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Unauthorized");
+			verify(repository, never()).saveAndFlush(any(Beneficiary.class));
+		}
+
+		@Test
+		void ineligibleStatusThrows() {
+			Beneficiary b = TestFixtures.internalBeneficiary();   // ACTIVE
+			QueuedAction qa = action(b);
+
+			when(actionService.getAndValidateAction(qa.getId(), TestFixtures.PARTICIPANT_ID)).thenReturn(qa);
+			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
+
+			assertThatThrownBy(() -> service.processApproval(ActionApprovalRequest.builder()
+					.actionId(qa.getId()).resourceId(b.getId())
+					.status(ApprovalStatus.APPROVED).token("123456").build()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("no longer eligible");
+		}
+
+		@Test
+		void permissionGuardThrowsWhenApproverLacksRole() {
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_CLIENT);
+
+			assertThatThrownBy(() -> service.processApproval(ActionApprovalRequest.builder()
+					.resourceId("b-1").status(ApprovalStatus.APPROVED).build()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("permission");
 		}
 	}
 }

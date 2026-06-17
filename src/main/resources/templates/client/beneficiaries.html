@@ -53,7 +53,6 @@
                                 <th class="table-column-pe-0">Date</th>
                                 <th>Name</th>
                                 <th>Account</th>
-                                <th>Currency</th>
                                 <th>Type</th>
                                 <th>Status</th>
                                 <th>Actions</th>
@@ -132,13 +131,19 @@
                                 <span class="invalid-feedback">Please select beneficiary type</span>
                             </div>
                         </div>
-                        <div class="mb-3">
-                            <label class="form-label" for="beneficiaryAlias">Beneficiary Name</label>
-                            <input type="text" class="form-control" id="beneficiaryAlias" required
-                                   maxlength="100"
-                                   placeholder="e.g. Supplier ABC, John's Account"
-                                   aria-label="Beneficiary name">
-                            <span class="invalid-feedback">Please enter a beneficiary name</span>
+                        <div class="mb-3 d-none" id="beneficiaryBankDiv">
+                            <label class="form-label" for="beneficiaryBankSelect">Bank</label>
+                            <div class="tom-select-custom">
+                                <select class="js-select form-select" id="beneficiaryBankSelect"
+                                        data-hs-tom-select-options='{"placeholder": "Select bank..."}'>
+                                    <option value="">Select bank...</option>
+                                    <option th:each="bank : ${rtgsBanks}"
+                                            th:value="${bank.bin}"
+                                            th:text="${bank.name}">
+                                    </option>
+                                </select>
+                                <span class="invalid-feedback">Please select a bank</span>
+                            </div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label" for="beneficiaryAccountNumber">Account Number</label>
@@ -173,19 +178,13 @@
                                    maxlength="255" placeholder="Account holder name" aria-label="Account name">
                             <span class="invalid-feedback">Please enter account name</span>
                         </div>
-                        <div class="mb-3 d-none" id="beneficiaryBankDiv">
-                            <label class="form-label" for="beneficiaryBankSelect">Bank</label>
-                            <div class="tom-select-custom">
-                                <select class="js-select form-select" id="beneficiaryBankSelect"
-                                        data-hs-tom-select-options='{"placeholder": "Select bank..."}'>
-                                    <option value="">Select bank...</option>
-                                    <option th:each="bank : ${rtgsBanks}"
-                                            th:value="${bank.bin}"
-                                            th:text="${bank.name}">
-                                    </option>
-                                </select>
-                                <span class="invalid-feedback">Please select a bank</span>
-                            </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="beneficiaryAlias">Beneficiary Name</label>
+                            <input type="text" class="form-control" id="beneficiaryAlias" required
+                                   maxlength="100"
+                                   placeholder="e.g. Supplier ABC, John's Account"
+                                   aria-label="Beneficiary name">
+                            <span class="invalid-feedback">Please enter a beneficiary name</span>
                         </div>
                     </div>
                     <!-- Auth Stage: Authorization (shown after submission for SIMPLE auth) -->
