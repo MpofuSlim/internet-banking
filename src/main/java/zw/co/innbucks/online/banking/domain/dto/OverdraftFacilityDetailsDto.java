@@ -16,7 +16,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class BrDiscountingDetailsDto {
+public class OverdraftFacilityDetailsDto {
 
 	/** BR client identifier from Participant.bankClientId. */
 	private String clientId;

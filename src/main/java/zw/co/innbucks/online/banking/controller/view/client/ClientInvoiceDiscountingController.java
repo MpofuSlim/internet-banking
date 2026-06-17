@@ -96,7 +96,7 @@ public class ClientInvoiceDiscountingController {
 		modelView.addObject("facilityHeadroom",
 				invoiceService.getFacilityHeadroom(WebUtil.getParticipantId()));
 		// the facility is denominated in the configured limit currency — used to prefix the headroom figures
-		modelView.addObject("facilityCurrency", serviceConfig.getInvoiceDiscountingLimitCurrency());
+		modelView.addObject("facilityCurrency", serviceConfig.getOverdraftFacilityLimitCurrency());
 
 		return modelView;
 	}

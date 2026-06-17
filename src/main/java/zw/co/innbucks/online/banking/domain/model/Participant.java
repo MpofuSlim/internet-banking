@@ -67,7 +67,7 @@ public class Participant extends AbstractEntity {
 
 	// Facility expiry sent to BR (p_AddRDLimitClients @ExpiryDate). Nullable date — safe ddl-auto add;
 	// when null the BR side applies its default far-future expiry. Limit currency is USD-only for now
-	// (serviceConfig.invoiceDiscountingLimitCurrency); revisit if multi-currency facilities are needed.
+	// (serviceConfig.overdraftFacilityLimitCurrency); revisit if multi-currency facilities are needed.
 	private LocalDate discountingSupplierLimitExpiry;
 
 	private BigDecimal discountingDebtorLimit;

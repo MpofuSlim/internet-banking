@@ -8,14 +8,14 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.core.exception.ValidationException;
-import zw.co.innbucks.online.banking.domain.dto.BrDiscountingDetailsDto;
+import zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateClientDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateInvoiceDiscountingDto;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
-import zw.co.innbucks.online.banking.service.BankersRealmDiscountingService;
+import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
@@ -35,7 +35,7 @@ import static org.mockito.Mockito.when;
 class ParticipantServiceImplTest {
 
 	@Mock private ParticipantRepository repository;
-	@Mock private BankersRealmDiscountingService bankersRealmDiscountingService;
+	@Mock private OverdraftFacilityService overdraftFacilityService;
 	@Mock private ApprovalTierRepository approvalTierRepository;
 
 	@InjectMocks
@@ -87,7 +87,7 @@ class ParticipantServiceImplTest {
 			var participant = supplier();
 			participant.setBankClientId("012216");
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
-			when(bankersRealmDiscountingService.syncSupplierLimit(any(Participant.class)))
+			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
 					.thenThrow(new RuntimeException("BR unreachable"));
 
 			var request = new UpdateInvoiceDiscountingDto();
@@ -107,8 +107,8 @@ class ParticipantServiceImplTest {
 			participant.setBankClientId("012216");
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
-			when(bankersRealmDiscountingService.syncSupplierLimit(any(Participant.class)))
-					.thenReturn(BrDiscountingDetailsDto.builder().limitId("123").limitRefNo("9").build());
+			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
+					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("123").limitRefNo("9").build());
 
 			var request = new UpdateInvoiceDiscountingDto();
 			request.setInvoiceDiscountingSupplierEnabled(true);
@@ -140,7 +140,7 @@ class ParticipantServiceImplTest {
 
 			service.updateInvoiceDiscountingConfig("client-1", request);
 
-			verify(bankersRealmDiscountingService, never()).syncSupplierLimit(any(Participant.class));
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
 		}
 
 		@Test
@@ -151,8 +151,8 @@ class ParticipantServiceImplTest {
 			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
 			when(repository.findById(anyString())).thenReturn(Optional.of(participant));
 			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
-			when(bankersRealmDiscountingService.syncSupplierLimit(any(Participant.class)))
-					.thenReturn(BrDiscountingDetailsDto.builder().limitId("55").limitRefNo("1").build());
+			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
+					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("55").limitRefNo("1").build());
 
 			var request = new UpdateInvoiceDiscountingDto();
 			request.setInvoiceDiscountingSupplierEnabled(true);
@@ -175,8 +175,8 @@ class ParticipantServiceImplTest {
 			participant.setBankLimitId("123"); // facility already registered
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
-			when(bankersRealmDiscountingService.syncSupplierLimit(any(Participant.class)))
-					.thenReturn(BrDiscountingDetailsDto.builder().limitId("123").build());
+			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
+					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("123").build());
 
 			var request = new UpdateInvoiceDiscountingDto();
 			request.setInvoiceDiscountingSupplierEnabled(true);
@@ -187,7 +187,7 @@ class ParticipantServiceImplTest {
 			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
 
 			// a facility expiry change must re-sync the limit to the bank
-			verify(bankersRealmDiscountingService).syncSupplierLimit(any(Participant.class));
+			verify(overdraftFacilityService).syncSupplierLimit(any(Participant.class));
 			assertThat(saved.getDiscountingSupplierLimitExpiry()).isEqualTo(LocalDate.of(2026, 12, 31));
 		}
 	}

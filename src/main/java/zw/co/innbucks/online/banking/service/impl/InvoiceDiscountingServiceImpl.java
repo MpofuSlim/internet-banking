@@ -32,7 +32,7 @@ import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
-import zw.co.innbucks.online.banking.service.BankersRealmDiscountingService;
+import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
@@ -79,7 +79,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	protected final NotificationService  notificationService;
 	protected final AuthorizationService authorizationService;
 	protected final AttachmentService    attachmentService;
-	protected final BankersRealmDiscountingService bankersRealmDiscountingService;
+	protected final OverdraftFacilityService overdraftFacilityService;
 
 	@Override
 	public JpaCrudRepository<Invoice> getRepository() {
@@ -868,11 +868,11 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		invoice.setDisbursementAttempts(invoice.getDisbursementAttempts() + 1);
 		invoice = repository.saveAndFlush(invoice);
 
-		var response = bankersRealmDiscountingService.disburse(invoice, supplierOptional.get());
+		var response = overdraftFacilityService.disburse(invoice, supplierOptional.get());
 
 		// persist resume ids regardless of outcome — a retry must skip completed BR stages
 		var invoiceRef = invoice;
-		bankersRealmDiscountingService.readDetails(response).ifPresent(details -> {
+		overdraftFacilityService.readDetails(response).ifPresent(details -> {
 			if (StringUtils.hasText(details.getApplicationId())) {
 				invoiceRef.setExternalReference(details.getApplicationId());
 			}

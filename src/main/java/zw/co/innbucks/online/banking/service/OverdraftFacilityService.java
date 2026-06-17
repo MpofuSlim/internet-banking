@@ -1,7 +1,7 @@
 package zw.co.innbucks.online.banking.service;
 
 import zw.co.innbucks.core.dto.TransactionDto;
-import zw.co.innbucks.online.banking.domain.dto.BrDiscountingDetailsDto;
+import zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 
@@ -12,7 +12,7 @@ import java.util.Optional;
  * ride the existing BankersRealmClient.postTransaction TransactionDto envelope — no
  * dedicated endpoints.
  */
-public interface BankersRealmDiscountingService {
+public interface OverdraftFacilityService {
 
 	/**
 	 * Creates or updates the supplier's overdraft facility in BR (DrawingPower =
@@ -20,7 +20,7 @@ public interface BankersRealmDiscountingService {
 	 * failure so the caller persists NOTHING — the local limit and the BR facility can
 	 * never drift. Returns the BR LimitID/RefNo the caller must store for future updates.
 	 */
-	BrDiscountingDetailsDto syncSupplierLimit(Participant supplier);
+	OverdraftFacilityDetailsDto syncSupplierLimit(Participant supplier);
 
 	/**
 	 * Runs the BR disbursement chain (application -> sanction -> transfer to the
@@ -32,5 +32,5 @@ public interface BankersRealmDiscountingService {
 	TransactionDto disburse(Invoice invoice, Participant supplier);
 
 	/** Extracts the INVOICE_DISCOUNTING_DETAILS payload from a BR response, if present. */
-	Optional<BrDiscountingDetailsDto> readDetails(TransactionDto response);
+	Optional<OverdraftFacilityDetailsDto> readDetails(TransactionDto response);
 }

@@ -53,7 +53,7 @@ public class ServiceConfig {
 	// Invoice discounting — BR disbursement pipeline
 	private int          invoiceDisbursementMaxAttempts     = 5;
 	// Currency of the BR overdraft facility (the supplier limit carries no currency locally)
-	private String       invoiceDiscountingLimitCurrency    = "USD";
+	private String       overdraftFacilityLimitCurrency    = "USD";
 
 	// Airtime provider products — keyed by provider name (e.g., "NetOne")
 	// Providers with products require the user to select from the list instead of entering a custom amount

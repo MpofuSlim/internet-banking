@@ -13,14 +13,14 @@ import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
-import zw.co.innbucks.online.banking.domain.dto.BrDiscountingDetailsDto;
+import zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.repository.InvoiceRepository;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
-import zw.co.innbucks.online.banking.service.BankersRealmDiscountingService;
+import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
@@ -51,7 +51,7 @@ class InvoiceDiscountingServiceImplTest {
 	@Mock private NotificationService  notificationService;
 	@Mock private AuthorizationService authorizationService;
 	@Mock private AttachmentService    attachmentService;
-	@Mock private BankersRealmDiscountingService bankersRealmDiscountingService;
+	@Mock private OverdraftFacilityService overdraftFacilityService;
 
 	private InvoiceDiscountingServiceImpl service;
 
@@ -59,7 +59,7 @@ class InvoiceDiscountingServiceImplTest {
 	void setUp() {
 		service = new InvoiceDiscountingServiceImpl(repository, serviceConfig, systemSettingService,
 				userService, actionService, accountService, participantService, notificationService,
-				authorizationService, attachmentService, bankersRealmDiscountingService);
+				authorizationService, attachmentService, overdraftFacilityService);
 		MockSecurityContext.setDefaultUser();
 	}
 
@@ -264,10 +264,10 @@ class InvoiceDiscountingServiceImplTest {
 			var response = new TransactionDto();
 			response.setResponseCode("000");
 			response.setUpstreamReference("778899:42");
-			when(bankersRealmDiscountingService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
 					.thenReturn(response);
-			when(bankersRealmDiscountingService.readDetails(response)).thenReturn(Optional.of(
-					BrDiscountingDetailsDto.builder()
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.of(
+					OverdraftFacilityDetailsDto.builder()
 							.applicationId("2026000178")
 							.loanAccountId("010050122160002")
 							.sanctioned(true)
@@ -297,10 +297,10 @@ class InvoiceDiscountingServiceImplTest {
 			var response = new TransactionDto();
 			response.setResponseCode("002");
 			response.setResponseDescription("BR timeout at sanction");
-			when(bankersRealmDiscountingService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
 					.thenReturn(response);
-			when(bankersRealmDiscountingService.readDetails(response)).thenReturn(Optional.of(
-					BrDiscountingDetailsDto.builder().applicationId("2026000178").sanctioned(false).build()));
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.of(
+					OverdraftFacilityDetailsDto.builder().applicationId("2026000178").sanctioned(false).build()));
 
 			service.processPendingDisbursements();
 
@@ -323,9 +323,9 @@ class InvoiceDiscountingServiceImplTest {
 
 			var response = new TransactionDto();
 			response.setResponseCode("002");
-			when(bankersRealmDiscountingService.disburse(any(Invoice.class), any(Participant.class)))
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
 					.thenReturn(response);
-			when(bankersRealmDiscountingService.readDetails(response)).thenReturn(Optional.empty());
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
 
 			service.processPendingDisbursements();
 
@@ -347,7 +347,7 @@ class InvoiceDiscountingServiceImplTest {
 
 			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.BANK_APPROVED);
 			assertThat(invoice.getResponseDescription()).contains("BR client ID");
-			org.mockito.Mockito.verify(bankersRealmDiscountingService,
+			org.mockito.Mockito.verify(overdraftFacilityService,
 					org.mockito.Mockito.never()).disburse(any(), any());
 		}
 	}

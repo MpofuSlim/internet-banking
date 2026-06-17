@@ -20,7 +20,7 @@ import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
-import zw.co.innbucks.online.banking.service.BankersRealmDiscountingService;
+import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -37,7 +37,7 @@ import java.util.Optional;
 public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> implements ParticipantService {
 
 	final ParticipantRepository repository;
-	final BankersRealmDiscountingService bankersRealmDiscountingService;
+	final OverdraftFacilityService overdraftFacilityService;
 	// Repository (not ApprovalTierService) on purpose: the service would close a constructor
 	// cycle — ApprovalTierServiceImpl -> UserService -> ParticipantService.
 	final ApprovalTierRepository approvalTierRepository;
@@ -263,7 +263,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 				throw new ValidationException("BR client ID is required before a supplier limit can be set");
 			}
 
-			var brLimit = bankersRealmDiscountingService.syncSupplierLimit(participant);
+			var brLimit = overdraftFacilityService.syncSupplierLimit(participant);
 			participant.setBankLimitId(brLimit.getLimitId());
 			participant.setBankLimitRefNo(brLimit.getLimitRefNo());
 			changes.add(String.format("bankLimitId: '%s' (synced to BR)", brLimit.getLimitId()));

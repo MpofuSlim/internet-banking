@@ -15,10 +15,10 @@ import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
-import zw.co.innbucks.online.banking.domain.dto.BrDiscountingDetailsDto;
+import zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 import zw.co.innbucks.online.banking.domain.model.Participant;
-import zw.co.innbucks.online.banking.service.BankersRealmDiscountingService;
+import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
@@ -29,19 +29,19 @@ import java.util.Optional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class BankersRealmDiscountingServiceImpl implements BankersRealmDiscountingService {
+public class OverdraftFacilityServiceImpl implements OverdraftFacilityService {
 
 	/** additionalData key — wire contract with bankers-realm-integration. */
-	public static final String DETAILS_KEY = "INVOICE_DISCOUNTING_DETAILS";
+	public static final String DETAILS_KEY = "OVERDRAFT_FACILITY_DETAILS";
 
 	private final BankersRealmClient bankClient;
 	private final ServiceConfig      serviceConfig;
 
 	@Override
 	@SneakyThrows
-	public BrDiscountingDetailsDto syncSupplierLimit(Participant supplier) {
+	public OverdraftFacilityDetailsDto syncSupplierLimit(Participant supplier) {
 
-		var details = BrDiscountingDetailsDto.builder()
+		var details = OverdraftFacilityDetailsDto.builder()
 				.clientId(supplier.getBankClientId())
 				.limitId(supplier.getBankLimitId())
 				.limitRefNo(supplier.getBankLimitRefNo())
@@ -53,7 +53,7 @@ public class BankersRealmDiscountingServiceImpl implements BankersRealmDiscounti
 		var request = baseRequest(ExtendedTypeDto.OVERDRAFT_LIMIT, details);
 		request.setAmount(toCents(supplier.getDiscountingSupplierLimit()));
 		// Invoice-discounting facilities are USD-only for now (single configured limit currency).
-		request.setCurrency(Currency.valueOf(serviceConfig.getInvoiceDiscountingLimitCurrency()));
+		request.setCurrency(Currency.valueOf(serviceConfig.getOverdraftFacilityLimitCurrency()));
 		request.setReference(TransactionUtil.getStan());
 		request.setNarration(String.format("Invoice discounting facility for %s", supplier.getName()));
 
@@ -79,7 +79,7 @@ public class BankersRealmDiscountingServiceImpl implements BankersRealmDiscounti
 	@Override
 	public TransactionDto disburse(Invoice invoice, Participant supplier) {
 
-		var details = BrDiscountingDetailsDto.builder()
+		var details = OverdraftFacilityDetailsDto.builder()
 				.clientId(supplier.getBankClientId())
 				.applicationId(invoice.getExternalReference())
 				.loanAccountId(invoice.getLoanAccount())
@@ -104,23 +104,23 @@ public class BankersRealmDiscountingServiceImpl implements BankersRealmDiscounti
 	}
 
 	@Override
-	public Optional<BrDiscountingDetailsDto> readDetails(TransactionDto response) {
+	public Optional<OverdraftFacilityDetailsDto> readDetails(TransactionDto response) {
 
 		if (response == null || response.getAdditionalData() == null) {
 			return Optional.empty();
 		}
 		var raw = response.getAdditionalData().get(DETAILS_KEY);
-		if (raw instanceof BrDiscountingDetailsDto details) {
+		if (raw instanceof OverdraftFacilityDetailsDto details) {
 			return Optional.of(details);
 		}
 		// over Feign the payload deserializes as a LinkedHashMap
 		if (raw instanceof LinkedHashMap<?, ?> map) {
-			return Optional.ofNullable(Util.fromJsonMap((LinkedHashMap) map, BrDiscountingDetailsDto.class));
+			return Optional.ofNullable(Util.fromJsonMap((LinkedHashMap) map, OverdraftFacilityDetailsDto.class));
 		}
 		return Optional.empty();
 	}
 
-	private TransactionDto baseRequest(ExtendedTypeDto extendedType, BrDiscountingDetailsDto details) {
+	private TransactionDto baseRequest(ExtendedTypeDto extendedType, OverdraftFacilityDetailsDto details) {
 
 		var request = new TransactionDto();
 		request.setMessageType(MessageType.ADMIN);
