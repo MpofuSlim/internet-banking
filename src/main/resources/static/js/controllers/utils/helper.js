@@ -162,11 +162,11 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
         displayText = 'ON HOLD';
         legendColor = 'bg-warning';
         badgeColor = 'bg-soft-warning text-warning';
-    } else if (state === 'PENDING_BO_APPROVAL') {
+    } else if (state === 'PENDING_BANK_APPROVAL') {
         displayText = 'PENDING BANK APPROVAL';
         legendColor = 'bg-info';
         badgeColor = 'bg-soft-info text-info';
-    } else if (state === 'BO_APPROVED') {
+    } else if (state === 'BANK_APPROVED') {
         displayText = 'BANK APPROVED';
         legendColor = 'bg-success';
         badgeColor = 'bg-soft-success text-success';
@@ -932,14 +932,28 @@ function confirmationPrompt(callBackFunc, confirmationTitle, confirmationMessage
     }
 
     let confirmBtn = $('#confirmBtn');
-    let confirmationDialog = $('#confirmationDialog');
+    let dialogElement = document.getElementById('confirmationDialog');
+
+    // Drive the modal via the native Bootstrap 5 API. The jQuery `.modal()` bridge is unreliable
+    // across pages (it silently no-ops on some back-office layouts), whereas bootstrap.Modal is
+    // available wherever Bootstrap is loaded; fall back to jQuery only if it somehow isn't.
+    let useNative = window.bootstrap && window.bootstrap.Modal && dialogElement;
+    let modal = useNative ? bootstrap.Modal.getOrCreateInstance(dialogElement) : null;
 
     confirmBtn.off('click');
-    confirmationDialog.modal("show");
+    if (modal) {
+        modal.show();
+    } else {
+        $('#confirmationDialog').modal('show');
+    }
 
     confirmBtn.click(function () {
         callBackFunc();
-        confirmationDialog.modal('hide');
+        if (modal) {
+            modal.hide();
+        } else {
+            $('#confirmationDialog').modal('hide');
+        }
     });
 }
 
