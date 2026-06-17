@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 
-## [1.1.0] - 2026-06-14
+## [1.1.0] - 2026-06-17
 
 ### Added
 - Departments for back office staff — keep each team's work to themselves
@@ -79,6 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Approving a payment no longer makes other approvers wait while the bank processes it
   - A payment being sent to the bank now shows a "Processing" badge, and it can't be approved or cancelled again while in flight
   - If the system is interrupted mid-payment, the payment stays visible as "Processing" for back office to review instead of disappearing
+- Upgrades that introduce new permissions, approval levels, payment types or statuses now take effect on their own when the system starts
+  - The system keeps its own list of allowed values in step as it starts up, so the deployment team no longer has to run a manual database step for each new value
+  - Removes a class of upgrade problems where a missed or out-of-order manual step could stop the system from starting or reject a valid new value
 
 ### Fixed
 - Payments needing two approvers now always require each approver to pass their own security-code check before the payment can be released — a mistyped code can no longer leave a half-completed approval that lets the payment through on a single check
