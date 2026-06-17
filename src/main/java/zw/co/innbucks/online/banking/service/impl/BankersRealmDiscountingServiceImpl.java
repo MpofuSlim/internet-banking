@@ -42,19 +42,23 @@ public class BankersRealmDiscountingServiceImpl implements BankersRealmDiscounti
 	public BrDiscountingDetailsDto syncSupplierLimit(Participant supplier) {
 
 		var details = BrDiscountingDetailsDto.builder()
-				.clientId(supplier.getBrClientId())
-				.limitId(supplier.getBrLimitId())
-				.limitRefNo(supplier.getBrLimitRefNo())
+				.clientId(supplier.getBankClientId())
+				.limitId(supplier.getBankLimitId())
+				.limitRefNo(supplier.getBankLimitRefNo())
+				// caller-supplied facility expiry → p_AddRDLimitClients @ExpiryDate; null lets BR default it
+				.expiryDate(supplier.getDiscountingSupplierLimitExpiry() != null
+						? supplier.getDiscountingSupplierLimitExpiry().toString() : null)
 				.build();
 
 		var request = baseRequest(ExtendedTypeDto.OVERDRAFT_LIMIT, details);
 		request.setAmount(toCents(supplier.getDiscountingSupplierLimit()));
+		// Invoice-discounting facilities are USD-only for now (single configured limit currency).
 		request.setCurrency(Currency.valueOf(serviceConfig.getInvoiceDiscountingLimitCurrency()));
 		request.setReference(TransactionUtil.getStan());
 		request.setNarration(String.format("Invoice discounting facility for %s", supplier.getName()));
 
-		log.info("Syncing supplier limit to BR for participant: {} brClientId: {} amount: {}",
-				supplier.getId(), supplier.getBrClientId(), supplier.getDiscountingSupplierLimit());
+		log.info("Syncing supplier limit to BR for participant: {} bankClientId: {} amount: {}",
+				supplier.getId(), supplier.getBankClientId(), supplier.getDiscountingSupplierLimit());
 
 		var response = bankClient.postTransaction(request);
 
@@ -76,7 +80,7 @@ public class BankersRealmDiscountingServiceImpl implements BankersRealmDiscounti
 	public TransactionDto disburse(Invoice invoice, Participant supplier) {
 
 		var details = BrDiscountingDetailsDto.builder()
-				.clientId(supplier.getBrClientId())
+				.clientId(supplier.getBankClientId())
 				.applicationId(invoice.getExternalReference())
 				.loanAccountId(invoice.getLoanAccount())
 				.sanctioned(InvoiceDiscountingServiceImpl.BR_STAGE_SANCTIONED

@@ -245,7 +245,7 @@ class InvoiceDiscountingServiceImplTest {
 		private Participant brSupplier() {
 			var supplier = new Participant();
 			supplier.setId(TestFixtures.PARTICIPANT_ID);
-			supplier.setBrClientId("012216");
+			supplier.setBankClientId("012216");
 			return supplier;
 		}
 
@@ -334,12 +334,12 @@ class InvoiceDiscountingServiceImplTest {
 		}
 
 		@Test
-		void missingBrClientIdRecordsFailureWithoutCallingBr() {
+		void missingBankClientIdRecordsFailureWithoutCallingBr() {
 
 			var invoice = boApprovedInvoice();
 			stubQueue(invoice);
 			var supplier = brSupplier();
-			supplier.setBrClientId(null);
+			supplier.setBankClientId(null);
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
 			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
 

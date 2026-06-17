@@ -20,6 +20,7 @@ import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,7 +64,7 @@ class ParticipantServiceImplTest {
 	class UpdateInvoiceDiscountingConfig {
 
 		@Test
-		void limitRequiresBrClientId() {
+		void limitRequiresBankClientId() {
 
 			var participant = supplier();
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
@@ -84,7 +85,7 @@ class ParticipantServiceImplTest {
 		void brFailureBlocksTheEntireSave() {
 
 			var participant = supplier();
-			participant.setBrClientId("012216");
+			participant.setBankClientId("012216");
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 			when(bankersRealmDiscountingService.syncSupplierLimit(any(Participant.class)))
 					.thenThrow(new RuntimeException("BR unreachable"));
@@ -103,7 +104,7 @@ class ParticipantServiceImplTest {
 		void successfulSyncPersistsLimitAndBrIds() {
 
 			var participant = supplier();
-			participant.setBrClientId("012216");
+			participant.setBankClientId("012216");
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
 			when(bankersRealmDiscountingService.syncSupplierLimit(any(Participant.class)))
@@ -115,8 +116,8 @@ class ParticipantServiceImplTest {
 
 			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
 
-			assertThat(saved.getBrLimitId()).isEqualTo("123");
-			assertThat(saved.getBrLimitRefNo()).isEqualTo("9");
+			assertThat(saved.getBankLimitId()).isEqualTo("123");
+			assertThat(saved.getBankLimitRefNo()).isEqualTo("9");
 			assertThat(saved.getDiscountingSupplierLimit()).isEqualByComparingTo("100000");
 		}
 
@@ -124,17 +125,17 @@ class ParticipantServiceImplTest {
 		void debtorOnlyChangeDoesNotTouchBr() {
 
 			var participant = supplier();
-			participant.setBrClientId("012216");
+			participant.setBankClientId("012216");
 			participant.setInvoiceDiscountingSupplierEnabled(true);
 			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
-			participant.setBrLimitId("123"); // facility already registered
+			participant.setBankLimitId("123"); // facility already registered
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
 
 			var request = new UpdateInvoiceDiscountingDto();
 			request.setInvoiceDiscountingSupplierEnabled(true);
 			request.setDiscountingSupplierLimit(new BigDecimal("100000")); // unchanged
-			request.setBrClientId("012216");                               // unchanged
+			request.setBankClientId("012216");                               // unchanged
 			request.setInvoiceDiscountingDebtorEnabled(true);              // the only change
 
 			service.updateInvoiceDiscountingConfig("client-1", request);
@@ -143,7 +144,7 @@ class ParticipantServiceImplTest {
 		}
 
 		@Test
-		void capturedBrClientIdTriggersResyncOfExistingLimit() {
+		void capturedBankClientIdTriggersResyncOfExistingLimit() {
 
 			var participant = supplier();
 			participant.setInvoiceDiscountingSupplierEnabled(true);
@@ -156,12 +157,38 @@ class ParticipantServiceImplTest {
 			var request = new UpdateInvoiceDiscountingDto();
 			request.setInvoiceDiscountingSupplierEnabled(true);
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
-			request.setBrClientId("012216"); // newly captured — facility must now register in BR
+			request.setBankClientId("012216"); // newly captured — facility must now register in BR
 
 			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
 
-			assertThat(saved.getBrClientId()).isEqualTo("012216");
-			assertThat(saved.getBrLimitId()).isEqualTo("55");
+			assertThat(saved.getBankClientId()).isEqualTo("012216");
+			assertThat(saved.getBankLimitId()).isEqualTo("55");
+		}
+
+		@Test
+		void expiryChangeTriggersResyncOfExistingLimit() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			participant.setInvoiceDiscountingSupplierEnabled(true);
+			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			participant.setBankLimitId("123"); // facility already registered
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+			when(bankersRealmDiscountingService.syncSupplierLimit(any(Participant.class)))
+					.thenReturn(BrDiscountingDetailsDto.builder().limitId("123").build());
+
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000")); // unchanged
+			request.setBankClientId("012216");                             // unchanged
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2026, 12, 31)); // the only change
+
+			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
+
+			// a facility expiry change must re-sync the limit to the bank
+			verify(bankersRealmDiscountingService).syncSupplierLimit(any(Participant.class));
+			assertThat(saved.getDiscountingSupplierLimitExpiry()).isEqualTo(LocalDate.of(2026, 12, 31));
 		}
 	}
 

@@ -41,7 +41,7 @@
                                         </label>
                                     </div>
                                     <small class="form-text text-muted">
-                                        When enabled, this corporate can submit invoices for discounting against approved debtors.
+                                        Lets this corporate submit invoices for discounting against approved debtors.
                                     </small>
                                 </div>
                             </div>
@@ -49,32 +49,63 @@
                             <!-- Supplier limit -->
                             <div class="row mb-4">
                                 <label class="col-sm-4 col-form-label form-label" for="discountingSupplierLimit">
-                                    Supplier Limit
+                                    Supplier Limit (USD)
                                 </label>
                                 <div class="col-sm-8">
-                                    <input class="form-control" type="number" min="0" step="0.01"
-                                           id="discountingSupplierLimit" placeholder="Leave blank for no limit"
-                                           th:value="${client.discountingSupplierLimit}">
+                                    <div class="input-group">
+                                        <span class="input-group-text">USD</span>
+                                        <input class="form-control" type="number" min="0" step="0.01"
+                                               id="discountingSupplierLimit" placeholder="Leave blank for no limit"
+                                               th:value="${client.discountingSupplierLimit}">
+                                    </div>
                                     <small class="form-text text-muted">
-                                        Maximum total outstanding amount the bank will fund when this corporate is the supplier.
-                                        Leave blank for no limit. Saving a limit updates the overdraft facility in
-                                        BankersRealm first — the save is rejected if the bank-side update fails.
+                                        Maximum outstanding the bank will fund for this supplier (USD only). Leave blank for
+                                        no limit. Saving updates the overdraft with the bank first; the save is rejected if that fails.
                                     </small>
                                 </div>
                             </div>
 
-                            <!-- BR client ID -->
+                            <!-- Supplier limit expiry -->
                             <div class="row mb-4">
-                                <label class="col-sm-4 col-form-label form-label" for="brClientId">
-                                    BR Client ID
+                                <label class="col-sm-4 col-form-label form-label" for="discountingSupplierLimitExpiry">
+                                    Supplier Limit Expiry
+                                </label>
+                                <div class="col-sm-8">
+                                    <input class="form-control" type="date"
+                                           id="discountingSupplierLimitExpiry"
+                                           th:min="${T(java.time.LocalDate).now().plusDays(1)}"
+                                           th:value="${client.discountingSupplierLimitExpiry}">
+                                    <small class="form-text text-muted">
+                                        When the overdraft facility expires. Leave blank for the bank's default term.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <!-- Bank client ID -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="bankClientId">
+                                    Bank Client ID
                                 </label>
                                 <div class="col-sm-8">
                                     <input class="form-control" type="text" maxlength="50"
-                                           id="brClientId" placeholder="e.g. 012216"
-                                           th:value="${client.brClientId}">
+                                           id="bankClientId" placeholder="e.g. 012216"
+                                           th:value="${client.bankClientId}">
                                     <small class="form-text text-muted">
-                                        This corporate's client identifier in BankersRealm. Required before a supplier
-                                        limit can be set — the overdraft facility is registered against this ID.
+                                        The corporate's client ID at the bank. Required before a supplier limit can be set.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <!-- Bank overdraft ID / ref — populated by the bank once the facility is registered -->
+                            <div class="row mb-4" th:if="${client.bankLimitId != null and !client.bankLimitId.isEmpty()}">
+                                <label class="col-sm-4 col-form-label form-label">
+                                    Bank Overdraft ID
+                                </label>
+                                <div class="col-sm-8">
+                                    <input class="form-control-plaintext" type="text" readonly
+                                           th:value="${client.bankLimitId + (client.bankLimitRefNo != null and !client.bankLimitRefNo.isEmpty() ? ' (ref ' + client.bankLimitRefNo + ')' : '')}">
+                                    <small class="form-text text-muted">
+                                        The bank's ID for the overdraft facility. Tracked automatically for limit updates.
                                     </small>
                                 </div>
                             </div>
@@ -98,7 +129,7 @@
                                         </label>
                                     </div>
                                     <small class="form-text text-muted">
-                                        When enabled, suppliers can submit invoices for discounting against this corporate as the debtor.
+                                        Lets suppliers submit invoices for discounting against this corporate as the debtor.
                                     </small>
                                 </div>
                             </div>
@@ -113,8 +144,7 @@
                                            id="discountingDebtorLimit" placeholder="Leave blank for no limit"
                                            th:value="${client.discountingDebtorLimit}">
                                     <small class="form-text text-muted">
-                                        Maximum total outstanding amount the bank will be owed by this corporate when it acts as a debtor,
-                                        summed across all suppliers. Leave blank for no limit.
+                                        Maximum the bank will be owed by this corporate as a debtor, across all suppliers. Leave blank for no limit.
                                     </small>
                                 </div>
                             </div>

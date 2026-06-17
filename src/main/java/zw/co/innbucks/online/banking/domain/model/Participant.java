@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Getter
 @Setter
@@ -64,14 +65,19 @@ public class Participant extends AbstractEntity {
 
 	private BigDecimal discountingSupplierLimit;
 
+	// Facility expiry sent to BR (p_AddRDLimitClients @ExpiryDate). Nullable date — safe ddl-auto add;
+	// when null the BR side applies its default far-future expiry. Limit currency is USD-only for now
+	// (serviceConfig.invoiceDiscountingLimitCurrency); revisit if multi-currency facilities are needed.
+	private LocalDate discountingSupplierLimitExpiry;
+
 	private BigDecimal discountingDebtorLimit;
 
-	// --- BankersRealm receivable-discounting facility ---
-	// BR client identifier (e.g. "012216") — captured by credit staff when enabling a supplier;
-	// required before a supplier limit can sync to BR.
-	private String brClientId;
-	// Returned by p_AddRDLimitClients on first sync; sent back on later limit updates so BR
+	// --- Bank receivable-discounting facility (BankersRealm) ---
+	// Bank client identifier (e.g. "012216") — captured by credit staff when enabling a supplier;
+	// required before a supplier limit can sync to the bank.
+	private String bankClientId;
+	// Returned by p_AddRDLimitClients on first sync; sent back on later limit updates so the bank
 	// amends the same facility (NewRecord=2) instead of creating a new one.
-	private String brLimitId;
-	private String brLimitRefNo;
+	private String bankLimitId;
+	private String bankLimitRefNo;
 }

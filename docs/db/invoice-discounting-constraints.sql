@@ -44,11 +44,13 @@ ALTER TABLE participants
     ADD COLUMN IF NOT EXISTS invoice_discounting_supplier_enabled boolean NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS invoice_discounting_debtor_enabled   boolean NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS discounting_supplier_limit           numeric(38,2),
+    -- caller-supplied facility expiry cascaded to p_AddRDLimitClients @ExpiryDate (nullable date)
+    ADD COLUMN IF NOT EXISTS discounting_supplier_limit_expiry     date,
     ADD COLUMN IF NOT EXISTS discounting_debtor_limit             numeric(38,2),
-    -- BankersRealm facility tracking (BR client id + LimitID/RefNo returned by p_AddRDLimitClients)
-    ADD COLUMN IF NOT EXISTS br_client_id                         varchar(255),
-    ADD COLUMN IF NOT EXISTS br_limit_id                          varchar(255),
-    ADD COLUMN IF NOT EXISTS br_limit_ref_no                      varchar(255);
+    -- Bank facility tracking (bank client id + LimitID/RefNo returned by p_AddRDLimitClients)
+    ADD COLUMN IF NOT EXISTS bank_client_id                       varchar(255),
+    ADD COLUMN IF NOT EXISTS bank_limit_id                        varchar(255),
+    ADD COLUMN IF NOT EXISTS bank_limit_ref_no                    varchar(255);
 
 -- 1b) invoices — recourse snapshot + BR disbursement resume state. Nullable adds are safe via
 --     ddl-auto; disbursement_attempts is a NOT NULL primitive and carries @ColumnDefault("0")

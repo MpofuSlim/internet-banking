@@ -269,6 +269,18 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					.build();
 		}
 
+		// facility expiry — the overdraft that bridges the supplier is registered with an expiry date;
+		// the bank cannot fund an invoice that matures after the facility itself expires.
+		if (participant.getDiscountingSupplierLimitExpiry() != null
+				&& invoice.getDueDate().isAfter(participant.getDiscountingSupplierLimitExpiry())) {
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription(String.format(
+							"Invoice due date is after your facility limit expiry (%s). The bank cannot fund an invoice that matures after the facility expires",
+							participant.getDiscountingSupplierLimitExpiry()))
+					.build();
+		}
+
 		// supplier-side limit (caps total exposure per supplier)
 		if (participant.getDiscountingSupplierLimit() != null) {
 			var outstanding = repository.sumOutstandingAmountByClientId(
@@ -575,13 +587,14 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 	@Override
 	public FacilityHeadroomDto getFacilityHeadroom(String clientId) {
-		var supplierLimit = participantService.get(clientId)
-				.map(p -> p.getDiscountingSupplierLimit())
-				.orElse(null);
+		var supplier = participantService.get(clientId).orElse(null);
+		var supplierLimit = supplier == null ? null : supplier.getDiscountingSupplierLimit();
+		var limitExpiry = supplier == null ? null : supplier.getDiscountingSupplierLimitExpiry();
 		var outstanding = repository.sumOutstandingAmountByClientId(clientId, TERMINAL_STATUSES);
 		var available = supplierLimit == null ? null : supplierLimit.subtract(outstanding);
 		return FacilityHeadroomDto.builder()
 				.supplierLimit(supplierLimit)
+				.limitExpiry(limitExpiry)
 				.outstanding(outstanding)
 				.available(available)
 				.state(deriveHeadroomState(supplierLimit, available))
@@ -842,7 +855,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	private void processDisbursement(Invoice invoice) {
 
 		var supplierOptional = participantService.get(invoice.getClientId())
-				.filter(p -> StringUtils.hasText(p.getBrClientId()));
+				.filter(p -> StringUtils.hasText(p.getBankClientId()));
 
 		if (supplierOptional.isEmpty()) {
 			recordDisbursementFailure(invoice,

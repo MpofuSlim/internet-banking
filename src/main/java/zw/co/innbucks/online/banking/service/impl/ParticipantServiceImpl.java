@@ -216,6 +216,16 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 			participant.setDiscountingSupplierLimit(requestedSupplierLimit);
 		}
 
+		var existingSupplierExpiry = participant.getDiscountingSupplierLimitExpiry();
+		var requestedSupplierExpiry = request.getDiscountingSupplierLimitExpiry();
+		boolean supplierExpiryChanged = (existingSupplierExpiry == null) != (requestedSupplierExpiry == null)
+				|| (existingSupplierExpiry != null && !existingSupplierExpiry.equals(requestedSupplierExpiry));
+		if (supplierExpiryChanged) {
+			changes.add(String.format("discountingSupplierLimitExpiry: '%s' -> '%s'",
+					existingSupplierExpiry, requestedSupplierExpiry));
+			participant.setDiscountingSupplierLimitExpiry(requestedSupplierExpiry);
+		}
+
 		var existingDebtorLimit = participant.getDiscountingDebtorLimit();
 		var requestedDebtorLimit = request.getDiscountingDebtorLimit();
 		boolean debtorLimitChanged = (existingDebtorLimit == null) != (requestedDebtorLimit == null)
@@ -227,14 +237,14 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 			participant.setDiscountingDebtorLimit(requestedDebtorLimit);
 		}
 
-		var requestedBrClientId = StringUtils.hasText(request.getBrClientId())
-				? request.getBrClientId().trim() : null;
-		boolean brClientIdChanged = requestedBrClientId != null
-				&& !requestedBrClientId.equals(participant.getBrClientId());
-		if (brClientIdChanged) {
-			changes.add(String.format("brClientId: '%s' -> '%s'",
-					participant.getBrClientId(), requestedBrClientId));
-			participant.setBrClientId(requestedBrClientId);
+		var requestedBankClientId = StringUtils.hasText(request.getBankClientId())
+				? request.getBankClientId().trim() : null;
+		boolean bankClientIdChanged = requestedBankClientId != null
+				&& !requestedBankClientId.equals(participant.getBankClientId());
+		if (bankClientIdChanged) {
+			changes.add(String.format("bankClientId: '%s' -> '%s'",
+					participant.getBankClientId(), requestedBankClientId));
+			participant.setBankClientId(requestedBankClientId);
 		}
 
 		if (changes.isEmpty()) {
@@ -246,16 +256,17 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		// back — the local limit and the BR facility can never drift.
 		if (participant.isInvoiceDiscountingSupplierEnabled()
 				&& participant.getDiscountingSupplierLimit() != null
-				&& (supplierLimitChanged || brClientIdChanged || participant.getBrLimitId() == null)) {
+				&& (supplierLimitChanged || bankClientIdChanged || supplierExpiryChanged
+						|| participant.getBankLimitId() == null)) {
 
-			if (!StringUtils.hasText(participant.getBrClientId())) {
+			if (!StringUtils.hasText(participant.getBankClientId())) {
 				throw new ValidationException("BR client ID is required before a supplier limit can be set");
 			}
 
 			var brLimit = bankersRealmDiscountingService.syncSupplierLimit(participant);
-			participant.setBrLimitId(brLimit.getLimitId());
-			participant.setBrLimitRefNo(brLimit.getLimitRefNo());
-			changes.add(String.format("brLimitId: '%s' (synced to BR)", brLimit.getLimitId()));
+			participant.setBankLimitId(brLimit.getLimitId());
+			participant.setBankLimitRefNo(brLimit.getLimitRefNo());
+			changes.add(String.format("bankLimitId: '%s' (synced to BR)", brLimit.getLimitId()));
 		}
 
 		log.info("User [{}] updating invoice discounting config for participant [{}] with changes: {}",

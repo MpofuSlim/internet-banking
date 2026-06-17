@@ -95,6 +95,23 @@ const setup = {
             }
         });
 
+        // Facility-expiry guard — the bank can't fund an invoice due after the supplier's facility
+        // expiry, so block it client-side instead of waiting for the server to reject on submit.
+        // ISO dates (yyyy-MM-dd) compare correctly as strings.
+        if (facilityLimitExpiry) {
+            dueDateInput.attr('max', facilityLimitExpiry);
+        }
+        dueDateInput.on('change input', function () {
+            var due = $(this).val();
+            if (facilityLimitExpiry && due && due > facilityLimitExpiry) {
+                this.setCustomValidity('Due date is after your facility expiry (' + facilityLimitExpiry + ')');
+                $(this).removeClass('is-valid').addClass('is-invalid');
+            } else {
+                this.setCustomValidity('');
+                $(this).removeClass('is-invalid');
+            }
+        });
+
         // Resend token buttons
         $('.resendTokenBtn').click(function () {
             events.resendToken(false);

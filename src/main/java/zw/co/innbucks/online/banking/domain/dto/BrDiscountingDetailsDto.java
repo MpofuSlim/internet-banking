@@ -18,7 +18,7 @@ import lombok.NoArgsConstructor;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class BrDiscountingDetailsDto {
 
-	/** BR client identifier from Participant.brClientId. */
+	/** BR client identifier from Participant.bankClientId. */
 	private String clientId;
 
 	// --- Limit upsert ---
