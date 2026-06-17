@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -37,9 +38,14 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li><b>Discovered, not hand-listed</b> — walks the JPA metamodel, so a NEW enum column is covered
  *       automatically (no registry to forget to update).</li>
- *   <li><b>{@code NOT VALID}</b> — the rebuilt constraint enforces new inserts/updates but is not
- *       validated against existing rows, so a legacy row that predates a value (e.g. a retired
- *       permission) can never block boot.</li>
+ *   <li><b>Widen-only, never narrow</b> — the rebuilt constraint admits the union of the current
+ *       enum values AND every value already stored in the column. An enum constant that is renamed
+ *       or removed (e.g. {@code Action.BATCH_TRANSACTIONS} → {@code BATCH_PAYMENT}) leaves historical
+ *       rows holding the old literal; deriving the CHECK from the enum alone would reject those rows
+ *       on their next UPDATE (even a {@code version} backfill). Unioning with the stored values means
+ *       a rebuilt CHECK can never reject a value already on disk.</li>
+ *   <li><b>{@code NOT VALID}</b> — the rebuilt constraint enforces new inserts/updates but skips the
+ *       validation scan of existing rows; with the widen-only union nothing on disk would fail it anyway.</li>
  *   <li><b>Runs first</b> ({@link Ordered#HIGHEST_PRECEDENCE}) — before {@code AppConfig}'s data
  *       seeding, so freshly-seeded permission rows pass the just-rebuilt constraint.</li>
  *   <li><b>Postgres only</b> — no-ops on other databases (H2 in tests), degrading gracefully.</li>
@@ -77,12 +83,24 @@ public class EnumCheckConstraintReconciler implements CommandLineRunner {
 		log.info("Enum CHECK reconciler: rebuilt {} enum constraint(s) from their enums", reconciled);
 	}
 
-	/** Drops any CHECK on the column and re-adds {@code CHECK (col IN (<enum values>)) NOT VALID}. */
+	/**
+	 * Drops any CHECK on the column and re-adds {@code CHECK (col IN (<enum values ∪ stored values>)) NOT VALID}.
+	 * The union is what makes this widen-only: a value already on disk (e.g. a renamed enum's old literal)
+	 * is never dropped from the constraint, so it can never block a later UPDATE of that row.
+	 */
 	private boolean reconcile(EnumColumn col) {
 
 		if (!tableExists(col.table())) {
 			return false; // table not created yet (shouldn't happen post ddl-auto, but be safe)
 		}
+
+		// Boot-time DISTINCT scan of the column (not a hot path). Includes soft-deleted rows by design —
+		// any row that exists must satisfy the CHECK on update, deleted or not.
+		List<String> stored = jdbcTemplate.queryForList(
+				String.format("SELECT DISTINCT \"%s\" FROM \"%s\" WHERE \"%s\" IS NOT NULL",
+						col.column(), col.table(), col.column()),
+				String.class);
+		List<String> allowed = mergeAllowedValues(col.values(), stored);
 
 		List<String> existing = jdbcTemplate.queryForList(
 				"SELECT conname FROM pg_constraint WHERE conrelid = ?::regclass AND contype = 'c' " +
@@ -94,7 +112,7 @@ public class EnumCheckConstraintReconciler implements CommandLineRunner {
 					col.table(), constraint));
 		}
 
-		String inList = col.values().stream()
+		String inList = allowed.stream()
 				.map(value -> "'" + value.replace("'", "''") + "'")
 				.collect(Collectors.joining(", "));
 		String constraintName = (col.table() + "_" + col.column() + "_chk").toLowerCase();
@@ -103,6 +121,17 @@ public class EnumCheckConstraintReconciler implements CommandLineRunner {
 				"ALTER TABLE \"%s\" ADD CONSTRAINT \"%s\" CHECK (\"%s\" IN (%s)) NOT VALID",
 				col.table(), constraintName, col.column(), inList));
 		return true;
+	}
+
+	/**
+	 * The values the rebuilt CHECK must admit: the current enum values (kept first, in declaration
+	 * order, for a readable constraint) followed by any value already stored that the enum no longer
+	 * names. Package-private + static so the widen-only invariant is unit-tested without a database.
+	 */
+	static List<String> mergeAllowedValues(List<String> enumValues, Collection<String> storedValues) {
+		LinkedHashSet<String> merged = new LinkedHashSet<>(enumValues);
+		merged.addAll(storedValues);
+		return new ArrayList<>(merged);
 	}
 
 	private boolean tableExists(String table) {
