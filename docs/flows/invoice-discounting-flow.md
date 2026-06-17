@@ -18,9 +18,9 @@ maturity is what clears the overdraft.
 ## Status lifecycle
 
 ```
-INITIATED → PARTIALLY_APPROVED → APPROVED → PENDING_BO_APPROVAL → BO_APPROVED
+INITIATED → PARTIALLY_APPROVED → APPROVED → PENDING_BANK_APPROVAL → BANK_APPROVED
                                   (ON_HOLD ⇄ from any BO review state)
-BO_APPROVED → SUBMITTED → DISBURSED            (disbursement job)
+BANK_APPROVED → SUBMITTED → DISBURSED            (disbursement job)
 SUBMITTED   → ERROR                            (after max attempts)
 
 Terminal: REJECTED, CANCELLED, COMPLETED, ERROR — terminal-status invoice numbers can be
@@ -60,7 +60,7 @@ details.
 
 Reviewer **Approve** (optional downward `approvedAmount` + reason) → different user
 **Confirm** (limits re-validated; reviewer ≠ confirmer enforced). Hold/Release and Reject
-(reason required) available per status gates. Confirm sets `BO_APPROVED` and returns
+(reason required) available per status gates. Confirm sets `BANK_APPROVED` and returns
 instantly — no BR call on the click path.
 
 ## Disbursement (automatic — InvoiceDisbursementProcessor)

@@ -457,11 +457,11 @@ Executes due monthly standing orders. The 07:00 start gives ~2h cushion before T
 
 **Purpose:**
 Drives BankersRealm disbursement for BO-approved invoices. The BO confirm click only marks
-`BO_APPROVED` — this job moves the money, so a BR outage never blocks or hangs back-office
+`BANK_APPROVED` — this job moves the money, so a BR outage never blocks or hangs back-office
 approvals.
 
 **Process:**
-1. Fetch invoices in `BO_APPROVED` (fresh) or `SUBMITTED` (retry), oldest first.
+1. Fetch invoices in `BANK_APPROVED` (fresh) or `SUBMITTED` (retry), oldest first.
 2. Skip + record a failure when the supplier has no `brClientId` (set on the BO Invoice
    Discounting tab) — retried once configured.
 3. Claim the attempt BEFORE the remote call: status → `SUBMITTED`, `disbursementAttempts++`,
