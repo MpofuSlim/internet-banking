@@ -10,12 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- Approvals no longer get stuck on "partially approved" after everyone has approved
-  - If an earlier approval didn't fully go through (for example a verification step that was interrupted), that incomplete attempt was quietly blocking the same person from approving again — while never counting towards finalising the request, so payments could sit waiting indefinitely
-  - An incomplete attempt is now ignored: the approver can simply approve again, and once the required approvals are in, the request finalises as expected
-  - Requests already stuck in this state clear themselves as soon as the blocked approver approves again — no manual cleanup needed
-
 
 ## [1.1.1] - 2026-06-18
 
@@ -29,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Leaving a teller or operations user without a department gives them sight of every team's work, so each of those staff should be assigned a department for the separation to take effect
 
 ### Fixed
+- Approvals no longer get stuck on "partially approved" after everyone has approved
+  - If an earlier approval didn't fully go through (for example a verification step that was interrupted), that incomplete attempt was quietly blocking the same person from approving again — while never counting towards finalising the request, so payments could sit waiting indefinitely
+  - An incomplete attempt is now ignored: the approver can simply approve again, and once the required approvals are in, the request finalises as expected
+  - Requests already stuck in this state clear themselves as soon as the blocked approver approves again — no manual cleanup needed
 - Automatic startup updates now keep values from earlier versions of the system that are still in use, so existing records are never rejected when the system starts
 
 
@@ -454,7 +452,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/innbucks/online-banking/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/innbucks/online-banking/compare/v1.0.9...v1.1.0
 [1.0.9]: https://github.com/innbucks/online-banking/compare/v1.0.7...v1.0.9
 [1.0.7]: https://github.com/innbucks/online-banking/compare/v1.0.6...v1.0.7
