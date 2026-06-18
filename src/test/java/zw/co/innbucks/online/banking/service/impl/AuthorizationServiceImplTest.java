@@ -356,6 +356,32 @@ class AuthorizationServiceImplTest {
 		}
 
 		@Test
+		void poisonEventFromOwnFailedAttemptDoesNotLockApproverOut() {
+			// Live regression: an approver fumbles their 2FA token once. The event is persisted
+			// (APPROVED) BEFORE the token check, and the bad-token ValidationException is checked —
+			// under jakarta @Transactional it COMMITS, leaving an APPROVED/state=null poison event.
+			// On retry the approver MUST NOT be told "you already approved": a failed attempt is not
+			// a decision. With one other COMPLETED approval already present, the retry finalises.
+			QueuedAction qa = TestFixtures.queuedAction(Action.SERVICE_REQUEST, AuthType.EXTENDED, "initiator-user");
+			qa.setStatus(ActionStatus.PARTIALLY_APPROVED);
+			qa.getActionEvents().add(QueuedActionEvent.builder()
+					.createdBy("approver-1").status(ApprovalStatus.APPROVED).state(ApprovalState.COMPLETED).build());
+			qa.getActionEvents().add(QueuedActionEvent.builder()
+					.createdBy("approver-2").status(ApprovalStatus.APPROVED).state(null).build());
+
+			MockSecurityContext.setUserWithIdAndPermissions("approver-2",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
+			ActionResponseDto result = service.authorizeAction(req, qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+		}
+
+		@Test
 		void rejectionTransitionsToRejected() {
 			QueuedAction qa = TestFixtures.queuedAction(Action.ADD_BENEFICIARY, AuthType.SIMPLE, "some-other-user");
 			MockSecurityContext.setUserWithPermissions(

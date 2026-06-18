@@ -711,9 +711,19 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		return action == Action.ADD_CLIENT_ACCOUNT || action == Action.REMOVE_CLIENT_ACCOUNT;
 	}
 
-	// Look up the current user's prior event on this action. Used for the "user has already
-	// approved / rejected" rule — EXTENDED check at initiateActionApproval, the post-event
+	// Look up the current user's prior FINALISED decision on this action. Used for the "user has
+	// already approved / rejected" rule — EXTENDED check at initiateActionApproval, the post-event
 	// guard in authorizeAction, and the one-approval-per-user-across-tiers rule for TIERED.
+	//
+	// Only COMPLETED events count as a prior decision — the SAME invariant the quorum uses
+	// (countCompletedApprovals). An event is persisted BEFORE its approval gate finishes, so an
+	// interrupted attempt can leave an APPROVED/state=null "poison" event behind: a bad 2FA token
+	// throws a checked ValidationException that COMMITS (jakarta @Transactional) rather than rolls
+	// back, and pre-fix merge-orphan saves committed the event without its later COMPLETED stamp.
+	// Treating such an event as a prior decision permanently locks the user out of retrying — and
+	// since poison events also don't count toward the quorum, the request can never reach its
+	// required approvals and stays PARTIALLY_APPROVED forever. An interrupted attempt is not a
+	// decision: let the user try again.
 	private static Optional<QueuedActionEvent> findUserPriorEvent(QueuedAction queuedAction) {
 		String userId = WebUtil.getUserId();
 		if (userId == null || queuedAction.getActionEvents() == null) {
@@ -721,6 +731,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		}
 		return queuedAction.getActionEvents().stream()
 				.filter(e -> userId.equalsIgnoreCase(e.getCreatedBy()))
+				.filter(e -> ApprovalState.COMPLETED == e.getState())
 				.findFirst();
 	}
 

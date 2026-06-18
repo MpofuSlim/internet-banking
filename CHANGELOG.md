@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Approvals no longer get stuck on "partially approved" after everyone has approved
+  - If an earlier approval didn't fully go through (for example a verification step that was interrupted), that incomplete attempt was quietly blocking the same person from approving again — while never counting towards finalising the request, so payments could sit waiting indefinitely
+  - An incomplete attempt is now ignored: the approver can simply approve again, and once the required approvals are in, the request finalises as expected
+  - Requests already stuck in this state clear themselves as soon as the blocked approver approves again — no manual cleanup needed
+
 
 ## [1.1.1] - 2026-06-18
 
