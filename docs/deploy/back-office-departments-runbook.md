@@ -125,6 +125,13 @@ Run the read-only **STEP 4** checks and confirm:
 
 ## Notes
 
+- **Segregation gates approval, not notification.** The approval-required email still goes to every
+  holder of the back office approve permission (e.g. `TRANSFER_APPROVE`) for the participant —
+  the recipient query is **not** department-filtered. So a departmented approver receives the email
+  for another department's work and is only blocked when they try to approve it
+  (*"You can only approve requests initiated within your department"*). Brief support: cross-department
+  emails are expected; the control bites at approval time, not at notification. (Team-scoped routing
+  of the notification itself is a planned follow-up.)
 - **No write-failure window** for this increment (every new column is nullable; no `@Version`/CHECK
   backfill of existing rows is required) — contrast the 1.1.0 `version` backfills.
 - RTGS review is **not** department-scoped (the maker is the client), and the TT/IDC review

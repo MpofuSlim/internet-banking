@@ -45,6 +45,11 @@ import java.util.Map;
 				@Index(name = "queued_action_action_index", columnList = "action"),
 				@Index(name = "queued_action_client_id_index", columnList = "clientId"),
 				@Index(name = "queued_action_group_id_index", columnList = "groupId"),
+				// getActionByResource(resourceId, clientId) runs on every approval + detail load
+				// (resolve action, initiate approval, cancel). resource_id was unindexed — a
+				// sequential scan that grows with every action. Composite matches the exact lookup.
+				// Name MUST match docs/db/approval-indexes.sql (see note on the events index).
+				@Index(name = "queued_action_resource_id_index", columnList = "resourceId, clientId"),
 		})
 @Where(clause = "deleted is null")
 public class QueuedAction extends AbstractEntity {

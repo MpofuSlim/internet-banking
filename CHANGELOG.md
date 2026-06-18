@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.1.1] - 2026-06-18
+
 ### Added
 - Departments for back office staff — keep each team's work to themselves
   - Admin can create, rename, activate or retire departments (for example Retail, Operations, Finance) from a new Departments screen, and assign each back office user to one from their profile page
@@ -18,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Cross-team staff (administrators and system support) belong to no department and continue to see and act on everything, so nothing is hidden from oversight
   - A master switch lets support turn department separation off in an emergency without unpicking everyone's assignments
   - Leaving a teller or operations user without a department gives them sight of every team's work, so each of those staff should be assigned a department for the separation to take effect
+
+### Fixed
+- Approvals no longer get stuck on "partially approved" after everyone has approved
+  - If an earlier approval didn't fully go through (for example a verification step that was interrupted), that incomplete attempt was quietly blocking the same person from approving again — while never counting towards finalising the request, so payments could sit waiting indefinitely
+  - An incomplete attempt is now ignored: the approver can simply approve again, and once the required approvals are in, the request finalises as expected
+  - Requests already stuck in this state clear themselves as soon as the blocked approver approves again — no manual cleanup needed
+- Automatic startup updates now keep values from earlier versions of the system that are still in use, so existing records are never rejected when the system starts
 
 
 ## [1.1.0] - 2026-06-17
@@ -442,7 +452,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/innbucks/online-banking/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/innbucks/online-banking/compare/v1.0.9...v1.1.0
 [1.0.9]: https://github.com/innbucks/online-banking/compare/v1.0.7...v1.0.9
 [1.0.7]: https://github.com/innbucks/online-banking/compare/v1.0.6...v1.0.7

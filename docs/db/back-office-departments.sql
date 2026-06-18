@@ -122,11 +122,11 @@ WHERE r.deleted IS NULL AND p.name LIKE 'DEPARTMENTS_%'
 ORDER BY r.name, p.name;
 
 -- 4.3 Departments created by ops, with the live user count per department
-SELECT g.name, g.code, g.active, count(u.id) AS users
+SELECT g.name, g.description, g.active, count(u.id) AS users
 FROM participant_groups g
 LEFT JOIN users u ON u.group_id = g.id AND u.deleted IS NULL
 WHERE g.deleted IS NULL
-GROUP BY g.name, g.code, g.active
+GROUP BY g.name, g.description, g.active
 ORDER BY g.name;
 
 -- 4.4 Back office maker/checker users still WITHOUT a department (these get cross-department
