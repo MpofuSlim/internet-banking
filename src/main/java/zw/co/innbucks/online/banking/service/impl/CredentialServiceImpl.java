@@ -86,7 +86,7 @@ public class CredentialServiceImpl extends AbstractJpaCrudService<Credential> im
 		}
 
 		// Validate username uniqueness (case-insensitive)
-		Credential existingCredential = repository.findFirstByUsername(username);
+		Credential existingCredential = repository.findFirstByUsernameIgnoreCase(username);
 		if (existingCredential != null) {
 			throw new ValidationException("Username already exists");
 		}

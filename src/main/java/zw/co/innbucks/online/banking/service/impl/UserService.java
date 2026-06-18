@@ -379,20 +379,24 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 			user.setGroupId(requestedGroupId);
 		}
 
-		// Username change handling
+		// Username change handling — username is optional on update. The admin user page omits it
+		// entirely (immutable there), so a null/blank value means "leave unchanged"; only the back
+		// office client user edit sends it, where a real change runs the uniqueness check.
 		boolean usernameChanged = false;
-		String oldUsername = user.getCredential().getUsername();
-		String newUsername = request.getUsername().trim();
+		String newUsername = request.getUsername() == null ? null : request.getUsername().trim();
 
-		if (!Objects.equals(oldUsername.toLowerCase(), newUsername.toLowerCase())) {
-			// Check uniqueness (case-insensitive, exclude current user's credential)
-			var existingCredential = credentialRepository.findFirstByUsername(newUsername);
-			if (existingCredential != null && !existingCredential.getId().equals(user.getCredential().getId())) {
-				throw new ValidationException("Username already exists");
+		if (newUsername != null && !newUsername.isEmpty()) {
+			String oldUsername = user.getCredential().getUsername();
+			if (!Objects.equals(oldUsername.toLowerCase(), newUsername.toLowerCase())) {
+				// Check uniqueness (case-insensitive), excluding the user's own credential
+				var existingCredential = credentialRepository.findFirstByUsernameIgnoreCase(newUsername);
+				if (existingCredential != null && !existingCredential.getId().equals(user.getCredential().getId())) {
+					throw new ValidationException("Username already exists");
+				}
+				changes.append(String.format("username: %s -> %s, ", oldUsername, newUsername));
+				user.getCredential().setUsername(newUsername);
+				usernameChanged = true;
 			}
-			changes.append(String.format("username: %s -> %s, ", oldUsername, newUsername));
-			user.getCredential().setUsername(newUsername);
-			usernameChanged = true;
 		}
 
 		if (changes.isEmpty()) {

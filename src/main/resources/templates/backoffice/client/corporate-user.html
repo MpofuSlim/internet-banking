@@ -157,8 +157,12 @@
                                     <div class="row mb-4">
                                         <label class="col-sm-3 col-form-label form-label" for="username">Username</label>
                                         <div class="col-sm-9">
+                                            <!-- autocomplete/data-lpignore: stop password managers (LastPass)
+                                                 autofilling this with a saved username on load, which silently
+                                                 swaps the value and trips the save's uniqueness check. -->
                                             <input type="text" class="form-control" required
                                                    name="username" id="username" aria-label="Username"
+                                                   autocomplete="off" data-lpignore="true"
                                                    minlength="5" maxlength="25"
                                                    pattern="^[a-zA-Z0-9][a-zA-Z0-9_.]*[a-zA-Z0-9]$"
                                                    th:value="${user.credential.username}">
