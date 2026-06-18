@@ -30,6 +30,32 @@ const setup = {
         mobileNumberInput = $('#mobileNumber');
     },
 
+    // Rich department picker (back office users only). Each <option> carries its description in
+    // data-description; render shows it under the name. The underlying <select> still backs
+    // $('#department').val(), so the save payload is unchanged.
+    initDepartmentSelect: () => {
+        const el = document.querySelector('#department');
+        if (!el || typeof TomSelect === 'undefined') {
+            return; // client users have no department field; guard if the lib is absent
+        }
+        // Capture the server-selected department BEFORE init — with allowEmptyOption TomSelect
+        // otherwise defaults to the empty "No department" option and drops the current value.
+        const preselected = el.value;
+        const ts = new TomSelect(el, {
+            allowEmptyOption: true,
+            render: {
+                option: (data, escape) => {
+                    const opt = el.querySelector('option[value="' + data.value + '"]');
+                    const desc = opt && opt.dataset.description
+                        ? '<div class="text-muted small">' + escape(opt.dataset.description) + '</div>' : '';
+                    return '<div class="py-1"><div>' + escape(data.text) + '</div>' + desc + '</div>';
+                },
+                item: (data, escape) => '<div>' + escape(data.text) + '</div>'
+            }
+        });
+        ts.setValue(preselected || '', true); // silent — restore the user's current department
+    },
+
     onFormSubmit: () => {
         userDetailsForm.on('submit', function (e) {
             e.preventDefault();
@@ -71,12 +97,15 @@ const events = {
         // Clear previous validation errors
         clearValidationErrors();
 
-        // Get form data
+        // Get form data. username is read-only but required by UpdateUserDetailsDto (@NotBlank);
+        // department is present only for back office users (empty string = no department).
         const formData = {
             firstName: firstNameInput.val().trim(),
             lastName: lastNameInput.val().trim(),
             email: emailInput.val().trim(),
-            msisdn: mobileNumberInput.val().trim()
+            msisdn: mobileNumberInput.val().trim(),
+            username: $('#username').val().trim(),
+            groupId: $('#department').val() || null
         };
 
         // Client-side validation
@@ -243,6 +272,7 @@ const helpers = {
 $(document).ready(function () {
     setup.bindUI();
     initializeCsrf();
+    setup.initDepartmentSelect();
     setup.onFormSubmit();
     setup.onClickEvents();
 });

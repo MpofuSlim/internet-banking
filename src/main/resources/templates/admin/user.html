@@ -179,6 +179,26 @@
                                             <div class="invalid-feedback" id="mobileNumberError">Please enter a valid mobile number.</div>
                                         </div>
                                     </div>
+                                    <div class="row mb-4"
+                                         th:if="${participant != null and participant.participantType.name() == 'BACK_OFFICE'}">
+                                        <label class="col-sm-3 col-form-label form-label" for="department">Department</label>
+                                        <div class="col-sm-9">
+                                            <!-- Rich single-select: TomSelect initialised in user.js renders each
+                                                 option's description (read from data-description) beneath its name. -->
+                                            <div class="tom-select-custom">
+                                                <select class="form-select" id="department" name="department" autocomplete="off">
+                                                    <option value="">No department</option>
+                                                    <option th:each="dept : ${allDepartments}" th:value="${dept.id}"
+                                                            th:text="${dept.name}"
+                                                            th:attr="data-description=${dept.description}"
+                                                            th:selected="${dept.id == userGroupId}"></option>
+                                                </select>
+                                            </div>
+                                            <small class="form-text text-muted">
+                                                Scopes which back office transactions and batches this user can see and
+                                                approve. Leave as "No department" for cross-department staff.</small>
+                                        </div>
+                                    </div>
                                     <div class="d-flex justify-content-end">
                                         <button type="submit" id="saveBasicInfoBtn" class="btn btn-primary">Save changes</button>
                                     </div>

@@ -189,6 +189,78 @@ class AuthorizationServiceImplTest {
 	}
 
 	@Nested
+	@DisplayName("department segregation")
+	class DepartmentSegregation {
+
+		private void stubTokenIssue() {
+			AuthToken authToken = org.mockito.Mockito.mock(AuthToken.class);
+			when(authToken.getReference()).thenReturn("ref-1");
+			when(tokenService.generateAndSaveToken(any(), any(), anyInt())).thenReturn(authToken);
+		}
+
+		@Test
+		void blocksApproverFromADifferentDepartment() {
+			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
+			qa.setGroupId("dept-retail");
+			MockSecurityContext.setUserWithIdAndPermissions("approver-1", SystemPermission.TRANSFER_APPROVE)
+					.setGroupId("dept-operations");
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("department");
+		}
+
+		@Test
+		void allowsApproverInTheSameDepartment() {
+			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			stubTokenIssue();
+
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
+			qa.setGroupId("dept-retail");
+			MockSecurityContext.setUserWithIdAndPermissions("approver-1", SystemPermission.TRANSFER_APPROVE)
+					.setGroupId("dept-retail");
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		@Test
+		void skippedWhenApproverHasNoDepartment() {
+			// admin / system support carry no department — break-glass cross-department approval
+			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+			stubTokenIssue();
+
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
+			qa.setGroupId("dept-retail");
+			MockSecurityContext.setUserWithIdAndPermissions("approver-1", SystemPermission.TRANSFER_APPROVE);
+			// approver groupId left null
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		@Test
+		void skippedWhenKillSwitchOff() {
+			// flag defaults false on the mock — mismatched departments are allowed through
+			stubTokenIssue();
+
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, "initiator-1");
+			qa.setGroupId("dept-retail");
+			MockSecurityContext.setUserWithIdAndPermissions("approver-1", SystemPermission.TRANSFER_APPROVE)
+					.setGroupId("dept-operations");
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+	}
+
+	@Nested
 	@DisplayName("authorizeAction() — AuthType routing")
 	class Authorize {
 
@@ -281,6 +353,32 @@ class AuthorizationServiceImplTest {
 
 			assertThat(result.getResponseCode()).isEqualTo("01");
 			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PARTIALLY_APPROVED);
+		}
+
+		@Test
+		void poisonEventFromOwnFailedAttemptDoesNotLockApproverOut() {
+			// Live regression: an approver fumbles their 2FA token once. The event is persisted
+			// (APPROVED) BEFORE the token check, and the bad-token ValidationException is checked —
+			// under jakarta @Transactional it COMMITS, leaving an APPROVED/state=null poison event.
+			// On retry the approver MUST NOT be told "you already approved": a failed attempt is not
+			// a decision. With one other COMPLETED approval already present, the retry finalises.
+			QueuedAction qa = TestFixtures.queuedAction(Action.SERVICE_REQUEST, AuthType.EXTENDED, "initiator-user");
+			qa.setStatus(ActionStatus.PARTIALLY_APPROVED);
+			qa.getActionEvents().add(QueuedActionEvent.builder()
+					.createdBy("approver-1").status(ApprovalStatus.APPROVED).state(ApprovalState.COMPLETED).build());
+			qa.getActionEvents().add(QueuedActionEvent.builder()
+					.createdBy("approver-2").status(ApprovalStatus.APPROVED).state(null).build());
+
+			MockSecurityContext.setUserWithIdAndPermissions("approver-2",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
+			ActionResponseDto result = service.authorizeAction(req, qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
 		}
 
 		@Test

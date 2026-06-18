@@ -194,7 +194,7 @@
             </div>
           </section>
 
-          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'USERS_VIEW', 'ROLES_VIEW', 'SYSTEM_SETTINGS_VIEW')">
+          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'USERS_VIEW', 'ROLES_VIEW', 'DEPARTMENTS_VIEW', 'SYSTEM_SETTINGS_VIEW')">
             <span class="dropdown-header mt-4">Admin</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
@@ -202,6 +202,13 @@
               <a class="nav-link" th:href="@{/admin/users}" data-placement="left">
                 <i class="bi-people nav-icon"></i>
                 <span class="nav-link-title">Users</span>
+              </a>
+            </div>
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'DEPARTMENTS_VIEW')">
+              <a class="nav-link" th:href="@{/admin/departments}" data-placement="left"
+                 th:classappend="${servletPath == '/admin/departments' ? 'active':''}">
+                <i class="bi-diagram-3 nav-icon"></i>
+                <span class="nav-link-title">Departments</span>
               </a>
             </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ROLES_VIEW')">

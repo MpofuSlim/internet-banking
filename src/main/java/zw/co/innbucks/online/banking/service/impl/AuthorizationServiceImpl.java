@@ -146,6 +146,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			}
 		}
 
+		// Stamp the initiator's department on the action so approval segregation can match an
+		// approver to it without re-loading the initiator. Null for client initiators and back
+		// office staff with no department. Stamped centrally here because every queued action —
+		// whatever its builder — is persisted through this one path.
+		actionRequest.setGroupId(WebUtil.getGroupId());
+
 		//save action
 		actionRequest = actionService.post(actionRequest);
 
@@ -179,6 +185,13 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					.responseCode(ResponseCodes.FORBIDDEN)
 					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
 					.build();
+		}
+
+		// Department segregation — a back office approver may only act on work initiated within
+		// their own department. Layered after the approve-permission and maker-checker checks.
+		ActionResponseDto segregationError = validateDepartmentSegregation(queuedAction);
+		if (segregationError != null) {
+			return segregationError;
 		}
 
 		// EXTENDED — one approval per user per request (max 2 approvers anyway, but the rule
@@ -303,6 +316,14 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					.responseDescription(String.format("The user has already %s this request",
 							prior.get().getStatus().toString().toLowerCase()))
 					.build();
+		}
+
+		// Department segregation — re-checked here (not only at initiateActionApproval) and placed
+		// BEFORE any approval event is persisted: under jakarta @Transactional an early return after
+		// a flushed event would leave a refused-but-counted event poisoning the quorum.
+		ActionResponseDto segregationError = validateDepartmentSegregation(queuedAction);
+		if (segregationError != null) {
+			return segregationError;
 		}
 
 		// TIERED — re-check eligibility at submit time. Level membership may have changed
@@ -628,6 +649,44 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		};
 	}
 
+	// Department segregation: a back office approver may only act on work initiated within their
+	// own department. Returns a FORBIDDEN response when blocked, or null to allow.
+	//
+	//   blocked iff  segregation enabled
+	//                AND caller approves via a back office approve permission (client approval and
+	//                    non-maker-checker actions are never department-scoped — hasBackOffice...
+	//                    only matches TRANSACTION / BATCH_PAYMENT)
+	//                AND both initiator and approver carry a department
+	//                AND those departments differ
+	//
+	// The both-must-have-a-department rule is the break-glass: admin and system support carry no
+	// department and approve across all of them, and a gradual rollout where some users are not yet
+	// assigned still works. The kill-switch covers the emergency where cross-team approval is needed
+	// without unassigning everyone. The action's groupId was stamped with the initiator's department
+	// at initiation, so no initiator re-load is needed here.
+	private ActionResponseDto validateDepartmentSegregation(QueuedAction queuedAction) {
+
+		if (!serviceConfig.isDepartmentSegregationEnabled()) {
+			return null;
+		}
+		if (!hasBackOfficeApprovePermission(queuedAction.getAction())) {
+			return null;
+		}
+
+		String initiatorGroupId = queuedAction.getGroupId();
+		String approverGroupId = WebUtil.getGroupId();
+		if (initiatorGroupId == null || approverGroupId == null) {
+			return null;
+		}
+		if (!initiatorGroupId.equals(approverGroupId)) {
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.FORBIDDEN)
+					.responseDescription("You can only approve requests initiated within your department")
+					.build();
+		}
+		return null;
+	}
+
 
 	// Actions with no monetary amount default to Tier 1 under TIERED. STANDING_ORDER is NOT
 	// amount-less — setup is tiered by the order's per-run amount (it can be the only approval
@@ -652,9 +711,19 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		return action == Action.ADD_CLIENT_ACCOUNT || action == Action.REMOVE_CLIENT_ACCOUNT;
 	}
 
-	// Look up the current user's prior event on this action. Used for the "user has already
-	// approved / rejected" rule — EXTENDED check at initiateActionApproval, the post-event
+	// Look up the current user's prior FINALISED decision on this action. Used for the "user has
+	// already approved / rejected" rule — EXTENDED check at initiateActionApproval, the post-event
 	// guard in authorizeAction, and the one-approval-per-user-across-tiers rule for TIERED.
+	//
+	// Only COMPLETED events count as a prior decision — the SAME invariant the quorum uses
+	// (countCompletedApprovals). An event is persisted BEFORE its approval gate finishes, so an
+	// interrupted attempt can leave an APPROVED/state=null "poison" event behind: a bad 2FA token
+	// throws a checked ValidationException that COMMITS (jakarta @Transactional) rather than rolls
+	// back, and pre-fix merge-orphan saves committed the event without its later COMPLETED stamp.
+	// Treating such an event as a prior decision permanently locks the user out of retrying — and
+	// since poison events also don't count toward the quorum, the request can never reach its
+	// required approvals and stays PARTIALLY_APPROVED forever. An interrupted attempt is not a
+	// decision: let the user try again.
 	private static Optional<QueuedActionEvent> findUserPriorEvent(QueuedAction queuedAction) {
 		String userId = WebUtil.getUserId();
 		if (userId == null || queuedAction.getActionEvents() == null) {
@@ -662,6 +731,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		}
 		return queuedAction.getActionEvents().stream()
 				.filter(e -> userId.equalsIgnoreCase(e.getCreatedBy()))
+				.filter(e -> ApprovalState.COMPLETED == e.getState())
 				.findFirst();
 	}
 

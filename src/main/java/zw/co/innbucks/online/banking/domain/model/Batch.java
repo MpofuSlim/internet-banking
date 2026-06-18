@@ -36,6 +36,7 @@ import java.util.List;
 @Table(name = "batches",
 		indexes = {
 				@Index(name = "batches_client_id_index", columnList = "clientId"),
+				@Index(name = "batches_group_id_index", columnList = "groupId"),
 				@Index(name = "batches_status_index", columnList = "status"),
 				@Index(name = "batches_created_index", columnList = "created"),
 				@Index(name = "batches_updated_index", columnList = "updated"),
@@ -47,6 +48,7 @@ public class Batch extends AbstractEntity {
 	@Enumerated(EnumType.STRING)
 	private Currency                 currency;
 	private String                   clientId;
+	private String                   groupId;
 	private String                   initiatedBy;
 	private String                   initiatorName;
 	private String                   reference;

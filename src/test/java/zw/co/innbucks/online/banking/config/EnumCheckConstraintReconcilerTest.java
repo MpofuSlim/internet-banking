@@ -49,4 +49,24 @@ class EnumCheckConstraintReconcilerTest {
 	void ignoresEntitiesWithoutATable() {
 		assertThat(EnumCheckConstraintReconciler.enumColumnsOf(String.class)).isEmpty();
 	}
+
+	@Test
+	void mergeKeepsStoredValuesTheEnumNoLongerNames() {
+		// enum was renamed BATCH_TRANSACTIONS -> BATCH_PAYMENT, but historical rows still hold the old
+		// literal; the rebuilt CHECK must keep admitting it (widen-only), or their next UPDATE fails.
+		var merged = EnumCheckConstraintReconciler.mergeAllowedValues(
+				List.of("BATCH_PAYMENT", "STANDING_ORDER"),
+				List.of("STANDING_ORDER", "BATCH_TRANSACTIONS"));
+
+		// enum values first in declaration order, the legacy literal preserved, no duplicates
+		assertThat(merged).containsExactly("BATCH_PAYMENT", "STANDING_ORDER", "BATCH_TRANSACTIONS");
+	}
+
+	@Test
+	void mergeIsEnumOnlyWhenStoredValuesAreAllKnown() {
+		var merged = EnumCheckConstraintReconciler.mergeAllowedValues(
+				List.of("AUTH", "TRANSACTION"), List.of("AUTH"));
+
+		assertThat(merged).containsExactly("AUTH", "TRANSACTION");
+	}
 }

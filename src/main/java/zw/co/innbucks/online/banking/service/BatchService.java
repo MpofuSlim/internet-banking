@@ -44,6 +44,11 @@ public interface BatchService extends JpaCrudService<Batch> {
 
 	Page<Batch> searchClientBatchesByReference(String clientId, String reference, Pageable pageable);
 
+	/** Department-scoped variants — pass a non-null groupId to filter to one department; null = all. */
+	Page<Batch> getClientBatches(String clientId, String groupId, Pageable pageable);
+
+	Page<Batch> searchClientBatchesByReference(String clientId, String groupId, String reference, Pageable pageable);
+
 	List<Batch> geBatchesByStatuses(List<TranStatus> statuses);
 
 	Optional<Batch> getClientBatch(String clientId, String batchId);

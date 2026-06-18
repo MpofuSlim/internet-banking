@@ -64,11 +64,15 @@ public class BackOfficeTransactionApiController {
 
 		Pageable pageable = PageUtil.toPageable(start, length);
 
+		// Scope the list to the viewer's department when they have one; admin/support (no department)
+		// see every back office transaction.
+		String groupId = WebUtil.isGroupFilterRequired() ? WebUtil.getGroupId() : null;
+
 		Page<Transaction> transactionsPage;
 		if (StringUtils.hasText(search)) {
-			transactionsPage = transactionService.searchClientTransactions(WebUtil.getParticipantId(), search, pageable);
+			transactionsPage = transactionService.searchClientTransactions(WebUtil.getParticipantId(), groupId, search, pageable);
 		} else {
-			transactionsPage = transactionService.getClientTransactions(WebUtil.getParticipantId(), pageable);
+			transactionsPage = transactionService.getClientTransactions(WebUtil.getParticipantId(), groupId, pageable);
 		}
 
 		DataTableDto<TransactionDto> dataTable = DataTableDto.<TransactionDto>builder()
@@ -109,6 +113,9 @@ public class BackOfficeTransactionApiController {
 	@PostMapping(value = "cancel")
 	ResponseEntity<TransactionDto> cancelTransaction(@RequestBody @Valid ActionRequestDto request) {
 
+		// A user may only cancel work from their own department (no-op for admin/support).
+		transactionService.getClientTransaction(WebUtil.getParticipantId(), request.getRequestId())
+				.ifPresent(t -> WebUtil.validateGroupAccess(t.getGroupId()));
 		var response = transactionService.cancelTransaction(request.getRequestId());
 		return ResponseEntity.ok(mapper.mapFromDomain(response));
 	}
@@ -144,6 +151,9 @@ public class BackOfficeTransactionApiController {
 	@GetMapping(value = "{transactionId}/report")
 	public ResponseEntity<Resource> downloadConfirmation(@PathVariable String transactionId) {
 
+		// Block cross-department download of another team's confirmation (no-op for admin/support).
+		transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
+				.ifPresent(t -> WebUtil.validateGroupAccess(t.getGroupId()));
 		ByteArrayInputStream stream = fileExportService.generateTransactionConfirmation(transactionId);
 		InputStreamResource file = new InputStreamResource(stream);
 		String filename = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
