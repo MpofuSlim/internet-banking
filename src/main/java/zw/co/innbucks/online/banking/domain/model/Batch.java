@@ -13,6 +13,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
@@ -69,11 +70,17 @@ public class Batch extends AbstractEntity {
 	private String                   sourceAccount;
 	private String                   sourceAccountName;
 	private String                   sourceAccountBranch;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean                  multiSourceAccount            = false;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean                  imttWaived                    = false;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean                  beneficiaryDetailsOnStatement = false;
 	private String                   imttWaiverReason;
 	@Convert(converter = StringListConverter.class)

@@ -13,9 +13,11 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
@@ -133,10 +135,14 @@ public class Transaction extends AbstractEntity {
 	@Convert(converter = StringListConverter.class)
 	private List<String>         rejectedBy                    = new ArrayList<>();
 	private String               rejectedReason;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean              imttWaived                    = false;
 	private String               imttWaiverReason;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean              beneficiaryDetailsOnStatement = false;
 	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<SafTransaction> safTransactions;
