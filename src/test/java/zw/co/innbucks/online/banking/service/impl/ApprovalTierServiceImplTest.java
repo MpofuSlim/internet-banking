@@ -405,6 +405,32 @@ class ApprovalTierServiceImplTest {
 		}
 
 		@Test
+		void poisonEventDoesNotLockApproverOutOfTheTierUi() {
+			// 1.1.1 lockout, reopened for TIERED: an approver whose prior attempt left a poison
+			// event (APPROVED/state=null — a refused 2FA token that committed) is re-enabled
+			// server-side, but the tier UI must also keep showing them the approve button and must
+			// NOT mislabel them as APPROVED in the qualifying panel.
+			stubTiers(tierWithMembers(2, 2, "manager"));
+			when(serviceConfig.isShowApproverNamesToInitiator()).thenReturn(true);
+
+			QueuedAction qa = QueuedAction.builder()
+					.clientId(PID).authType(AuthType.TIERED).requiredTier(2).createdBy("initiator")
+					.tierQuorumSnapshot(new HashMap<>(Map.of(2, 2)))
+					.actionEvents(new ArrayList<>())
+					.build();
+			qa.getActionEvents().add(QueuedActionEvent.builder()
+					.createdBy("manager").status(ApprovalStatus.APPROVED).state(null).build());
+
+			TierContextDto ctx = service.getTierContext(qa, "manager");
+
+			assertThat(ctx.isCurrentUserCanApprove()).isTrue();          // not locked out
+			assertThat(ctx.getApprovedCount()).isEqualTo(0);             // poison event uncounted
+			assertThat(ctx.getQualifyingApprovers())
+					.extracting(TierContextDto.TierMember::getName, TierContextDto.TierMember::getStatus)
+					.containsExactly(tuple("First manager", "PENDING")); // not APPROVED
+		}
+
+		@Test
 		void namesAreWithheldWhenExposureIsDisabledButCountsRemain() {
 			stubTiers(tierWithMembers(1, 1, "approver"));
 			when(serviceConfig.isShowApproverNamesToInitiator()).thenReturn(false);

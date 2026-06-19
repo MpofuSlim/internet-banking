@@ -385,9 +385,13 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 						.build())
 				.toList();
 
-		boolean alreadyActed = currentUserId != null
-				&& queuedAction.getActionEvents().stream()
-						.anyMatch(e -> currentUserId.equalsIgnoreCase(e.getCreatedBy()));
+		// Only a COMPLETED decision locks the user out — a poison APPROVED/state=null event (refused
+		// 2FA that committed) must NOT hide the approve button the server still honours. Mirrors
+		// findUserPriorEvent / countCompletedApprovals via the shared entity helper.
+		// Only a COMPLETED decision locks the user out — a poison APPROVED/state=null event (refused
+		// 2FA that committed) must NOT hide the approve button the server still honours. Mirrors
+		// findUserPriorEvent / countCompletedApprovals via the shared entity helper.
+		boolean alreadyActed = queuedAction.hasCompletedDecisionBy(currentUserId);
 		boolean canApprove = currentUserId != null
 				&& !currentUserId.equalsIgnoreCase(queuedAction.getCreatedBy())
 				&& !alreadyActed
@@ -413,14 +417,10 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 	// This member's state on the action, matched by user id: APPROVED / REJECTED if they have
 	// an event, else PENDING. Id-based so same-name users aren't conflated.
 	private static String memberStatusOnAction(QueuedAction action, String userId) {
-		if (userId == null || action.getActionEvents() == null) {
-			return "PENDING";
-		}
-		return action.getActionEvents().stream()
-				.filter(e -> e.getStatus() != null)
-				.filter(e -> userId.equalsIgnoreCase(e.getCreatedBy()))
+		// COMPLETED-only: a poison APPROVED/state=null event must not mislabel the member as
+		// APPROVED in the qualifying-approvers panel — they have not actually acted yet.
+		return action.findCompletedDecisionBy(userId)
 				.map(e -> e.getStatus().name())
-				.findFirst()
 				.orElse("PENDING");
 	}
 

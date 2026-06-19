@@ -725,14 +725,9 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	// required approvals and stays PARTIALLY_APPROVED forever. An interrupted attempt is not a
 	// decision: let the user try again.
 	private static Optional<QueuedActionEvent> findUserPriorEvent(QueuedAction queuedAction) {
-		String userId = WebUtil.getUserId();
-		if (userId == null || queuedAction.getActionEvents() == null) {
-			return Optional.empty();
-		}
-		return queuedAction.getActionEvents().stream()
-				.filter(e -> userId.equalsIgnoreCase(e.getCreatedBy()))
-				.filter(e -> ApprovalState.COMPLETED == e.getState())
-				.findFirst();
+		// Delegates to the single COMPLETED-only rule on the entity so the engine, the tier UI
+		// context and the per-member badge cannot drift apart (the 1.1.1 lockout invariant).
+		return queuedAction.findCompletedDecisionBy(WebUtil.getUserId());
 	}
 
 	// Factory for QueuedActionEvent — single place that audit (ip address, user agent) and
