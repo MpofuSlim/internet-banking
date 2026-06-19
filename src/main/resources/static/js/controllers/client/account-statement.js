@@ -85,7 +85,7 @@ const events = {
                 {
                     "data": "reference",
                     fnCreatedCell: function (nTd, sData, oData) {
-                        $(nTd).html(getDisplayText(oData.reference));
+                        $(nTd).html(escapeHtml(getDisplayText(oData.reference)));
                     }
                 },
                 {
