@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Approval emails for back office transfers now go only to the right team
+  - A transfer raised by one department was emailing every back office approver, including people on other teams who couldn't action it anyway
+  - Notifications now reach only approvers in the same department as the person who raised the transfer, alongside administrators and system support who oversee every team
+  - When department separation is switched off, everyone who can approve is notified as before
+- Batch payments now email approvers when one is waiting for approval
+  - Previously a batch payment was submitted silently — approvers were never told, so batches could sit unactioned until someone happened to look
+  - Approvers now receive an email showing the total amount, number of payments, reference and who raised it, just like single transfers
+  - Back office notifications respect departments the same way: only approvers on the raising team (plus administrators and system support) are emailed
+
 
 ## [1.1.1] - 2026-06-18
 

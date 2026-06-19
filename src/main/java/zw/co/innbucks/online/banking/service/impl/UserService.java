@@ -177,6 +177,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findUsersByParticipantIdAndPermission(clientId, permission);
 	}
 
+	/**
+	 * Approvers holding {@code permission}, scoped to {@code groupId}'s department plus
+	 * department-less cross-department staff. Use for back office approval notifications so the
+	 * recipient set matches who may actually approve under department segregation.
+	 */
+	@Transactional(readOnly = true)
+	public List<User> getClientUsersByPermissionAndGroup(String clientId, SystemPermission permission,
+	                                                     String groupId) {
+
+		return userRepository.findUsersByParticipantIdAndPermissionAndGroupId(clientId, permission, groupId);
+	}
+
 	@Transactional(readOnly = true)
 	public long getNumberOfUsers(String client) {
 

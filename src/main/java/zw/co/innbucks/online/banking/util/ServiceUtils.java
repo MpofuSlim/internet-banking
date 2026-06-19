@@ -19,6 +19,7 @@ import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Role;
 import zw.co.innbucks.online.banking.domain.model.Beneficiary;
@@ -430,6 +431,34 @@ public class ServiceUtils {
 		emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>",
 				StringUtils.isNotBlank(beneficiary.getRejectedReason()) ? beneficiary.getRejectedReason() : "No reason provided"));
 		emailBuilder.append("<br/><p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>");
+
+		return emailBuilder.toString();
+	}
+
+	public static String getBatchApprovalRequiredEmailNotification(Batch batch, java.math.BigDecimal totalAmount,
+	                                                               int entryCount, String clientName) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				"Good day,<br/><br/>" +
+				"A batch payment has been initiated and requires your approval. Please review the details below:");
+
+		emailBuilder.append(String.format("<h4>Total Amount: %s</h4>",
+				WebUtil.formatAmount(totalAmount, String.valueOf(batch.getCurrency()))));
+		emailBuilder.append(String.format("<h4>Payments: %s</h4>", entryCount));
+		if (StringUtils.isNotBlank(batch.getReference())) {
+			emailBuilder.append(String.format("<h4>Reference: %s</h4>", batch.getReference()));
+		}
+		emailBuilder.append(String.format("<h4>Initiated By: %s</h4>", batch.getInitiatorName()));
+
+		emailBuilder.append(String.format("<p>To verify and approve this batch payment, please login to your Online " +
+				"Banking (%s) profile.<br/><br/>", clientName));
+		emailBuilder.append("For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +

@@ -354,14 +354,22 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				transaction.setResponseDescription("Request initiated and is now pending authorization");
 				put(transaction);
 
-				// Get approvers based on who initiated and send notification. Back office
-				// transfers notify every TRANSFER_APPROVE holder — team-scoped routing is a
-				// planned follow-up feature.
+				// Get approvers based on who initiated and send notification. For back office
+				// transfers, scope the recipients to the initiator's department (plus department-less
+				// cross-department staff) when segregation is on — otherwise every TRANSFER_APPROVE
+				// holder is notified of work they cannot approve. Mirrors the gating in
+				// AuthorizationServiceImpl.validateDepartmentSegregation so notify and approve agree.
 				boolean isBackOfficeInitiated = !WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT));
 				List<User> approvers;
 				if (isBackOfficeInitiated) {
-					approvers = userService.getClientUsersByPermission(
-							WebUtil.getParticipantId(), SystemPermission.TRANSFER_APPROVE);
+					String initiatorGroupId = transaction.getGroupId();
+					if (serviceConfig.isDepartmentSegregationEnabled() && initiatorGroupId != null) {
+						approvers = userService.getClientUsersByPermissionAndGroup(
+								WebUtil.getParticipantId(), SystemPermission.TRANSFER_APPROVE, initiatorGroupId);
+					} else {
+						approvers = userService.getClientUsersByPermission(
+								WebUtil.getParticipantId(), SystemPermission.TRANSFER_APPROVE);
+					}
 				} else {
 					approvers = userService.getClientUsersByPermission(participant.getId(),
 							SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
