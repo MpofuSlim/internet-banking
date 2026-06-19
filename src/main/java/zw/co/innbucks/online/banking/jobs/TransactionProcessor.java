@@ -436,7 +436,9 @@ public class TransactionProcessor {
 			var originalTran = safTransaction.getTransaction();
 			try {
 				if (serviceConfig.getMaxReversalAttempts() > safTransaction.getAttempts()) {
-					safTransaction.setAttempts(safTransaction.getAttempts() + serviceConfig.getReversalWindowHours());
+					// Count this attempt as exactly one — reversalWindowHours is a time-window config,
+					// not a step size. The time gate lives on lastAttempt (set below).
+					safTransaction.setAttempts(safTransaction.getAttempts() + 1);
 					safTransaction.setLastAttempt(LocalDateTime.now());
 
 					switch (safTransaction.getType()) {

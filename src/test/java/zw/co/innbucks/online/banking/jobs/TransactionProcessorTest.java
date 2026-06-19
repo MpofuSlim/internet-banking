@@ -14,7 +14,9 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.enums.SafType;
 import zw.co.innbucks.online.banking.domain.model.Batch;
+import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.BackOfficeRtgsService;
 import zw.co.innbucks.online.banking.service.BatchService;
@@ -38,6 +40,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.assertThat;
 
 @ExtendWith(MockitoExtension.class)
 class TransactionProcessorTest {
@@ -131,6 +134,29 @@ class TransactionProcessorTest {
 
 			verify(batchService).geBatchesByStatuses(List.of(TranStatus.PENDING_BULK_DEBIT));
 			verifyNoMoreInteractions(transactionService);
+		}
+	}
+
+	@Nested
+	@DisplayName("processPendingReversals()")
+	class PendingReversals {
+
+		@Test
+		void countsEachReversalAttemptAsExactlyOne() {
+			// Each run advances attempts by exactly 1 — reversalWindowHours is a time-window
+			// config, not a step size. BULK_DEBIT_REVERSAL takes the no-external-call branch but
+			// still runs the shared pre-switch counter increment.
+			SafTransaction saf = SafTransaction.builder()
+					.type(SafType.BULK_DEBIT_REVERSAL)
+					.attempts(0)
+					.transaction(TestFixtures.transferTransaction())
+					.build();
+			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
+			when(safTransactionService.getTransactions(TranStatus.PENDING)).thenReturn(List.of(saf));
+
+			processor.processPendingReversals();
+
+			assertThat(saf.getAttempts()).isEqualTo(1);
 		}
 	}
 

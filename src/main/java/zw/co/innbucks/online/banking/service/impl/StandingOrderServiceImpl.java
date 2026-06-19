@@ -452,15 +452,21 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 				notifyInitiator(order, "Standing Order Failed",
 						getStandingOrderExecutionFailureEmailNotification(order, e.getMessage()));
 
-				if (order.getConsecutiveFailures() >= serviceConfig.getStandingOrderAutoPauseThreshold()) {
+				// Exactly one terminal outcome beyond the failure notice already sent above.
+				// Reaching the end wins over auto-pause: COMPLETED here is schedule-based (the happy
+				// path marks it the same way), and pausing an order with no remaining occurrences is
+				// meaningless — PAUSED implies "resumable". Only auto-pause an order that is still
+				// running but failing repeatedly, so it stops retrying.
+				if (markCompletedIfTerminal(order)) {
+					put(order);
+					notifyCompletion(order);
+				} else if (order.getConsecutiveFailures() >= serviceConfig.getStandingOrderAutoPauseThreshold()) {
 					order.setStatus(StandingOrderStatus.PAUSED);
+					put(order);
 					notifyInitiator(order, "Standing Order Auto-Paused",
 							getStandingOrderAutoPausedEmailNotification(order, e.getMessage()));
-				}
-				boolean completed = markCompletedIfTerminal(order);
-				put(order);
-				if (completed) {
-					notifyCompletion(order);
+				} else {
+					put(order);
 				}
 			}
 		}

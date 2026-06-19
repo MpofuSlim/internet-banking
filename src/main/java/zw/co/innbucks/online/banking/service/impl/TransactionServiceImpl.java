@@ -1264,6 +1264,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						// path runs with no wrapping transaction — the events must be read
 						// inside an open session
 						transactionTemplate.executeWithoutResult(status -> {
+							// Resolve the recipient FIRST. On scheduled / job-driven paths (recurring
+							// standing orders) there is no security context, so WebUtil.getCurrentUser()
+							// is null. The eager .orElse + requireNonNull here previously NPE'd and the
+							// swallowing catch below silently dropped the customer's receipt for every
+							// job-driven payment. current is optional; the initiator is the real TO.
+							var current = WebUtil.getCurrentUser();
+							var initiator = userService.get(tran.getInitiatedBy());
+							var toEmail = initiator.map(User::getEmail)
+									.orElseGet(() -> current != null ? current.getEmail() : null);
+							if (!StringUtils.hasText(toEmail)) {
+								log.warn("No recipient resolved for transaction {} confirmation; skipping send",
+										tran.getId());
+								return;
+							}
+
 							var subject = String.format(
 									"Online Banking Payment Confirmation - Reference: %s | %s",
 									tranResponse.getReference(), WebUtil.getParticipantName());
@@ -1271,14 +1286,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 							var attachmentData = fileExportService.generateTransactionConfirmation(tran);
 							var notificationContent = getTranEmailNotification(tran.getInitiatorName());
 
-							// Send confirmation to initiator (TO) and CC all approvers who participated
-							var initiator = userService.get(tran.getInitiatedBy());
-							var toEmail = initiator.map(User::getEmail)
-									.orElse(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail());
-
-							// Collect approver emails from queued action events (verifiers + final approver)
+							// CC the acting approver (when on-session) + all approvers who participated
 							var ccEmails = new java.util.LinkedHashSet<String>();
-							ccEmails.add(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail());
+							if (current != null) {
+								ccEmails.add(current.getEmail());
+							}
 							actionService.getActionByResource(tran.getId(), tran.getClientId())
 									.ifPresent(action -> action.getActionEvents().forEach(event ->
 											userService.get(event.getCreatedBy())
