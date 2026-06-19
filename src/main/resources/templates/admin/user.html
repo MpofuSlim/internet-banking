@@ -151,11 +151,13 @@
                                         </div>
                                     </div>
                                     <div class="row mb-4">
-                                        <label class="col-sm-3 col-form-label form-label" for="username">Username</label>
+                                        <label class="col-sm-3 col-form-label form-label">Username</label>
                                         <div class="col-sm-9">
-                                            <input type="text" readonly class="form-control form-control-plaintext"
-                                                   name="username" id="username" aria-label="Username"
-                                                   th:value="${user.credential?.username}">
+                                            <!-- Display only — username is immutable here, so it is not part of the
+                                                 update payload (see user.js). Rendering it as static text rather than
+                                                 an <input> also stops password managers autofilling it. -->
+                                            <span class="form-control-plaintext d-block"
+                                                  th:text="${user.credential?.username}" aria-label="Username"></span>
                                             <small class="form-text text-muted">Username cannot be changed.</small>
                                         </div>
                                     </div>

@@ -301,12 +301,25 @@
     50%      { opacity: 0.45; }
 }
 
-/* --- Back-office dashboard: aligned numeric columns on the exchange-rates card. */
-.dash-rate-col {
-    width: 5.5rem;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
+/* --- Back-office dashboard: exchange-rates card rendered as a table so each
+   Buy/Mid/Sell heading sits directly above its column and the figures line up. */
+.dash-rates-table th,
+.dash-rates-table td {
+    padding: 0.35rem 0.5rem;
+    border: 0;
+    white-space: nowrap;
+    vertical-align: middle;
 }
+.dash-rates-table th:first-child,
+.dash-rates-table td:first-child { padding-left: 0; }
+.dash-rates-table th:last-child,
+.dash-rates-table td:last-child { padding-right: 0; }
+.dash-rates-table thead th {
+    font-weight: 400;
+    border-bottom: 1px solid var(--bs-border-color, #e7eaf3);
+}
+/* tabular-nums keeps the digits in vertical alignment down each column. */
+.dash-rate-num { font-variant-numeric: tabular-nums; }
 
 /* --- Back-office dashboard: stale state. When a card's source stops answering,
    the last-known numbers stay (stale beats blank for ops) but dim, and an amber
