@@ -30,6 +30,7 @@ import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -364,18 +365,14 @@ class BeneficiaryServiceImplTest {
 		}
 
 		@Test
-		void updateUsageIncrementsCountAndStampsLastUsed() {
+		void updateUsageDelegatesToAtomicClientScopedIncrement() {
 			Beneficiary b = TestFixtures.internalBeneficiary();
-			b.setUsageCount(2);
-			when(repository.findFirstByIdAndClientId(b.getId(), TestFixtures.PARTICIPANT_ID))
-					.thenReturn(Optional.of(b));
-			when(repository.findById(b.getId())).thenReturn(Optional.of(b));
-			when(repository.saveAndFlush(any(Beneficiary.class))).thenAnswer(i -> i.getArgument(0));
 
 			service.updateUsage(b.getId());
 
-			assertThat(b.getUsageCount()).isEqualTo(3);
-			assertThat(b.getLastUsed()).isNotNull();
+			// Atomic DB-side increment scoped to the caller's client — no read-modify-write to race.
+			verify(repository).incrementUsage(
+					eq(b.getId()), eq(TestFixtures.PARTICIPANT_ID), any(LocalDateTime.class));
 		}
 	}
 

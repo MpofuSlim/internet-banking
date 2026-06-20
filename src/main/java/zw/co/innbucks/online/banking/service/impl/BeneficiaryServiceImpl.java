@@ -346,12 +346,9 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	@Override
 	public void updateUsage(String beneficiaryId) {
 
-		repository.findFirstByIdAndClientId(beneficiaryId, WebUtil.getParticipantId())
-				.ifPresent(beneficiary -> {
-					beneficiary.setLastUsed(LocalDateTime.now());
-					beneficiary.setUsageCount(beneficiary.getUsageCount() + 1);
-					put(beneficiary);
-				});
+		// Atomic DB-side increment — a read-modify-write here loses concurrent bumps (no @Version on
+		// Beneficiary). Client-scoped so a guessed id can't touch another tenant's counter.
+		repository.incrementUsage(beneficiaryId, WebUtil.getParticipantId(), LocalDateTime.now());
 	}
 
 	@Override
