@@ -117,6 +117,9 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_VIEW")
 						.requestMatchers("/api/back-office/utility/standing-orders/run-now")
 							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_MANAGE")
+						// TODO remove before merge
+						.requestMatchers("/api/back-office/utility/invoice-disbursement/run-now")
+							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_MANAGE")
 						.requestMatchers("/api/back-office/utility/**")
 							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_PROCESS")
 

@@ -12,6 +12,7 @@ import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.UtilityInquiryRequest;
 import zw.co.innbucks.online.banking.domain.dto.UtilityRegistrationRequest;
+import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
 import zw.co.innbucks.online.banking.service.UtilityService;
 
@@ -31,9 +32,10 @@ public class BackOfficeUtilityApiController {
 
 	private static final ZoneId HARARE = ZoneId.of("Africa/Harare");
 
-	private final UtilityService       utilityService;
-	private final StandingOrderService standingOrderService;
-	private final ServiceConfig        serviceConfig;
+	private final UtilityService             utilityService;
+	private final StandingOrderService       standingOrderService;
+	private final InvoiceDiscountingService  invoiceDiscountingService;
+	private final ServiceConfig              serviceConfig;
 
 	@PostMapping("inquiry")
 	public ResponseEntity<TransactionDto> inquiry(@RequestBody UtilityInquiryRequest request) {
@@ -97,6 +99,24 @@ public class BackOfficeUtilityApiController {
 		result.put("succeeded", succeeded);
 		result.put("failed", failed);
 		log.info("[QA run-now] {}", result);
+		return ResponseEntity.ok(result);
+	}
+
+	/**
+	 * Manually trigger the invoice-disbursement processor. Mirrors
+	 * {@code InvoiceDisbursementProcessor#processPendingDisbursements} so QA / ops can drive
+	 * disbursement of BANK_APPROVED invoices outside the cron window (the job runs Mon-Fri only).
+	 * Processes every BANK_APPROVED / SUBMITTED invoice; check the invoice status + BR logs for outcome.
+	 */
+	// TODO remove before merge
+	@PostMapping("invoice-disbursement/run-now")
+	public ResponseEntity<Map<String, Object>> runInvoiceDisbursementNow() {
+
+		invoiceDiscountingService.processPendingDisbursements();
+
+		Map<String, Object> result = new HashMap<>();
+		result.put("triggered", true);
+		log.info("[QA run-now] invoice disbursement processor invoked");
 		return ResponseEntity.ok(result);
 	}
 }
