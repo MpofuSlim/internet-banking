@@ -120,6 +120,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
                  FROM transactions t
                  WHERE t.client_id = a.participant_id
                    AND t.status = 'COMPLETED'
+                   AND t.deleted IS NULL
                  ORDER BY t.processed DESC
                  LIMIT 1),
                 'Has not transacted'
@@ -129,6 +130,10 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
             JOIN credentials c ON u.credential_id = c.id
             JOIN participants p ON a.participant_id = p.id
         WHERE a.account_type = :accountType
+          AND a.deleted IS NULL
+          AND u.deleted IS NULL
+          AND c.deleted IS NULL
+          AND p.deleted IS NULL
        """, nativeQuery = true)
 	List<OnlineBankingActivity> getOnlineBankingActivity(@Param("accountType") String accountType);
 
@@ -187,10 +192,15 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	                              @Param("responseDescription") String responseDescription);
 
 
+	// Soft-delete filter on the preserved (left) table must sit in WHERE: in a LEFT JOIN an ON-clause
+	// predicate on t does not remove t rows, it only affects matching — so t.deleted IS NULL there let
+	// soft-deleted transactions through. st.deleted stays in ON so a soft-deleted SAF row still counts
+	// as "no match" for the st.id IS NULL anti-join below.
 	@Query(value = "select t.* from transactions as t" +
-			" left join saf_transactions as st on t.id = st.original_transaction_id and t.deleted is null" +
+			" left join saf_transactions as st on t.id = st.original_transaction_id" +
 			" and st.deleted is null" +
-			" where t.debit_response_code = '000'" +
+			" where t.deleted is null" +
+			" and t.debit_response_code = '000'" +
 			" and t.credit_response_code != '000'" +
 			" and t.type = 'TRANSFER'" +
 			" and t.extended_type = 'BANK_TO_WALLET'" +
