@@ -12,7 +12,7 @@
         <div th:replace="~{fragments/corporate-client :: corporateClient (activeClientPage='invoice-discounting')}"></div>
 
         <div class="row justify-content-center">
-            <div class="col-lg-8">
+            <div class="col-lg-6">
                 <div class="card">
                     <div class="card-header">
                         <h4 class="card-title">Invoice Discounting Configuration</h4>
@@ -68,15 +68,16 @@
                             <!-- Supplier limit expiry -->
                             <div class="row mb-4">
                                 <label class="col-sm-4 col-form-label form-label" for="discountingSupplierLimitExpiry">
-                                    Supplier Limit Expiry
+                                    Supplier Limit Expiry <span class="text-danger">*</span>
                                 </label>
                                 <div class="col-sm-8">
                                     <input class="form-control" type="date"
                                            id="discountingSupplierLimitExpiry"
                                            th:min="${T(java.time.LocalDate).now().plusDays(1)}"
                                            th:value="${client.discountingSupplierLimitExpiry}">
+                                    <div class="invalid-feedback" id="discountingSupplierLimitExpiryError"></div>
                                     <small class="form-text text-muted">
-                                        When the overdraft facility expires. Leave blank for the bank's default term.
+                                        When the overdraft facility expires. Required when this corporate is enabled as a supplier.
                                     </small>
                                 </div>
                             </div>

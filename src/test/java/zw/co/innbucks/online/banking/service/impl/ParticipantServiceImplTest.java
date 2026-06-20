@@ -72,6 +72,7 @@ class ParticipantServiceImplTest {
 			var request = new UpdateInvoiceDiscountingDto();
 			request.setInvoiceDiscountingSupplierEnabled(true);
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 
 			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
 					.isInstanceOf(ValidationException.class)
@@ -93,6 +94,7 @@ class ParticipantServiceImplTest {
 			var request = new UpdateInvoiceDiscountingDto();
 			request.setInvoiceDiscountingSupplierEnabled(true);
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 
 			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
 					.hasMessageContaining("BR unreachable");
@@ -113,6 +115,7 @@ class ParticipantServiceImplTest {
 			var request = new UpdateInvoiceDiscountingDto();
 			request.setInvoiceDiscountingSupplierEnabled(true);
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 
 			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
 
@@ -128,6 +131,7 @@ class ParticipantServiceImplTest {
 			participant.setBankClientId("012216");
 			participant.setInvoiceDiscountingSupplierEnabled(true);
 			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 			participant.setBankLimitId("123"); // facility already registered
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
@@ -135,6 +139,7 @@ class ParticipantServiceImplTest {
 			var request = new UpdateInvoiceDiscountingDto();
 			request.setInvoiceDiscountingSupplierEnabled(true);
 			request.setDiscountingSupplierLimit(new BigDecimal("100000")); // unchanged
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31)); // unchanged
 			request.setBankClientId("012216");                               // unchanged
 			request.setInvoiceDiscountingDebtorEnabled(true);              // the only change
 
@@ -149,6 +154,7 @@ class ParticipantServiceImplTest {
 			var participant = supplier();
 			participant.setInvoiceDiscountingSupplierEnabled(true);
 			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 			when(repository.findById(anyString())).thenReturn(Optional.of(participant));
 			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
 			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
@@ -157,6 +163,7 @@ class ParticipantServiceImplTest {
 			var request = new UpdateInvoiceDiscountingDto();
 			request.setInvoiceDiscountingSupplierEnabled(true);
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 			request.setBankClientId("012216"); // newly captured — facility must now register in BR
 
 			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
@@ -189,6 +196,27 @@ class ParticipantServiceImplTest {
 			// a facility expiry change must re-sync the limit to the bank
 			verify(overdraftFacilityService).syncSupplierLimit(any(Participant.class));
 			assertThat(saved.getDiscountingSupplierLimitExpiry()).isEqualTo(LocalDate.of(2026, 12, 31));
+		}
+
+		@Test
+		void enablingSupplierWithoutExpiryIsRejected() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			// no expiry supplied
+
+			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("expiry is required");
+
+			// validation precedes the bank sync — nothing reaches BR and nothing persists
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
+			verify(repository, never()).saveAndFlush(any(Participant.class));
 		}
 	}
 

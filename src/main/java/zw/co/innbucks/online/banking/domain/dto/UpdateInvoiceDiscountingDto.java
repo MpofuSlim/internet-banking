@@ -18,8 +18,9 @@ public class UpdateInvoiceDiscountingDto {
 	@PositiveOrZero(message = "Supplier limit cannot be negative")
 	private BigDecimal discountingSupplierLimit;
 
-	// Facility expiry registered on the BankersRealm limit (p_AddRDLimitClients @ExpiryDate). Optional —
-	// when blank the bank-side defaults to a far-future expiry (serviceConfig.invoiceDiscountingDefaultExpiryYears).
+	// Facility expiry registered on the BankersRealm limit (p_AddRDLimitClients @ExpiryDate). Required
+	// whenever the corporate is enabled as a supplier (enforced in the service, where supplier state is
+	// known) — it caps the invoice due dates the supplier may discount against.
 	@Future(message = "Supplier limit expiry must be a future date")
 	private LocalDate discountingSupplierLimitExpiry;
 

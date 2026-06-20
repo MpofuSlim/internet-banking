@@ -42,6 +42,12 @@ const events = {
     save: () => {
         clearValidationErrors();
 
+        // a supplier facility must always have an expiry — it cascades to the bank limit
+        if (supplierEnabledCheckbox.is(':checked') && !supplierLimitExpiryInput.val()) {
+            showFieldError('discountingSupplierLimitExpiry', 'Supplier limit expiry is required when enabled as a supplier');
+            return;
+        }
+
         const parseOptionalNumber = (raw) => (raw === null || raw === undefined || String(raw).trim() === '')
             ? null : Number(raw);
 

@@ -251,6 +251,13 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 			throw new ValidationException("No changes detected");
 		}
 
+		// A supplier facility must always carry an expiry: it cascades to the bank limit
+		// (p_AddRDLimitClients @ExpiryDate) and caps the invoice due dates a supplier may discount.
+		if (participant.isInvoiceDiscountingSupplierEnabled()
+				&& participant.getDiscountingSupplierLimitExpiry() == null) {
+			throw new ValidationException("Supplier limit expiry is required when enabled as a supplier");
+		}
+
 		// BR-first limit sync: the supplier facility lives in BankersRealm, so the bank's books
 		// update BEFORE anything persists locally. A BR failure throws and rolls the whole save
 		// back — the local limit and the BR facility can never drift.
