@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.api.AbstractApi;
 import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.dto.UserDto;
@@ -45,6 +47,28 @@ public class AdminUserApiController extends AbstractApi<UserDto, User> {
 
 		userDto.setParticipantId(WebUtil.getParticipantId());
 		return super.post(userDto);
+	}
+
+	// The generic AbstractApi get/put/delete operate on the raw entity id with NO tenant scope.
+	// Disable them so all access goes through the participant-scoped endpoints in this controller;
+	// left open, an admin could read/edit/delete a user in a different participant by raw id.
+	@Override
+	public ResponseEntity<UserDto> get(@PathVariable("id") String id) {
+		throw methodNotAllowed();
+	}
+
+	@Override
+	public ResponseEntity<UserDto> put(@PathVariable("id") String id, @Valid @RequestBody UserDto api) {
+		throw methodNotAllowed();
+	}
+
+	@Override
+	public void delete(@PathVariable("id") String id) {
+		throw methodNotAllowed();
+	}
+
+	private ResponseStatusException methodNotAllowed() {
+		return new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED, "Operation not supported");
 	}
 
 	@GetMapping(value = "/paginated")

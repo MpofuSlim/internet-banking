@@ -25,6 +25,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -89,6 +91,33 @@ class AdminUserApiControllerTest {
 					.andExpect(status().isBadRequest());
 
 			verify(userService, never()).updateUserDetails(anyString(), anyString(), any());
+		}
+	}
+
+	@Nested
+	@DisplayName("inherited AbstractApi raw-id CRUD is disabled")
+	class GenericCrudDisabled {
+
+		// The generic by-id get/put/delete have no tenant scope; they must 405 so all access goes
+		// through the participant-scoped endpoints.
+		@Test
+		void genericGetByIdReturns405AndNeverHitsService() throws Exception {
+			mockMvc.perform(get("/api/admin/user/raw-id-1"))
+					.andExpect(status().isMethodNotAllowed());
+			verify(userService, never()).get(anyString());
+		}
+
+		@Test
+		void genericPutByIdReturns405() throws Exception {
+			mockMvc.perform(put("/api/admin/user/raw-id-1")
+							.contentType(MediaType.APPLICATION_JSON).content("{}"))
+					.andExpect(status().isMethodNotAllowed());
+		}
+
+		@Test
+		void genericDeleteByIdReturns405() throws Exception {
+			mockMvc.perform(delete("/api/admin/user/raw-id-1"))
+					.andExpect(status().isMethodNotAllowed());
 		}
 	}
 }
