@@ -539,6 +539,30 @@ class StandingOrderServiceImplTest {
 		}
 
 		@Test
+		void pauseByNonInitiatorThrows() {
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
+			order.setInitiatedBy("some-other-user");
+			when(repository.findFirstByIdAndClientId(order.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(order));
+
+			assertThatThrownBy(() -> service.pause(order.getId()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Only the initiator");
+		}
+
+		@Test
+		void resumeByNonInitiatorThrows() {
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.PAUSED);
+			order.setInitiatedBy("some-other-user");
+			when(repository.findFirstByIdAndClientId(order.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(order));
+
+			assertThatThrownBy(() -> service.resume(order.getId()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Only the initiator");
+		}
+
+		@Test
 		void cancelOnTerminalStatusThrows() {
 			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.COMPLETED);
 			when(repository.findFirstByIdAndClientId(order.getId(), TestFixtures.PARTICIPANT_ID))

@@ -256,9 +256,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			throw new ValidationException("Standing order is no longer eligible for cancellation");
 		}
 
-		if (!order.getInitiatedBy().equals(WebUtil.getUserId())) {
-			throw new ValidationException("Only the initiator can cancel this standing order");
-		}
+		assertInitiator(order);
 
 		order.setStatus(StandingOrderStatus.CANCELLED);
 		order.setCancelledBy(WebUtil.getUserFullName());
@@ -283,6 +281,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 				&& order.getStatus() != StandingOrderStatus.RETRYING) {
 			throw new ValidationException("Only active or retrying standing orders can be paused");
 		}
+		assertInitiator(order);
 
 		order.setStatus(StandingOrderStatus.PAUSED);
 		put(order);
@@ -298,6 +297,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 		if (order.getStatus() != StandingOrderStatus.PAUSED) {
 			throw new ValidationException("Only paused standing orders can be resumed");
 		}
+		assertInitiator(order);
 
 		// If the canonical monthly date elapsed during the pause, advance it forward
 		// so we don't fire stale occurrences in a single tick.
@@ -469,6 +469,16 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 					put(order);
 				}
 			}
+		}
+	}
+
+	// Lifecycle mutation (cancel/pause/resume) is restricted to the user who created the order.
+	// Participant scoping already limits access to the client; this further restricts it to the
+	// owner, so a colleague in the same client cannot pause/resume/cancel someone else's mandate.
+	@SneakyThrows
+	private void assertInitiator(StandingOrder order) {
+		if (!order.getInitiatedBy().equals(WebUtil.getUserId())) {
+			throw new ValidationException("Only the initiator can manage this standing order");
 		}
 	}
 
