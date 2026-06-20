@@ -136,6 +136,12 @@ public class RoleServiceImpl extends AbstractJpaCrudService<Role> implements Rol
 			throw new ValidationException("System roles cannot be deleted");
 		}
 
+		// Count-then-delete has a TOCTOU window: a role could be assigned to a user between this
+		// check and the soft-delete, orphaning that user_roles row to a deleted role. The effect is
+		// fail-safe — an orphaned link silently drops authority (it never grants extra), and role
+		// administration is a rare, single-admin operation — so this is left as a documented
+		// precondition rather than taking a pessimistic lock. Revisit with SELECT ... FOR UPDATE on
+		// the role if concurrent role assignment ever becomes a real workload.
 		long usersHoldingRole = countUsersWithRole(id);
 		if (usersHoldingRole > 0) {
 			throw new ValidationException(String.format(
