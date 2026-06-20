@@ -210,4 +210,41 @@ class TransactionRepositoryTest {
 			assertThat(em.find(Transaction.class, b.getId()).getStatus()).isEqualTo(TranStatus.AUTH_APPROVED);
 		}
 	}
+
+	@Nested
+	@DisplayName("claimForProcessing()")
+	class ClaimForProcessing {
+
+		@Test
+		void claimsAnAuthApprovedRowExactlyOnce() {
+			Transaction tx = saveTx(TranStatus.AUTH_APPROVED);
+
+			assertThat(repository.claimForProcessing(tx.getId())).isEqualTo(1);
+			em.clear();
+			assertThat(em.find(Transaction.class, tx.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
+
+			// A second worker (or cycle) racing the same row loses — it is no longer claimable.
+			assertThat(repository.claimForProcessing(tx.getId())).isZero();
+		}
+
+		@Test
+		void claimsABulkDebitApprovedRow() {
+			Transaction tx = saveTx(TranStatus.BULK_DEBIT_APPROVED);
+
+			assertThat(repository.claimForProcessing(tx.getId())).isEqualTo(1);
+			em.clear();
+			assertThat(em.find(Transaction.class, tx.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
+		}
+
+		@ParameterizedTest
+		@EnumSource(value = TranStatus.class,
+				names = {"AUTH_APPROVED", "BULK_DEBIT_APPROVED"}, mode = EnumSource.Mode.EXCLUDE)
+		void leavesRowsThatAreNotApprovedForDispatchUntouched(TranStatus status) {
+			Transaction tx = saveTx(status);
+
+			assertThat(repository.claimForProcessing(tx.getId())).isZero();
+			em.clear();
+			assertThat(em.find(Transaction.class, tx.getId()).getStatus()).isEqualTo(status);
+		}
+	}
 }
