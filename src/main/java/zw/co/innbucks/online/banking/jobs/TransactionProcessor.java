@@ -1,5 +1,7 @@
 package zw.co.innbucks.online.banking.jobs;
 
+import com.hazelcast.core.HazelcastInstance;
+import com.hazelcast.cp.lock.FencedLock;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
@@ -89,6 +91,7 @@ public class TransactionProcessor {
 	protected final ParticipantService    participantService;
 	protected final BackOfficeRtgsService backOfficeRtgsService;
 	protected final NotificationService   notificationService;
+	protected final HazelcastInstance     hazelcastInstance;
 
 	private ExecutorService batchExecutor;
 
@@ -128,7 +131,21 @@ public class TransactionProcessor {
 
 		var futures = transactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
 			boolean processed = false;
+			boolean claimed = false;
 			try {
+				// Atomically claim the row before doing any dispatch work. On a multi-node cluster two
+				// pollers can select the same approved rows; the claim flips AUTH_APPROVED/
+				// BULK_DEBIT_APPROVED -> PROCESSING in one statement, so only the winning node (rowcount
+				// 1) proceeds. A loser sees 0 and skips — no double debit, and no payable row wrongly
+				// ERRORed by losing an optimistic-lock race mid-dispatch.
+				if (transactionService.claimForProcessing(transaction.getId()) == 0) {
+					log.debug("Batch transaction {} already claimed by another worker — skipping",
+							transaction.getId());
+					return;
+				}
+				claimed = true;
+				transaction.setStatus(TranStatus.PROCESSING); // keep the in-memory copy in step with the claim
+
 				// Resolve source account name if still missing (multi-source batches)
 				if (!StringUtils.hasText(transaction.getSourceAccountName())
 						&& StringUtils.hasText(transaction.getSourceAccount())) {
@@ -160,9 +177,10 @@ public class TransactionProcessor {
 				transaction.setResponseDescription("Unexpected error occurred processing request");
 				log.error("Error processing batch transaction {}", transaction.getBatchId(), e);
 			} finally {
-				// processApprovedTransaction already saves — only save here for
-				// validation failures and unexpected errors
-				if (!processed) {
+				// processApprovedTransaction already saves — only persist here for validation failures
+				// and unexpected errors on a row WE claimed. Never save when the claim was lost
+				// (claimed == false): the winning node owns the row and our stale copy would clobber it.
+				if (claimed && !processed) {
 					transactionService.updateTransactionAsync(transaction);
 				}
 			}
@@ -531,6 +549,25 @@ public class TransactionProcessor {
 	})
 	public void processPendingSwiftMessages() {
 
+		// SWIFT messages claim on notificationStatus, which has no intermediate "in-flight" value, so
+		// there is no per-row atomic claim to lean on (unlike the batch dispatch path). Guard the whole
+		// run with a cluster-wide lock instead: only one node posts SWIFT notifications per cycle, so two
+		// Hazelcast members can't both submit the same MT message. A node that doesn't get the lock skips
+		// this cycle and tries the next.
+		FencedLock lock = hazelcastInstance.getCPSubsystem().getLock("swift-message-poller");
+		if (!lock.tryLock()) {
+			log.debug("Swift message poller is running on another instance — skipping this cycle");
+			return;
+		}
+		try {
+			processPendingSwiftMessagesLocked();
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	private void processPendingSwiftMessagesLocked() {
+
 		//get swift message still pending processing
 		var transactions = transactionService.getPendingSwiftTransactions(serviceConfig.getTranPollerLimit());
 
@@ -656,26 +693,42 @@ public class TransactionProcessor {
 
 	private boolean isBeneficiaryBankValid(Transaction transaction, List<BankDto> rtgsBanks) {
 
-		//validate provided bank against the bank list
-		var mappedBank = rtgsBanks.stream()
-				.filter(bankDto -> bankDto.getName().toLowerCase().contains(transaction.getBeneficiaryBankName().toLowerCase()))
-				.findFirst();
+		// Resolve the destination bank for real RTGS money by EXACT (normalised) name match, not a
+		// substring contains(): "Standard" must not route to "Standard Chartered", and an ambiguous
+		// name that matches more than one bank is rejected rather than silently taking findFirst().
+		String target = normaliseBankName(transaction.getBeneficiaryBankName());
+		var matches = rtgsBanks.stream()
+				.filter(bankDto -> normaliseBankName(bankDto.getName()).equals(target))
+				.toList();
 
-		if (mappedBank.isPresent()) {
-			transaction.setBeneficiaryBankId(mappedBank.get().getBin());
-			transaction.setBeneficiaryBankName(mappedBank.get().getName());
-			transaction.setBeneficiaryBankSwiftCode(mappedBank.get().getSwiftCode());
+		if (matches.size() == 1) {
+			BankDto bank = matches.get(0);
+			transaction.setBeneficiaryBankId(bank.getBin());
+			transaction.setBeneficiaryBankName(bank.getName());
+			transaction.setBeneficiaryBankSwiftCode(bank.getSwiftCode());
 			return true;
-		} else {
-			transaction.setResponseCode(ResponseCodes.TRAN_INVALID);
-			transaction.setStatus(TranStatus.COMPLETED);
-			transaction.setProcessed(LocalDateTime.now());
-			transaction.setReference(getReference(transaction));
-			transaction.setResponseDescription("Beneficiary bank not valid");
-			transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
-			return false;
 		}
 
+		if (matches.size() > 1) {
+			log.warn("Ambiguous beneficiary bank '{}' matched {} banks for transaction {} — rejecting",
+					transaction.getBeneficiaryBankName(), matches.size(), transaction.getReference());
+		}
+		transaction.setResponseCode(ResponseCodes.TRAN_INVALID);
+		transaction.setStatus(TranStatus.COMPLETED);
+		transaction.setProcessed(LocalDateTime.now());
+		transaction.setReference(getReference(transaction));
+		transaction.setResponseDescription("Beneficiary bank not valid");
+		transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
+		return false;
+	}
+
+	/** Lower-cases, trims, and collapses internal whitespace so bank names compare equal regardless
+	 *  of casing or stray spacing. Null/blank normalises to "" — which matches no real bank. */
+	static String normaliseBankName(String name) {
+		if (!StringUtils.hasText(name)) {
+			return "";
+		}
+		return name.trim().toLowerCase().replaceAll("\\s+", " ");
 	}
 
 	/**

@@ -1188,6 +1188,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	public int claimForProcessing(String transactionId) {
+
+		// Single atomic UPDATE — the DB row's own lock is the arbiter, so only one cluster node can
+		// flip an approved row to PROCESSING. The poller dispatches only when this returns 1.
+		return repository.claimForProcessing(transactionId);
+	}
+
+	@Override
 	public Transaction processApprovedTransaction(Transaction transaction) {
 
 		// CLAIM — the user-approval path (processApproval) runs WITHOUT a wrapping

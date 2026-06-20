@@ -8,8 +8,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import com.hazelcast.core.HazelcastInstance;
+import com.hazelcast.cp.CPSubsystem;
+import com.hazelcast.cp.lock.FencedLock;
+import zw.co.innbucks.core.dto.profile.BankDto;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
@@ -35,6 +40,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -55,6 +61,7 @@ class TransactionProcessorTest {
 	@Mock private ParticipantService participantService;
 	@Mock private BackOfficeRtgsService backOfficeRtgsService;
 	@Mock private NotificationService notificationService;
+	@Mock private HazelcastInstance hazelcastInstance;
 
 	private TransactionProcessor processor;
 
@@ -62,7 +69,7 @@ class TransactionProcessorTest {
 	void setUp() {
 		processor = new TransactionProcessor(batchService, serviceConfig, trustlinkClient, transactionService,
 				authProfileService, bankersRealmClient, safTransactionService, participantService,
-				backOfficeRtgsService, notificationService);
+				backOfficeRtgsService, notificationService, hazelcastInstance);
 
 		// Skip @PostConstruct — wire a direct-execution pool for deterministic tests
 		ExecutorService direct = Executors.newSingleThreadExecutor();
@@ -98,6 +105,44 @@ class TransactionProcessorTest {
 
 			verify(transactionService, never()).processApprovedTransaction(any());
 			verify(transactionService, never()).updateTransactionAsync(any());
+		}
+
+		@Test
+		void skipsDispatchEntirelyWhenTheClaimIsLost() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingBatchTransactions(any(Integer.class), any(), any()))
+					.thenReturn(List.of(tx));
+			when(authProfileService.getBanksByTranType(any())).thenReturn(Collections.emptyList());
+			when(transactionService.claimForProcessing(tx.getId())).thenReturn(0);
+
+			processor.processPendingBatchTransactions();
+
+			// Lost the row to another node: don't dispatch, and don't write our stale copy back over it.
+			verify(transactionService).claimForProcessing(tx.getId());
+			verify(transactionService, never()).processApprovedTransaction(any());
+			verify(transactionService, never()).updateTransactionAsync(any());
+		}
+
+		@Test
+		void claimedRowThatFailsValidationIsPersistedButNotDispatched() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			tx.setExtendedType(ExtendedType.RTGS);
+			tx.setSourceAccountName("Acme Corp");        // skip source-name resolution
+			tx.setBeneficiaryBankName("No Such Bank");   // no match in an empty bank list
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingBatchTransactions(any(Integer.class), any(), any()))
+					.thenReturn(List.of(tx));
+			when(authProfileService.getBanksByTranType(any())).thenReturn(Collections.emptyList());
+			when(transactionService.claimForProcessing(tx.getId())).thenReturn(1);
+
+			processor.processPendingBatchTransactions();
+
+			verify(transactionService, never()).processApprovedTransaction(any());
+			verify(transactionService).updateTransactionAsync(tx); // persist the invalid-bank outcome
+			assertThat(tx.getStatus()).isEqualTo(TranStatus.COMPLETED);
 		}
 	}
 
@@ -217,6 +262,120 @@ class TransactionProcessorTest {
 		private BatchTransactionSummary emptySummary() {
 			return new BatchTransactionSummary(0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO,
 					0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO, 0L);
+		}
+	}
+
+	@Nested
+	@DisplayName("isBeneficiaryBankValid() — exact bank resolution for RTGS money")
+	class BankResolution {
+
+		private boolean resolve(Transaction tx, List<BankDto> banks) {
+			return Boolean.TRUE.equals(
+					ReflectionTestUtils.invokeMethod(processor, "isBeneficiaryBankValid", tx, banks));
+		}
+
+		private BankDto bank(String name, String bin, String swift) {
+			BankDto b = new BankDto();
+			b.setName(name);
+			b.setBin(bin);
+			b.setSwiftCode(swift);
+			return b;
+		}
+
+		@Test
+		void exactMatchResolvesBinAndSwiftIgnoringCaseAndSpacing() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setBeneficiaryBankName("  standard   bank  ");
+			List<BankDto> banks = List.of(
+					bank("CBZ Bank", "bin-cbz", "CBZWZWHA"),
+					bank("Standard Bank", "bin-std", "SBZAZWHX"));
+
+			assertThat(resolve(tx, banks)).isTrue();
+			assertThat(tx.getBeneficiaryBankId()).isEqualTo("bin-std");
+			assertThat(tx.getBeneficiaryBankName()).isEqualTo("Standard Bank");
+			assertThat(tx.getBeneficiaryBankSwiftCode()).isEqualTo("SBZAZWHX");
+		}
+
+		@Test
+		void partialNameNoLongerMatches() {
+			// "Standard" used to substring-match "Standard Chartered Bank" and route money there.
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setBeneficiaryBankName("Standard");
+			List<BankDto> banks = List.of(bank("Standard Chartered Bank", "bin-scb", "SCBLZWHX"));
+
+			assertThat(resolve(tx, banks)).isFalse();
+			assertThat(tx.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(tx.getResponseDescription()).isEqualTo("Beneficiary bank not valid");
+		}
+
+		@Test
+		void exactNameWinsOverTokenOverlappingSibling() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setBeneficiaryBankName("ABC Bank");
+			List<BankDto> banks = List.of(
+					bank("ABC Bank", "bin-abc", "ABCXZWHA"),
+					bank("ABC Bank Limited", "bin-abcl", "ABCLZWHA"));
+
+			assertThat(resolve(tx, banks)).isTrue();
+			assertThat(tx.getBeneficiaryBankId()).isEqualTo("bin-abc");
+		}
+
+		@Test
+		void ambiguousMatchIsRejected() {
+			// Two list entries normalise to the same name — refuse rather than findFirst().
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setBeneficiaryBankName("ABC Bank");
+			List<BankDto> banks = List.of(
+					bank("ABC Bank", "bin-1", "ABC1ZWHA"),
+					bank("abc  bank", "bin-2", "ABC2ZWHA"));
+
+			assertThat(resolve(tx, banks)).isFalse();
+			assertThat(tx.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(tx.getBeneficiaryBankId()).isNull();
+		}
+
+		@Test
+		void normaliseBankNameHandlesNullBlankAndSpacing() {
+			assertThat(TransactionProcessor.normaliseBankName(null)).isEmpty();
+			assertThat(TransactionProcessor.normaliseBankName("   ")).isEmpty();
+			assertThat(TransactionProcessor.normaliseBankName("  Foo   Bank ")).isEqualTo("foo bank");
+		}
+	}
+
+	@Nested
+	@DisplayName("processPendingSwiftMessages() — cluster-wide lock")
+	class SwiftPoller {
+
+		@Mock private CPSubsystem cpSubsystem;
+		@Mock private FencedLock lock;
+
+		private void givenLockAcquired(boolean acquired) {
+			when(hazelcastInstance.getCPSubsystem()).thenReturn(cpSubsystem);
+			when(cpSubsystem.getLock("swift-message-poller")).thenReturn(lock);
+			when(lock.tryLock()).thenReturn(acquired);
+		}
+
+		@Test
+		void skipsTheCycleWhenAnotherNodeHoldsTheLock() {
+			givenLockAcquired(false);
+
+			processor.processPendingSwiftMessages();
+
+			// Lost the lock: do no work at all and don't release a lock we never took.
+			verify(transactionService, never()).getPendingSwiftTransactions(anyInt());
+			verify(lock, never()).unlock();
+		}
+
+		@Test
+		void processesAndReleasesTheLockWhenAcquired() {
+			givenLockAcquired(true);
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingSwiftTransactions(50)).thenReturn(Collections.emptyList());
+
+			processor.processPendingSwiftMessages();
+
+			verify(transactionService).getPendingSwiftTransactions(50);
+			verify(lock).unlock();
 		}
 	}
 }

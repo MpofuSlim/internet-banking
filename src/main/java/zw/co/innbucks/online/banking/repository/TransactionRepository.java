@@ -139,6 +139,18 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			" WHERE t.batchId = :batchId AND (t.status = 'INITIATED' OR t.status = 'PENDING_VERIFICATION')")
 	int cancelBatchTransactions(@Param("batchId") String batchId);
 
+	/**
+	 * Atomically claims an approved batch row for dispatch: flips it to PROCESSING only while it is
+	 * still AUTH_APPROVED / BULK_DEBIT_APPROVED. Returns 1 to the single worker that wins the row and
+	 * 0 to any other node/cycle that already lost it — so two Hazelcast nodes can't both debit the
+	 * same payment, and the loser skips instead of wrongly ERRORing a payable row on a version clash.
+	 */
+	@Modifying
+	@Transactional
+	@Query("UPDATE Transaction t SET t.status = 'PROCESSING' " +
+			"WHERE t.id = :id AND (t.status = 'AUTH_APPROVED' OR t.status = 'BULK_DEBIT_APPROVED')")
+	int claimForProcessing(@Param("id") String id);
+
 	@Modifying
 	@Transactional
 	@Query("UPDATE Transaction t " +

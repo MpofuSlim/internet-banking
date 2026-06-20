@@ -51,6 +51,10 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	Transaction processApprovedTransaction(Transaction transaction);
 
+	/** Atomically claims an approved batch row for dispatch; returns 1 if this worker won it, 0 if
+	 *  another node/cycle already took it. See {@code TransactionRepository#claimForProcessing}. */
+	int claimForProcessing(String transactionId);
+
 	BalanceInquiryResponse getAccountBalance(ClientAccount clientAccount);
 
 	TransactionDto processRequest(TransactionDto transactionDto, Optional<Transaction> persistedTransOptional);
