@@ -55,19 +55,21 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
 	Optional<Transaction> findFirstByIdAndBatchIdAndClientId(String id, String batchId, String clientId);
 
-	List<Transaction> findAllByTypeAndExtendedTypeAndResponseCodeAndProcessedBetween(TranType type,
+	// ORDER BY processed pushed into the query so report generation streams rows already sorted —
+	// drops the in-memory Comparator that re-sorted the whole result set on the heap.
+	List<Transaction> findAllByTypeAndExtendedTypeAndResponseCodeAndProcessedBetweenOrderByProcessedAsc(TranType type,
 	                                                                                 ExtendedType extendedType,
 	                                                                                 String responseCode,
 	                                                                                 LocalDateTime startDateTime,
 	                                                                                 LocalDateTime endDateTime);
 
-	List<Transaction> findAllByTypeAndResponseCodeAndProcessedBetweenAndImttWaiverReason(TranType type,
+	List<Transaction> findAllByTypeAndResponseCodeAndProcessedBetweenAndImttWaiverReasonOrderByProcessedAsc(TranType type,
 	                                                                                     String responseCode,
 	                                                                                     LocalDateTime startDateTime,
 	                                                                                     LocalDateTime endDateTime,
 	                                                                                     String imttWaiverReason);
 
-	List<Transaction> findAllByStatusAndProcessedBetween(TranStatus status, LocalDateTime startDateTime,
+	List<Transaction> findAllByStatusAndProcessedBetweenOrderByProcessedAsc(TranStatus status, LocalDateTime startDateTime,
 	                                                           LocalDateTime endDateTime);
 
 	List<Transaction> findAllByClientIdAndBatchIdOrderByCreatedDesc(String clientId, String batchId);
@@ -120,6 +122,7 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
                  FROM transactions t
                  WHERE t.client_id = a.participant_id
                    AND t.status = 'COMPLETED'
+                   AND t.deleted IS NULL
                  ORDER BY t.processed DESC
                  LIMIT 1),
                 'Has not transacted'
@@ -129,6 +132,10 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
             JOIN credentials c ON u.credential_id = c.id
             JOIN participants p ON a.participant_id = p.id
         WHERE a.account_type = :accountType
+          AND a.deleted IS NULL
+          AND u.deleted IS NULL
+          AND c.deleted IS NULL
+          AND p.deleted IS NULL
        """, nativeQuery = true)
 	List<OnlineBankingActivity> getOnlineBankingActivity(@Param("accountType") String accountType);
 
@@ -138,6 +145,18 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			"SET t.status = 'CANCELLED', t.responseCode = '001', t.responseDescription = 'Request cancelled by initiator'" +
 			" WHERE t.batchId = :batchId AND (t.status = 'INITIATED' OR t.status = 'PENDING_VERIFICATION')")
 	int cancelBatchTransactions(@Param("batchId") String batchId);
+
+	/**
+	 * Atomically claims an approved batch row for dispatch: flips it to PROCESSING only while it is
+	 * still AUTH_APPROVED / BULK_DEBIT_APPROVED. Returns 1 to the single worker that wins the row and
+	 * 0 to any other node/cycle that already lost it — so two Hazelcast nodes can't both debit the
+	 * same payment, and the loser skips instead of wrongly ERRORing a payable row on a version clash.
+	 */
+	@Modifying
+	@Transactional
+	@Query("UPDATE Transaction t SET t.status = 'PROCESSING' " +
+			"WHERE t.id = :id AND (t.status = 'AUTH_APPROVED' OR t.status = 'BULK_DEBIT_APPROVED')")
+	int claimForProcessing(@Param("id") String id);
 
 	@Modifying
 	@Transactional
@@ -175,10 +194,15 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	                              @Param("responseDescription") String responseDescription);
 
 
+	// Soft-delete filter on the preserved (left) table must sit in WHERE: in a LEFT JOIN an ON-clause
+	// predicate on t does not remove t rows, it only affects matching — so t.deleted IS NULL there let
+	// soft-deleted transactions through. st.deleted stays in ON so a soft-deleted SAF row still counts
+	// as "no match" for the st.id IS NULL anti-join below.
 	@Query(value = "select t.* from transactions as t" +
-			" left join saf_transactions as st on t.id = st.original_transaction_id and t.deleted is null" +
+			" left join saf_transactions as st on t.id = st.original_transaction_id" +
 			" and st.deleted is null" +
-			" where t.debit_response_code = '000'" +
+			" where t.deleted is null" +
+			" and t.debit_response_code = '000'" +
 			" and t.credit_response_code != '000'" +
 			" and t.type = 'TRANSFER'" +
 			" and t.extended_type = 'BANK_TO_WALLET'" +

@@ -23,10 +23,12 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "credentials",
 		indexes = {
-				// Username uniqueness is enforced by a partial unique index in the DB
-				// (WHERE deleted IS NULL) so soft-deleted credentials free up the username.
-				// Do not add unique = true here — JPA cannot express a partial unique index.
-				// See src/main/resources/schema.sql for the DDL and deployment notes.
+				// Username uniqueness is currently enforced ONLY by an application check-then-act
+				// (case-insensitive) — there is NO database unique constraint and no schema.sql.
+				// A partial unique index on lower(username) WHERE deleted IS NULL would close the
+				// check-then-act TOCTOU and free a soft-deleted row's username, but the live data has
+				// many case-variant duplicate username groups, so it needs a data-cleanup decision
+				// first. Do not add `unique = true` here — JPA cannot express a partial unique index.
 				@Index(name = "credentials_username_index", columnList = "username"),
 				@Index(name = "credentials_active_index", columnList = "active")
 		})

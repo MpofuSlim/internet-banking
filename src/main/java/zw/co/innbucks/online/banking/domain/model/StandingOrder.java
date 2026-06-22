@@ -8,9 +8,12 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
-import lombok.Data;
+import lombok.Builder;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
@@ -25,7 +28,8 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-@Data
+@Getter
+@Setter
 @Entity
 @SuperBuilder(toBuilder = true)
 @NoArgsConstructor
@@ -61,8 +65,10 @@ public class StandingOrder extends AbstractEntity {
 	private LocalDate             nextMonthlyDate;
 	private Integer               executionDay;
 
+	@Builder.Default
 	@Column(nullable = false)
-	private boolean               requireAuthPerExecution;
+	@ColumnDefault("false")
+	private boolean               requireAuthPerExecution = false;
 
 	@Column(nullable = false)
 	private Integer               currentRetryCount    = 0;
@@ -102,10 +108,14 @@ public class StandingOrder extends AbstractEntity {
 
 	private String                narration;
 
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean               beneficiaryDetailsOnStatement = false;
 
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean               imttWaived                    = false;
 
 	private String                imttWaiverReason;

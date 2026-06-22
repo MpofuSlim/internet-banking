@@ -9,6 +9,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 
@@ -36,9 +37,11 @@ public class SystemSetting extends AbstractEntity {
 
 	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean jsonValue = false;
 
 	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("true")
 	private boolean enabled = true;
 }

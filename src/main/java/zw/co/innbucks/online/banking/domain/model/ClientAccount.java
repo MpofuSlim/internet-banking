@@ -12,6 +12,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
@@ -49,7 +50,9 @@ public class ClientAccount extends AbstractEntity {
 	private String   branchId;
 	private String   branchName;
 	private String   participantId;
+	@Builder.Default
 	@Column(nullable = false)
-	private boolean  zimraTaxAccount;
+	@ColumnDefault("false")
+	private boolean  zimraTaxAccount = false;
 
 }

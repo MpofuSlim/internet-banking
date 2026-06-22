@@ -111,11 +111,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			// ApprovalTierService. Actions with no monetary amount — add beneficiary,
 			// add/remove account — default to level 1 instead.
 			if (AuthType.TIERED == actionRequest.getAuthType()) {
+				// Load the tiers once and reuse for both routing and the quorum snapshot below.
+				var tiers = approvalTierService.getTiers(actionRequest.getClientId());
 				if (actionRequest.getRequiredTier() == null) {
 					if (amount != null && currency != null) {
 						try {
-							int tier = approvalTierService.determineRequiredTier(
-									actionRequest.getClientId(), amount, currency);
+							int tier = approvalTierService.determineRequiredTier(tiers, amount, currency);
 							actionRequest.setRequiredTier(tier);
 						} catch (ValidationException e) {
 							// Tier-routing failures (no tiers configured, currency not covered,
@@ -142,7 +143,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				// this snapshot, never live tier config, so a later back-office edit can't change
 				// (or auto-complete) an action already in flight — point-in-time policy binding.
 				actionRequest.setTierQuorumSnapshot(approvalTierService.captureQuorumSnapshot(
-						actionRequest.getClientId(), actionRequest.getRequiredTier()));
+						tiers, actionRequest.getRequiredTier()));
 			}
 		}
 
@@ -528,7 +529,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				// refused-but-persisted event from satisfying the second approver, the same invariant
 				// TIERED enforces via countCompletedApprovals().
 				var isPartiallyApproved = queuedAction.getActionEvents()
-						.stream().anyMatch(event -> !event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()) &&
+						.stream().anyMatch(event -> !WebUtil.getUserId().equalsIgnoreCase(event.getCreatedBy()) &&
 								ApprovalStatus.APPROVED == event.getStatus() &&
 								ApprovalState.COMPLETED == event.getState());
 
@@ -725,14 +726,9 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	// required approvals and stays PARTIALLY_APPROVED forever. An interrupted attempt is not a
 	// decision: let the user try again.
 	private static Optional<QueuedActionEvent> findUserPriorEvent(QueuedAction queuedAction) {
-		String userId = WebUtil.getUserId();
-		if (userId == null || queuedAction.getActionEvents() == null) {
-			return Optional.empty();
-		}
-		return queuedAction.getActionEvents().stream()
-				.filter(e -> userId.equalsIgnoreCase(e.getCreatedBy()))
-				.filter(e -> ApprovalState.COMPLETED == e.getState())
-				.findFirst();
+		// Delegates to the single COMPLETED-only rule on the entity so the engine, the tier UI
+		// context and the per-member badge cannot drift apart (the 1.1.1 lockout invariant).
+		return queuedAction.findCompletedDecisionBy(WebUtil.getUserId());
 	}
 
 	// Factory for QueuedActionEvent — single place that audit (ip address, user agent) and

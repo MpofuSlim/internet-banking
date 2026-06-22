@@ -9,7 +9,7 @@ import java.util.List;
 
 public interface SafTransactionService extends JpaCrudService<SafTransaction> {
 
-	List<SafTransaction> getTransactions(TranStatus status);
+	List<SafTransaction> getTransactions(TranStatus status, int limit);
 
 	@Async
 	void updateAsync(SafTransaction safTransaction);

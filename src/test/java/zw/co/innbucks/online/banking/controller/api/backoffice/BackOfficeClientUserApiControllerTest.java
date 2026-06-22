@@ -171,4 +171,42 @@ class BackOfficeClientUserApiControllerTest {
 			verify(userService).deleteUser("client-1", "user-7");
 		}
 	}
+
+	@Nested
+	@DisplayName("inherited AbstractApi raw-id CRUD is disabled (but post create stays open)")
+	class GenericCrudDisabled {
+
+		@Test
+		void genericGetByIdReturns405() throws Exception {
+			mockMvc.perform(get("/api/back-office/client/client-1/user/raw-id-1"))
+					.andExpect(status().isMethodNotAllowed());
+		}
+
+		@Test
+		void genericPutByIdReturns405() throws Exception {
+			mockMvc.perform(put("/api/back-office/client/client-1/user/raw-id-1")
+							.contentType(MediaType.APPLICATION_JSON).content("{}"))
+					.andExpect(status().isMethodNotAllowed());
+		}
+
+		// Raw DELETE /{id} (no /delete suffix) must bind the {id} route variable and
+		// return a clean 405 — binding the wrong name would 500 before the guard runs.
+		@Test
+		void genericDeleteByIdReturns405() throws Exception {
+			mockMvc.perform(delete("/api/back-office/client/client-1/user/raw-id-1"))
+					.andExpect(status().isMethodNotAllowed());
+
+			verify(userService, never()).deleteUser(any(), any());
+		}
+
+		// post() is the live back office user-creation path and MUST stay reachable.
+		@Test
+		void genericPostStillReachesTheService() throws Exception {
+			mockMvc.perform(post("/api/back-office/client/client-1/user")
+							.contentType(MediaType.APPLICATION_JSON).content("{}"))
+					.andExpect(status().isOk());
+
+			verify(userService).post(any());
+		}
+	}
 }

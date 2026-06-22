@@ -2,12 +2,14 @@ package zw.co.innbucks.online.banking.controller.api.backoffice;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.UtilityInquiryRequest;
@@ -64,6 +66,12 @@ public class BackOfficeUtilityApiController {
 	public ResponseEntity<Map<String, Object>> runStandingOrdersNow(
 			@RequestParam(value = "date", required = false) String date,
 			@RequestParam(value = "orderId", required = false) String orderId) {
+
+		// QA/ops back-door, OFF by default — it can double-execute standing orders, so it must never be
+		// reachable in production. 404 (not 403) when disabled so prod doesn't reveal the route exists.
+		if (!serviceConfig.isQaStandingOrderRunNowEnabled()) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+		}
 
 		LocalDate executionDate = (date == null || date.isBlank())
 				? LocalDate.now(HARARE)

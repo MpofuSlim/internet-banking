@@ -127,6 +127,11 @@ public class GroupServiceImpl extends AbstractJpaCrudService<Group> implements G
 		Group existing = getGroup(id, participantId)
 				.orElseThrow(() -> new ValidationException("Department not found"));
 
+		// Count-then-delete has a TOCTOU window: a user could be assigned to this department between
+		// the check and the soft-delete, orphaning their group link to a deleted department. The
+		// effect is fail-safe (an orphaned department reference loses team scoping, never grants it)
+		// and department admin is a rare single-admin action, so this stays a documented precondition
+		// rather than a pessimistic lock. Mirror RoleServiceImpl#delete if this ever needs hardening.
 		long assigned = countUsersInGroup(id);
 		if (assigned > 0) {
 			throw new ValidationException(String.format(
