@@ -82,8 +82,8 @@ class BeneficiaryServiceImplTest {
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(p));
 			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
-			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
-					anyString(), anyString(), any(), anyList())).thenReturn(false);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+					anyString(), anyString(), any(), any(), anyList())).thenReturn(false);
 			when(transactionService.getAccountDetails(anyString(), any()))
 					.thenReturn(TestFixtures.accountInquiry("000"));
 			when(repository.saveAndFlush(any(Beneficiary.class))).thenAnswer(i -> i.getArgument(0));
@@ -114,8 +114,8 @@ class BeneficiaryServiceImplTest {
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(p));
 			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
-			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
-					anyString(), anyString(), any(), anyList())).thenReturn(false);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+					anyString(), anyString(), any(), any(), anyList())).thenReturn(false);
 			when(transactionService.getAccountDetails(anyString(), any()))
 					.thenReturn(TestFixtures.accountInquiry("000"));
 
@@ -151,8 +151,8 @@ class BeneficiaryServiceImplTest {
 			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(p));
 			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
-			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
-					anyString(), anyString(), any(), anyList())).thenReturn(false);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+					anyString(), anyString(), any(), any(), anyList())).thenReturn(false);
 
 			when(repository.saveAndFlush(any(Beneficiary.class)))
 					.thenAnswer(TestFixtures.assignIdOnSave("bene-generated"));
@@ -167,6 +167,32 @@ class BeneficiaryServiceImplTest {
 
 			assertThat(result.getResponseCode()).isEqualTo("003");
 			verify(authorizationService, never()).initiateActionApproval(any());
+		}
+
+		@Test
+		void duplicateCheckIsScopedToTheBeneficiaryCurrency() {
+			Beneficiary input = TestFixtures.internalBeneficiary(); // currency ZWG
+			input.setStatus(BeneficiaryStatus.INITIATED);
+			Participant p = TestFixtures.participant(AuthType.SIMPLE);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(p));
+			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
+			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+					anyString(), anyString(), any(), any(), anyList())).thenReturn(false);
+			when(repository.saveAndFlush(any(Beneficiary.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("bene-generated"));
+			when(repository.findById(anyString())).thenAnswer(i -> Optional.of(input));
+			when(authorizationService.initiateAction(any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(userService.getClientUsersByPermission(anyString(), any()))
+					.thenReturn(Collections.emptyList());
+
+			service.createFromTransaction(input);
+
+			// currency is part of the duplicate key — the same account in another currency is allowed
+			verify(repository).existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+					anyString(), eq(input.getAccountNumber()), eq(input.getType()),
+					eq(input.getCurrency()), anyList());
 		}
 
 		@Test
@@ -185,8 +211,8 @@ class BeneficiaryServiceImplTest {
 		void softValidationReturnsErrorDtoOnDuplicate() {
 			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
-			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
-					anyString(), anyString(), any(), anyList())).thenReturn(true);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+					anyString(), anyString(), any(), any(), anyList())).thenReturn(true);
 
 			ActionResponseDto result = service.createFromTransaction(TestFixtures.internalBeneficiary());
 
@@ -215,8 +241,8 @@ class BeneficiaryServiceImplTest {
 		void duplicateBeneficiaryThrows() {
 			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
-			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
-					anyString(), anyString(), any(), anyList())).thenReturn(true);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+					anyString(), anyString(), any(), any(), anyList())).thenReturn(true);
 			when(participantService.get(anyString()))
 					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
 
@@ -232,8 +258,8 @@ class BeneficiaryServiceImplTest {
 
 			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
-			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
-					anyString(), anyString(), any(), anyList())).thenReturn(false);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+					anyString(), anyString(), any(), any(), anyList())).thenReturn(false);
 			when(participantService.get(anyString()))
 					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
 
@@ -248,8 +274,8 @@ class BeneficiaryServiceImplTest {
 
 			when(serviceConfig.getMaxBeneficiariesPerClient()).thenReturn(30);
 			when(repository.countByClientIdAndStatusIn(anyString(), anyList())).thenReturn(0L);
-			when(repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
-					anyString(), anyString(), any(), anyList())).thenReturn(false);
+			when(repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+					anyString(), anyString(), any(), any(), anyList())).thenReturn(false);
 			when(participantService.get(anyString()))
 					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
 			when(transactionService.getAccountDetails(anyString(), any()))

@@ -403,9 +403,10 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 					serviceConfig.getMaxBeneficiariesPerClient()));
 		}
 
-		if (repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
-				WebUtil.getParticipantId(), beneficiary.getAccountNumber(), beneficiary.getType(), NON_TERMINAL_STATUSES)) {
-			throw new ValidationException("A beneficiary with this account number and type already exists");
+		if (repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+				WebUtil.getParticipantId(), beneficiary.getAccountNumber(), beneficiary.getType(),
+				beneficiary.getCurrency(), NON_TERMINAL_STATUSES)) {
+			throw new ValidationException("A beneficiary with this account number, type and currency already exists");
 		}
 
 		return participant;
@@ -431,8 +432,9 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 					.build());
 		}
 
-		if (repository.existsByClientIdAndAccountNumberAndTypeAndStatusIn(
-				WebUtil.getParticipantId(), beneficiary.getAccountNumber(), beneficiary.getType(), NON_TERMINAL_STATUSES)) {
+		if (repository.existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+				WebUtil.getParticipantId(), beneficiary.getAccountNumber(), beneficiary.getType(),
+				beneficiary.getCurrency(), NON_TERMINAL_STATUSES)) {
 			log.info("Duplicate beneficiary skipped for client {}, account {}", WebUtil.getParticipantId(), beneficiary.getAccountNumber());
 			return Optional.of(ActionResponseDto.builder()
 					.responseCode(ResponseCodes.INVALID_REQUEST)

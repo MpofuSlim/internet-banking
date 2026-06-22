@@ -5,6 +5,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryStatus;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
@@ -28,8 +29,11 @@ public interface BeneficiaryRepository extends JpaCrudRepository<Beneficiary> {
 
 	long countByClientIdAndStatusIn(String clientId, List<BeneficiaryStatus> statuses);
 
-	boolean existsByClientIdAndAccountNumberAndTypeAndStatusIn(
-			String clientId, String accountNumber, BeneficiaryType type, List<BeneficiaryStatus> statuses);
+	// Currency is part of the key: the same account can be a beneficiary in more than one currency
+	// (e.g. a USD and a ZWG beneficiary for one account number), so the duplicate check is per-currency.
+	boolean existsByClientIdAndAccountNumberAndTypeAndCurrencyAndStatusIn(
+			String clientId, String accountNumber, BeneficiaryType type, Currency currency,
+			List<BeneficiaryStatus> statuses);
 
 	@Query("SELECT b FROM Beneficiary b WHERE b.clientId = :clientId AND (" +
 			"LOWER(b.name) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
