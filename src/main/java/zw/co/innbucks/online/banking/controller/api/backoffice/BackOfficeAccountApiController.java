@@ -1,14 +1,18 @@
 package zw.co.innbucks.online.banking.controller.api.backoffice;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.api.AbstractApi;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.core.mapper.BaseMapper;
@@ -54,6 +58,29 @@ public class BackOfficeAccountApiController extends AbstractApi<ClientAccountDto
 
 		clientAccountService.unlinkAccount(clientId, accountId);
 		return ResponseEntity.ok().build();
+	}
+
+	// Generic AbstractApi get/put/delete operate on the raw entity id with NO tenant scope. Disable
+	// them so all access goes through the scoped endpoints above; post() stays open — it is the
+	// account-linking path (corporate-accounts.js).
+	@Override
+	public ResponseEntity<ClientAccountDto> get(@PathVariable("id") String id) {
+		throw methodNotAllowed();
+	}
+
+	@Override
+	public ResponseEntity<ClientAccountDto> put(@PathVariable("id") String id,
+	                                            @Valid @RequestBody ClientAccountDto api) {
+		throw methodNotAllowed();
+	}
+
+	@Override
+	public void delete(@PathVariable("id") String id) {
+		throw methodNotAllowed();
+	}
+
+	private ResponseStatusException methodNotAllowed() {
+		return new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED, "Operation not supported");
 	}
 
 	@Override

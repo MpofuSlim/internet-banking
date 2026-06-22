@@ -43,9 +43,13 @@ class RoleRepositoryTest {
 	}
 
 	private User saveUser(String email, Set<Role> roles, Set<Permission> permissions) {
+		return saveUser(email, null, roles, permissions);
+	}
+
+	private User saveUser(String email, String groupId, Set<Role> roles, Set<Permission> permissions) {
 		return em.persistFlushFind(User.builder()
 				.firstName("Test").lastName("User").email(email)
-				.active(true).participantId(PID)
+				.active(true).participantId(PID).groupId(groupId)
 				.roles(roles).permissions(permissions).build());
 	}
 
@@ -107,6 +111,22 @@ class RoleRepositoryTest {
 
 		assertThat(holders).extracting(User::getId)
 				.containsExactlyInAnyOrder(viaRole.getId(), direct.getId());
+	}
+
+	@Test
+	void departmentScopedApproverQueryKeepsOwnDepartmentAndDepartmentlessStaff() {
+		Permission approve = savePermission(SystemPermission.TRANSFER_APPROVE);
+
+		User sameTeam = saveUser("same@x.zw", "team-a", Set.of(), Set.of(approve));
+		User crossDept = saveUser("admin@x.zw", null, Set.of(), Set.of(approve));   // break-glass: approves anywhere
+		saveUser("other@x.zw", "team-b", Set.of(), Set.of(approve));                // different department — excluded
+		saveUser("noperm@x.zw", "team-a", Set.of(), Set.of());                      // same department, no permission
+
+		List<User> recipients = userRepository.findUsersByParticipantIdAndPermissionAndGroupId(
+				PID, SystemPermission.TRANSFER_APPROVE, "team-a");
+
+		assertThat(recipients).extracting(User::getId)
+				.containsExactlyInAnyOrder(sameTeam.getId(), crossDept.getId());
 	}
 
 	@Test

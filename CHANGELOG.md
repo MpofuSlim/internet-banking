@@ -11,6 +11,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 
+## [1.1.2] - 2026-06-22
+
+### Added
+- Back office dashboard now shows the day's exchange rates as a table
+  - Rates are laid out in a clear grid instead of inline text, so currencies are easier to scan at a glance
+
+### Changed
+- Stronger approval security across every approval type
+  - Two-step verification and the "you can't approve your own request" rule are now checked before an approval is recorded, not after
+  - An approval that is interrupted or fails verification now leaves no trace, rather than occasionally leaving a request looking approved but stuck. This builds on the 1.1.1 fix that stopped such incomplete attempts from blocking approvers
+  - Simple, self-service actions you perform for yourself are unaffected
+- Tighter controls on administrative actions
+  - Admin and back office management actions now run only through their intended, properly scoped screens
+  - Pausing or resuming a standing order is now limited to the person who created it
+  - Information you enter (beneficiary names, narrations, references) is now safely displayed everywhere it appears in lists
+
+### Fixed
+- Back office user updates no longer fail with a false "username already exists" message
+  - Updating a user's department or details could previously be rejected as a duplicate even when nothing actually clashed
+- You can now save the same account as a beneficiary in more than one currency
+  - Saving an account you had already saved under a different currency is no longer blocked as a duplicate
+- Password resets now behave correctly
+  - An invalid or expired reset link shows a clear message instead of a confusing one, and a successful reset reliably signs you in with your new password
+- Activating or deactivating a user from the admin screen now works reliably
+- Clearer messages when an admin action cannot be completed, instead of a generic failure
+- Standing order and transaction emails send reliably
+  - Standing-order completion notices and scheduled-payment confirmations no longer fail to send in the background
+  - Failed transactions are retried the correct number of times instead of giving up too early
+- Behind-the-scenes reliability and performance improvements
+  - A broad service review hardened approvals, batch processing, reporting and startup, so records are processed once, in the right order, and are never rejected when the system updates itself on startup
+- Approval emails for back office transfers now go only to the right team
+  - A transfer raised by one department was emailing every back office approver, including people on other teams who couldn't action it anyway
+  - Notifications now reach only approvers in the same department as the person who raised the transfer, alongside administrators and system support who oversee every team
+  - When department separation is switched off, everyone who can approve is notified as before
+- Batch payments now email approvers when one is waiting for approval
+  - Previously a batch payment was submitted silently — approvers were never told, so batches could sit unactioned until someone happened to look
+  - Approvers now receive an email showing the total amount, number of payments, reference and who raised it, just like single transfers
+  - Back office notifications respect departments the same way: only approvers on the raising team (plus administrators and system support) are emailed
+
+
 ## [1.1.1] - 2026-06-18
 
 ### Added
@@ -452,7 +492,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/innbucks/online-banking/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/innbucks/online-banking/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/innbucks/online-banking/compare/v1.0.9...v1.1.0
 [1.0.9]: https://github.com/innbucks/online-banking/compare/v1.0.7...v1.0.9

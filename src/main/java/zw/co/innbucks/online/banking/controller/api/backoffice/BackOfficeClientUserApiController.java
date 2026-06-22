@@ -108,9 +108,24 @@ public class BackOfficeClientUserApiController extends AbstractApi<UserDto, User
 		return ResponseEntity.ok(userService.updateUserPermissions(clientId, userId, request));
 	}
 
+	// Generic AbstractApi get/put operate on the raw entity id with NO {clientId} scope. Disable
+	// them so all access goes through the scoped /{clientId}/user endpoints above; post() stays
+	// open — it is the back office user-creation path (corporate-users.js).
 	@Override
-	public void delete(@PathVariable String userId) {
-		log.warn("Generic delete method called for userId: {}. This operation is not supported. Use DELETE /{userId}/delete with clientId instead.", userId);
+	public ResponseEntity<UserDto> get(@PathVariable("id") String id) {
+		throw new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED, "Operation not supported");
+	}
+
+	@Override
+	public ResponseEntity<UserDto> put(@PathVariable("id") String id, @Valid @RequestBody UserDto api) {
+		throw new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED, "Operation not supported");
+	}
+
+	// Bind the raw route variable {id} (not "userId") or Spring can't resolve the path
+	// variable and the call 500s before the guard runs. Use DELETE /{userId}/delete instead.
+	@Override
+	public void delete(@PathVariable("id") String id) {
+		log.warn("Generic delete called for raw id: {}. Not supported; use DELETE /{userId}/delete with clientId.", id);
 		throw new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED, "Operation not supported");
 	}
 

@@ -4,7 +4,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,8 +24,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RequestMapping(BASE_URI + "/auth/")
 public class AuthApiController {
 
-	final SecurityService       securityService;
-	final BCryptPasswordEncoder bCryptPasswordEncoder;
+	final SecurityService securityService;
 
 	@PostMapping(value = "change-password")
 	ResponseEntity<PasswordResetDto> changePassword(@RequestBody Map<String, String> request) {
@@ -39,7 +37,8 @@ public class AuthApiController {
 		}
 
 		try {
-			String response = securityService.changePassword(token, bCryptPasswordEncoder.encode(password));
+			// Pass the RAW password — changeUserPassword encodes it (single, centralised BCrypt step).
+			String response = securityService.changePassword(token, password);
 
 			PasswordResetDto passwordResetDto = PasswordResetDto.builder()
 					.message(response)
@@ -47,7 +46,9 @@ public class AuthApiController {
 
 			return ResponseEntity.ok(passwordResetDto);
 		} catch (ValidationException e) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "email field is required");
+			// The token validated but the linked user could not be resolved — surface a meaningful
+			// reset message instead of the misleading "email field is required".
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Reset link is invalid or has expired");
 		}
 	}
 

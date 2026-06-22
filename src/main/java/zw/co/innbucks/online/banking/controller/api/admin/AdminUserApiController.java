@@ -49,6 +49,28 @@ public class AdminUserApiController extends AbstractApi<UserDto, User> {
 		return super.post(userDto);
 	}
 
+	// The generic AbstractApi get/put/delete operate on the raw entity id with NO tenant scope.
+	// Disable them so all access goes through the participant-scoped endpoints in this controller;
+	// left open, an admin could read/edit/delete a user in a different participant by raw id.
+	@Override
+	public ResponseEntity<UserDto> get(@PathVariable("id") String id) {
+		throw methodNotAllowed();
+	}
+
+	@Override
+	public ResponseEntity<UserDto> put(@PathVariable("id") String id, @Valid @RequestBody UserDto api) {
+		throw methodNotAllowed();
+	}
+
+	@Override
+	public void delete(@PathVariable("id") String id) {
+		throw methodNotAllowed();
+	}
+
+	private ResponseStatusException methodNotAllowed() {
+		return new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED, "Operation not supported");
+	}
+
 	@GetMapping(value = "/paginated")
 	ResponseEntity<DataTableDto<UserDto>> getUsers(
 			@RequestParam("draw") int draw,
@@ -82,6 +104,10 @@ public class AdminUserApiController extends AbstractApi<UserDto, User> {
 	ResponseEntity<String> updateUserStatus(@PathVariable String userId,
 	                                        @RequestBody StatusUpdateDto request) {
 
+		// The {userId} path variable is the source of truth — the request body's id was being used
+		// instead, so a body/path mismatch silently acted on the wrong user (still participant-scoped,
+		// but the wrong target). Bind the path id onto the request before delegating.
+		request.setId(userId);
 		userService.updateUserStatus(WebUtil.getParticipantId(), request);
 		return ResponseEntity.ok().build();
 	}
@@ -98,12 +124,12 @@ public class AdminUserApiController extends AbstractApi<UserDto, User> {
 	ResponseEntity<UserDto> updateUserDetails(@PathVariable String userId,
 	                                          @Valid @RequestBody UpdateUserDetailsDto request) {
 
-		var userOptional = userService.get(userId);
-		if (userOptional.isEmpty()) {
-			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found");
-		}
-		var user = userOptional.get();
-		var updatedUser = userService.updateUserDetails(user.getParticipantId(), userId, request);
+		// Scope to the CALLER's participant — never the victim's. The service 404s via
+		// findFirstByParticipantIdAndId when the user isn't in the caller's participant, so an
+		// admin of participant A can no longer edit the email/msisdn (2FA & reset delivery) of a
+		// user in participant B. Deriving participantId from the fetched user made the guard a
+		// tautology (IDOR / account-takeover vector).
+		var updatedUser = userService.updateUserDetails(WebUtil.getParticipantId(), userId, request);
 		return ResponseEntity.ok(mapper.mapFromDomain(updatedUser));
 	}
 

@@ -55,6 +55,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -159,6 +160,13 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findAllByParticipantId(clientId);
 	}
 
+	/** Batch-fetches users by id in a single query — lets callers avoid an N+1 of {@link #get} per id. */
+	@Transactional(readOnly = true)
+	public List<User> getByIds(Collection<String> ids) {
+
+		return userRepository.findAllById(ids);
+	}
+
 	@Transactional(readOnly = true)
 	public Page<User> getClientUsersPaged(String clientId, Pageable pageable) {
 
@@ -175,6 +183,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	public List<User> getClientUsersByPermission(String clientId, SystemPermission permission) {
 
 		return userRepository.findUsersByParticipantIdAndPermission(clientId, permission);
+	}
+
+	/**
+	 * Approvers holding {@code permission}, scoped to {@code groupId}'s department plus
+	 * department-less cross-department staff. Use for back office approval notifications so the
+	 * recipient set matches who may actually approve under department segregation.
+	 */
+	@Transactional(readOnly = true)
+	public List<User> getClientUsersByPermissionAndGroup(String clientId, SystemPermission permission,
+	                                                     String groupId) {
+
+		return userRepository.findUsersByParticipantIdAndPermissionAndGroupId(clientId, permission, groupId);
 	}
 
 	@Transactional(readOnly = true)
@@ -224,7 +244,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findFirstByParticipantIdAndId(clientId, userId);
 	}
 
-	public void changeUserPassword(String userId, String password) throws ValidationException {
+	public void changeUserPassword(String userId, String rawPassword) throws ValidationException {
 
 		var optionalUser = get(userId);
 
@@ -242,7 +262,9 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		credential.setLoginAttempts(0);
 		credential.setLocked(false);
 		credential.setActive(true);
-		credential.setPassword(password);
+		// Encode here so the caller passes a RAW password — storing a caller-supplied string verbatim
+		// would persist cleartext the moment any caller forgot to pre-encode.
+		credential.setPassword(bCryptPasswordEncoder.encode(rawPassword));
 		userRepository.saveAndFlush(user);
 
 	}

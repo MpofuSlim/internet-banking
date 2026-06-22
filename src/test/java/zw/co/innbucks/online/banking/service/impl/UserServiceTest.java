@@ -251,4 +251,25 @@ class UserServiceTest {
 					.hasMessageContaining("User not found");
 		}
 	}
+
+	@Nested
+	class ChangePassword {
+
+		@Test
+		void encodesTheRawPasswordRatherThanStoringItVerbatim() throws Exception {
+			User user = member("user-1");
+			var credential = zw.co.innbucks.online.banking.domain.model.Credential.builder()
+					.username("u").password("old-hash").build();
+			user.setCredential(credential);
+			when(userRepository.findById("user-1")).thenReturn(java.util.Optional.of(user));
+			when(bCryptPasswordEncoder.encode("raw-secret")).thenReturn("ENCODED");
+			when(userRepository.saveAndFlush(any(User.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.changeUserPassword("user-1", "raw-secret");
+
+			// The caller passes RAW; the service must BCrypt it, never persist the raw string.
+			verify(bCryptPasswordEncoder).encode("raw-secret");
+			assertThat(credential.getPassword()).isEqualTo("ENCODED");
+		}
+	}
 }

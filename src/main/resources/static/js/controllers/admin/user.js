@@ -199,9 +199,9 @@ const events = {
             success: function (response) {
                 displayToaster('Request processed', successNote, 'success');
             },
-            error: function (response) {
-                console.log('Error response: ' + response);
-                displayToaster('Request failed', null, 'error');
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Failed to send password reset. Please try again.');
+                displayToaster('Request failed', message, 'error');
             }
         });
     },
@@ -228,9 +228,9 @@ const events = {
                     location.reload();
                 }, 1500);
             },
-            error: function (response) {
-                console.log('Error response: ' + response);
-                displayToaster('Request failed', null, 'error');
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Failed to update user status. Please try again.');
+                displayToaster('Request failed', message, 'error');
             }
         });
     }
