@@ -413,8 +413,8 @@ public class ReportsProcessor {
 				var attachmentName = String.format("Transaction-Summary-%s.csv", monthYear);
 				var emailText = "Please find the attached monthly transaction summary report";
 				notificationService.sendEmail(serviceConfig.getTransactionSummaryReportRecipients().toArray(new String[0]),
-						new String[]{},
 						serviceConfig.getTransactionSummaryReportCcRecipients().toArray(new String[0]),
+						new String[]{},
 						subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {
