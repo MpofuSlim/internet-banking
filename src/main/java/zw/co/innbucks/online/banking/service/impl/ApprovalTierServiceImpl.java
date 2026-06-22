@@ -242,13 +242,18 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 	}
 
 	@Override
-	@SneakyThrows
 	public int determineRequiredTier(String participantId, BigDecimal amount, Currency currency) {
+
+		return determineRequiredTier(getTiers(participantId), amount, currency);
+	}
+
+	@Override
+	@SneakyThrows
+	public int determineRequiredTier(List<ApprovalTier> tiers, BigDecimal amount, Currency currency) {
 
 		Objects.requireNonNull(currency, "Currency is required to determine tier");
 		BigDecimal effectiveAmount = amount == null ? BigDecimal.ZERO : amount;
 
-		List<ApprovalTier> tiers = getTiers(participantId);
 		if (tiers.isEmpty()) {
 			throw new ValidationException("Approval tiers not configured for this client");
 		}
@@ -308,8 +313,13 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 
 	@Override
 	public Map<Integer, Integer> captureQuorumSnapshot(String participantId, int requiredTier) {
+		return captureQuorumSnapshot(getTiers(participantId), requiredTier);
+	}
+
+	@Override
+	public Map<Integer, Integer> captureQuorumSnapshot(List<ApprovalTier> tiers, int requiredTier) {
 		Map<Integer, Integer> snapshot = new HashMap<>();
-		getTiers(participantId).stream()
+		tiers.stream()
 				.filter(t -> t.getTierLevel() <= requiredTier)
 				.forEach(t -> snapshot.put(t.getTierLevel(), t.getRequiredApprovals()));
 		return snapshot;

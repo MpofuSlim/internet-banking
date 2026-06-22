@@ -36,10 +36,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -680,8 +682,9 @@ class AuthorizationServiceImplTest {
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.TIERED)));
-			when(approvalTierService.determineRequiredTier(anyString(), any(), any())).thenReturn(2);
-			when(approvalTierService.captureQuorumSnapshot(anyString(), eq(2)))
+			when(approvalTierService.getTiers(anyString())).thenReturn(List.of());
+			when(approvalTierService.determineRequiredTier(anyList(), any(), any())).thenReturn(2);
+			when(approvalTierService.captureQuorumSnapshot(anyList(), eq(2)))
 					.thenReturn(java.util.Map.of(1, 1, 2, 2));
 			when(actionService.post(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
 
@@ -691,6 +694,8 @@ class AuthorizationServiceImplTest {
 
 			assertThat(input.getRequiredTier()).isEqualTo(2);
 			assertThat(input.getTierQuorumSnapshot()).containsEntry(2, 2);
+			// tiers loaded once and reused for routing + quorum snapshot (not fetched per helper)
+			verify(approvalTierService, times(1)).getTiers(anyString());
 		}
 
 		// REGRESSION: a level-routing failure (no levels configured, currency not covered,
@@ -706,7 +711,8 @@ class AuthorizationServiceImplTest {
 			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.TIERED)));
-			when(approvalTierService.determineRequiredTier(anyString(), any(), any()))
+			when(approvalTierService.getTiers(anyString())).thenReturn(List.of());
+			when(approvalTierService.determineRequiredTier(anyList(), any(), any()))
 					.thenThrow(new ValidationException("Approval tiers not configured for this client"));
 
 			ActionResponseDto result = service.initiateAction(

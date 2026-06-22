@@ -111,11 +111,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			// ApprovalTierService. Actions with no monetary amount — add beneficiary,
 			// add/remove account — default to level 1 instead.
 			if (AuthType.TIERED == actionRequest.getAuthType()) {
+				// Load the tiers once and reuse for both routing and the quorum snapshot below.
+				var tiers = approvalTierService.getTiers(actionRequest.getClientId());
 				if (actionRequest.getRequiredTier() == null) {
 					if (amount != null && currency != null) {
 						try {
-							int tier = approvalTierService.determineRequiredTier(
-									actionRequest.getClientId(), amount, currency);
+							int tier = approvalTierService.determineRequiredTier(tiers, amount, currency);
 							actionRequest.setRequiredTier(tier);
 						} catch (ValidationException e) {
 							// Tier-routing failures (no tiers configured, currency not covered,
@@ -142,7 +143,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				// this snapshot, never live tier config, so a later back-office edit can't change
 				// (or auto-complete) an action already in flight — point-in-time policy binding.
 				actionRequest.setTierQuorumSnapshot(approvalTierService.captureQuorumSnapshot(
-						actionRequest.getClientId(), actionRequest.getRequiredTier()));
+						tiers, actionRequest.getRequiredTier()));
 			}
 		}
 
