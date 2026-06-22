@@ -529,7 +529,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				// refused-but-persisted event from satisfying the second approver, the same invariant
 				// TIERED enforces via countCompletedApprovals().
 				var isPartiallyApproved = queuedAction.getActionEvents()
-						.stream().anyMatch(event -> !event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()) &&
+						.stream().anyMatch(event -> !WebUtil.getUserId().equalsIgnoreCase(event.getCreatedBy()) &&
 								ApprovalStatus.APPROVED == event.getStatus() &&
 								ApprovalState.COMPLETED == event.getState());
 
