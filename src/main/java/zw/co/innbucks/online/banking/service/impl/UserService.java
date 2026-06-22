@@ -55,6 +55,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -157,6 +158,13 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	public List<User> getClientUsers(String clientId) {
 
 		return userRepository.findAllByParticipantId(clientId);
+	}
+
+	/** Batch-fetches users by id in a single query — lets callers avoid an N+1 of {@link #get} per id. */
+	@Transactional(readOnly = true)
+	public List<User> getByIds(Collection<String> ids) {
+
+		return userRepository.findAllById(ids);
 	}
 
 	@Transactional(readOnly = true)

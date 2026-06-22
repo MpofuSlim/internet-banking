@@ -66,6 +66,7 @@ import zw.co.innbucks.online.banking.util.MsisdnUtil;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
@@ -657,23 +658,24 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	public List<Transaction> getTransactions(TranType type, ExtendedType extendedType, LocalDateTime startDateTime,
 	                                         LocalDateTime endDateTime) {
 
-		return repository.findAllByTypeAndExtendedTypeAndResponseCodeAndProcessedBetween(type, extendedType, "000",
-				startDateTime, endDateTime);
+		return repository.findAllByTypeAndExtendedTypeAndResponseCodeAndProcessedBetweenOrderByProcessedAsc(
+				type, extendedType, "000", startDateTime, endDateTime);
 	}
 
 	@Override
 	@Transactional(readOnly = true)
 	public List<Transaction> getPayrollTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
 
-		return repository.findAllByTypeAndResponseCodeAndProcessedBetweenAndImttWaiverReason(TranType.TRANSFER, "000"
-				, startDateTime, endDateTime, "Salaries Payment");
+		return repository.findAllByTypeAndResponseCodeAndProcessedBetweenAndImttWaiverReasonOrderByProcessedAsc(
+				TranType.TRANSFER, "000", startDateTime, endDateTime, "Salaries Payment");
 	}
 
 	@Override
 	@Transactional(readOnly = true)
 	public List<Transaction> getProcessedTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
 
-		return repository.findAllByStatusAndProcessedBetween(TranStatus.COMPLETED, startDateTime, endDateTime);
+		return repository.findAllByStatusAndProcessedBetweenOrderByProcessedAsc(
+				TranStatus.COMPLETED, startDateTime, endDateTime);
 	}
 
 	@Override
@@ -1300,9 +1302,16 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 								ccEmails.add(current.getEmail());
 							}
 							actionService.getActionByResource(tran.getId(), tran.getClientId())
-									.ifPresent(action -> action.getActionEvents().forEach(event ->
-											userService.get(event.getCreatedBy())
-													.ifPresent(approver -> ccEmails.add(approver.getEmail()))));
+									.ifPresent(action -> {
+										// Batch-fetch the approvers in one query instead of a userService.get()
+										// per event (N+1 over the action's events).
+										var approverIds = action.getActionEvents().stream()
+												.map(QueuedActionEvent::getCreatedBy)
+												.filter(StringUtils::hasText)
+												.distinct().toList();
+										userService.getByIds(approverIds)
+												.forEach(approver -> ccEmails.add(approver.getEmail()));
+									});
 							ccEmails.remove(toEmail);
 
 							notificationService.sendEmail(new String[]{toEmail},

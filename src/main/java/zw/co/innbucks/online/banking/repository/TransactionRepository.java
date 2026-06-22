@@ -55,19 +55,21 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
 	Optional<Transaction> findFirstByIdAndBatchIdAndClientId(String id, String batchId, String clientId);
 
-	List<Transaction> findAllByTypeAndExtendedTypeAndResponseCodeAndProcessedBetween(TranType type,
+	// ORDER BY processed pushed into the query so report generation streams rows already sorted —
+	// drops the in-memory Comparator that re-sorted the whole result set on the heap.
+	List<Transaction> findAllByTypeAndExtendedTypeAndResponseCodeAndProcessedBetweenOrderByProcessedAsc(TranType type,
 	                                                                                 ExtendedType extendedType,
 	                                                                                 String responseCode,
 	                                                                                 LocalDateTime startDateTime,
 	                                                                                 LocalDateTime endDateTime);
 
-	List<Transaction> findAllByTypeAndResponseCodeAndProcessedBetweenAndImttWaiverReason(TranType type,
+	List<Transaction> findAllByTypeAndResponseCodeAndProcessedBetweenAndImttWaiverReasonOrderByProcessedAsc(TranType type,
 	                                                                                     String responseCode,
 	                                                                                     LocalDateTime startDateTime,
 	                                                                                     LocalDateTime endDateTime,
 	                                                                                     String imttWaiverReason);
 
-	List<Transaction> findAllByStatusAndProcessedBetween(TranStatus status, LocalDateTime startDateTime,
+	List<Transaction> findAllByStatusAndProcessedBetweenOrderByProcessedAsc(TranStatus status, LocalDateTime startDateTime,
 	                                                           LocalDateTime endDateTime);
 
 	List<Transaction> findAllByClientIdAndBatchIdOrderByCreatedDesc(String clientId, String batchId);

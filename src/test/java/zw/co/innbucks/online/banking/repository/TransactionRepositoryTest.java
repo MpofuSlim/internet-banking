@@ -258,6 +258,37 @@ class TransactionRepositoryTest {
 	}
 
 	@Nested
+	@DisplayName("report query ordering")
+	class ReportOrdering {
+
+		private void saveCompleted(String ref, LocalDateTime processed) {
+			Transaction t = Transaction.builder()
+					.type(TranType.TRANSFER).extendedType(ExtendedType.INTERNAL)
+					.status(TranStatus.COMPLETED).amount(BigDecimal.TEN).currency(Currency.USD)
+					.clientId(CLIENT_ID).debitMode(DebitMode.INDIVIDUAL)
+					.sourceAccount("1111").beneficiaryAccount("2222").reference(ref).build();
+			t.setProcessed(processed);
+			em.persistFlushFind(t);
+		}
+
+		@Test
+		void findAllByStatusAndProcessedBetweenReturnsRowsProcessedAscending() {
+			LocalDateTime base = LocalDateTime.of(2026, 1, 10, 9, 0);
+			// persist out of order — the query's ORDER BY processed must sort them
+			saveCompleted("R-MID", base.plusHours(2));
+			saveCompleted("R-FIRST", base);
+			saveCompleted("R-LAST", base.plusHours(5));
+			em.clear();
+
+			var rows = repository.findAllByStatusAndProcessedBetweenOrderByProcessedAsc(
+					TranStatus.COMPLETED, base.minusDays(1), base.plusDays(1));
+
+			assertThat(rows).extracting(Transaction::getReference)
+					.containsExactly("R-FIRST", "R-MID", "R-LAST");
+		}
+	}
+
+	@Nested
 	@DisplayName("getFailedTransactions() — soft delete")
 	class GetFailedTransactions {
 
