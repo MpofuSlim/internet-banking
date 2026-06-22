@@ -6,12 +6,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import zw.co.innbucks.core.dto.UserDto;
+import zw.co.innbucks.online.banking.domain.dto.StatusUpdateDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.domain.model.User;
@@ -19,6 +21,7 @@ import zw.co.innbucks.online.banking.service.impl.UserService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -118,6 +121,24 @@ class AdminUserApiControllerTest {
 		void genericDeleteByIdReturns405() throws Exception {
 			mockMvc.perform(delete("/api/admin/user/raw-id-1"))
 					.andExpect(status().isMethodNotAllowed());
+		}
+	}
+
+	@Nested
+	@DisplayName("PUT /{userId}/status")
+	class UpdateStatus {
+
+		@Test
+		void bindsThePathUserIdOntoTheRequestNotTheBodyId() throws Exception {
+			// body carries a different id — the {userId} path variable must win.
+			mockMvc.perform(put("/api/admin/user/path-user/status")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{\"id\":\"body-user\",\"status\":\"ACTIVE\"}"))
+					.andExpect(status().isOk());
+
+			ArgumentCaptor<StatusUpdateDto> captor = ArgumentCaptor.forClass(StatusUpdateDto.class);
+			verify(userService).updateUserStatus(eq(TestFixtures.PARTICIPANT_ID), captor.capture());
+			assertThat(captor.getValue().getId()).isEqualTo("path-user");
 		}
 	}
 }

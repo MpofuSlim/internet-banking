@@ -104,6 +104,10 @@ public class AdminUserApiController extends AbstractApi<UserDto, User> {
 	ResponseEntity<String> updateUserStatus(@PathVariable String userId,
 	                                        @RequestBody StatusUpdateDto request) {
 
+		// The {userId} path variable is the source of truth — the request body's id was being used
+		// instead, so a body/path mismatch silently acted on the wrong user (still participant-scoped,
+		// but the wrong target). Bind the path id onto the request before delegating.
+		request.setId(userId);
 		userService.updateUserStatus(WebUtil.getParticipantId(), request);
 		return ResponseEntity.ok().build();
 	}
