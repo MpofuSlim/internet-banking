@@ -359,23 +359,33 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 						.responseDescription("This request needs approvers with a higher approval level")
 						.build();
 			}
+		}
 
-			// Initiator refusal and 2FA verification MUST run BEFORE the approval event is
-			// persisted below. Quorum counting trusts persisted APPROVED events, and a checked
-			// ValidationException (bad token) COMMITS rather than rolls back under jakarta
-			// @Transactional — so an event flushed before these gates would survive the refusal
-			// and count toward tier completion, defeating maker-checker / 2FA.
-			if (isInitiatorActing(queuedAction)) {
-				log.warn("Initiator {} attempted to {} own tiered action {}",
-						WebUtil.getUserId(), request.getStatus(), queuedAction.getId());
-				return ActionResponseDto.builder()
-						.responseCode(ResponseCodes.FORBIDDEN)
-						.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
-						.build();
-			}
-			if (ApprovalStatus.APPROVED == request.getStatus() && queuedAction.isTwoFactorAuthEnabled()) {
-				tokenService.verifyAndValidateActionToken(request);
-			}
+		// Maker-checker refusal and 2FA verification run for EVERY auth type BEFORE the approval
+		// event is persisted below. The event is persisted (status APPROVED) ahead of the dispatch,
+		// and a checked ValidationException (a bad 2FA token) COMMITS rather than rolls back under
+		// jakarta @Transactional — so a gate that fails AFTER the event is flushed leaves an
+		// APPROVED/state=null "poison" event that never completes yet still shows as approved and
+		// blocks the quorum. Verifying here, before persistence, makes a refused attempt leave no
+		// trace. (Previously only TIERED gated pre-persist; EXTENDED/BASIC/SIMPLE verified inside
+		// their process methods AFTER persistence and so could leave poison events.)
+
+		// Initiator may not approve their own request — maker MUST differ from checker. SIMPLE and
+		// AUTH actions are self-service (no second party) and are deliberately exempt.
+		boolean makerCheckerEnforced = Action.AUTH != queuedAction.getAction()
+				&& (AuthType.BASIC == queuedAction.getAuthType()
+					|| AuthType.EXTENDED == queuedAction.getAuthType()
+					|| AuthType.TIERED == queuedAction.getAuthType());
+		if (makerCheckerEnforced && isInitiatorActing(queuedAction)) {
+			log.warn("Initiator {} attempted to {} own action {}",
+					WebUtil.getUserId(), request.getStatus(), queuedAction.getId());
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.FORBIDDEN)
+					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
+					.build();
+		}
+		if (ApprovalStatus.APPROVED == request.getStatus() && queuedAction.isTwoFactorAuthEnabled()) {
+			tokenService.verifyAndValidateActionToken(request);
 		}
 
 		// Factory stamps the per-event audit fields (ipAddress, userAgent) and tierLevel in
@@ -462,11 +472,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		if (ApprovalStatus.APPROVED == request.getStatus()) {
 
-			//validate token only for approval and if queued action has two-factor auth enabled
-			if (queuedAction.isTwoFactorAuthEnabled()){
-				tokenService.verifyAndValidateActionToken(request);
-			}
-
+			// 2FA was verified before this event was persisted (authorizeAction's pre-persist gate).
 			queuedAction.setStatus(ActionStatus.APPROVED);
 			queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
 			response.setResponseCode(ResponseCodes.SUCCESS);
@@ -491,16 +497,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	private ActionResponseDto processBasicApproval(ActionApprovalRequest request,
 	                                               QueuedAction queuedAction,
 	                                               QueuedActionEvent queuedActionEvent) {
-		if (isInitiatorActing(queuedAction)) {
-			queuedActionEvent.setState(ApprovalState.FAILED);
-			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
-			actionService.put(queuedAction);
-			return ActionResponseDto.builder()
-					.responseCode(ResponseCodes.FORBIDDEN)
-					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
-					.build();
-		}
-
+		// Initiator refusal + 2FA were enforced by authorizeAction's pre-persist gate; a single
+		// approver beyond that is identical to SIMPLE completion.
 		return processSimpleApproval(request, queuedAction, queuedActionEvent);
 	}
 
@@ -509,54 +507,39 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		var response = ActionResponseDto.builder().build();
 
-		if (isInitiatorActing(queuedAction)) {
-			queuedActionEvent.setState(ApprovalState.FAILED);
-			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
-			response.setResponseCode(ResponseCodes.FORBIDDEN);
-			response.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
+		// Initiator refusal + 2FA were enforced by authorizeAction's pre-persist gate; by here the
+		// event is legitimate and only the approve/reject state transition remains.
+		if (ApprovalStatus.APPROVED == request.getStatus()) {
+
+			// A prior approval only counts if it COMPLETED the full gate sequence — a persisted-but-
+			// unverified event (state null/FAILED) never satisfies the second approver, the same
+			// invariant TIERED enforces via countCompletedApprovals().
+			var isPartiallyApproved = queuedAction.getActionEvents()
+					.stream().anyMatch(event -> !WebUtil.getUserId().equalsIgnoreCase(event.getCreatedBy()) &&
+							ApprovalStatus.APPROVED == event.getStatus() &&
+							ApprovalState.COMPLETED == event.getState());
+
+			if (isPartiallyApproved) {
+				queuedAction.setStatus(ActionStatus.APPROVED);
+				queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+				response.setResponseCode(ResponseCodes.SUCCESS);
+				response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+			} else {
+				queuedAction.setStatus(ActionStatus.PARTIALLY_APPROVED);
+				queuedActionEvent.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
+				response.setResponseCode(ResponseCodes.PARTIALLY_APPROVED);
+				response.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
+			}
 		} else {
 
-			if (ApprovalStatus.APPROVED == request.getStatus()) {
-				//validate token only for approval and if queued action has two-factor auth enabled
-				if (queuedAction.isTwoFactorAuthEnabled()){
-					tokenService.verifyAndValidateActionToken(request);
-				}
-
-				// A prior approval only counts if it COMPLETED the full gate sequence. The event is
-				// persisted (status APPROVED) before 2FA is verified, and a bad token throws a checked
-				// ValidationException that COMMITS rather than rolls back under jakarta @Transactional —
-				// leaving an APPROVED/state=null event that never finished. Requiring COMPLETED keeps a
-				// refused-but-persisted event from satisfying the second approver, the same invariant
-				// TIERED enforces via countCompletedApprovals().
-				var isPartiallyApproved = queuedAction.getActionEvents()
-						.stream().anyMatch(event -> !WebUtil.getUserId().equalsIgnoreCase(event.getCreatedBy()) &&
-								ApprovalStatus.APPROVED == event.getStatus() &&
-								ApprovalState.COMPLETED == event.getState());
-
-				if (isPartiallyApproved) {
-					queuedAction.setStatus(ActionStatus.APPROVED);
-					queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
-					response.setResponseCode(ResponseCodes.SUCCESS);
-					response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
-				} else {
-					queuedAction.setStatus(ActionStatus.PARTIALLY_APPROVED);
-					queuedActionEvent.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
-					response.setResponseCode(ResponseCodes.PARTIALLY_APPROVED);
-					response.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
-					queuedActionEvent.setResponseDescription(
-							REQUEST_PARTIALLY_APPROVED_MESSAGE);
-				}
-			} else {
-
-				//resource entry approval do not affect queued action state so do not update
-				if (!queuedAction.isResourceEntry()) {
-					queuedAction.setStatus(ActionStatus.REJECTED);
-				}
-
-				queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
-				response.setResponseCode(ResponseCodes.REJECTED);
-				response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
+			//resource entry approval do not affect queued action state so do not update
+			if (!queuedAction.isResourceEntry()) {
+				queuedAction.setStatus(ActionStatus.REJECTED);
 			}
+
+			queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
+			response.setResponseCode(ResponseCodes.REJECTED);
+			response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 		}
 
 		queuedActionEvent.setState(ApprovalState.COMPLETED);

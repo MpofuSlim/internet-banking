@@ -289,13 +289,15 @@ class AuthorizationServiceImplTest {
 			MockSecurityContext.setUserWithPermissions(
 					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
 
-			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
-
 			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
 			ActionResponseDto result = service.authorizeAction(req, qa);
 
 			assertThat(result.getResponseCode()).isEqualTo("03");
 			assertThat(result.getResponseDescription()).contains("unauthorized");
+			// The initiator is now rejected at the pre-persist gate — no event is persisted and no
+			// state write happens (previously a FAILED event + put landed before the refusal).
+			verify(actionService, never()).persistEvent(any());
+			verify(actionService, never()).put(any(QueuedAction.class));
 		}
 
 		@Test
@@ -421,6 +423,85 @@ class AuthorizationServiceImplTest {
 			ActionResponseDto result = service.authorizeAction(req, qa);
 
 			assertThat(result.getResponseCode()).isEqualTo("03");
+		}
+
+		@Test
+		void extendedBadTokenLeavesNoPoisonEvent() {
+			// THE fix: 2FA is verified BEFORE the approval event is persisted, for EVERY auth type.
+			// A bad token must therefore leave NO event behind (no poison) and change no state. Before
+			// the fix the event was persisted first and the checked bad-token exception committed it,
+			// leaving an APPROVED/state=null poison event.
+			QueuedAction qa = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.EXTENDED, "initiator-user");
+			MockSecurityContext.setUserWithIdAndPermissions("approver-1",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			// doAnswer lets us throw the checked ValidationException from a method that does not
+			// declare it (the interface relies on @SneakyThrows), exactly as a bad token does at runtime.
+			doAnswer(inv -> { throw new ValidationException("invalid token"); })
+					.when(tokenService).verifyAndValidateActionToken(any());
+
+			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
+
+			assertThatThrownBy(() -> service.authorizeAction(req, qa))
+					.isInstanceOf(ValidationException.class);
+
+			verify(actionService, never()).persistEvent(any());
+			verify(actionService, never()).put(any(QueuedAction.class));
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PENDING);
+		}
+
+		@Test
+		void simpleInitiatorMayApproveOwnRequest() {
+			// SIMPLE is self-service — the initiator approving their own request must NOT be blocked.
+			// Guards against the unified maker-checker gate over-reaching into SIMPLE.
+			QueuedAction qa = TestFixtures.queuedAction(Action.ADD_BENEFICIARY, AuthType.SIMPLE, TestFixtures.USER_ID);
+			MockSecurityContext.setUserWithIdAndPermissions(TestFixtures.USER_ID,
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
+			ActionResponseDto result = service.authorizeAction(req, qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+		}
+
+		@Test
+		void authActionInitiatorIsNotBlockedByMakerChecker() {
+			// AUTH (device/login authorization) is self-service: the same user authorizes. Even with a
+			// non-SIMPLE auth type the AUTH action must be exempt from the maker-checker initiator gate.
+			QueuedAction qa = TestFixtures.queuedAction(Action.AUTH, AuthType.EXTENDED, TestFixtures.USER_ID);
+			MockSecurityContext.setUserWithIdAndPermissions(TestFixtures.USER_ID,
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
+			ActionResponseDto result = service.authorizeAction(req, qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+		}
+
+		@Test
+		void resourceEntryStillVerifiesTwoFactorBeforeDispatch() {
+			// Batch-entry (resource-entry) approvals persist no event, but must still verify 2FA. The
+			// unified pre-persist gate runs for them too — it sits before the persist-skip.
+			QueuedAction qa = TestFixtures.queuedAction(Action.BATCH_PAYMENT, AuthType.EXTENDED, "initiator-user");
+			qa.setResourceEntry(true);
+			MockSecurityContext.setUserWithIdAndPermissions("approver-1",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
+			req.setResourceEntryId("entry-1");
+
+			service.authorizeAction(req, qa);
+
+			verify(tokenService).verifyAndValidateActionToken(req);
+			verify(actionService, never()).persistEvent(any());   // entry approvals persist no event
 		}
 	}
 
