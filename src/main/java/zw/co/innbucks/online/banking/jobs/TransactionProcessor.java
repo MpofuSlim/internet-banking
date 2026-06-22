@@ -441,8 +441,8 @@ public class TransactionProcessor {
 	@Scheduled(fixedDelayString = "${app.job.schedule.reversals:70000}", initialDelayString = "45000")
 	public void processPendingReversals() {
 
-		//todo add limit on transaction polled
-		var safTransactions = safTransactionService.getTransactions(TranStatus.PENDING);
+		var safTransactions = safTransactionService.getTransactions(TranStatus.PENDING,
+				serviceConfig.getTranPollerLimit());
 
 		if (!CollectionUtils.isEmpty(safTransactions)) {
 			log.info("Processing {} pending saf transaction(s)", safTransactions.size());
@@ -496,8 +496,8 @@ public class TransactionProcessor {
 //	@Scheduled(fixedDelayString = "${app.job.schedule.bulk-debit-reversals:900000}", initialDelayString = "600000")
 	public void processPendingBulkDebitReversals() {
 
-		//todo add limit on transaction polled
-		var safTransactions = safTransactionService.getTransactions(TranStatus.INITIATED);
+		var safTransactions = safTransactionService.getTransactions(TranStatus.INITIATED,
+				serviceConfig.getTranPollerLimit());
 
 		if (!CollectionUtils.isEmpty(safTransactions)) {
 			log.info("Processing {} pending bulk debit saf transaction(s)", safTransactions.size());

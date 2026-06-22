@@ -197,7 +197,8 @@ class TransactionProcessorTest {
 					.transaction(TestFixtures.transferTransaction())
 					.build();
 			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
-			when(safTransactionService.getTransactions(TranStatus.PENDING)).thenReturn(List.of(saf));
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(safTransactionService.getTransactions(eq(TranStatus.PENDING), anyInt())).thenReturn(List.of(saf));
 
 			processor.processPendingReversals();
 
