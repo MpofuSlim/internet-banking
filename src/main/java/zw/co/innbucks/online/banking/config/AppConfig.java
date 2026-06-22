@@ -10,7 +10,9 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.AsyncConfigurer;
 import org.springframework.scheduling.annotation.EnableAsync;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
@@ -28,6 +30,8 @@ import zw.co.innbucks.online.banking.service.impl.UserService;
 
 import java.util.HashSet;
 import java.util.Optional;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadPoolExecutor;
 
 
 @Slf4j
@@ -38,7 +42,7 @@ import java.util.Optional;
 @EnableFeignClients(value = ("zw.co.innbucks"))
 @ComponentScan(basePackages = {"zw.co.innbucks"})
 @EntityScan(basePackages = {"zw.co.innbucks.online.banking", "zw.co.innbucks.core.model.banking"})
-public class AppConfig {
+public class AppConfig implements AsyncConfigurer {
 
 	protected final UserService           userService;
 	protected final PermissionService     permissionService;
@@ -47,6 +51,26 @@ public class AppConfig {
 	protected final BCryptPasswordEncoder bCryptPasswordEncoder;
 	@Value("${app.secuirity.defaultAdminPassword:admin16208P@sswOrD}")
 	private         String                defaultPassword;
+
+	/**
+	 * Default executor for every {@code @Async} method. Boot's auto-configured executor has an
+	 * UNBOUNDED queue, so a burst of async work (e.g. confirmation emails / transaction saves) can pile
+	 * up tasks until the heap is exhausted. This one caps the queue and falls back to CallerRunsPolicy:
+	 * once the pool and queue are full the submitting thread runs the task itself, applying backpressure
+	 * instead of growing memory without limit. The heavy batch / standing-order fan-outs keep their own
+	 * dedicated fixed pools and are unaffected.
+	 */
+	@Override
+	public Executor getAsyncExecutor() {
+		ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+		executor.setCorePoolSize(4);
+		executor.setMaxPoolSize(8);
+		executor.setQueueCapacity(100);
+		executor.setThreadNamePrefix("ob-async-");
+		executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+		executor.initialize();
+		return executor;
+	}
 
 	@Bean
 	public CommandLineRunner seedInitialData() {
