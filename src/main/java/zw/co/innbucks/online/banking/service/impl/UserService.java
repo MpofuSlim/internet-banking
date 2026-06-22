@@ -232,7 +232,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findFirstByParticipantIdAndId(clientId, userId);
 	}
 
-	public void changeUserPassword(String userId, String password) throws ValidationException {
+	public void changeUserPassword(String userId, String rawPassword) throws ValidationException {
 
 		var optionalUser = get(userId);
 
@@ -250,7 +250,9 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		credential.setLoginAttempts(0);
 		credential.setLocked(false);
 		credential.setActive(true);
-		credential.setPassword(password);
+		// Encode here so the caller passes a RAW password — storing a caller-supplied string verbatim
+		// would persist cleartext the moment any caller forgot to pre-encode.
+		credential.setPassword(bCryptPasswordEncoder.encode(rawPassword));
 		userRepository.saveAndFlush(user);
 
 	}
