@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.WebUtil;
 
 @Slf4j
 @Controller
@@ -29,7 +30,8 @@ public class BackOfficeTransactionController {
 
 		var tranOptional = transactionService.get(transactionId);
 
-		if (tranOptional.isEmpty()) {
+		// Treat a cross-department transaction as not-found — don't reveal another team's work.
+		if (tranOptional.isEmpty() || !WebUtil.hasGroupAccess(tranOptional.get().getGroupId())) {
 			return new ModelAndView("redirect:/back-office/transactions");
 		}
 

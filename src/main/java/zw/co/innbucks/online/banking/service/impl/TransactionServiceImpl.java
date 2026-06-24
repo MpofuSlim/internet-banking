@@ -66,6 +66,7 @@ import zw.co.innbucks.online.banking.util.MsisdnUtil;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
+import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
@@ -278,6 +279,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		if (!StringUtils.hasText(transaction.getId())) {
+			// Stamp the initiator's department so back office transaction lists and detail/cancel/
+			// report guards can scope by department. Null for client initiators and back office
+			// staff with no department.
+			transaction.setGroupId(WebUtil.getGroupId());
 			transaction = post(transaction);
 		} else {
 			var tranOptional = get(transaction.getId());
@@ -350,14 +355,22 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				transaction.setResponseDescription("Request initiated and is now pending authorization");
 				put(transaction);
 
-				// Get approvers based on who initiated and send notification. Back office
-				// transfers notify every TRANSFER_APPROVE holder — team-scoped routing is a
-				// planned follow-up feature.
+				// Get approvers based on who initiated and send notification. For back office
+				// transfers, scope the recipients to the initiator's department (plus department-less
+				// cross-department staff) when segregation is on — otherwise every TRANSFER_APPROVE
+				// holder is notified of work they cannot approve. Mirrors the gating in
+				// AuthorizationServiceImpl.validateDepartmentSegregation so notify and approve agree.
 				boolean isBackOfficeInitiated = !WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT));
 				List<User> approvers;
 				if (isBackOfficeInitiated) {
-					approvers = userService.getClientUsersByPermission(
-							WebUtil.getParticipantId(), SystemPermission.TRANSFER_APPROVE);
+					String initiatorGroupId = transaction.getGroupId();
+					if (serviceConfig.isDepartmentSegregationEnabled() && initiatorGroupId != null) {
+						approvers = userService.getClientUsersByPermissionAndGroup(
+								WebUtil.getParticipantId(), SystemPermission.TRANSFER_APPROVE, initiatorGroupId);
+					} else {
+						approvers = userService.getClientUsersByPermission(
+								WebUtil.getParticipantId(), SystemPermission.TRANSFER_APPROVE);
+					}
 				} else {
 					approvers = userService.getClientUsersByPermission(participant.getId(),
 							SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
@@ -653,23 +666,24 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	public List<Transaction> getTransactions(TranType type, ExtendedType extendedType, LocalDateTime startDateTime,
 	                                         LocalDateTime endDateTime) {
 
-		return repository.findAllByTypeAndExtendedTypeAndResponseCodeAndProcessedBetween(type, extendedType, "000",
-				startDateTime, endDateTime);
+		return repository.findAllByTypeAndExtendedTypeAndResponseCodeAndProcessedBetweenOrderByProcessedAsc(
+				type, extendedType, "000", startDateTime, endDateTime);
 	}
 
 	@Override
 	@Transactional(readOnly = true)
 	public List<Transaction> getPayrollTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
 
-		return repository.findAllByTypeAndResponseCodeAndProcessedBetweenAndImttWaiverReason(TranType.TRANSFER, "000"
-				, startDateTime, endDateTime, "Salaries Payment");
+		return repository.findAllByTypeAndResponseCodeAndProcessedBetweenAndImttWaiverReasonOrderByProcessedAsc(
+				TranType.TRANSFER, "000", startDateTime, endDateTime, "Salaries Payment");
 	}
 
 	@Override
 	@Transactional(readOnly = true)
 	public List<Transaction> getProcessedTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
 
-		return repository.findAllByStatusAndProcessedBetween(TranStatus.COMPLETED, startDateTime, endDateTime);
+		return repository.findAllByStatusAndProcessedBetweenOrderByProcessedAsc(
+				TranStatus.COMPLETED, startDateTime, endDateTime);
 	}
 
 	@Override
@@ -745,6 +759,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
+						.groupId(batch.getGroupId())
 						.debitMode(batch.getDebitMode())
 						.initiatedBy(batch.getInitiatedBy())
 						.initiatorName(batch.getInitiatorName())
@@ -780,6 +795,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 				var transaction = Transaction.builder()
 						.batchId(batch.getId())
+						.groupId(batch.getGroupId())
 						.debitMode(batch.getDebitMode())
 						.clientId(batch.getClientId())
 						.initiatedBy(batch.getInitiatedBy())
@@ -1155,9 +1171,38 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 	@Override
 	@Transactional(readOnly = true)
+	public Page<Transaction> getClientTransactions(String clientId, String groupId, Pageable pageable) {
+
+		if (groupId == null) {
+			return getClientTransactions(clientId, pageable);
+		}
+		return repository.findAllByClientIdAndGroupIdAndBatchIdIsNull(clientId, groupId, pageable);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Page<Transaction> searchClientTransactions(String clientId, String groupId, String search, Pageable pageable) {
+
+		if (groupId == null) {
+			return searchClientTransactions(clientId, search, pageable);
+		}
+		search = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+		return repository.searchClientTransactionsByGroup(clientId, groupId, search, pageable);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
 	public Optional<Transaction> getClientTransaction(String clientId, String transactionId) {
 
 		return repository.findFirstByIdAndClientId(transactionId, clientId);
+	}
+
+	@Override
+	public int claimForProcessing(String transactionId) {
+
+		// Single atomic UPDATE — the DB row's own lock is the arbiter, so only one cluster node can
+		// flip an approved row to PROCESSING. The poller dispatches only when this returns 1.
+		return repository.claimForProcessing(transactionId);
 	}
 
 	@Override
@@ -1237,6 +1282,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						// path runs with no wrapping transaction — the events must be read
 						// inside an open session
 						transactionTemplate.executeWithoutResult(status -> {
+							// Resolve the recipient FIRST. On scheduled / job-driven paths (recurring
+							// standing orders) there is no security context, so WebUtil.getCurrentUser()
+							// is null. The eager .orElse + requireNonNull here previously NPE'd and the
+							// swallowing catch below silently dropped the customer's receipt for every
+							// job-driven payment. current is optional; the initiator is the real TO.
+							var current = WebUtil.getCurrentUser();
+							var initiator = userService.get(tran.getInitiatedBy());
+							var toEmail = initiator.map(User::getEmail)
+									.orElseGet(() -> current != null ? current.getEmail() : null);
+							if (!StringUtils.hasText(toEmail)) {
+								log.warn("No recipient resolved for transaction {} confirmation; skipping send",
+										tran.getId());
+								return;
+							}
+
 							var subject = String.format(
 									"Online Banking Payment Confirmation - Reference: %s | %s",
 									tranResponse.getReference(), WebUtil.getParticipantName());
@@ -1244,18 +1304,22 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 							var attachmentData = fileExportService.generateTransactionConfirmation(tran);
 							var notificationContent = getTranEmailNotification(tran.getInitiatorName());
 
-							// Send confirmation to initiator (TO) and CC all approvers who participated
-							var initiator = userService.get(tran.getInitiatedBy());
-							var toEmail = initiator.map(User::getEmail)
-									.orElse(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail());
-
-							// Collect approver emails from queued action events (verifiers + final approver)
+							// CC the acting approver (when on-session) + all approvers who participated
 							var ccEmails = new java.util.LinkedHashSet<String>();
-							ccEmails.add(Objects.requireNonNull(WebUtil.getCurrentUser()).getEmail());
+							if (current != null) {
+								ccEmails.add(current.getEmail());
+							}
 							actionService.getActionByResource(tran.getId(), tran.getClientId())
-									.ifPresent(action -> action.getActionEvents().forEach(event ->
-											userService.get(event.getCreatedBy())
-													.ifPresent(approver -> ccEmails.add(approver.getEmail()))));
+									.ifPresent(action -> {
+										// Batch-fetch the approvers in one query instead of a userService.get()
+										// per event (N+1 over the action's events).
+										var approverIds = action.getActionEvents().stream()
+												.map(QueuedActionEvent::getCreatedBy)
+												.filter(StringUtils::hasText)
+												.distinct().toList();
+										userService.getByIds(approverIds)
+												.forEach(approver -> ccEmails.add(approver.getEmail()));
+									});
 							ccEmails.remove(toEmail);
 
 							notificationService.sendEmail(new String[]{toEmail},

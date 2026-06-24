@@ -11,6 +11,7 @@ import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.Role;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
+import zw.co.innbucks.online.banking.repository.GroupRepository;
 import zw.co.innbucks.online.banking.repository.CredentialRepository;
 import zw.co.innbucks.online.banking.repository.PasswordResetTokenRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
@@ -52,6 +53,7 @@ class UserServiceLegacyMigrationTest {
 	@Mock private ServiceConfig serviceConfig;
 	@Mock private BCryptPasswordEncoder bCryptPasswordEncoder;
 	@Mock private ApprovalTierRepository approvalTierRepository;
+	@Mock private GroupRepository groupRepository;
 
 	private UserService service;
 
@@ -63,7 +65,8 @@ class UserServiceLegacyMigrationTest {
 
 		service = new UserService(userRepository, permissionService, roleService, credentialService,
 				credentialRepository, notificationService, participantService,
-				resetTokenRepository, serviceConfig, bCryptPasswordEncoder, approvalTierRepository);
+				resetTokenRepository, serviceConfig, bCryptPasswordEncoder, approvalTierRepository,
+				groupRepository);
 
 		tellerRole.setId("role-teller");
 		auditorRole.setId("role-auditor");

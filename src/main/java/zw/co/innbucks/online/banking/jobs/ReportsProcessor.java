@@ -33,7 +33,6 @@ import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -98,7 +97,6 @@ public class ReportsProcessor {
 
 				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
 				transactions.stream()
-						.sorted(Comparator.comparing(Transaction::getProcessed))
 						.forEach(tran -> {
 							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ? tran.getBeneficiaryBankName() : "InnBucks";
 
@@ -156,7 +154,6 @@ public class ReportsProcessor {
 
 				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
 				transactions.stream()
-						.sorted(Comparator.comparing(Transaction::getProcessed))
 						.forEach(tran -> {
 							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ? tran.getBeneficiaryBankName() : "InnBucks";
 
@@ -214,7 +211,6 @@ public class ReportsProcessor {
 
 				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
 				transactions.stream()
-						.sorted(Comparator.comparing(Transaction::getProcessed))
 						.forEach(tran -> {
 
 							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ?
@@ -267,7 +263,6 @@ public class ReportsProcessor {
 
 			var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
 			transactions.stream()
-					.sorted(Comparator.comparing(Transaction::getProcessed))
 					.forEach(tran -> {
 						try {
 							csvPrinter.printRecord(
@@ -418,8 +413,8 @@ public class ReportsProcessor {
 				var attachmentName = String.format("Transaction-Summary-%s.csv", monthYear);
 				var emailText = "Please find the attached monthly transaction summary report";
 				notificationService.sendEmail(serviceConfig.getTransactionSummaryReportRecipients().toArray(new String[0]),
-						new String[]{},
 						serviceConfig.getTransactionSummaryReportCcRecipients().toArray(new String[0]),
+						new String[]{},
 						subject, emailText, exportData, attachmentName);
 
 			} catch (Exception e) {

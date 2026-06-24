@@ -3,6 +3,8 @@ package zw.co.innbucks.online.banking.service.impl;
 import jakarta.transaction.Transactional;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
@@ -28,9 +30,11 @@ public class SafTransactionServiceImpl extends AbstractJpaCrudService<SafTransac
 	}
 
 	@Override
-	public List<SafTransaction> getTransactions(TranStatus status) {
+	public List<SafTransaction> getTransactions(TranStatus status, int limit) {
 
-		return repository.getAllByStatus(status);
+		// Oldest first so reversals are retried in arrival order; one capped page per poll.
+		return repository.getAllByStatus(status,
+				PageRequest.of(0, limit, Sort.by(Sort.Direction.ASC, "created")));
 	}
 
 	@Override

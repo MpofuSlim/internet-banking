@@ -74,6 +74,8 @@ public enum SystemPermission {
 	USERS_MANAGE("Create, update and disable back office users", BACK_OFFICE, "Back office users"),
 	ROLES_VIEW("View roles and their permissions", BACK_OFFICE, "Roles"),
 	ROLES_MANAGE("Create, update and delete roles", BACK_OFFICE, "Roles"),
+	DEPARTMENTS_VIEW("View back office departments", BACK_OFFICE, "Departments"),
+	DEPARTMENTS_MANAGE("Create, update and delete back office departments", BACK_OFFICE, "Departments"),
 
 	// ----- client (assigned directly, not via roles) -----
 	ROLE_CLIENT("ROLE_CLIENT", CLIENT, null),

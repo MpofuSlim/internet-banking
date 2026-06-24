@@ -128,4 +128,19 @@ class SecurityConfigCoverageTest {
 	void clientRulesAreUntouched() {
 		assertRule("\"/api/client/**\"", "hasRole(\"CLIENT\")");
 	}
+
+	@Test
+	void adminBackstopIsSeparateFromTheBackOfficeBackstop() {
+		// /admin paths get their own admin-scoped backstop, not the broad back office one.
+		assertRule(".requestMatchers(\"/admin/**\", \"/api/admin/**\")", "adminViewAuthorities()");
+		// the back office backstop must no longer lump the admin paths in with it.
+		int boBackstop = positionOf(".requestMatchers(\"/back-office/**\", \"/api/back-office/**\")");
+		String boBackstopLine = source.substring(boBackstop, source.indexOf('\n', boBackstop));
+		assertThat(boBackstopLine)
+				.as("back office backstop must not also match /admin paths")
+				.doesNotContain("/admin/**");
+		// admin backstop comes after the explicit admin rules (so they win).
+		assertThat(positionOf(".requestMatchers(\"/admin/**\", \"/api/admin/**\")"))
+				.isGreaterThan(positionOf("\"/api/admin/system-settings/**\""));
+	}
 }

@@ -13,9 +13,12 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
-import lombok.Data;
+import lombok.Builder;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.jpa.AbstractEntity;
@@ -32,7 +35,8 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-@Data
+@Getter
+@Setter
 @Entity
 @SuperBuilder(toBuilder = true)
 @NoArgsConstructor
@@ -43,6 +47,7 @@ import java.util.List;
 				@Index(name = "transaction_status_index", columnList = "status"),
 				@Index(name = "transaction_response_code_index", columnList = "responseCode"),
 				@Index(name = "transaction_client_id_index", columnList = "clientId"),
+				@Index(name = "transaction_group_id_index", columnList = "groupId"),
 				@Index(name = "transaction_batch_id_index", columnList = "batchId"),
 				@Index(name = "transaction_standing_order_id_index", columnList = "standingOrderId"),
 				@Index(name = "transaction_tran_type_index", columnList = "type"),
@@ -72,6 +77,9 @@ public class Transaction extends AbstractEntity {
 	private TranStatus           status;
 	private String               clientId;
 	private String               batchId;
+	// Department (Group) of the back office initiator; stamped at initiation. Null for
+	// client-initiated transactions and back office staff with no department.
+	private String               groupId;
 	private String               standingOrderId;
 	@Enumerated(EnumType.STRING)
 	private Currency             currency;
@@ -129,10 +137,14 @@ public class Transaction extends AbstractEntity {
 	@Convert(converter = StringListConverter.class)
 	private List<String>         rejectedBy                    = new ArrayList<>();
 	private String               rejectedReason;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean              imttWaived                    = false;
 	private String               imttWaiverReason;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean              beneficiaryDetailsOnStatement = false;
 	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<SafTransaction> safTransactions;

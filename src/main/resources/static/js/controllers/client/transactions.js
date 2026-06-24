@@ -39,7 +39,7 @@ const events = {
                 data: "beneficiaryName",
                 fnCreatedCell: function (nTd, sData, oData) {
                     var name = oData.type === 'UTILITY' ? oData.provider : oData.beneficiaryName;
-                    $(nTd).html(truncateString(name, 15));
+                    $(nTd).html(escapeHtml(truncateString(name, 15)));
                 }
             },
             {
@@ -51,7 +51,7 @@ const events = {
             {
                 data: "narration",
                 fnCreatedCell: function (nTd, sData, oData) {
-                    $(nTd).html(truncateString(oData.narration, 20));
+                    $(nTd).html(escapeHtml(truncateString(oData.narration, 20)));
                 }
             },
             {

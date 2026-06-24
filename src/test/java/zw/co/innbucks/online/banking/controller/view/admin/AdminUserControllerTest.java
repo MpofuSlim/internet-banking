@@ -14,6 +14,7 @@ import zw.co.innbucks.core.dto.UserDto;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.GroupService;
 import zw.co.innbucks.online.banking.service.RoleService;
 import zw.co.innbucks.online.banking.service.impl.UserService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
@@ -34,6 +35,7 @@ class AdminUserControllerTest {
 
 	@Mock private UserService userService;
 	@Mock private RoleService roleService;
+	@Mock private GroupService groupService;
 	@Mock private ParticipantService participantService;
 	@Mock private UserMapper mapper;
 
@@ -42,7 +44,7 @@ class AdminUserControllerTest {
 	@BeforeEach
 	void setUp() {
 		mockMvc = MockMvcBuilders.standaloneSetup(
-				new AdminUserController(userService, roleService, participantService, mapper)).build();
+				new AdminUserController(userService, roleService, groupService, participantService, mapper)).build();
 		MockSecurityContext.setDefaultUser();
 	}
 

@@ -3,6 +3,7 @@ package zw.co.innbucks.online.banking.service.impl;
 import jakarta.transaction.Transactional;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -68,6 +69,9 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 	}
 
 	@Override
+	// A settings change can alter the account-branches mapping, so drop that cache (≤1h TTL otherwise)
+	// the same way the user cache is evicted on user edits — keeps the back-office dropdown current.
+	@CacheEvict(value = "account-branches", allEntries = true)
 	public SystemSetting post(SystemSetting setting) {
 
 		if (setting.isJsonValue()) {
@@ -80,6 +84,7 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 	}
 
 	@Override
+	@CacheEvict(value = "account-branches", allEntries = true)
 	public SystemSetting update(String key, String value, boolean enabled) {
 
 		var setting = repository.findByKey(key)

@@ -20,6 +20,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.Action;
@@ -32,6 +33,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Getter
 @Setter
@@ -44,6 +46,12 @@ import java.util.Map;
 				@Index(name = "queued_action_status_index", columnList = "status"),
 				@Index(name = "queued_action_action_index", columnList = "action"),
 				@Index(name = "queued_action_client_id_index", columnList = "clientId"),
+				@Index(name = "queued_action_group_id_index", columnList = "groupId"),
+				// getActionByResource(resourceId, clientId) runs on every approval + detail load
+				// (resolve action, initiate approval, cancel). resource_id was unindexed — a
+				// sequential scan that grows with every action. Composite matches the exact lookup.
+				// Name MUST match docs/db/approval-indexes.sql (see note on the events index).
+				@Index(name = "queued_action_resource_id_index", columnList = "resourceId, clientId"),
 		})
 @Where(clause = "deleted is null")
 public class QueuedAction extends AbstractEntity {
@@ -54,12 +62,17 @@ public class QueuedAction extends AbstractEntity {
 	private ActionStatus            status;
 	private String                  createdBy;
 	private String                  clientId;
+	// Department (Group) of the back office initiator; stamped at action creation so approval
+	// segregation can match the approver's department to the initiator's without re-loading them.
+	private String                  groupId;
 	private String                  resourceId;
 	@Transient
 	private boolean                 isResourceEntry;
 	@Enumerated(EnumType.STRING)
 	private AuthType                authType;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("true")
 	private boolean twoFactorAuthEnabled = true;
 
 	// TIERED authority-threshold routing — null for non-TIERED actions. The required authority
@@ -104,6 +117,27 @@ public class QueuedAction extends AbstractEntity {
 				.filter(e -> ApprovalStatus.APPROVED == e.getStatus())
 				.filter(e -> ApprovalState.COMPLETED == e.getState())
 				.count();
+	}
+
+	// A user's decision counts only once it COMPLETED the full approval gate. An event is
+	// persisted (status APPROVED/REJECTED) BEFORE 2FA is verified, and a refused token throws a
+	// checked exception that COMMITS under jakarta @Transactional — leaving a poison event
+	// (state null) that never finished. Server-side counting, the engine's partial-approval check,
+	// the tier UI context and the per-member status badge must all agree on this one rule, else an
+	// approver the server re-enabled has the UI's approve button hidden (the 1.1.1 lockout, reopened
+	// for TIERED). Single implementation here so the three call sites cannot drift.
+	public Optional<QueuedActionEvent> findCompletedDecisionBy(String userId) {
+		if (userId == null || actionEvents == null) {
+			return Optional.empty();
+		}
+		return actionEvents.stream()
+				.filter(e -> userId.equalsIgnoreCase(e.getCreatedBy()))
+				.filter(e -> ApprovalState.COMPLETED == e.getState())
+				.findFirst();
+	}
+
+	public boolean hasCompletedDecisionBy(String userId) {
+		return findCompletedDecisionBy(userId).isPresent();
 	}
 
 }

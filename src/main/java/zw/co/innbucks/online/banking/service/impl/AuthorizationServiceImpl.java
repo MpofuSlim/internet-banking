@@ -111,11 +111,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			// ApprovalTierService. Actions with no monetary amount — add beneficiary,
 			// add/remove account — default to level 1 instead.
 			if (AuthType.TIERED == actionRequest.getAuthType()) {
+				// Load the tiers once and reuse for both routing and the quorum snapshot below.
+				var tiers = approvalTierService.getTiers(actionRequest.getClientId());
 				if (actionRequest.getRequiredTier() == null) {
 					if (amount != null && currency != null) {
 						try {
-							int tier = approvalTierService.determineRequiredTier(
-									actionRequest.getClientId(), amount, currency);
+							int tier = approvalTierService.determineRequiredTier(tiers, amount, currency);
 							actionRequest.setRequiredTier(tier);
 						} catch (ValidationException e) {
 							// Tier-routing failures (no tiers configured, currency not covered,
@@ -142,9 +143,15 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				// this snapshot, never live tier config, so a later back-office edit can't change
 				// (or auto-complete) an action already in flight — point-in-time policy binding.
 				actionRequest.setTierQuorumSnapshot(approvalTierService.captureQuorumSnapshot(
-						actionRequest.getClientId(), actionRequest.getRequiredTier()));
+						tiers, actionRequest.getRequiredTier()));
 			}
 		}
+
+		// Stamp the initiator's department on the action so approval segregation can match an
+		// approver to it without re-loading the initiator. Null for client initiators and back
+		// office staff with no department. Stamped centrally here because every queued action —
+		// whatever its builder — is persisted through this one path.
+		actionRequest.setGroupId(WebUtil.getGroupId());
 
 		//save action
 		actionRequest = actionService.post(actionRequest);
@@ -179,6 +186,13 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					.responseCode(ResponseCodes.FORBIDDEN)
 					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
 					.build();
+		}
+
+		// Department segregation — a back office approver may only act on work initiated within
+		// their own department. Layered after the approve-permission and maker-checker checks.
+		ActionResponseDto segregationError = validateDepartmentSegregation(queuedAction);
+		if (segregationError != null) {
+			return segregationError;
 		}
 
 		// EXTENDED — one approval per user per request (max 2 approvers anyway, but the rule
@@ -305,6 +319,14 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					.build();
 		}
 
+		// Department segregation — re-checked here (not only at initiateActionApproval) and placed
+		// BEFORE any approval event is persisted: under jakarta @Transactional an early return after
+		// a flushed event would leave a refused-but-counted event poisoning the quorum.
+		ActionResponseDto segregationError = validateDepartmentSegregation(queuedAction);
+		if (segregationError != null) {
+			return segregationError;
+		}
+
 		// TIERED — re-check eligibility at submit time. Level membership may have changed
 		// between initiateActionApproval (token issue) and now; a stale token alone does not
 		// justify approval.
@@ -337,23 +359,33 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 						.responseDescription("This request needs approvers with a higher approval level")
 						.build();
 			}
+		}
 
-			// Initiator refusal and 2FA verification MUST run BEFORE the approval event is
-			// persisted below. Quorum counting trusts persisted APPROVED events, and a checked
-			// ValidationException (bad token) COMMITS rather than rolls back under jakarta
-			// @Transactional — so an event flushed before these gates would survive the refusal
-			// and count toward tier completion, defeating maker-checker / 2FA.
-			if (isInitiatorActing(queuedAction)) {
-				log.warn("Initiator {} attempted to {} own tiered action {}",
-						WebUtil.getUserId(), request.getStatus(), queuedAction.getId());
-				return ActionResponseDto.builder()
-						.responseCode(ResponseCodes.FORBIDDEN)
-						.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
-						.build();
-			}
-			if (ApprovalStatus.APPROVED == request.getStatus() && queuedAction.isTwoFactorAuthEnabled()) {
-				tokenService.verifyAndValidateActionToken(request);
-			}
+		// Maker-checker refusal and 2FA verification run for EVERY auth type BEFORE the approval
+		// event is persisted below. The event is persisted (status APPROVED) ahead of the dispatch,
+		// and a checked ValidationException (a bad 2FA token) COMMITS rather than rolls back under
+		// jakarta @Transactional — so a gate that fails AFTER the event is flushed leaves an
+		// APPROVED/state=null "poison" event that never completes yet still shows as approved and
+		// blocks the quorum. Verifying here, before persistence, makes a refused attempt leave no
+		// trace. (Previously only TIERED gated pre-persist; EXTENDED/BASIC/SIMPLE verified inside
+		// their process methods AFTER persistence and so could leave poison events.)
+
+		// Initiator may not approve their own request — maker MUST differ from checker. SIMPLE and
+		// AUTH actions are self-service (no second party) and are deliberately exempt.
+		boolean makerCheckerEnforced = Action.AUTH != queuedAction.getAction()
+				&& (AuthType.BASIC == queuedAction.getAuthType()
+					|| AuthType.EXTENDED == queuedAction.getAuthType()
+					|| AuthType.TIERED == queuedAction.getAuthType());
+		if (makerCheckerEnforced && isInitiatorActing(queuedAction)) {
+			log.warn("Initiator {} attempted to {} own action {}",
+					WebUtil.getUserId(), request.getStatus(), queuedAction.getId());
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.FORBIDDEN)
+					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
+					.build();
+		}
+		if (ApprovalStatus.APPROVED == request.getStatus() && queuedAction.isTwoFactorAuthEnabled()) {
+			tokenService.verifyAndValidateActionToken(request);
 		}
 
 		// Factory stamps the per-event audit fields (ipAddress, userAgent) and tierLevel in
@@ -440,11 +472,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		if (ApprovalStatus.APPROVED == request.getStatus()) {
 
-			//validate token only for approval and if queued action has two-factor auth enabled
-			if (queuedAction.isTwoFactorAuthEnabled()){
-				tokenService.verifyAndValidateActionToken(request);
-			}
-
+			// 2FA was verified before this event was persisted (authorizeAction's pre-persist gate).
 			queuedAction.setStatus(ActionStatus.APPROVED);
 			queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
 			response.setResponseCode(ResponseCodes.SUCCESS);
@@ -469,16 +497,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	private ActionResponseDto processBasicApproval(ActionApprovalRequest request,
 	                                               QueuedAction queuedAction,
 	                                               QueuedActionEvent queuedActionEvent) {
-		if (isInitiatorActing(queuedAction)) {
-			queuedActionEvent.setState(ApprovalState.FAILED);
-			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
-			actionService.put(queuedAction);
-			return ActionResponseDto.builder()
-					.responseCode(ResponseCodes.FORBIDDEN)
-					.responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
-					.build();
-		}
-
+		// Initiator refusal + 2FA were enforced by authorizeAction's pre-persist gate; a single
+		// approver beyond that is identical to SIMPLE completion.
 		return processSimpleApproval(request, queuedAction, queuedActionEvent);
 	}
 
@@ -487,48 +507,39 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		var response = ActionResponseDto.builder().build();
 
-		if (isInitiatorActing(queuedAction)) {
-			queuedActionEvent.setState(ApprovalState.FAILED);
-			queuedActionEvent.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
-			response.setResponseCode(ResponseCodes.FORBIDDEN);
-			response.setResponseDescription(SAME_INITIATOR_AND_APPROVER_ERROR);
+		// Initiator refusal + 2FA were enforced by authorizeAction's pre-persist gate; by here the
+		// event is legitimate and only the approve/reject state transition remains.
+		if (ApprovalStatus.APPROVED == request.getStatus()) {
+
+			// A prior approval only counts if it COMPLETED the full gate sequence — a persisted-but-
+			// unverified event (state null/FAILED) never satisfies the second approver, the same
+			// invariant TIERED enforces via countCompletedApprovals().
+			var isPartiallyApproved = queuedAction.getActionEvents()
+					.stream().anyMatch(event -> !WebUtil.getUserId().equalsIgnoreCase(event.getCreatedBy()) &&
+							ApprovalStatus.APPROVED == event.getStatus() &&
+							ApprovalState.COMPLETED == event.getState());
+
+			if (isPartiallyApproved) {
+				queuedAction.setStatus(ActionStatus.APPROVED);
+				queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+				response.setResponseCode(ResponseCodes.SUCCESS);
+				response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
+			} else {
+				queuedAction.setStatus(ActionStatus.PARTIALLY_APPROVED);
+				queuedActionEvent.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
+				response.setResponseCode(ResponseCodes.PARTIALLY_APPROVED);
+				response.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
+			}
 		} else {
 
-			if (ApprovalStatus.APPROVED == request.getStatus()) {
-				//validate token only for approval and if queued action has two-factor auth enabled
-				if (queuedAction.isTwoFactorAuthEnabled()){
-					tokenService.verifyAndValidateActionToken(request);
-				}
-
-				// get partially approval status
-				var isPartiallyApproved = queuedAction.getActionEvents()
-						.stream().anyMatch(event -> !event.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId()) &&
-								ApprovalStatus.APPROVED == event.getStatus());
-
-				if (isPartiallyApproved) {
-					queuedAction.setStatus(ActionStatus.APPROVED);
-					queuedActionEvent.setResponseDescription(REQUEST_APPROVED_MESSAGE);
-					response.setResponseCode(ResponseCodes.SUCCESS);
-					response.setResponseDescription(REQUEST_APPROVED_MESSAGE);
-				} else {
-					queuedAction.setStatus(ActionStatus.PARTIALLY_APPROVED);
-					queuedActionEvent.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
-					response.setResponseCode(ResponseCodes.PARTIALLY_APPROVED);
-					response.setResponseDescription(REQUEST_PARTIALLY_APPROVED_MESSAGE);
-					queuedActionEvent.setResponseDescription(
-							REQUEST_PARTIALLY_APPROVED_MESSAGE);
-				}
-			} else {
-
-				//resource entry approval do not affect queued action state so do not update
-				if (!queuedAction.isResourceEntry()) {
-					queuedAction.setStatus(ActionStatus.REJECTED);
-				}
-
-				queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
-				response.setResponseCode(ResponseCodes.REJECTED);
-				response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
+			//resource entry approval do not affect queued action state so do not update
+			if (!queuedAction.isResourceEntry()) {
+				queuedAction.setStatus(ActionStatus.REJECTED);
 			}
+
+			queuedActionEvent.setResponseDescription(REQUEST_REJECTED_MESSAGE);
+			response.setResponseCode(ResponseCodes.REJECTED);
+			response.setResponseDescription(REQUEST_REJECTED_MESSAGE);
 		}
 
 		queuedActionEvent.setState(ApprovalState.COMPLETED);
@@ -622,6 +633,44 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		};
 	}
 
+	// Department segregation: a back office approver may only act on work initiated within their
+	// own department. Returns a FORBIDDEN response when blocked, or null to allow.
+	//
+	//   blocked iff  segregation enabled
+	//                AND caller approves via a back office approve permission (client approval and
+	//                    non-maker-checker actions are never department-scoped — hasBackOffice...
+	//                    only matches TRANSACTION / BATCH_PAYMENT)
+	//                AND both initiator and approver carry a department
+	//                AND those departments differ
+	//
+	// The both-must-have-a-department rule is the break-glass: admin and system support carry no
+	// department and approve across all of them, and a gradual rollout where some users are not yet
+	// assigned still works. The kill-switch covers the emergency where cross-team approval is needed
+	// without unassigning everyone. The action's groupId was stamped with the initiator's department
+	// at initiation, so no initiator re-load is needed here.
+	private ActionResponseDto validateDepartmentSegregation(QueuedAction queuedAction) {
+
+		if (!serviceConfig.isDepartmentSegregationEnabled()) {
+			return null;
+		}
+		if (!hasBackOfficeApprovePermission(queuedAction.getAction())) {
+			return null;
+		}
+
+		String initiatorGroupId = queuedAction.getGroupId();
+		String approverGroupId = WebUtil.getGroupId();
+		if (initiatorGroupId == null || approverGroupId == null) {
+			return null;
+		}
+		if (!initiatorGroupId.equals(approverGroupId)) {
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.FORBIDDEN)
+					.responseDescription("You can only approve requests initiated within your department")
+					.build();
+		}
+		return null;
+	}
+
 
 	// Actions with no monetary amount default to Tier 1 under TIERED. STANDING_ORDER is NOT
 	// amount-less — setup is tiered by the order's per-run amount (it can be the only approval
@@ -646,17 +695,23 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		return action == Action.ADD_CLIENT_ACCOUNT || action == Action.REMOVE_CLIENT_ACCOUNT;
 	}
 
-	// Look up the current user's prior event on this action. Used for the "user has already
-	// approved / rejected" rule — EXTENDED check at initiateActionApproval, the post-event
+	// Look up the current user's prior FINALISED decision on this action. Used for the "user has
+	// already approved / rejected" rule — EXTENDED check at initiateActionApproval, the post-event
 	// guard in authorizeAction, and the one-approval-per-user-across-tiers rule for TIERED.
+	//
+	// Only COMPLETED events count as a prior decision — the SAME invariant the quorum uses
+	// (countCompletedApprovals). An event is persisted BEFORE its approval gate finishes, so an
+	// interrupted attempt can leave an APPROVED/state=null "poison" event behind: a bad 2FA token
+	// throws a checked ValidationException that COMMITS (jakarta @Transactional) rather than rolls
+	// back, and pre-fix merge-orphan saves committed the event without its later COMPLETED stamp.
+	// Treating such an event as a prior decision permanently locks the user out of retrying — and
+	// since poison events also don't count toward the quorum, the request can never reach its
+	// required approvals and stays PARTIALLY_APPROVED forever. An interrupted attempt is not a
+	// decision: let the user try again.
 	private static Optional<QueuedActionEvent> findUserPriorEvent(QueuedAction queuedAction) {
-		String userId = WebUtil.getUserId();
-		if (userId == null || queuedAction.getActionEvents() == null) {
-			return Optional.empty();
-		}
-		return queuedAction.getActionEvents().stream()
-				.filter(e -> userId.equalsIgnoreCase(e.getCreatedBy()))
-				.findFirst();
+		// Delegates to the single COMPLETED-only rule on the entity so the engine, the tier UI
+		// context and the per-member badge cannot drift apart (the 1.1.1 lockout invariant).
+		return queuedAction.findCompletedDecisionBy(WebUtil.getUserId());
 	}
 
 	// Factory for QueuedActionEvent — single place that audit (ip address, user agent) and

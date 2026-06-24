@@ -41,6 +41,7 @@ import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.domain.model.ApprovalTier;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.CredentialRepository;
+import zw.co.innbucks.online.banking.repository.GroupRepository;
 import zw.co.innbucks.online.banking.repository.PasswordResetTokenRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.CredentialService;
@@ -54,6 +55,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -79,6 +81,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	final ServiceConfig                serviceConfig;
 	final BCryptPasswordEncoder        bCryptPasswordEncoder;
 	final ApprovalTierRepository       approvalTierRepository;
+	final GroupRepository              groupRepository;
 
 	// Pre-computed BCrypt hash for timing normalization (prevents username enumeration)
 	// Uses strength 12 to match SecurityConfig.bCryptPasswordEncoder()
@@ -102,7 +105,8 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	                   ParticipantService participantService,
 	                   PasswordResetTokenRepository resetTokenRepository, ServiceConfig serviceConfig,
 	                   @Lazy BCryptPasswordEncoder bCryptPasswordEncoder,
-	                   ApprovalTierRepository approvalTierRepository) {
+	                   ApprovalTierRepository approvalTierRepository,
+	                   GroupRepository groupRepository) {
 
 		this.userRepository = userRepository;
 		this.permissionService = permissionService;
@@ -115,6 +119,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		this.serviceConfig = serviceConfig;
 		this.bCryptPasswordEncoder = bCryptPasswordEncoder;
 		this.approvalTierRepository = approvalTierRepository;
+		this.groupRepository = groupRepository;
 	}
 
 	public void acceptTerms(String clientId, String userId) {
@@ -155,6 +160,13 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findAllByParticipantId(clientId);
 	}
 
+	/** Batch-fetches users by id in a single query — lets callers avoid an N+1 of {@link #get} per id. */
+	@Transactional(readOnly = true)
+	public List<User> getByIds(Collection<String> ids) {
+
+		return userRepository.findAllById(ids);
+	}
+
 	@Transactional(readOnly = true)
 	public Page<User> getClientUsersPaged(String clientId, Pageable pageable) {
 
@@ -171,6 +183,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	public List<User> getClientUsersByPermission(String clientId, SystemPermission permission) {
 
 		return userRepository.findUsersByParticipantIdAndPermission(clientId, permission);
+	}
+
+	/**
+	 * Approvers holding {@code permission}, scoped to {@code groupId}'s department plus
+	 * department-less cross-department staff. Use for back office approval notifications so the
+	 * recipient set matches who may actually approve under department segregation.
+	 */
+	@Transactional(readOnly = true)
+	public List<User> getClientUsersByPermissionAndGroup(String clientId, SystemPermission permission,
+	                                                     String groupId) {
+
+		return userRepository.findUsersByParticipantIdAndPermissionAndGroupId(clientId, permission, groupId);
 	}
 
 	@Transactional(readOnly = true)
@@ -220,7 +244,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findFirstByParticipantIdAndId(clientId, userId);
 	}
 
-	public void changeUserPassword(String userId, String password) throws ValidationException {
+	public void changeUserPassword(String userId, String rawPassword) throws ValidationException {
 
 		var optionalUser = get(userId);
 
@@ -238,7 +262,9 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		credential.setLoginAttempts(0);
 		credential.setLocked(false);
 		credential.setActive(true);
-		credential.setPassword(password);
+		// Encode here so the caller passes a RAW password — storing a caller-supplied string verbatim
+		// would persist cleartext the moment any caller forgot to pre-encode.
+		credential.setPassword(bCryptPasswordEncoder.encode(rawPassword));
 		userRepository.saveAndFlush(user);
 
 	}
@@ -365,20 +391,34 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 			user.setMsisdn(formattedMsisdn);
 		}
 
-		// Username change handling
-		boolean usernameChanged = false;
-		String oldUsername = user.getCredential().getUsername();
-		String newUsername = request.getUsername().trim();
+		// Department (Group) change — blank clears it; a non-blank value must be an existing
+		// department of the user's participant (mirrors participantService.findByIdAndValidate).
+		String requestedGroupId = (request.getGroupId() != null && !request.getGroupId().isBlank())
+				? request.getGroupId() : null;
+		if (!Objects.equals(user.getGroupId(), requestedGroupId)) {
+			validateGroupExists(requestedGroupId, user.getParticipantId());
+			changes.append(String.format("groupId: %s -> %s, ", user.getGroupId(), requestedGroupId));
+			user.setGroupId(requestedGroupId);
+		}
 
-		if (!Objects.equals(oldUsername.toLowerCase(), newUsername.toLowerCase())) {
-			// Check uniqueness (case-insensitive, exclude current user's credential)
-			var existingCredential = credentialRepository.findFirstByUsername(newUsername);
-			if (existingCredential != null && !existingCredential.getId().equals(user.getCredential().getId())) {
-				throw new ValidationException("Username already exists");
+		// Username change handling — username is optional on update. The admin user page omits it
+		// entirely (immutable there), so a null/blank value means "leave unchanged"; only the back
+		// office client user edit sends it, where a real change runs the uniqueness check.
+		boolean usernameChanged = false;
+		String newUsername = request.getUsername() == null ? null : request.getUsername().trim();
+
+		if (newUsername != null && !newUsername.isEmpty()) {
+			String oldUsername = user.getCredential().getUsername();
+			if (!Objects.equals(oldUsername.toLowerCase(), newUsername.toLowerCase())) {
+				// Check uniqueness (case-insensitive), excluding the user's own credential
+				var existingCredential = credentialRepository.findFirstByUsernameIgnoreCase(newUsername);
+				if (existingCredential != null && !existingCredential.getId().equals(user.getCredential().getId())) {
+					throw new ValidationException("Username already exists");
+				}
+				changes.append(String.format("username: %s -> %s, ", oldUsername, newUsername));
+				user.getCredential().setUsername(newUsername);
+				usernameChanged = true;
 			}
-			changes.append(String.format("username: %s -> %s, ", oldUsername, newUsername));
-			user.getCredential().setUsername(newUsername);
-			usernameChanged = true;
 		}
 
 		if (changes.isEmpty()) {
@@ -530,7 +570,24 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 			}
 		}
 
+		validateGroupExists(user.getGroupId(), user.getParticipantId());
 		user.setRoles(roles);
+	}
+
+	/**
+	 * Ensures a department id, when present, is an existing group of the participant
+	 * (mirrors participantService.findByIdAndValidate). Blank/null means "no department"
+	 * (admin / system support) and is always valid.
+	 */
+	@SneakyThrows
+	private void validateGroupExists(String groupId, String participantId) {
+
+		if (groupId == null || groupId.isBlank()) {
+			return;
+		}
+		if (groupRepository.findByIdAndParticipantId(groupId, participantId).isEmpty()) {
+			throw new ValidationException("Invalid department selected");
+		}
 	}
 
 	/**
@@ -675,11 +732,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 					user.getFirstName(), user.getLastName(), preferredTokenDeliveryChannel);
 		}
 
+		// Resolve the department name once at login so the principal carries it for filtering
+		// and display without a per-request lookup. Null for users with no department.
+		String groupName = user.getGroupId() == null ? null :
+				groupRepository.findById(user.getGroupId()).map(g -> g.getName()).orElse(null);
+
 		return AuthenticatedUser.builder()
 				.id(user.getId())
 				.created(user.getCreated())
 				.participantId(user.getParticipantId())
 				.participantName(participantOptional.get().getName())
+				.groupId(user.getGroupId())
+				.groupName(groupName)
 				.firstName(user.getFirstName())
 				.lastName(user.getLastName())
 				.email(user.getEmail())

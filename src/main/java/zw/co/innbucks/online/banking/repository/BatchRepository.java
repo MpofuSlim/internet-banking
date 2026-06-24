@@ -17,6 +17,12 @@ public interface BatchRepository extends JpaCrudRepository<Batch> {
 
 	Page<Batch> findAllByClientIdAndReferenceContainingIgnoreCase(String clientId, String reference, Pageable pageable);
 
+	// Department-scoped variants — the back office batch list filters by the viewer's department.
+	Page<Batch> findAllByClientIdAndGroupId(String clientId, String groupId, Pageable pageable);
+
+	Page<Batch> findAllByClientIdAndGroupIdAndReferenceContainingIgnoreCase(
+			String clientId, String groupId, String reference, Pageable pageable);
+
 	List<Batch> findAllByStatusIn(List<TranStatus> status);
 
 	Optional<Batch> findFirstByIdAndClientId(String batchId, String clientId);

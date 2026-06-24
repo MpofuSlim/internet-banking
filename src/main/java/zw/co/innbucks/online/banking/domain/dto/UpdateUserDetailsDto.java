@@ -26,10 +26,15 @@ public class UpdateUserDetailsDto {
 	@NotBlank(message = "Mobile number is required")
 	private String msisdn;
 
-	@NotBlank(message = "Username is required")
+	// Optional on update — omit to leave the username unchanged (the admin user page never edits
+	// it). When present (back office client user edit) it must still satisfy the format rules;
+	// @Size/@Pattern skip a null value, so absence is allowed but a blank/invalid value is rejected.
 	@Size(min = 5, max = 25, message = "Username must be between 5 and 25 characters")
 	@Pattern(regexp = "^[a-zA-Z0-9][a-zA-Z0-9_.]*[a-zA-Z0-9]$",
 			message = "Username must start and end with a letter or number, and can only contain letters, numbers, underscores and dots")
 	private String username;
+
+	// Department (Group) id — nullable; only back office users carry one. Blank clears it.
+	private String groupId;
 
 }

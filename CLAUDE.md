@@ -186,8 +186,9 @@ moment(data).format("YYYY-MM-DD")           // ISO format in UI
 
 #### Status Labels — always humanize enums
 ```javascript
-// ALWAYS replace underscores before rendering
-var label = data.replace('_', ' ');  // "PARTIALLY_APPROVED" → "PARTIALLY APPROVED"
+// ALWAYS replaceAll underscores before rendering — replaceAll, NOT replace
+// (replace swaps only the first underscore: "TIER_1_APPROVED" → "TIER 1_APPROVED")
+var label = data.replaceAll('_', ' ');  // "TIER_1_APPROVED" → "TIER 1 APPROVED"
 
 // NEVER render raw enum values in badges
 ```
@@ -223,6 +224,17 @@ error: function (xhr) {
 // Null checks — use codebase helpers
 if (!isNullOrUndefined(response)) { ... }
 if (isSuccessfulResponse(response)) { ... }
+```
+
+#### XSS-Safe Rendering — escape user data before .html()
+```javascript
+// ALWAYS escape user-entered data (beneficiary names, aliases, narrations) when
+// building HTML strings — raw interpolation into .html() is a stored-XSS hole
+$(nTd).html(`${escapeHtml(displayAccount)} - ${escapeHtml(name)}`);   // helper.js
+return '<small>' + escapeHtml(row.beneficiaryAccount) + '</small>';
+
+// Rendering plain text? Prefer .text() — no escaping needed
+$(nTd).text(displayAccount);
 ```
 
 #### Form Submit State — always disable both buttons
@@ -405,9 +417,10 @@ Every feature that touches templates or JS MUST pass this before QA handoff:
 | **Visibility** | All show/hide uses `toggleElementVisibility()` / `toggleElementsVisibility()` — zero direct `.addClass('d-none')` |
 | **Dates** | All `moment().format()` calls use `"DD MMM YYYY HH:mm"` |
 | **Buttons** | Action buttons use `btn-soft-*` family (`btn-soft-success`, `btn-soft-danger`, `btn-soft-warning`) |
-| **Status labels** | All enum badge text calls `.replace('_', ' ')` before rendering |
+| **Status labels** | All enum badge text calls `.replaceAll('_', ' ')` before rendering (`replaceAll`, not `replace` — handles multi-underscore enums) |
 | **After-action** | All success paths call `displayToaster()` before `reloadPage()` or `setTimeout` redirect |
 | **Error handling** | All AJAX errors use `getSafeErrorMessage(xhr, default)` + `displayToaster()` |
+| **XSS escaping** | All user-entered data interpolated into HTML strings passes through `escapeHtml()` (helper.js) |
 | **Form submit** | Both submit and cancel buttons disabled during AJAX via `disableFormSubmit()` |
 | **Reference file** | New JS was modeled from an existing canonical file (e.g. `transaction-details.js`), not written from scratch |
 </workflow>
@@ -441,15 +454,16 @@ Comprehensive documentation available in `docs/`:
 - **[Security](docs/guides/security.md)** - Auth, RBAC, 2FA implementation
 - **[Data Model](docs/guides/data-model.md)** - Database schema and entities
 - **[Integrations](docs/guides/integrations.md)** - External services (BankersRealm, Veengu)
+- **[Authentication Flow](docs/flows/authentication-flow.md)** - Login, 2FA, session management
 - **[Transaction Flow](docs/flows/transaction-flow.md)** - Transaction lifecycle
 - **[Approval Workflow](docs/flows/approval-workflow.md)** - Multi-level approvals
 - **[Batch Payment Flow](docs/flows/batch-payment-flow.md)** - CSV upload processing
-- **[Update Users](docs/plans/update-users.md)** - Back office user details update feature
-- **[Beneficiaries](docs/plans/add-beneficiaries.md)** - Saved beneficiary management feature
+- **[Standing Order Flow](docs/flows/standing-order-flow.md)** - Recurring payment scheduling
+- **[Service Request Flow](docs/flows/service-request-flow.md)** - Client service requests
 
 ## TESTING
 
-Every new feature MUST ship with tests. See `docs/plans/add-unit-tests.md` for the full phased plan and aspirational targets (70% on `service/impl/`, 50% on `controller/`).
+Every new feature MUST ship with tests. See the phased test plan under `docs/plans/` for the full strategy and aspirational targets (70% on `service/impl/`, 50% on `controller/`).
 
 ### Test stack
 

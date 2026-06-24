@@ -44,9 +44,13 @@ public class Participant extends AbstractEntity {
 	private boolean         active;
 	@Enumerated(EnumType.STRING)
 	private AuthType        authType;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("true")
 	private boolean twoFactorAuthEnabled = true;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("true")
 	private boolean rtgsStpEnabled = true;
 
 	private String  tin;

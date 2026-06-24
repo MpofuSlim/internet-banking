@@ -25,6 +25,7 @@ import zw.co.innbucks.online.banking.security.handlers.AjaxAwareAuthenticationEn
 import zw.co.innbucks.online.banking.security.handlers.CustomAuthenticationSuccessHandler;
 
 import java.util.ArrayList;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Configuration
@@ -60,6 +61,10 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "ROLES_VIEW", "USERS_MANAGE")
 						.requestMatchers("/api/admin/role/**")
 							.hasAnyAuthority("ROLE_ADMIN", "ROLES_MANAGE")
+						.requestMatchers(HttpMethod.GET, "/admin/departments", "/api/admin/department/paginated")
+							.hasAnyAuthority("ROLE_ADMIN", "DEPARTMENTS_VIEW")
+						.requestMatchers("/api/admin/department/**")
+							.hasAnyAuthority("ROLE_ADMIN", "DEPARTMENTS_MANAGE")
 						.requestMatchers(HttpMethod.GET, "/admin/system-settings", "/api/admin/system-settings/**")
 							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_VIEW")
 						.requestMatchers("/api/admin/system-settings/**")
@@ -180,8 +185,14 @@ public class SecurityConfig {
 
 						// ---- backstop: any back office page/API not matched above needs at least one
 						// back office view authority (every role grants one); blocks client users ----
-						.requestMatchers("/back-office/**", "/api/back-office/**", "/admin/**", "/api/admin/**")
+						.requestMatchers("/back-office/**", "/api/back-office/**")
 							.hasAnyAuthority(backOfficeViewAuthorities())
+						// ---- admin backstop: an unmatched /admin path requires an admin-section
+						// authority, NOT the whole back office population. Keeps a future unmatched
+						// admin endpoint from being reachable by any back office _VIEW holder (e.g. a
+						// teller). All current admin paths are matched explicitly above. ----
+						.requestMatchers("/admin/**", "/api/admin/**")
+							.hasAnyAuthority(adminViewAuthorities())
 
 						.requestMatchers("/accounts/**","/batch-payments/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/invoice-discounting/**","/api/client/**")
 							.hasRole("CLIENT")
@@ -225,6 +236,22 @@ public class SecurityConfig {
 	private static String[] backOfficeViewAuthorities() {
 
 		var authorities = SystemPermission.backOfficePermissions().stream()
+				.map(Enum::name)
+				.filter(name -> name.endsWith("_VIEW"))
+				.collect(Collectors.toCollection(ArrayList::new));
+		authorities.add("ROLE_ADMIN");
+		return authorities.toArray(String[]::new);
+	}
+
+	// Administration-section domains (the /admin pages: back office users, roles, departments,
+	// system settings). Mirrors the SystemPermission domain labels for that section.
+	private static final Set<String> ADMIN_DOMAINS =
+			Set.of("Back office users", "Roles", "Departments", "System settings");
+
+	private static String[] adminViewAuthorities() {
+
+		var authorities = SystemPermission.backOfficePermissions().stream()
+				.filter(permission -> ADMIN_DOMAINS.contains(permission.getDomain()))
 				.map(Enum::name)
 				.filter(name -> name.endsWith("_VIEW"))
 				.collect(Collectors.toCollection(ArrayList::new));

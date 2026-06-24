@@ -272,26 +272,29 @@ const events = {
             const ia = PREFERRED.indexOf(a.currencyId), ib = PREFERRED.indexOf(b.currencyId);
             return (ia < 0 ? PREFERRED.length : ia) - (ib < 0 ? PREFERRED.length : ib);
         }).slice(0, 6);
-        const $header = $('<div class="d-flex text-muted small mb-2">')
-            .append('<span class="me-auto">Currency</span>')
-            .append('<span class="dash-rate-col">Buy</span>')
-            .append('<span class="dash-rate-col">Mid</span>')
-            .append('<span class="dash-rate-col">Sell</span>');
-        $lines.append($header);
+        // Rendered as a table so each Buy/Mid/Sell heading sits directly above its column.
+        const $table = $('<table class="dash-rates-table w-100">');
+        $('<thead>').append($('<tr class="text-muted small">')
+            .append($('<th>').text('Currency'))
+            .append($('<th class="text-end">').text('Buy'))
+            .append($('<th class="text-end">').text('Mid'))
+            .append($('<th class="text-end">').text('Sell')))
+            .appendTo($table);
+        const $tbody = $('<tbody>').appendTo($table);
         rates.forEach((r, i) => {
-            const $row = $('<div class="d-flex align-items-center mb-2 dash-row-in">')
-                .css('--dash-row', i);
-            const $ccy = $('<span class="d-flex align-items-center me-auto">')
+            const $ccy = $('<span class="d-flex align-items-center">')
                 .append($('<img class="avatar avatar-xss avatar-4x3 me-2">')
                     .attr('src', getFlagByCurrency(r.currencyId))
                     .attr('alt', r.currencyId + '-flag'))
                 .append($('<span class="fw-semibold text-dark">').text(getDisplayText(r.currencyId)));
-            $row.append($ccy)
-                .append($('<span class="dash-rate-col">').text(formatAmount(r.buyRate, null, 4)))
-                .append($('<span class="dash-rate-col fw-semibold text-dark">').text(formatAmount(r.midRate, null, 4)))
-                .append($('<span class="dash-rate-col">').text(formatAmount(r.sellRate, null, 4)));
-            $lines.append($row);
+            $('<tr class="dash-row-in">').css('--dash-row', i)
+                .append($('<td>').append($ccy))
+                .append($('<td class="text-end dash-rate-num">').text(formatAmount(r.buyRate, null, 4)))
+                .append($('<td class="text-end dash-rate-num fw-semibold text-dark">').text(formatAmount(r.midRate, null, 4)))
+                .append($('<td class="text-end dash-rate-num">').text(formatAmount(r.sellRate, null, 4)))
+                .appendTo($tbody);
         });
+        $lines.append($table);
         const remaining = totalCount - rates.length;
         if (remaining > 0) {
             $lines.append($('<a class="d-block small mt-1" href="/exchange-rates">')
