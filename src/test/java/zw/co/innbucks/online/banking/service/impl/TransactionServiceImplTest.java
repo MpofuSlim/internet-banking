@@ -51,6 +51,7 @@ import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
@@ -59,6 +60,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -534,6 +537,32 @@ class TransactionServiceImplTest {
 			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
 			assertThat(result.getResponseCode()).isEqualTo("006");
 			assertThat(result.getProcessed()).isNotNull();
+		}
+
+		@Test
+		void confirmationEmailStillSendsOnScheduledThreadWithNoSecurityContext() {
+			// Recurring standing-order payments run with NO security context. The old eager
+			// requireNonNull(WebUtil.getCurrentUser()) NPE'd and the swallowing catch silently
+			// dropped the customer's confirmation + PDF receipt. The initiator is the real TO.
+			MockSecurityContext.clear();   // simulate the scheduled job thread
+
+			Transaction tx = TestFixtures.transferTransaction();   // INTERNAL, non-batch
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(bankClient.postTransaction(any(TransactionDto.class)))
+					.thenReturn(TransactionDto.builder().responseCode("000").build());
+			when(userService.get(tx.getInitiatedBy())).thenReturn(Optional.of(TestFixtures.user()));
+			when(fileExportService.generateTransactionConfirmation(any(Transaction.class)))
+					.thenReturn(new ByteArrayInputStream(new byte[0]));
+			when(actionService.getActionByResource(tx.getId(), tx.getClientId()))
+					.thenReturn(Optional.empty());
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getResponseCode()).isEqualTo("000");
+			verify(notificationService).sendEmail(
+					argThat(to -> to != null && to.length == 1 && "john.smith@example.com".equals(to[0])),
+					any(), any(), anyString(), anyString(), any(), anyString());
 		}
 
 		@Test

@@ -242,13 +242,18 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 	}
 
 	@Override
-	@SneakyThrows
 	public int determineRequiredTier(String participantId, BigDecimal amount, Currency currency) {
+
+		return determineRequiredTier(getTiers(participantId), amount, currency);
+	}
+
+	@Override
+	@SneakyThrows
+	public int determineRequiredTier(List<ApprovalTier> tiers, BigDecimal amount, Currency currency) {
 
 		Objects.requireNonNull(currency, "Currency is required to determine tier");
 		BigDecimal effectiveAmount = amount == null ? BigDecimal.ZERO : amount;
 
-		List<ApprovalTier> tiers = getTiers(participantId);
 		if (tiers.isEmpty()) {
 			throw new ValidationException("Approval tiers not configured for this client");
 		}
@@ -308,8 +313,13 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 
 	@Override
 	public Map<Integer, Integer> captureQuorumSnapshot(String participantId, int requiredTier) {
+		return captureQuorumSnapshot(getTiers(participantId), requiredTier);
+	}
+
+	@Override
+	public Map<Integer, Integer> captureQuorumSnapshot(List<ApprovalTier> tiers, int requiredTier) {
 		Map<Integer, Integer> snapshot = new HashMap<>();
-		getTiers(participantId).stream()
+		tiers.stream()
 				.filter(t -> t.getTierLevel() <= requiredTier)
 				.forEach(t -> snapshot.put(t.getTierLevel(), t.getRequiredApprovals()));
 		return snapshot;
@@ -385,9 +395,13 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 						.build())
 				.toList();
 
-		boolean alreadyActed = currentUserId != null
-				&& queuedAction.getActionEvents().stream()
-						.anyMatch(e -> currentUserId.equalsIgnoreCase(e.getCreatedBy()));
+		// Only a COMPLETED decision locks the user out — a poison APPROVED/state=null event (refused
+		// 2FA that committed) must NOT hide the approve button the server still honours. Mirrors
+		// findUserPriorEvent / countCompletedApprovals via the shared entity helper.
+		// Only a COMPLETED decision locks the user out — a poison APPROVED/state=null event (refused
+		// 2FA that committed) must NOT hide the approve button the server still honours. Mirrors
+		// findUserPriorEvent / countCompletedApprovals via the shared entity helper.
+		boolean alreadyActed = queuedAction.hasCompletedDecisionBy(currentUserId);
 		boolean canApprove = currentUserId != null
 				&& !currentUserId.equalsIgnoreCase(queuedAction.getCreatedBy())
 				&& !alreadyActed
@@ -413,14 +427,10 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 	// This member's state on the action, matched by user id: APPROVED / REJECTED if they have
 	// an event, else PENDING. Id-based so same-name users aren't conflated.
 	private static String memberStatusOnAction(QueuedAction action, String userId) {
-		if (userId == null || action.getActionEvents() == null) {
-			return "PENDING";
-		}
-		return action.getActionEvents().stream()
-				.filter(e -> e.getStatus() != null)
-				.filter(e -> userId.equalsIgnoreCase(e.getCreatedBy()))
+		// COMPLETED-only: a poison APPROVED/state=null event must not mislabel the member as
+		// APPROVED in the qualifying-approvers panel — they have not actually acted yet.
+		return action.findCompletedDecisionBy(userId)
 				.map(e -> e.getStatus().name())
-				.findFirst()
 				.orElse("PENDING");
 	}
 

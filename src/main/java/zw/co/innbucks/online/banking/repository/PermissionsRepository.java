@@ -15,7 +15,10 @@ public interface PermissionsRepository extends JpaCrudRepository<Permission> {
 
 	Permission findFirstByName(SystemPermission permission);
 
-	@Query(value = "select * from permissions where name like :permissionPrefix || '%'", nativeQuery = true)
+	// Native query bypasses the entity's @Where(deleted is null), so the soft-delete filter must be
+	// spelled out here or a retired permission would still be returned.
+	@Query(value = "select * from permissions where name like :permissionPrefix || '%' and deleted is null",
+			nativeQuery = true)
 	List<Permission> findAllByNameLike(@Param("permissionPrefix") String permissionPrefix);
 
 }

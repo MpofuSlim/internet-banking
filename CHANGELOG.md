@@ -22,7 +22,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Two different people are always required to release a payment — whoever processes a request can never be the one who approves it
   - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
 
-## [1.1.0] - 2026-06-14
+## [1.1.2] - 2026-06-22
+
+### Added
+- Back office dashboard now shows the day's exchange rates as a table
+  - Rates are laid out in a clear grid instead of inline text, so currencies are easier to scan at a glance
+
+### Changed
+- Stronger approval security across every approval type
+  - Two-step verification and the "you can't approve your own request" rule are now checked before an approval is recorded, not after
+  - An approval that is interrupted or fails verification now leaves no trace, rather than occasionally leaving a request looking approved but stuck. This builds on the 1.1.1 fix that stopped such incomplete attempts from blocking approvers
+  - Simple, self-service actions you perform for yourself are unaffected
+- Tighter controls on administrative actions
+  - Admin and back office management actions now run only through their intended, properly scoped screens
+  - Pausing or resuming a standing order is now limited to the person who created it
+  - Information you enter (beneficiary names, narrations, references) is now safely displayed everywhere it appears in lists
+
+### Fixed
+- Back office user updates no longer fail with a false "username already exists" message
+  - Updating a user's department or details could previously be rejected as a duplicate even when nothing actually clashed
+- You can now save the same account as a beneficiary in more than one currency
+  - Saving an account you had already saved under a different currency is no longer blocked as a duplicate
+- Password resets now behave correctly
+  - An invalid or expired reset link shows a clear message instead of a confusing one, and a successful reset reliably signs you in with your new password
+- Activating or deactivating a user from the admin screen now works reliably
+- Clearer messages when an admin action cannot be completed, instead of a generic failure
+- Standing order and transaction emails send reliably
+  - Standing-order completion notices and scheduled-payment confirmations no longer fail to send in the background
+  - Failed transactions are retried the correct number of times instead of giving up too early
+- Behind-the-scenes reliability and performance improvements
+  - A broad service review hardened approvals, batch processing, reporting and startup, so records are processed once, in the right order, and are never rejected when the system updates itself on startup
+- Approval emails for back office transfers now go only to the right team
+  - A transfer raised by one department was emailing every back office approver, including people on other teams who couldn't action it anyway
+  - Notifications now reach only approvers in the same department as the person who raised the transfer, alongside administrators and system support who oversee every team
+  - When department separation is switched off, everyone who can approve is notified as before
+- Batch payments now email approvers when one is waiting for approval
+  - Previously a batch payment was submitted silently — approvers were never told, so batches could sit unactioned until someone happened to look
+  - Approvers now receive an email showing the total amount, number of payments, reference and who raised it, just like single transfers
+  - Back office notifications respect departments the same way: only approvers on the raising team (plus administrators and system support) are emailed
+
+
+## [1.1.1] - 2026-06-18
 
 ### Added
 - Departments for back office staff — keep each team's work to themselves
@@ -32,6 +72,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Cross-team staff (administrators and system support) belong to no department and continue to see and act on everything, so nothing is hidden from oversight
   - A master switch lets support turn department separation off in an emergency without unpicking everyone's assignments
   - Leaving a teller or operations user without a department gives them sight of every team's work, so each of those staff should be assigned a department for the separation to take effect
+
+### Fixed
+- Approvals no longer get stuck on "partially approved" after everyone has approved
+  - If an earlier approval didn't fully go through (for example a verification step that was interrupted), that incomplete attempt was quietly blocking the same person from approving again — while never counting towards finalising the request, so payments could sit waiting indefinitely
+  - An incomplete attempt is now ignored: the approver can simply approve again, and once the required approvals are in, the request finalises as expected
+  - Requests already stuck in this state clear themselves as soon as the blocked approver approves again — no manual cleanup needed
+- Automatic startup updates now keep values from earlier versions of the system that are still in use, so existing records are never rejected when the system starts
+
+
+## [1.1.0] - 2026-06-17
+
+### Added
 - Custom roles for back office staff — build exactly the access each person needs instead of picking from fixed job titles
   - Admin can create, rename and delete roles from a new Roles screen, ticking the precise permissions each role grants — grouped by area (Corporates, Transfers, Batch Payments, RTGS Review, ZIMRA, Approval Levels, System Settings, Users, Roles)
   - Every area separates "can view" from "can act", so you can grant someone sight of a screen without the power to change anything on it
@@ -90,6 +142,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Approving a payment no longer makes other approvers wait while the bank processes it
   - A payment being sent to the bank now shows a "Processing" badge, and it can't be approved or cancelled again while in flight
   - If the system is interrupted mid-payment, the payment stays visible as "Processing" for back office to review instead of disappearing
+- Upgrades that introduce new permissions, approval levels, payment types or statuses now take effect on their own when the system starts
+  - The system keeps its own list of allowed values in step as it starts up, so the deployment team no longer has to run a manual database step for each new value
+  - Removes a class of upgrade problems where a missed or out-of-order manual step could stop the system from starting or reject a valid new value
 
 ### Fixed
 - Payments needing two approvers now always require each approver to pass their own security-code check before the payment can be released — a mistyped code can no longer leave a half-completed approval that lets the payment through on a single check
@@ -448,7 +503,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/innbucks/online-banking/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/innbucks/online-banking/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/innbucks/online-banking/compare/v1.0.9...v1.1.0
 [1.0.9]: https://github.com/innbucks/online-banking/compare/v1.0.7...v1.0.9
 [1.0.7]: https://github.com/innbucks/online-banking/compare/v1.0.6...v1.0.7

@@ -37,6 +37,11 @@ public interface ApprovalTierService extends JpaCrudService<ApprovalTier> {
 	int determineRequiredTier(String participantId, BigDecimal amount, Currency currency)
 			throws ValidationException;
 
+	// Same as above but against an already-loaded tier list — lets the initiation flow load the
+	// tiers ONCE and reuse them for both routing and the quorum snapshot (avoids a second getTiers).
+	int determineRequiredTier(List<ApprovalTier> tiers, BigDecimal amount, Currency currency)
+			throws ValidationException;
+
 	// Live eligibility check — must be called at BOTH initiateActionApproval() (token issue)
 	// AND authorizeAction() (submit); membership can change between the two. True when the
 	// user's authority level is AT OR ABOVE the required level.
@@ -55,6 +60,9 @@ public interface ApprovalTierService extends JpaCrudService<ApprovalTier> {
 	// Captured onto the QueuedAction at initiation so in-flight completion never re-reads live
 	// config (which back office may edit afterwards).
 	java.util.Map<Integer, Integer> captureQuorumSnapshot(String participantId, int requiredTier);
+
+	// Overload against an already-loaded tier list (see determineRequiredTier overload).
+	java.util.Map<Integer, Integer> captureQuorumSnapshot(List<ApprovalTier> tiers, int requiredTier);
 
 	// Full pre-save validation: sequential levels, one level per user, quorum satisfiable by
 	// the users at-or-above each level, strictly increasing limits per currency. Throws

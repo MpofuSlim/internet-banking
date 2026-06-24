@@ -49,7 +49,9 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -537,6 +539,30 @@ class StandingOrderServiceImplTest {
 		}
 
 		@Test
+		void pauseByNonInitiatorThrows() {
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
+			order.setInitiatedBy("some-other-user");
+			when(repository.findFirstByIdAndClientId(order.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(order));
+
+			assertThatThrownBy(() -> service.pause(order.getId()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Only the initiator");
+		}
+
+		@Test
+		void resumeByNonInitiatorThrows() {
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.PAUSED);
+			order.setInitiatedBy("some-other-user");
+			when(repository.findFirstByIdAndClientId(order.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(order));
+
+			assertThatThrownBy(() -> service.resume(order.getId()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Only the initiator");
+		}
+
+		@Test
 		void cancelOnTerminalStatusThrows() {
 			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.COMPLETED);
 			when(repository.findFirstByIdAndClientId(order.getId(), TestFixtures.PARTICIPANT_ID))
@@ -736,6 +762,39 @@ class StandingOrderServiceImplTest {
 			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.PAUSED);
 			assertThat(order.getConsecutiveFailures())
 					.isGreaterThanOrEqualTo(serviceConfig.getStandingOrderAutoPauseThreshold());
+		}
+
+		@Test
+		void reachingEndDuringAutoPauseCompletesWithoutContradictoryEmail() {
+			// A failing tick that both exhausts retries (would auto-pause) AND advances the
+			// schedule past its end date must NOT send both "Auto-Paused" and "Completed".
+			// Completion wins (COMPLETED is schedule-based here); the customer already got the
+			// "Failed" notice, so only the completion email fires.
+			stubLockAcquired();
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.RETRYING);
+			order.setCurrentRetryCount(serviceConfig.getStandingOrderMaxRetries());
+			order.setConsecutiveFailures(serviceConfig.getStandingOrderAutoPauseThreshold() - 1);
+			order.setTotalOccurrences(null);
+			order.setEndDate(order.getStartDate().plusDays(15));   // advanced nextMonthlyDate crosses it
+
+			when(repository.findById(order.getId())).thenReturn(Optional.of(order));
+			when(transactionRepository.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			Transaction rejected = TestFixtures.transferTransaction();
+			rejected.setResponseCode("006");
+			when(transactionService.processApprovedTransaction(any())).thenReturn(rejected);
+			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
+			when(userService.get(anyString())).thenReturn(Optional.of(TestFixtures.user()));
+
+			service.executeOrder(order);
+
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.COMPLETED);
+			assertThat(order.getNextExecutionDate()).isNull();
+			verify(notificationService).sendEmail(any(String[].class),
+					argThat(s -> s != null && s.startsWith("Your Standing Order Is Complete")),
+					anyString(), anyBoolean());
+			verify(notificationService, never()).sendEmail(any(String[].class),
+					argThat(s -> s != null && s.startsWith("Standing Order Auto-Paused")),
+					anyString(), anyBoolean());
 		}
 
 		@Test

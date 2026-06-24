@@ -18,6 +18,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
@@ -66,9 +67,13 @@ public class User extends AbstractEntity {
 	// Incoming role ids from the admin user form; resolved to Role rows on save
 	@Transient
 	private Set<String>     userRoles;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean         termsAccepted        = false;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("false")
 	private boolean         twoFactorAuthEnabled = false;
 	private LocalDateTime   termsAcceptedDate;
 	@Enumerated(EnumType.STRING)

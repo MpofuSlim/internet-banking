@@ -31,6 +31,19 @@ public interface UserRepository extends JpaCrudRepository<User> {
 	List<User> findUsersByParticipantIdAndPermission(@Param("participantId") String participantId,
 	                                                 @Param("permission") SystemPermission permission);
 
+	// Department-scoped variant for back office approval notifications: only approvers in the
+	// initiator's department, plus department-less cross-department staff (admin, system support)
+	// who can approve across all departments. The "OR groupId IS NULL" mirrors the break-glass in
+	// AuthorizationServiceImpl.validateDepartmentSegregation, keeping who-gets-notified aligned with
+	// who-can-actually-approve.
+	@Query("SELECT DISTINCT u FROM User u " +
+			"LEFT JOIN u.permissions p LEFT JOIN u.roles r LEFT JOIN r.permissions rp " +
+			"WHERE u.participantId = :participantId AND (p.name = :permission OR rp.name = :permission) " +
+			"AND (u.groupId = :groupId OR u.groupId IS NULL)")
+	List<User> findUsersByParticipantIdAndPermissionAndGroupId(@Param("participantId") String participantId,
+	                                                           @Param("permission") SystemPermission permission,
+	                                                           @Param("groupId") String groupId);
+
 	@Query("SELECT u FROM User u WHERE u.participantId = :participantId AND (" +
 			"LOWER(u.firstName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
 			"LOWER(u.lastName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +

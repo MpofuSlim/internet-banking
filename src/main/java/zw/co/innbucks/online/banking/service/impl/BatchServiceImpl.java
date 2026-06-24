@@ -19,20 +19,24 @@ import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLine;
 import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLineMultiSource;
 import zw.co.innbucks.online.banking.domain.dto.TransferCsvLive;
 import zw.co.innbucks.online.banking.domain.dto.TransferCsvLiveMultiSource;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.BatchRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
@@ -43,6 +47,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getBatchApprovalRequiredEmailNotification;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -60,6 +65,9 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	protected final AuthorizationService   authorizationService;
 	protected final SystemSettingService   systemSettingService;
 	protected final ApprovalDelegator      approvalDelegator;
+	protected final UserService            userService;
+	protected final NotificationService    notificationService;
+	protected final ServiceConfig          serviceConfig;
 
 	@Override
 	public JpaCrudRepository<Batch> getRepository() {
@@ -410,6 +418,12 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			return actionResponse;
 		}
 
+		// Notify approvers that a batch awaits approval. initiateAction does not notify — every
+		// resource notifies its own approvers (mirrors single transfers / beneficiaries). Unlike a
+		// transfer there is no SIMPLE auto-process branch here: a batch always lands as a pending
+		// action, so the notification is unconditional once initiation succeeds.
+		notifyApprovers(batch, batchTotal, queuedAction.getId());
+
 		//post transactions async
 		transactionService.postBatchTransactions(batch, accountType, this);
 
@@ -504,5 +518,49 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			}
 		}
 		return total;
+	}
+
+	private static int countBatchEntries(Batch batch) {
+		int internal = CollectionUtils.isEmpty(batch.getInternalTransferEntries()) ? 0
+				: batch.getInternalTransferEntries().size();
+		int rtgs = CollectionUtils.isEmpty(batch.getRtgsTransferEntries()) ? 0
+				: batch.getRtgsTransferEntries().size();
+		return internal + rtgs;
+	}
+
+	/**
+	 * Email the approvers who can act on this batch that it is awaiting approval. Mirrors the
+	 * single-transfer notification: back office recipients are scoped to the initiator's department
+	 * (plus department-less cross-department staff) when segregation is on, so who-gets-notified
+	 * matches who-can-approve (see AuthorizationServiceImpl.validateDepartmentSegregation). Client
+	 * batches notify the client's transaction approvers — clients carry no department.
+	 */
+	private void notifyApprovers(Batch batch, BigDecimal batchTotal, String actionId) {
+
+		boolean isBackOfficeInitiated = !WebUtil.hasPermission(String.valueOf(ROLE_CLIENT));
+		List<User> approvers;
+		if (isBackOfficeInitiated) {
+			String initiatorGroupId = batch.getGroupId();
+			if (serviceConfig.isDepartmentSegregationEnabled() && initiatorGroupId != null) {
+				approvers = userService.getClientUsersByPermissionAndGroup(
+						WebUtil.getParticipantId(), SystemPermission.BATCH_APPROVE, initiatorGroupId);
+			} else {
+				approvers = userService.getClientUsersByPermission(
+						WebUtil.getParticipantId(), SystemPermission.BATCH_APPROVE);
+			}
+		} else {
+			approvers = userService.getClientUsersByPermission(
+					batch.getClientId(), SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+		}
+
+		if (!CollectionUtils.isEmpty(approvers)) {
+			var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
+			var notificationContent = getBatchApprovalRequiredEmailNotification(batch, batchTotal,
+					countBatchEntries(batch), WebUtil.getParticipantName());
+			var subject = String.format("Batch Payment Approval Needed | %s [%s]",
+					WebUtil.getParticipantName(),
+					org.apache.commons.lang3.StringUtils.substring(actionId, 0, 4));
+			notificationService.sendEmail(approverEmails, subject, notificationContent, true);
+		}
 	}
 }

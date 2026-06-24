@@ -27,6 +27,10 @@ public class ServiceConfig {
 	private int          batchProcessorThreads              = 10;
 	private int          partitionSize                      = 50;
 	private boolean      logClearToken                      = false; // SECURITY: Never enable in production
+	// QA/ops back-door: enables POST /api/back-office/utility/standing-orders/run-now, which executes
+	// the standing-order processor for an arbitrary (incl. back-dated) date and can DOUBLE-EXECUTE
+	// orders. Default OFF; never enable in production.
+	private boolean      qaStandingOrderRunNowEnabled       = false;
 	private boolean      twoFactorAuthEnabled               = true;
 	// TEMP: upstream account inquiry for business wallet accounts (e.g. 2001102335023) is broken.
 	// When true, back-office account linking returns a synthesized response (USD/WALLET, name from

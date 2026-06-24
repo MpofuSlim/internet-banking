@@ -13,9 +13,12 @@ import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -37,9 +40,14 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li><b>Discovered, not hand-listed</b> — walks the JPA metamodel, so a NEW enum column is covered
  *       automatically (no registry to forget to update).</li>
- *   <li><b>{@code NOT VALID}</b> — the rebuilt constraint enforces new inserts/updates but is not
- *       validated against existing rows, so a legacy row that predates a value (e.g. a retired
- *       permission) can never block boot.</li>
+ *   <li><b>Widen-only, never narrow</b> — the rebuilt constraint admits the union of the current
+ *       enum values AND every value already stored in the column. An enum constant that is renamed
+ *       or removed (e.g. {@code Action.BATCH_TRANSACTIONS} → {@code BATCH_PAYMENT}) leaves historical
+ *       rows holding the old literal; deriving the CHECK from the enum alone would reject those rows
+ *       on their next UPDATE (even a {@code version} backfill). Unioning with the stored values means
+ *       a rebuilt CHECK can never reject a value already on disk.</li>
+ *   <li><b>{@code NOT VALID}</b> — the rebuilt constraint enforces new inserts/updates but skips the
+ *       validation scan of existing rows; with the widen-only union nothing on disk would fail it anyway.</li>
  *   <li><b>Runs first</b> ({@link Ordered#HIGHEST_PRECEDENCE}) — before {@code AppConfig}'s data
  *       seeding, so freshly-seeded permission rows pass the just-rebuilt constraint.</li>
  *   <li><b>Postgres only</b> — no-ops on other databases (H2 in tests), degrading gracefully.</li>
@@ -53,6 +61,10 @@ public class EnumCheckConstraintReconciler implements CommandLineRunner {
 
 	private final EntityManagerFactory entityManagerFactory;
 	private final JdbcTemplate jdbcTemplate;
+	private final PlatformTransactionManager transactionManager;
+
+	/** Built from the injected transaction manager in {@link #run}; wraps each column's drop+add. */
+	private TransactionTemplate transactionTemplate;
 
 	@Override
 	public void run(String... args) {
@@ -61,6 +73,8 @@ public class EnumCheckConstraintReconciler implements CommandLineRunner {
 			log.info("Enum CHECK reconciler: non-Postgres datasource — skipping");
 			return;
 		}
+
+		transactionTemplate = new TransactionTemplate(transactionManager);
 
 		int reconciled = 0;
 		for (EnumColumn column : discoverEnumColumns()) {
@@ -77,32 +91,64 @@ public class EnumCheckConstraintReconciler implements CommandLineRunner {
 		log.info("Enum CHECK reconciler: rebuilt {} enum constraint(s) from their enums", reconciled);
 	}
 
-	/** Drops any CHECK on the column and re-adds {@code CHECK (col IN (<enum values>)) NOT VALID}. */
+	/**
+	 * Drops any CHECK on the column and re-adds {@code CHECK (col IN (<enum values ∪ stored values>)) NOT VALID}.
+	 * The union is what makes this widen-only: a value already on disk (e.g. a renamed enum's old literal)
+	 * is never dropped from the constraint, so it can never block a later UPDATE of that row.
+	 */
 	private boolean reconcile(EnumColumn col) {
 
 		if (!tableExists(col.table())) {
 			return false; // table not created yet (shouldn't happen post ddl-auto, but be safe)
 		}
 
+		// Boot-time DISTINCT scan of the column (not a hot path). Includes soft-deleted rows by design —
+		// any row that exists must satisfy the CHECK on update, deleted or not.
+		List<String> stored = jdbcTemplate.queryForList(
+				String.format("SELECT DISTINCT \"%s\" FROM \"%s\" WHERE \"%s\" IS NOT NULL",
+						col.column(), col.table(), col.column()),
+				String.class);
+		List<String> allowed = mergeAllowedValues(col.values(), stored);
+
+		// Find CHECK constraints that actually constrain THIS column, matched by attribute number
+		// (pg_constraint.conkey → pg_attribute.attname) — not by a substring of the constraint
+		// definition. A def-substring ILIKE '%status%' wrongly matched notificationStatus's CHECK
+		// (and '%type%' matched extendedType's), so reconciling one column dropped a sibling's
+		// constraint; attname equality is exact and can never cross-match.
 		List<String> existing = jdbcTemplate.queryForList(
-				"SELECT conname FROM pg_constraint WHERE conrelid = ?::regclass AND contype = 'c' " +
-						"AND pg_get_constraintdef(oid) ILIKE ?",
-				String.class, col.table(), "%" + col.column() + "%");
+				"SELECT con.conname FROM pg_constraint con " +
+						"JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = ANY (con.conkey) " +
+						"WHERE con.conrelid = ?::regclass AND con.contype = 'c' AND att.attname = ?",
+				String.class, col.table(), col.column());
 
-		for (String constraint : existing) {
-			jdbcTemplate.execute(String.format("ALTER TABLE \"%s\" DROP CONSTRAINT \"%s\"",
-					col.table(), constraint));
-		}
-
-		String inList = col.values().stream()
+		String inList = allowed.stream()
 				.map(value -> "'" + value.replace("'", "''") + "'")
 				.collect(Collectors.joining(", "));
 		String constraintName = (col.table() + "_" + col.column() + "_chk").toLowerCase();
 
-		jdbcTemplate.execute(String.format(
-				"ALTER TABLE \"%s\" ADD CONSTRAINT \"%s\" CHECK (\"%s\" IN (%s)) NOT VALID",
-				col.table(), constraintName, col.column(), inList));
+		// Drop + re-add in ONE transaction (Postgres DDL is transactional) so a failure to add the
+		// rebuilt constraint rolls back the drop, instead of leaving the column with no CHECK at all.
+		transactionTemplate.executeWithoutResult(status -> {
+			for (String constraint : existing) {
+				jdbcTemplate.execute(String.format("ALTER TABLE \"%s\" DROP CONSTRAINT \"%s\"",
+						col.table(), constraint));
+			}
+			jdbcTemplate.execute(String.format(
+					"ALTER TABLE \"%s\" ADD CONSTRAINT \"%s\" CHECK (\"%s\" IN (%s)) NOT VALID",
+					col.table(), constraintName, col.column(), inList));
+		});
 		return true;
+	}
+
+	/**
+	 * The values the rebuilt CHECK must admit: the current enum values (kept first, in declaration
+	 * order, for a readable constraint) followed by any value already stored that the enum no longer
+	 * names. Package-private + static so the widen-only invariant is unit-tested without a database.
+	 */
+	static List<String> mergeAllowedValues(List<String> enumValues, Collection<String> storedValues) {
+		LinkedHashSet<String> merged = new LinkedHashSet<>(enumValues);
+		merged.addAll(storedValues);
+		return new ArrayList<>(merged);
 	}
 
 	private boolean tableExists(String table) {
@@ -132,8 +178,10 @@ public class EnumCheckConstraintReconciler implements CommandLineRunner {
 	/**
 	 * Pure-reflection extraction of the STRING-enum columns of one entity. Package-private and static
 	 * so it can be unit-tested without a database. Column name = {@code @Column(name)} when present,
-	 * otherwise the field name verbatim (this codebase uses identity physical naming, so columns such
-	 * as {@code extendedType} / {@code authType} keep their camelCase — hence the quoted identifiers).
+	 * otherwise the field name converted to snake_case via {@link #toPhysicalColumnName} — this matches
+	 * what ddl-auto created (Hibernate's default {@code CamelCaseToUnderscoresNamingStrategy}), so e.g.
+	 * {@code extendedType} resolves to the real {@code extended_type} column rather than a non-existent
+	 * {@code "extendedType"}.
 	 */
 	static List<EnumColumn> enumColumnsOf(Class<?> entityType) {
 
@@ -150,7 +198,9 @@ public class EnumCheckConstraintReconciler implements CommandLineRunner {
 					continue; // not a string-enum column (ORDINAL enums are integer columns, no CHECK)
 				}
 				Column column = field.getAnnotation(Column.class);
-				String columnName = column != null && !column.name().isEmpty() ? column.name() : field.getName();
+				String columnName = column != null && !column.name().isEmpty()
+						? column.name()
+						: toPhysicalColumnName(field.getName());
 
 				List<String> values = new ArrayList<>();
 				for (Object constant : field.getType().getEnumConstants()) {
@@ -160,6 +210,16 @@ public class EnumCheckConstraintReconciler implements CommandLineRunner {
 			}
 		}
 		return columns;
+	}
+
+	/**
+	 * Mirrors Hibernate's default {@code CamelCaseToUnderscoresNamingStrategy}: insert an underscore at
+	 * every lower/digit → upper boundary and lowercase the result, so {@code extendedType} →
+	 * {@code extended_type} and {@code notificationReviewReasonCode} →
+	 * {@code notification_review_reason_code}. Single-word fields ({@code status}) pass through unchanged.
+	 */
+	static String toPhysicalColumnName(String fieldName) {
+		return fieldName.replaceAll("([a-z\\d])([A-Z])", "$1_$2").toLowerCase();
 	}
 
 	/** A string-enum column and the values its CHECK must admit. */

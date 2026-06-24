@@ -23,9 +23,11 @@ import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.repository.BatchRepository;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
@@ -33,6 +35,7 @@ import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,6 +43,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -54,6 +58,9 @@ class BatchServiceImplTest {
 	@Mock private TransactionService transactionService;
 	@Mock private AuthorizationService authorizationService;
 	@Mock private SystemSettingService systemSettingService;
+	@Mock private UserService userService;
+	@Mock private NotificationService notificationService;
+	@Mock private ServiceConfig serviceConfig;
 
 	private BatchServiceImpl service;
 
@@ -61,7 +68,8 @@ class BatchServiceImplTest {
 	void setUp() {
 		service = new BatchServiceImpl(repository, actionService, accountService, transactionService,
 				authorizationService, systemSettingService,
-				new ApprovalDelegator(actionService, authorizationService));
+				new ApprovalDelegator(actionService, authorizationService),
+				userService, notificationService, serviceConfig);
 	}
 
 	private Batch batchWithStatus(TranStatus status, DebitMode debitMode) {
@@ -316,6 +324,41 @@ class BatchServiceImplTest {
 			assertThat(result.getResponseCode()).isEqualTo("00");
 			assertThat(result.getResourceId()).isEqualTo("batch-1");
 			verify(transactionService).postBatchTransactions(any(Batch.class), anyString(), any());
+		}
+
+		@Test
+		void backOfficeUploadNotifiesOnlyApproversInTheInitiatorsDepartment() {
+			MockMultipartFile csv = csvFile(
+					"beneficiaryAccount,narration,amount\n2000000002,salary,100.00\n3000000003,rent,50.00\n");
+			var initiator = MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+			initiator.setGroupId("team-a");
+			MockSecurityContext.setCurrentUser(initiator);
+
+			when(repository.saveAndFlush(any(Batch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+
+			var approver = TestFixtures.user();
+			approver.setEmail("team-a-approver@x.zw");
+			when(userService.getClientUsersByPermissionAndGroup(
+					anyString(), eq(SystemPermission.BATCH_APPROVE), eq("team-a")))
+					.thenReturn(List.of(approver));
+
+			service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.INTERNAL_TRANSFER, "None", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false",
+					Optional.of(Currency.ZWG), false);
+
+			// Department-scoped query is used (not the unscoped one), and its result is emailed.
+			verify(userService).getClientUsersByPermissionAndGroup(
+					anyString(), eq(SystemPermission.BATCH_APPROVE), eq("team-a"));
+			verify(userService, never()).getClientUsersByPermission(
+					anyString(), eq(SystemPermission.BATCH_APPROVE));
+			verify(notificationService).sendEmail(
+					argThat(to -> to.length == 1 && "team-a-approver@x.zw".equals(to[0])),
+					anyString(), anyString(), eq(true));
 		}
 
 		@Test

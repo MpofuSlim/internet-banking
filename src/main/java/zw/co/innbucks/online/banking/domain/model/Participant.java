@@ -11,6 +11,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
@@ -42,9 +43,13 @@ public class Participant extends AbstractEntity {
 	private boolean         active;
 	@Enumerated(EnumType.STRING)
 	private AuthType        authType;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("true")
 	private boolean twoFactorAuthEnabled = true;
+	@Builder.Default
 	@Column(nullable = false)
+	@ColumnDefault("true")
 	private boolean rtgsStpEnabled = true;
 
 	private String  tin;

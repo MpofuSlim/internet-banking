@@ -11,13 +11,22 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.test.context.ActiveProfiles;
 import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.ClientAccount;
+import zw.co.innbucks.online.banking.domain.model.Credential;
+import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.domain.model.User;
 
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -208,6 +217,149 @@ class TransactionRepositoryTest {
 			em.clear();
 			assertThat(em.find(Transaction.class, a.getId()).getStatus()).isEqualTo(TranStatus.BULK_DEBIT_APPROVED);
 			assertThat(em.find(Transaction.class, b.getId()).getStatus()).isEqualTo(TranStatus.AUTH_APPROVED);
+		}
+	}
+
+	@Nested
+	@DisplayName("claimForProcessing()")
+	class ClaimForProcessing {
+
+		@Test
+		void claimsAnAuthApprovedRowExactlyOnce() {
+			Transaction tx = saveTx(TranStatus.AUTH_APPROVED);
+
+			assertThat(repository.claimForProcessing(tx.getId())).isEqualTo(1);
+			em.clear();
+			assertThat(em.find(Transaction.class, tx.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
+
+			// A second worker (or cycle) racing the same row loses — it is no longer claimable.
+			assertThat(repository.claimForProcessing(tx.getId())).isZero();
+		}
+
+		@Test
+		void claimsABulkDebitApprovedRow() {
+			Transaction tx = saveTx(TranStatus.BULK_DEBIT_APPROVED);
+
+			assertThat(repository.claimForProcessing(tx.getId())).isEqualTo(1);
+			em.clear();
+			assertThat(em.find(Transaction.class, tx.getId()).getStatus()).isEqualTo(TranStatus.PROCESSING);
+		}
+
+		@ParameterizedTest
+		@EnumSource(value = TranStatus.class,
+				names = {"AUTH_APPROVED", "BULK_DEBIT_APPROVED"}, mode = EnumSource.Mode.EXCLUDE)
+		void leavesRowsThatAreNotApprovedForDispatchUntouched(TranStatus status) {
+			Transaction tx = saveTx(status);
+
+			assertThat(repository.claimForProcessing(tx.getId())).isZero();
+			em.clear();
+			assertThat(em.find(Transaction.class, tx.getId()).getStatus()).isEqualTo(status);
+		}
+	}
+
+	@Nested
+	@DisplayName("report query ordering")
+	class ReportOrdering {
+
+		private void saveCompleted(String ref, LocalDateTime processed) {
+			Transaction t = Transaction.builder()
+					.type(TranType.TRANSFER).extendedType(ExtendedType.INTERNAL)
+					.status(TranStatus.COMPLETED).amount(BigDecimal.TEN).currency(Currency.USD)
+					.clientId(CLIENT_ID).debitMode(DebitMode.INDIVIDUAL)
+					.sourceAccount("1111").beneficiaryAccount("2222").reference(ref).build();
+			t.setProcessed(processed);
+			em.persistFlushFind(t);
+		}
+
+		@Test
+		void findAllByStatusAndProcessedBetweenReturnsRowsProcessedAscending() {
+			LocalDateTime base = LocalDateTime.of(2026, 1, 10, 9, 0);
+			// persist out of order — the query's ORDER BY processed must sort them
+			saveCompleted("R-MID", base.plusHours(2));
+			saveCompleted("R-FIRST", base);
+			saveCompleted("R-LAST", base.plusHours(5));
+			em.clear();
+
+			var rows = repository.findAllByStatusAndProcessedBetweenOrderByProcessedAsc(
+					TranStatus.COMPLETED, base.minusDays(1), base.plusDays(1));
+
+			assertThat(rows).extracting(Transaction::getReference)
+					.containsExactly("R-FIRST", "R-MID", "R-LAST");
+		}
+	}
+
+	@Nested
+	@DisplayName("getFailedTransactions() — soft delete")
+	class GetFailedTransactions {
+
+		// Source-guard: the query uses Postgres to_timestamp(), which H2 (even in PostgreSQL mode)
+		// cannot run, so it can't be exercised here. Lock the soft-delete fix by reading the source:
+		// t.deleted IS NULL must sit in WHERE (filters the preserved table) and NOT in the LEFT JOIN
+		// ON clause (where it only affects matching, letting soft-deleted rows leak).
+		@Test
+		void filtersSoftDeletedTransactionsInTheWhereClauseNotTheJoin() throws Exception {
+			String source = Files.readString(Path.of(
+					"src/main/java/zw/co/innbucks/online/banking/repository/TransactionRepository.java"));
+			int start = source.indexOf("select t.* from transactions as t");
+			int end = source.indexOf("getFailedTransactions", start);
+			String query = source.substring(start, end);
+
+			assertThat(query).contains("where t.deleted is null");
+			// the join keeps st.deleted but must no longer carry t.deleted
+			assertThat(query).contains("on t.id = st.original_transaction_id");
+			assertThat(query).doesNotContain("original_transaction_id and t.deleted");
+		}
+	}
+
+	@Nested
+	@DisplayName("getOnlineBankingActivity() — soft delete")
+	class GetOnlineBankingActivity {
+
+		// Build the joined graph the projection walks: participant -> user(+credential) -> account.
+		// All ids auto-generated (persist, not merge) and participantId wired to the new participant.
+		// Returns the account id so the soft-delete case can re-load and mutate it.
+		private String seedActiveGraph() {
+			Participant participant = Participant.builder()
+					.name("Acme Corp").authType(AuthType.SIMPLE).build();
+			em.persist(participant);
+			String participantId = participant.getId();
+
+			Credential credential = Credential.builder()
+					.username("jdoe").password("x").active(true).build();
+			User user = User.builder()
+					.firstName("John").lastName("Smith").email("john@example.com").msisdn("263771234567")
+					.active(true).participantId(participantId).termsAccepted(true)
+					.twoFactorAuthEnabled(true).preferedTokenDeliveryChannel(TokenDeliveryChannel.EMAIL)
+					.credential(credential).build();        // cascade ALL persists the credential
+			em.persist(user);
+
+			ClientAccount account = ClientAccount.builder()
+					.name("Main Account").accountNumber("0100000001").currency(Currency.USD)
+					.participantId(participantId).accountType("CURRENT").build();
+			em.persist(account);
+
+			em.flush();
+			em.clear();
+			return account.getId();
+		}
+
+		@Test
+		void returnsTheActiveGraph() {
+			seedActiveGraph();
+
+			assertThat(repository.getOnlineBankingActivity("CURRENT")).hasSize(1);
+		}
+
+		@Test
+		void excludesRowsWhoseAccountIsSoftDeleted() {
+			String accountId = seedActiveGraph();
+			ClientAccount account = em.find(ClientAccount.class, accountId);
+			account.setDeleted(LocalDateTime.now());
+			em.flush();
+			em.clear();
+
+			// The native joins bypass @Where; without a.deleted IS NULL the soft-deleted account leaked.
+			assertThat(repository.getOnlineBankingActivity("CURRENT")).isEmpty();
 		}
 	}
 }

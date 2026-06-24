@@ -97,14 +97,14 @@ const events = {
         // Clear previous validation errors
         clearValidationErrors();
 
-        // Get form data. username is read-only but required by UpdateUserDetailsDto (@NotBlank);
-        // department is present only for back office users (empty string = no department).
+        // Get form data. Username is immutable on this page, so it is intentionally omitted —
+        // the server leaves it unchanged when absent. department is present only for back office
+        // users (empty string = no department).
         const formData = {
             firstName: firstNameInput.val().trim(),
             lastName: lastNameInput.val().trim(),
             email: emailInput.val().trim(),
             msisdn: mobileNumberInput.val().trim(),
-            username: $('#username').val().trim(),
             groupId: $('#department').val() || null
         };
 
@@ -199,9 +199,9 @@ const events = {
             success: function (response) {
                 displayToaster('Request processed', successNote, 'success');
             },
-            error: function (response) {
-                console.log('Error response: ' + response);
-                displayToaster('Request failed', null, 'error');
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Failed to send password reset. Please try again.');
+                displayToaster('Request failed', message, 'error');
             }
         });
     },
@@ -228,9 +228,9 @@ const events = {
                     location.reload();
                 }, 1500);
             },
-            error: function (response) {
-                console.log('Error response: ' + response);
-                displayToaster('Request failed', null, 'error');
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Failed to update user status. Please try again.');
+                displayToaster('Request failed', message, 'error');
             }
         });
     }

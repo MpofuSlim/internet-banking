@@ -10,7 +10,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
 import zw.co.innbucks.online.banking.domain.model.ApprovalTier;
+import zw.co.innbucks.online.banking.domain.model.Credential;
 import zw.co.innbucks.online.banking.domain.model.Role;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
@@ -141,6 +143,69 @@ class UserServiceTest {
 	}
 
 	@Nested
+	@DisplayName("updateUserDetails() — username is optional on update")
+	class UpdateUserDetails {
+
+		private User userWithUsername(String username) {
+			Credential cred = Credential.builder().username(username).active(true).build();
+			cred.setId("cred-1");
+			User u = TestFixtures.user();
+			u.setCredential(cred);
+			return u;
+		}
+
+		private UpdateUserDetailsDto baseRequest() {
+			UpdateUserDetailsDto req = new UpdateUserDetailsDto();
+			req.setFirstName("John");
+			req.setLastName("Smith");
+			req.setEmail("john.smith@example.com");
+			req.setMsisdn("0771234567");
+			return req;
+		}
+
+		// REGRESSION: the admin user page omits the immutable username from the payload. A null
+		// username must be treated as "leave unchanged", never run through the uniqueness check —
+		// otherwise an autofilled/absent value collides with another user and the save is rejected.
+		@Test
+		void omittedUsernameLeavesItUnchangedAndSkipsUniquenessCheck() {
+			User user = userWithUsername("jsmith");
+			when(userRepository.findFirstByParticipantIdAndId(TestFixtures.PARTICIPANT_ID, TestFixtures.USER_ID))
+					.thenReturn(Optional.of(user));
+			when(userRepository.saveAndFlush(any(User.class))).thenAnswer(i -> i.getArgument(0));
+
+			UpdateUserDetailsDto req = baseRequest();
+			req.setLastName("Changed");   // a real change so it does not hit "No changes detected"
+			req.setUsername(null);        // admin page never sends it
+
+			User saved = service.updateUserDetails(TestFixtures.PARTICIPANT_ID, TestFixtures.USER_ID, req);
+
+			assertThat(saved.getCredential().getUsername()).isEqualTo("jsmith");
+			verify(credentialRepository, never()).findFirstByUsernameIgnoreCase(any());
+		}
+
+		// Uniqueness is case-insensitive: "TAKEN" must collide with an existing "taken".
+		@Test
+		void changingUsernameToAnotherUsersValueIsRejectedRegardlessOfCase() {
+			User user = userWithUsername("jsmith");
+			when(userRepository.findFirstByParticipantIdAndId(TestFixtures.PARTICIPANT_ID, TestFixtures.USER_ID))
+					.thenReturn(Optional.of(user));
+			Credential other = Credential.builder().username("taken").active(true).build();
+			other.setId("cred-2");
+			when(credentialRepository.findFirstByUsernameIgnoreCase("TAKEN")).thenReturn(other);
+
+			UpdateUserDetailsDto req = baseRequest();
+			req.setUsername("TAKEN");
+
+			assertThatThrownBy(() ->
+					service.updateUserDetails(TestFixtures.PARTICIPANT_ID, TestFixtures.USER_ID, req))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Username already exists");
+
+			verify(userRepository, never()).saveAndFlush(any(User.class));
+		}
+	}
+
+	@Nested
 	class UpdateRoles {
 
 		@Test
@@ -184,6 +249,27 @@ class UserServiceTest {
 					java.util.List.of("role-t")))
 					.isInstanceOf(zw.co.innbucks.core.exception.ValidationException.class)
 					.hasMessageContaining("User not found");
+		}
+	}
+
+	@Nested
+	class ChangePassword {
+
+		@Test
+		void encodesTheRawPasswordRatherThanStoringItVerbatim() throws Exception {
+			User user = member("user-1");
+			var credential = zw.co.innbucks.online.banking.domain.model.Credential.builder()
+					.username("u").password("old-hash").build();
+			user.setCredential(credential);
+			when(userRepository.findById("user-1")).thenReturn(java.util.Optional.of(user));
+			when(bCryptPasswordEncoder.encode("raw-secret")).thenReturn("ENCODED");
+			when(userRepository.saveAndFlush(any(User.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.changeUserPassword("user-1", "raw-secret");
+
+			// The caller passes RAW; the service must BCrypt it, never persist the raw string.
+			verify(bCryptPasswordEncoder).encode("raw-secret");
+			assertThat(credential.getPassword()).isEqualTo("ENCODED");
 		}
 	}
 }
