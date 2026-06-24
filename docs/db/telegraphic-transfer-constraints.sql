@@ -35,6 +35,15 @@
 -- New tables (back_office_reviews, back_office_review_events, tt_requests,
 -- international_banks) are created complete by ddl-auto on first start — no SQL needed.
 --
+-- SINCE THE develop MERGE: EnumCheckConstraintReconciler now runs at boot and rebuilds the
+-- CHECK on every @Enumerated(EnumType.STRING) column (widen-only, from the enum ∪ stored values).
+-- It covers BOTH columns this script rebuilds (transactions.extended_type and permissions.name —
+-- Permission.name is @Enumerated STRING), so STEP 1 and STEP 2b are now belt-and-suspenders:
+-- the app self-heals those CHECKs at startup. STEP 2a is NOT covered — the reconciler never
+-- DELETEs rows, and its widen-only union would otherwise re-admit the retired ROLE_BACK_OFFICE_TT_*/
+-- CREDIT_* values into the rebuilt CHECK. So if you skip the rest, STILL run STEP 2a, and run it
+-- BEFORE first boot so the reconciler rebuilds permissions.name without those dead values.
+--
 -- DEPLOY ORDER: run ONCE, BEFORE the new build starts. Idempotent — safe to re-run.
 -- ---------------------------------------------------------------------------
 
