@@ -20,7 +20,7 @@ const CLOSED_STATES = ['REJECTED', 'CANCELLED'];
 
 // Per-card findings feeding the pulse strip. null = card absent (role) or its
 // source failed — those are simply left out of the verdict.
-const pulse = { rtgs: null, batches: null, transactions: null, tt: null };
+const pulse = { rtgs: null, batches: null, transactions: null, telegraphicTransfer: null };
 
 const setup = {
     bindUI: () => {
@@ -132,32 +132,32 @@ const events = {
     // ---------- telegraphic transfers ----------
 
     loadTtQueue: () => {
-        if (!$('#ttCard').length) return null;
+        if (!$('#telegraphicTransferCard').length) return null;
         // Same exact-count trick as RTGS: recordsTotal with a status filter. Both
         // states are live backlogs, so their all-time counts ARE the queue.
         const countFor = (status) => $.ajax({
-            url: '/api/back-office/transactions/tt',
+            url: '/api/back-office/transactions/telegraphic-transfer',
             data: { draw: 1, start: 0, length: 1, status: status }
         });
         return $.when(countFor('PENDING_PROCESSING'), countFor('PENDING_APPROVAL'))
             .done((processing, approval) => {
                 if (typeof processing[0].recordsTotal !== 'number') {
-                    events.markSectionUnavailable(['ttCard']);
-                    pulse.tt = null;
+                    events.markSectionUnavailable(['telegraphicTransferCard']);
+                    pulse.telegraphicTransfer = null;
                     return;
                 }
-                events.markSectionAvailable('ttCard');
+                events.markSectionAvailable('telegraphicTransferCard');
                 events.renderTtCard(processing[0].recordsTotal, approval[0].recordsTotal);
-                pulse.tt = { awaiting: processing[0].recordsTotal + approval[0].recordsTotal };
+                pulse.telegraphicTransfer = { awaiting: processing[0].recordsTotal + approval[0].recordsTotal };
             })
             .fail(() => {
-                events.markSectionUnavailable(['ttCard']);
-                pulse.tt = null;
+                events.markSectionUnavailable(['telegraphicTransferCard']);
+                pulse.telegraphicTransfer = null;
             });
     },
 
     renderTtCard: (processing, approval) => {
-        const $card = $('#ttCard');
+        const $card = $('#telegraphicTransferCard');
         const total = processing + approval;
         helper.countTo($card.find('.js-value'), total);
         $card.find('.js-value')
@@ -369,16 +369,16 @@ const events = {
                 href: '/back-office/transactions', tone: 'danger'
             });
         }
-        if (pulse.tt && pulse.tt.awaiting > 0) {
+        if (pulse.telegraphicTransfer && pulse.telegraphicTransfer.awaiting > 0) {
             attention.push({
-                label: pulse.tt.awaiting + ' telegraphic transfer(s) awaiting you',
-                href: '/back-office/transactions/tt', tone: 'warning'
+                label: pulse.telegraphicTransfer.awaiting + ' telegraphic transfer(s) awaiting you',
+                href: '/back-office/transactions/telegraphic-transfer', tone: 'warning'
             });
         }
 
         // Roles whose gates render none of the monitored cards (e.g. a plain
         // BACK_OFFICE umbrella role) get a neutral greeting, not a false alarm.
-        if (!$('#rtgsCard, #batchCard, #tranCard, #ttCard').length) {
+        if (!$('#rtgsCard, #batchCard, #tranCard, #telegraphicTransferCard').length) {
             $('#pulseDot').attr('data-tone', 'ok');
             helper.setVerdict('Ready when you are');
             $('#pulseSubline').text('Nothing here needs monitoring — jump in from the quick actions.');

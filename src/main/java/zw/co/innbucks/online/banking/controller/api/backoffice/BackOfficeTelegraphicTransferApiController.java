@@ -41,7 +41,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(BASE_URI + "/back-office/transactions/tt")
+@RequestMapping(BASE_URI + "/back-office/transactions/telegraphic-transfer")
 public class BackOfficeTelegraphicTransferApiController {
 
 	private final BackOfficeTelegraphicTransferService    service;

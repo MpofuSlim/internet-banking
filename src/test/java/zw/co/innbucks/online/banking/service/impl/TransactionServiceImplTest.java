@@ -715,10 +715,10 @@ class TransactionServiceImplTest {
 				tx.setBeneficiaryAccount("0123456789");
 				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> {
 					Transaction t = i.getArgument(0);
-					if (t.getId() == null) t.setId("tx-tt-plain");
+					if (t.getId() == null) t.setId("tx-telegraphic-plain");
 					return t;
 				});
-				when(telegraphicTransferRequestRepository.findFirstByTransactionId("tx-tt-plain")).thenReturn(Optional.empty());
+				when(telegraphicTransferRequestRepository.findFirstByTransactionId("tx-telegraphic-plain")).thenReturn(Optional.empty());
 				when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
 						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 				when(authorizationService.initiateActionApproval(any(QueuedAction.class)))
@@ -738,11 +738,11 @@ class TransactionServiceImplTest {
 			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> {
 				Transaction t = i.getArgument(0);
 				if (t.getId() == null) {
-					t.setId("tx-tt-1");
+					t.setId("tx-telegraphic-1");
 				}
 				return t;
 			});
-			when(telegraphicTransferRequestRepository.findFirstByTransactionId("tx-tt-1")).thenReturn(Optional.empty());
+			when(telegraphicTransferRequestRepository.findFirstByTransactionId("tx-telegraphic-1")).thenReturn(Optional.empty());
 			when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 			when(authorizationService.initiateActionApproval(any(QueuedAction.class)))
@@ -750,11 +750,11 @@ class TransactionServiceImplTest {
 
 			service.initiate(tx);
 
-			var ttCaptor = org.mockito.ArgumentCaptor.forClass(TelegraphicTransferRequest.class);
-			verify(telegraphicTransferRequestRepository).saveAndFlush(ttCaptor.capture());
-			assertThat(ttCaptor.getValue().getTransactionId()).isEqualTo("tx-tt-1");
-			verify(attachmentService).completeSession("session-1", OwnerType.TRANSACTION, "tx-tt-1");
-			verify(attachmentService).completeSession("session-2", OwnerType.TRANSACTION, "tx-tt-1");
+			var telegraphicTransferCaptor = org.mockito.ArgumentCaptor.forClass(TelegraphicTransferRequest.class);
+			verify(telegraphicTransferRequestRepository).saveAndFlush(telegraphicTransferCaptor.capture());
+			assertThat(telegraphicTransferCaptor.getValue().getTransactionId()).isEqualTo("tx-telegraphic-1");
+			verify(attachmentService).completeSession("session-1", OwnerType.TRANSACTION, "tx-telegraphic-1");
+			verify(attachmentService).completeSession("session-2", OwnerType.TRANSACTION, "tx-telegraphic-1");
 		}
 
 		@Nested
@@ -764,8 +764,8 @@ class TransactionServiceImplTest {
 			@Test
 			void approvedTtOpensReviewInsteadOfCoreBanking() {
 				var tx = newTelegraphicTransaction();
-				tx.setId("tx-tt-9");
-				when(repository.findById("tx-tt-9")).thenReturn(Optional.of(tx));
+				tx.setId("tx-telegraphic-9");
+				when(repository.findById("tx-telegraphic-9")).thenReturn(Optional.of(tx));
 				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 				when(participantService.get("participant-1"))
 						.thenReturn(Optional.of(simpleAuthParticipant()));
@@ -779,7 +779,7 @@ class TransactionServiceImplTest {
 				assertThat(result.getStatus()).isEqualTo(TranStatus.AUTH_APPROVED);
 				assertThat(result.getReference()).isNotBlank();
 				verify(reviewService).openReview(eq(ReviewResourceType.TELEGRAPHIC_TRANSFER),
-						eq("tx-tt-9"), eq("participant-1"), eq("Acme Ltd"), any());
+						eq("tx-telegraphic-9"), eq("participant-1"), eq("Acme Ltd"), any());
 				verify(notificationService).sendEmail(any(String[].class), any(String[].class),
 						any(String.class), any(String.class), eq(true));
 				// the wire itself is manual — core banking must never be touched
@@ -789,8 +789,8 @@ class TransactionServiceImplTest {
 			@Test
 			void approvedTtSkipsEmailWhenNotificationsDisabled() {
 				var tx = newTelegraphicTransaction();
-				tx.setId("tx-tt-10");
-				when(repository.findById("tx-tt-10")).thenReturn(Optional.of(tx));
+				tx.setId("tx-telegraphic-10");
+				when(repository.findById("tx-telegraphic-10")).thenReturn(Optional.of(tx));
 				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 				when(participantService.get("participant-1"))
 						.thenReturn(Optional.of(simpleAuthParticipant()));

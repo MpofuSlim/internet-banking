@@ -143,7 +143,7 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 
 		var transaction = transaction(transactionId);
 
-		// Bind any uploaded response documents to the transaction (TT_RESPONSE category was
+		// Bind any uploaded response documents to the transaction (TELEGRAPHIC_TRANSFER_RESPONSE category was
 		// set when the client opened the upload session) before the review re-opens.
 		if (!CollectionUtils.isEmpty(attachmentSessionIds)) {
 			for (String sessionId : attachmentSessionIds) {

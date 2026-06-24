@@ -13,14 +13,14 @@ import zw.co.innbucks.online.banking.service.TransactionService;
 @Slf4j
 @Controller
 @RequiredArgsConstructor
-@RequestMapping(path = "/back-office/transactions/tt")
+@RequestMapping(path = "/back-office/transactions/telegraphic-transfer")
 public class BackOfficeTelegraphicTransferController {
 
 	private final TransactionService transactionService;
 
 	@GetMapping
 	public ModelAndView index() {
-		return new ModelAndView("backoffice/tt/list");
+		return new ModelAndView("backoffice/telegraphic-transfer/list");
 	}
 
 	@GetMapping("/{transactionId}")
@@ -30,10 +30,10 @@ public class BackOfficeTelegraphicTransferController {
 
 		if (transactionOptional.isEmpty()
 				|| ExtendedType.TELEGRAPHIC != transactionOptional.get().getExtendedType()) {
-			return new ModelAndView("redirect:/back-office/transactions/tt");
+			return new ModelAndView("redirect:/back-office/transactions/telegraphic-transfer");
 		}
 
-		var modelView = new ModelAndView("backoffice/tt/details");
+		var modelView = new ModelAndView("backoffice/telegraphic-transfer/details");
 		modelView.addObject("transaction", transactionOptional.get());
 		return modelView;
 	}

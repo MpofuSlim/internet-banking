@@ -494,7 +494,7 @@ function loadTtReview() {
         success: function (review) {
             if (!review || !review.status) return;
             renderTtReview(review);
-            toggleElementVisibility('ttReviewWrapper', true);
+            toggleElementVisibility('telegraphicTransferReviewWrapper', true);
         }
     });
 }
@@ -511,7 +511,7 @@ function renderTtReview(review) {
     var display = statusMap[review.status]
         || {label: review.status.replaceAll('_', ' '), badge: 'bg-soft-secondary text-secondary'};
 
-    $('#ttReviewStatusDiv').empty().append(
+    $('#telegraphicTransferReviewStatusDiv').empty().append(
         $('<span/>').addClass('badge ' + display.badge).text(display.label));
 
     // Action-required panel: surface the latest message International Banking sent
@@ -519,11 +519,11 @@ function renderTtReview(review) {
     if (review.status === 'PENDING_CLIENT_ACTION') {
         var requests = events.filter(function (e) { return e.eventType === 'CLIENT_ACTION_REQUESTED'; });
         if (requests.length) {
-            $('#ttActionRequiredMessage').text(requests[requests.length - 1].message || '');
+            $('#telegraphicTransferActionRequiredMessage').text(requests[requests.length - 1].message || '');
         }
-        toggleElementVisibility('ttActionRequiredDiv', true);
+        toggleElementVisibility('telegraphicTransferActionRequiredDiv', true);
     } else {
-        toggleElementVisibility('ttActionRequiredDiv', false);
+        toggleElementVisibility('telegraphicTransferActionRequiredDiv', false);
     }
 
     var eventLabels = {
@@ -535,7 +535,7 @@ function renderTtReview(review) {
         NOTE: 'Note from International Banking'
     };
 
-    var $timeline = $('#ttReviewTimeline').empty();
+    var $timeline = $('#telegraphicTransferReviewTimeline').empty();
     events.forEach(function (e) {
         var $row = $('<div class="d-flex align-items-start py-2 border-bottom"/>');
         $row.append($('<div class="me-2 pt-1"/>').html('<i class="bi bi-circle-fill text-muted" style="font-size: 6px;"></i>'));
@@ -559,9 +559,9 @@ function renderTtReview(review) {
 // server-side by /respond), then post the message + session ids. Bound idempotently per render.
 function bindTtRespond() {
 
-    $('#ttRespondSubmitBtn').off('click').on('click', function () {
+    $('#telegraphicTransferRespondSubmitBtn').off('click').on('click', function () {
 
-        var message = ($('#ttRespondMessage').val() || '').trim();
+        var message = ($('#telegraphicTransferRespondMessage').val() || '').trim();
         if (!message) {
             displayToaster('Response required', 'Please enter a response message', 'error');
             return;
@@ -570,10 +570,10 @@ function bindTtRespond() {
         var $btn = $(this);
         disableFormSubmit(true, $btn);
 
-        var files = ($('#ttRespondFiles')[0] || {}).files || [];
+        var files = ($('#telegraphicTransferRespondFiles')[0] || {}).files || [];
         var uploads = [];
         for (var i = 0; i < files.length; i++) {
-            uploads.push(uploadAttachment(files[i], 'TRANSACTION', null, 'TT_RESPONSE', {deferComplete: true}));
+            uploads.push(uploadAttachment(files[i], 'TRANSACTION', null, 'TELEGRAPHIC_TRANSFER_RESPONSE', {deferComplete: true}));
         }
 
         $.when.apply($, uploads).then(function () {
@@ -608,9 +608,9 @@ function loadTtDocuments() {
         method: 'GET',
         data: {ownerType: 'TRANSACTION', ownerId: transactionId},
         success: function (attachments) {
-            var $list = $('#ttDocumentsDetailList').empty();
+            var $list = $('#telegraphicTransferDocumentsDetailList').empty();
             if (!attachments || !attachments.length) {
-                toggleElementVisibility('ttDocumentsEmptyDiv', true);
+                toggleElementVisibility('telegraphicTransferDocumentsEmptyDiv', true);
                 return;
             }
             attachments.forEach(function (doc) {
@@ -630,7 +630,7 @@ function loadTtDocuments() {
             });
         },
         error: function () {
-            toggleElementVisibility('ttDocumentsEmptyDiv', true);
+            toggleElementVisibility('telegraphicTransferDocumentsEmptyDiv', true);
         }
     });
 }

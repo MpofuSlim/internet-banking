@@ -1,4 +1,4 @@
-let ttDataTable;
+let telegraphicTransferDataTable;
 let currentStatusFilter = '';
 
 const setup = {
@@ -8,7 +8,7 @@ const setup = {
             $('#statusTabs .nav-link').removeClass('active');
             $(this).addClass('active');
             currentStatusFilter = $(this).data('status') || '';
-            ttDataTable.ajax.reload();
+            telegraphicTransferDataTable.ajax.reload();
         });
 
         $('#downloadCsvBtn').on('click', function () {
@@ -52,15 +52,15 @@ const events = {
                 data: "resourceId",
                 orderable: false,
                 render: function (data) {
-                    return "<a class='btn btn-white btn-sm' href='/back-office/transactions/tt/" +
+                    return "<a class='btn btn-white btn-sm' href='/back-office/transactions/telegraphic-transfer/" +
                         data + "'><i class='bi-eye'></i> View</a>";
                 }
             }
         ];
 
-        ttDataTable = initServerSideDataTable(
-            '#ttDataTable',
-            '/api/back-office/transactions/tt',
+        telegraphicTransferDataTable = initServerSideDataTable(
+            '#telegraphicTransferDataTable',
+            '/api/back-office/transactions/telegraphic-transfer',
             columns,
             {
                 ordering: false,
@@ -85,7 +85,7 @@ const events = {
             return;
         }
 
-        const url = '/api/back-office/transactions/tt/download?fromDate=' + fromDate + '&toDate=' + toDate;
+        const url = '/api/back-office/transactions/telegraphic-transfer/download?fromDate=' + fromDate + '&toDate=' + toDate;
         const win = window.open(url, '_blank');
         if (win) {
             win.focus();

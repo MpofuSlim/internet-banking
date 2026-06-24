@@ -62,7 +62,7 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 				isNull(), isNull(), isNull(), isNull(), any(Pageable.class)))
 				.thenReturn(new PageImpl<>(List.of(review)));
 
-		mockMvc.perform(get("/api/back-office/transactions/tt")
+		mockMvc.perform(get("/api/back-office/transactions/telegraphic-transfer")
 						.param("draw", "1").param("start", "0").param("length", "10")
 						.param("status", "PENDING_PROCESSING"))
 				.andExpect(status().isOk())
@@ -79,7 +79,7 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 		when(service.findReviews(isNull(), isNull(), eq("acme"), isNull(), isNull(), any(Pageable.class)))
 				.thenReturn(new PageImpl<>(List.of(review)));
 
-		mockMvc.perform(get("/api/back-office/transactions/tt")
+		mockMvc.perform(get("/api/back-office/transactions/telegraphic-transfer")
 						.param("draw", "1").param("start", "0").param("length", "10")
 						.param("search", "acme"))
 				.andExpect(status().isOk())
@@ -88,7 +88,7 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 
 	@Test
 	void processDelegatesWithTheComment() throws Exception {
-		mockMvc.perform(post("/api/back-office/transactions/tt/tx-1/process")
+		mockMvc.perform(post("/api/back-office/transactions/telegraphic-transfer/tx-1/process")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"comment\":\"docs verified\"}"))
 				.andExpect(status().isOk());
@@ -98,7 +98,7 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 
 	@Test
 	void rejectDelegatesWithTheReason() throws Exception {
-		mockMvc.perform(post("/api/back-office/transactions/tt/tx-1/reject")
+		mockMvc.perform(post("/api/back-office/transactions/telegraphic-transfer/tx-1/reject")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"reason\":\"insufficient documentation\"}"))
 				.andExpect(status().isOk());
@@ -108,7 +108,7 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 
 	@Test
 	void noteVisibilityDefaultsToInternal() throws Exception {
-		mockMvc.perform(post("/api/back-office/transactions/tt/tx-1/notes")
+		mockMvc.perform(post("/api/back-office/transactions/telegraphic-transfer/tx-1/notes")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"note\":\"called the client\"}"))
 				.andExpect(status().isOk());
@@ -118,7 +118,7 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 
 	@Test
 	void clientVisibleNoteIsPassedThrough() throws Exception {
-		mockMvc.perform(post("/api/back-office/transactions/tt/tx-1/notes")
+		mockMvc.perform(post("/api/back-office/transactions/telegraphic-transfer/tx-1/notes")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"note\":\"please expect a call\",\"visibility\":\"CLIENT_VISIBLE\"}"))
 				.andExpect(status().isOk());

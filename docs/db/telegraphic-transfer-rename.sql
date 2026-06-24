@@ -16,6 +16,14 @@
 -- Drop the old table (ddl-auto recreates it as telegraphic_transfer_requests, empty).
 DROP TABLE IF EXISTS tt_requests;
 
+-- The attachment category enum was also de-abbreviated: TT_SUPPORTING -> TELEGRAPHIC_TRANSFER_SUPPORTING
+-- and TT_RESPONSE -> TELEGRAPHIC_TRANSFER_RESPONSE. These are @Enumerated(STRING) values persisted on
+-- attachments.category. The old values only ever tagged throwaway dev/QA telegraphic uploads (whose
+-- transactions are being cleared above), so drop those rows — do NOT touch other categories (invoice
+-- discounting et al. share this table). The EnumCheckConstraintReconciler rebuilds the category CHECK
+-- with the new values at boot; DELETE runs fine pre-boot (no CHECK on delete).
+DELETE FROM attachments WHERE category IN ('TT_SUPPORTING', 'TT_RESPONSE');
+
 -- Optional — also clear the dev/QA telegraphic transactions and their back-office reviews so the
 -- queue and lists start empty (the rows above were test data). Skip if you want to keep them; the
 -- now-orphaned telegraphic transactions simply show no TT detail row.

@@ -189,8 +189,8 @@
               </a>
             </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_VIEW')">
-              <a class="nav-link" th:href="@{/back-office/transactions/tt}" data-placement="left"
-                 th:classappend="${#strings.contains(servletPath, '/back-office/transactions/tt') ? 'active':''}">
+              <a class="nav-link" th:href="@{/back-office/transactions/telegraphic-transfer}" data-placement="left"
+                 th:classappend="${#strings.contains(servletPath, '/back-office/transactions/telegraphic-transfer') ? 'active':''}">
                 <i class="bi bi-globe2 nav-icon"></i>
                 <span class="nav-link-title">Telegraphic Transfers</span>
               </a>

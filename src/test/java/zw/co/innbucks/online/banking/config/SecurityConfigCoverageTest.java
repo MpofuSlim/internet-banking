@@ -65,9 +65,9 @@ class SecurityConfigCoverageTest {
 
 	@Test
 	void telegraphicTransferReviewSplitsViewProcessApprove() {
-		assertRule("HttpMethod.GET, \"/back-office/transactions/tt/**\"", "TELEGRAPHIC_TRANSFER_VIEW");
-		assertRule("\"/api/back-office/transactions/tt/*/approve\"", "TELEGRAPHIC_TRANSFER_APPROVE");
-		assertRule(".requestMatchers(\"/api/back-office/transactions/tt/**\")", "TELEGRAPHIC_TRANSFER_PROCESS");
+		assertRule("HttpMethod.GET, \"/back-office/transactions/telegraphic-transfer/**\"", "TELEGRAPHIC_TRANSFER_VIEW");
+		assertRule("\"/api/back-office/transactions/telegraphic-transfer/*/approve\"", "TELEGRAPHIC_TRANSFER_APPROVE");
+		assertRule(".requestMatchers(\"/api/back-office/transactions/telegraphic-transfer/**\")", "TELEGRAPHIC_TRANSFER_PROCESS");
 	}
 
 	@Test
@@ -118,7 +118,7 @@ class SecurityConfigCoverageTest {
 		assertThat(positionOf("\"/back-office/transactions/rtgs/**\""))
 				.isLessThan(positionOf("HttpMethod.GET, \"/back-office/transactions/**\""));
 		// telegraphic transfers before the transactions catch-all (else TRANSFER_VIEW would match first)
-		assertThat(positionOf("\"/back-office/transactions/tt/**\""))
+		assertThat(positionOf("\"/back-office/transactions/telegraphic-transfer/**\""))
 				.isLessThan(positionOf("HttpMethod.GET, \"/back-office/transactions/**\""));
 		// run-now before the utility catch-all
 		assertThat(positionOf("\"/api/back-office/utility/standing-orders/run-now\""))

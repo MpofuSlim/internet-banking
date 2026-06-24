@@ -89,7 +89,7 @@ public class ClientTransactionApiController {
 
 	/** Printable copy of the client's telegraphic transfer application (PDF). Ownership-checked. */
 	@SneakyThrows
-	@GetMapping("{transactionId}/tt-application")
+	@GetMapping("{transactionId}/telegraphic-transfer-application")
 	ResponseEntity<Resource> downloadTelegraphicTransferApplication(@PathVariable String transactionId) {
 
 		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
@@ -108,7 +108,7 @@ public class ClientTransactionApiController {
 	/** Confirmation-style advice for a Bank-Approved telegraphic transfer — the client's equivalent of the
 	 *  payment confirmation other transfers produce. Available once the transfer is approved (COMPLETED). */
 	@SneakyThrows
-	@GetMapping("{transactionId}/tt-advice")
+	@GetMapping("{transactionId}/telegraphic-transfer-advice")
 	ResponseEntity<Resource> downloadTelegraphicTransferAdvice(@PathVariable String transactionId) {
 
 		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
@@ -129,7 +129,7 @@ public class ClientTransactionApiController {
 
 	/**
 	 * Client replies in-app to a telegraphic-transfer information request — a message plus optional
-	 * response documents (uploaded first as TT_RESPONSE sessions). Ownership-checked, and only valid
+	 * response documents (uploaded first as TELEGRAPHIC_TRANSFER_RESPONSE sessions). Ownership-checked, and only valid
 	 * while the review is awaiting the client; the request then returns to the officer.
 	 */
 	@SneakyThrows

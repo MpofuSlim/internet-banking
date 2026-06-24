@@ -40,7 +40,7 @@ public interface BackOfficeTelegraphicTransferService {
 
 	/**
 	 * Client responds in-app to an information request: binds any uploaded response documents
-	 * (TT_RESPONSE), records the reply as a CLIENT action (review returns to PENDING_PROCESSING),
+	 * (TELEGRAPHIC_TRANSFER_RESPONSE), records the reply as a CLIENT action (review returns to PENDING_PROCESSING),
 	 * and emails International Banking (Email #5).
 	 */
 	void respondToInfo(String transactionId, String message, java.util.List<String> attachmentSessionIds);

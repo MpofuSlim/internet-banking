@@ -279,7 +279,7 @@ public class FileUtils {
 	 *  optional intermediary bank, and payment details — for the client's printable PDF copy. */
 	public static void addTelegraphicTransferApplicationDetails(Document document, Transaction transaction) throws DocumentException {
 
-		var tt = transaction.getTelegraphicTransferRequest();
+		var telegraphicTransfer = transaction.getTelegraphicTransferRequest();
 		var paragraph = new Paragraph();
 		var dateFmt = DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm");
 
@@ -300,14 +300,14 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 		addLabelledRow(paragraph, "Name", transaction.getBeneficiaryName());
 		addLabelledRow(paragraph, "Account / IBAN", transaction.getBeneficiaryAccount());
-		if (tt != null) {
-			addLabelledRow(paragraph, "Country", tt.getBeneficiaryCountry());
-			addLabelledRow(paragraph, "Town / City", tt.getBeneficiaryTown());
-			if (StringUtils.hasText(tt.getBeneficiaryAddressLine1())) {
-				addLabelledRow(paragraph, "Address", tt.getBeneficiaryAddressLine1());
+		if (telegraphicTransfer != null) {
+			addLabelledRow(paragraph, "Country", telegraphicTransfer.getBeneficiaryCountry());
+			addLabelledRow(paragraph, "Town / City", telegraphicTransfer.getBeneficiaryTown());
+			if (StringUtils.hasText(telegraphicTransfer.getBeneficiaryAddressLine1())) {
+				addLabelledRow(paragraph, "Address", telegraphicTransfer.getBeneficiaryAddressLine1());
 			}
-			if (StringUtils.hasText(tt.getBeneficiaryAddressLine2())) {
-				addLabelledRow(paragraph, "", tt.getBeneficiaryAddressLine2());
+			if (StringUtils.hasText(telegraphicTransfer.getBeneficiaryAddressLine2())) {
+				addLabelledRow(paragraph, "", telegraphicTransfer.getBeneficiaryAddressLine2());
 			}
 		}
 		paragraph.add(Chunk.NEWLINE);
@@ -316,46 +316,46 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 		addLabelledRow(paragraph, "Bank", transaction.getBeneficiaryBankName());
 		addLabelledRow(paragraph, "SWIFT / BIC", transaction.getBeneficiaryBankSwiftCode());
-		if (tt != null) {
-			addLabelledRow(paragraph, "Bank Country", tt.getBeneficiaryBankCountry());
-			if (StringUtils.hasText(tt.getBranchCode())) {
-				addLabelledRow(paragraph, "Branch Code", tt.getBranchCode());
+		if (telegraphicTransfer != null) {
+			addLabelledRow(paragraph, "Bank Country", telegraphicTransfer.getBeneficiaryBankCountry());
+			if (StringUtils.hasText(telegraphicTransfer.getBranchCode())) {
+				addLabelledRow(paragraph, "Branch Code", telegraphicTransfer.getBranchCode());
 			}
-			if (StringUtils.hasText(tt.getSortCode())) {
-				addLabelledRow(paragraph, "Sort Code", tt.getSortCode());
+			if (StringUtils.hasText(telegraphicTransfer.getSortCode())) {
+				addLabelledRow(paragraph, "Sort Code", telegraphicTransfer.getSortCode());
 			}
 		}
 		paragraph.add(Chunk.NEWLINE);
 
-		if (tt != null && tt.isHasIntermediaryBank()) {
+		if (telegraphicTransfer != null && telegraphicTransfer.isHasIntermediaryBank()) {
 			paragraph.add(new Phrase("Intermediary Bank", NORMAL_BOLD_TEXT));
 			paragraph.add(Chunk.NEWLINE);
-			addLabelledRow(paragraph, "Bank", tt.getIntermediaryBankName());
-			addLabelledRow(paragraph, "SWIFT / BIC", tt.getIntermediaryBankSwiftCode());
-			if (StringUtils.hasText(tt.getIntermediaryBankIban())) {
-				addLabelledRow(paragraph, "Account / IBAN", tt.getIntermediaryBankIban());
+			addLabelledRow(paragraph, "Bank", telegraphicTransfer.getIntermediaryBankName());
+			addLabelledRow(paragraph, "SWIFT / BIC", telegraphicTransfer.getIntermediaryBankSwiftCode());
+			if (StringUtils.hasText(telegraphicTransfer.getIntermediaryBankIban())) {
+				addLabelledRow(paragraph, "Account / IBAN", telegraphicTransfer.getIntermediaryBankIban());
 			}
 			paragraph.add(Chunk.NEWLINE);
 		}
 
 		paragraph.add(new Phrase("Payment Details", NORMAL_BOLD_TEXT));
 		paragraph.add(Chunk.NEWLINE);
-		if (tt != null) {
-			addLabelledRow(paragraph, "Amount", WebUtil.formatAmount(transaction.getAmount(), tt.getDestinationCurrency()));
-			addLabelledRow(paragraph, "Charge Type", tt.getChargeType() != null ? tt.getChargeType().name() : "");
-			addLabelledRow(paragraph, "Payment Type", tt.getPaymentType() != null ? tt.getPaymentType().name() : "");
-			addLabelledRow(paragraph, "Purpose of Payment", tt.getPurposeOfPayment());
-			if (StringUtils.hasText(tt.getPurposeCode())) {
-				addLabelledRow(paragraph, "Purpose Code", tt.getPurposeCode());
+		if (telegraphicTransfer != null) {
+			addLabelledRow(paragraph, "Amount", WebUtil.formatAmount(transaction.getAmount(), telegraphicTransfer.getDestinationCurrency()));
+			addLabelledRow(paragraph, "Charge Type", telegraphicTransfer.getChargeType() != null ? telegraphicTransfer.getChargeType().name() : "");
+			addLabelledRow(paragraph, "Payment Type", telegraphicTransfer.getPaymentType() != null ? telegraphicTransfer.getPaymentType().name() : "");
+			addLabelledRow(paragraph, "Purpose of Payment", telegraphicTransfer.getPurposeOfPayment());
+			if (StringUtils.hasText(telegraphicTransfer.getPurposeCode())) {
+				addLabelledRow(paragraph, "Purpose Code", telegraphicTransfer.getPurposeCode());
 			}
-			if (StringUtils.hasText(tt.getInvoiceNo())) {
-				addLabelledRow(paragraph, "Invoice No.", tt.getInvoiceNo());
+			if (StringUtils.hasText(telegraphicTransfer.getInvoiceNo())) {
+				addLabelledRow(paragraph, "Invoice No.", telegraphicTransfer.getInvoiceNo());
 			}
-			if (StringUtils.hasText(tt.getBillOfEntryNo())) {
-				addLabelledRow(paragraph, "Bill of Entry No.", tt.getBillOfEntryNo());
+			if (StringUtils.hasText(telegraphicTransfer.getBillOfEntryNo())) {
+				addLabelledRow(paragraph, "Bill of Entry No.", telegraphicTransfer.getBillOfEntryNo());
 			}
-			if (tt.getDeliveryPeriodDays() != null) {
-				addLabelledRow(paragraph, "Delivery Period (days)", String.valueOf(tt.getDeliveryPeriodDays()));
+			if (telegraphicTransfer.getDeliveryPeriodDays() != null) {
+				addLabelledRow(paragraph, "Delivery Period (days)", String.valueOf(telegraphicTransfer.getDeliveryPeriodDays()));
 			}
 		}
 		addLabelledRow(paragraph, "Narration", transaction.getNarration());
@@ -617,7 +617,7 @@ public class FileUtils {
 	 *  the payment confirmation other transfers produce, worded for the manual SWIFT settlement that follows. */
 	public static void addTelegraphicTransferAdviceDetails(Document document, Transaction transaction) throws DocumentException {
 
-		var tt = transaction.getTelegraphicTransferRequest();
+		var telegraphicTransfer = transaction.getTelegraphicTransferRequest();
 		var paragraph = new Paragraph();
 		var dateFmt = DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm");
 
@@ -640,8 +640,8 @@ public class FileUtils {
 		addLabelledRow(paragraph, "Account / IBAN", transaction.getBeneficiaryAccount());
 		addLabelledRow(paragraph, "Beneficiary Bank", transaction.getBeneficiaryBankName());
 		addLabelledRow(paragraph, "SWIFT / BIC", transaction.getBeneficiaryBankSwiftCode());
-		if (tt != null) {
-			addLabelledRow(paragraph, "Amount", WebUtil.formatAmount(transaction.getAmount(), tt.getDestinationCurrency()));
+		if (telegraphicTransfer != null) {
+			addLabelledRow(paragraph, "Amount", WebUtil.formatAmount(transaction.getAmount(), telegraphicTransfer.getDestinationCurrency()));
 		}
 		addLabelledRow(paragraph, "Narration", transaction.getNarration());
 		paragraph.add(Chunk.NEWLINE);

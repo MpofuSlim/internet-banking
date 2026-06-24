@@ -107,7 +107,7 @@ const events = {
 
         $.ajax({
             type: 'POST',
-            url: '/api/back-office/transactions/tt/' + transactionId + '/' + action,
+            url: '/api/back-office/transactions/telegraphic-transfer/' + transactionId + '/' + action,
             contentType: 'application/json; charset=utf-8',
             data: JSON.stringify(payload),
             success: function () {
@@ -130,7 +130,7 @@ const events = {
     loadReview: () => {
         $.ajax({
             type: 'GET',
-            url: '/api/back-office/transactions/tt/' + transactionId + '/review',
+            url: '/api/back-office/transactions/telegraphic-transfer/' + transactionId + '/review',
             success: function (review) {
                 helper.renderStatusBadge(review.status);
                 helper.toggleActions(review.status);
@@ -139,7 +139,7 @@ const events = {
             error: function (xhr) {
                 displayToaster('Request failed',
                     getSafeErrorMessage(xhr, 'Failed to load the review'), 'error');
-                toggleElementVisibility('ttTimelineEmptyDiv', true);
+                toggleElementVisibility('telegraphicTransferTimelineEmptyDiv', true);
             }
         });
     },
@@ -168,33 +168,36 @@ const helper = {
             APPROVED: 'bg-soft-success text-success',
             REJECTED: 'bg-soft-danger text-danger'
         };
-        $('#ttReviewStatusBadge').empty().append(
+        $('#telegraphicTransferReviewStatusBadge').empty().append(
             $('<span/>').addClass('badge ' + (badgeMap[status] || 'bg-soft-secondary text-secondary'))
                 .text(status.replaceAll('_', ' ')));
     },
 
     toggleActions: (status) => {
         // Visibility per workflow state — sec:authorize on the buttons already removed any
-        // the user's role can never use; the server still enforces everything.
+        // the user's role can never use, so reveal only the ones actually present (otherwise
+        // toggling a server-omitted button logs a spurious "element not found" error).
+        var reveal = (ids) => ids.filter(id => document.getElementById(id))
+            .forEach(id => toggleElementVisibility(id, true));
         switch (status) {
             case 'PENDING_PROCESSING':
-                toggleElementsVisibility(['processBtn', 'requestInfoBtn', 'rejectBtn'], true);
+                reveal(['processBtn', 'requestInfoBtn', 'rejectBtn']);
                 break;
             case 'PENDING_APPROVAL':
-                toggleElementsVisibility(['approveBtn', 'requestInfoBtn', 'rejectBtn'], true);
+                reveal(['approveBtn', 'requestInfoBtn', 'rejectBtn']);
                 break;
             case 'PENDING_CLIENT_ACTION':
-                toggleElementsVisibility(['resumeBtn', 'rejectBtn'], true);
+                reveal(['resumeBtn', 'rejectBtn']);
                 break;
             default:
-                toggleElementVisibility('ttNoActionsDiv', true);
+                toggleElementVisibility('telegraphicTransferNoActionsDiv', true);
         }
     },
 
     renderTimeline: (timelineEvents) => {
-        var list = $('#ttTimelineList').empty();
+        var list = $('#telegraphicTransferTimelineList').empty();
         if (!timelineEvents.length) {
-            toggleElementVisibility('ttTimelineEmptyDiv', true);
+            toggleElementVisibility('telegraphicTransferTimelineEmptyDiv', true);
             return;
         }
         var labels = {

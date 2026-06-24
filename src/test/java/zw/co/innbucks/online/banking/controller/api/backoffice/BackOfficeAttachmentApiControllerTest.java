@@ -60,7 +60,7 @@ class BackOfficeAttachmentApiControllerTest {
 			AttachmentSessionRequest req = AttachmentSessionRequest.builder()
 					.ownerType(OwnerType.TRANSACTION)
 					.ownerId("tx-1")
-					.category(AttachmentCategory.TT_RESPONSE)
+					.category(AttachmentCategory.TELEGRAPHIC_TRANSFER_RESPONSE)
 					.originalFileName("response.pdf")
 					.declaredContentType("application/pdf")
 					.totalSizeBytes(2_000_000L)

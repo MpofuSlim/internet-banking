@@ -117,10 +117,10 @@
                 </div>
             </div>
 
-            <!-- Telegraphic transfers — mirrors the SecurityConfig matcher for /back-office/transactions/tt/** -->
+            <!-- Telegraphic transfers — mirrors the SecurityConfig matcher for /back-office/transactions/telegraphic-transfer/** -->
             <div class="col-sm-6 col-lg-3 dash-reveal" style="--dash-delay: 5"
                  sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_VIEW')">
-                <div class="card card-hover-shadow h-100 dash-section" id="ttCard">
+                <div class="card card-hover-shadow h-100 dash-section" id="telegraphicTransferCard">
                     <div class="card-body">
                         <div class="d-flex align-items-center mb-1">
                             <h6 class="card-subtitle text-truncate mb-0 me-2">Telegraphic transfers</h6>
@@ -131,7 +131,7 @@
                             <span class="text-muted small ms-2">awaiting you</span>
                         </div>
                         <span class="d-block text-muted small mt-1 js-footnote"><span class="dash-skeleton col-8">&nbsp;</span></span>
-                        <a class="stretched-link" th:href="@{/back-office/transactions/tt}" aria-label="Open telegraphic transfers"></a>
+                        <a class="stretched-link" th:href="@{/back-office/transactions/telegraphic-transfer}" aria-label="Open telegraphic transfers"></a>
                     </div>
                 </div>
             </div>

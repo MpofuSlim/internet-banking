@@ -17,14 +17,14 @@
                         <ol class="breadcrumb breadcrumb-no-gutter">
                             <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
                             <li class="breadcrumb-item">
-                                <a class="breadcrumb-link" th:href="@{/back-office/transactions/tt}">Telegraphic Transfers</a>
+                                <a class="breadcrumb-link" th:href="@{/back-office/transactions/telegraphic-transfer}">Telegraphic Transfers</a>
                             </li>
                             <li class="breadcrumb-item active" aria-current="page"
                                 th:text="${transaction.reference ?: 'Details'}">Details</li>
                         </ol>
                     </nav>
                     <h1 class="page-header-title">Telegraphic Transfer
-                        <span id="ttReviewStatusBadge" class="ms-2"></span>
+                        <span id="telegraphicTransferReviewStatusBadge" class="ms-2"></span>
                     </h1>
                 </div>
             </div>
@@ -175,8 +175,8 @@
                         </button>
                     </div>
                     <div class="card-body">
-                        <div id="ttTimelineList"></div>
-                        <div class="text-center text-muted py-3 d-none" id="ttTimelineEmptyDiv">
+                        <div id="telegraphicTransferTimelineList"></div>
+                        <div class="text-center text-muted py-3 d-none" id="telegraphicTransferTimelineEmptyDiv">
                             No review activity yet
                         </div>
                     </div>
@@ -190,7 +190,7 @@
                     <div class="card-header">
                         <h4 class="card-header-title">Actions</h4>
                     </div>
-                    <div class="card-body" id="ttActionsDiv">
+                    <div class="card-body" id="telegraphicTransferActionsDiv">
                         <div class="d-grid gap-2">
                             <button type="button" class="btn btn-soft-success d-none" id="processBtn"
                                     sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_PROCESS')"
@@ -218,7 +218,7 @@
                                 <i class="bi-x-octagon me-1"></i> Reject
                             </button>
                         </div>
-                        <div class="text-center text-muted small d-none" id="ttNoActionsDiv">
+                        <div class="text-center text-muted small d-none" id="telegraphicTransferNoActionsDiv">
                             This request has been finalised — no further actions.
                         </div>
                     </div>
@@ -420,7 +420,7 @@
         /*]]>*/
     </script>
     <script src="/vendor/daterangepicker/moment.min.js"></script>
-    <script th:src="@{/js/controllers/backoffice/transactions/tt-details.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/transactions/telegraphic-transfer-details.js}"></script>
 </section>
 </body>
 </html>

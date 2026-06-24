@@ -79,13 +79,13 @@ public class SecurityConfig {
 						// must precede /back-office/transactions). Maker (process/request-info/
 						// resume/notes) needs PROCESS; the supervisor decision needs APPROVE; reject
 						// stays open to either, mirroring the review subsystem's reject gate. ----
-						.requestMatchers(HttpMethod.GET, "/back-office/transactions/tt/**", "/api/back-office/transactions/tt/**")
+						.requestMatchers(HttpMethod.GET, "/back-office/transactions/telegraphic-transfer/**", "/api/back-office/transactions/telegraphic-transfer/**")
 							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_VIEW")
-						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/tt/*/approve")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/telegraphic-transfer/*/approve")
 							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_APPROVE")
-						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/tt/*/reject")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/telegraphic-transfer/*/reject")
 							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_PROCESS", "TELEGRAPHIC_TRANSFER_APPROVE")
-						.requestMatchers("/api/back-office/transactions/tt/**")
+						.requestMatchers("/api/back-office/transactions/telegraphic-transfer/**")
 							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_PROCESS")
 
 						// ---- invoice discounting review queue (client-submitted). Lists, suppliers
