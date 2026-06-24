@@ -153,7 +153,7 @@ class AttachmentServiceImplTest {
 					.thenReturn(corporateParticipant());
 			when(attachmentRepo.countByOwnerTypeAndOwnerIdAndCategory(
 					eq(OwnerType.INVOICE), eq(OWNER_ID), eq(AttachmentCategory.INVOICE)))
-					.thenReturn(1L); // INVOICE policy maxCount = 1
+					.thenReturn(5L); // at INVOICE policy maxCount (5) — next upload must be rejected
 
 			// owner-bound creation is a back-office path; client sessions open ownerless
 			AttachmentSessionRequest req = sessionRequest("dup.pdf", "application/pdf",

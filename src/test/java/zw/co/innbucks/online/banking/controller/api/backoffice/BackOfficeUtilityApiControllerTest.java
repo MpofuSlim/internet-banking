@@ -8,6 +8,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
 import zw.co.innbucks.online.banking.service.UtilityService;
 
@@ -27,6 +28,7 @@ class BackOfficeUtilityApiControllerTest {
 
 	@Mock private UtilityService utilityService;
 	@Mock private StandingOrderService standingOrderService;
+	@Mock private InvoiceDiscountingService invoiceDiscountingService;
 	@Mock private ServiceConfig serviceConfig;
 
 	private MockMvc mockMvc;
@@ -34,7 +36,7 @@ class BackOfficeUtilityApiControllerTest {
 	@BeforeEach
 	void setUp() {
 		mockMvc = MockMvcBuilders.standaloneSetup(
-				new BackOfficeUtilityApiController(utilityService, standingOrderService, serviceConfig)).build();
+				new BackOfficeUtilityApiController(utilityService, standingOrderService, invoiceDiscountingService, serviceConfig)).build();
 	}
 
 	@Test

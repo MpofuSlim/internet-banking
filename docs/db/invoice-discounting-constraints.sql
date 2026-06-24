@@ -74,9 +74,13 @@ ALTER TABLE queued_actions ADD CONSTRAINT queued_actions_action_check
 -- 3) permissions.name — adopt the granular back office permission catalog PLUS the three
 --    invoice-discounting review permissions this branch adds. AppConfig.seedInitialData()
 --    (a CommandLineRunner) inserts every SystemPermission row at boot, so the rebuilt CHECK
---    must admit them or the app refuses to start. This SUPERSEDES the granular feature's
---    back-office-roles.sql STEP 1 (same constraint, with INVOICE_DISCOUNTING_* added) — run
---    whichever you like, this one is the superset.
+--    must admit them or the app refuses to start. This is the SUPERSET constraint: it
+--    supersedes BOTH back-office-roles.sql STEP 1 AND back-office-departments.sql (it adds
+--    INVOICE_DISCOUNTING_* and DEPARTMENTS_VIEW/DEPARTMENTS_MANAGE on top of the granular
+--    catalog). If you apply any of these manual CHECKs, apply THIS one LAST so an earlier,
+--    narrower list can't strip the newer permissions. (On any environment running this code
+--    the point is moot — EnumCheckConstraintReconciler rebuilds this CHECK from SystemPermission
+--    on the next boot regardless of order.)
 --
 -- 3a) Purge the retired ROLE_BACK_OFFICE_CREDIT_* rows the pre-granular build seeded — the
 --     granular model replaces them with the Credit Officer / Supervisor SEEDED ROLES. Clear
@@ -113,6 +117,7 @@ ALTER TABLE permissions ADD CONSTRAINT permissions_name_check
         'APPROVAL_TIERS_VIEW', 'APPROVAL_TIERS_MANAGE',
         'SYSTEM_SETTINGS_VIEW', 'SYSTEM_SETTINGS_MANAGE',
         'USERS_VIEW', 'USERS_MANAGE', 'ROLES_VIEW', 'ROLES_MANAGE',
+        'DEPARTMENTS_VIEW', 'DEPARTMENTS_MANAGE',
         -- client (unchanged)
         'ROLE_CLIENT', 'ROLE_CLIENT_ACCOUNT_BALANCE', 'ROLE_CLIENT_ACCOUNT_STATEMENT',
         'ROLE_CLIENT_INITIATE_TRANSACTION', 'ROLE_CLIENT_APPROVE_TRANSACTION',
