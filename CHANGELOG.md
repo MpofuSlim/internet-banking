@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Action buttons across the app now use the same consistent styling
 - Clearer empty screens when there's nothing to show yet
   - If no accounts are available, the Accounts, Transfer and Airtime pages now show a short explanation instead of a blank list or an unusable form
+- Admin user actions now ask you to confirm first
+  - Deactivating, activating or unlocking a user, or sending a password-reset link, now shows a confirmation prompt — so a mis-click from the menu can't trigger them by accident
 
 ### Fixed
 - Buying airtime that needs two-step verification now works
