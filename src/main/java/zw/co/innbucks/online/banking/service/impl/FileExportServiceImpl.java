@@ -61,6 +61,7 @@ import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionDetails
 import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.createTable;
 import static zw.co.innbucks.online.banking.util.FileUtils.getFile;
+import static zw.co.innbucks.online.banking.util.FileUtils.sanitizeCsvValue;
 import static zw.co.innbucks.online.banking.util.WebUtil.formatStatementAmount;
 import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 
@@ -226,7 +227,7 @@ public class FileExportServiceImpl implements FileExportService {
 				var row = buildBaseRow(transaction, isMultiSource, isRtgs);
 				row.addAll(Arrays.asList(StringUtils.defaultString(transaction.getReference()),
 						StringUtils.defaultString(transaction.getResponseDescription()), processedDate));
-				csvPrinter.printRecord(row);
+				printSafeRecord(csvPrinter, row);
 			}
 
 			csvPrinter.flush();
@@ -276,7 +277,7 @@ public class FileExportServiceImpl implements FileExportService {
 				row.addAll(Arrays.asList(StringUtils.defaultString(transaction.getBeneficiaryName()),
 						StringUtils.defaultString(transaction.getNarration()), transaction.getAmount(),
 						verificationStatus(transaction)));
-				csvPrinter.printRecord(row);
+				printSafeRecord(csvPrinter, row);
 			}
 
 			csvPrinter.flush();
@@ -324,7 +325,7 @@ public class FileExportServiceImpl implements FileExportService {
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out), csvFormat)) {
 
 			for (var transaction : failedTransactions) {
-				csvPrinter.printRecord(buildBaseRow(transaction, isMultiSource, isRtgs));
+				printSafeRecord(csvPrinter, buildBaseRow(transaction, isMultiSource, isRtgs));
 			}
 
 			csvPrinter.flush();
@@ -351,6 +352,18 @@ public class FileExportServiceImpl implements FileExportService {
 		}
 		headers.addAll(List.of("narration", "amount"));
 		return headers;
+	}
+
+	// Every CSV cell is routed through these so no export can forget the formula-injection guard.
+	// sanitizeCsvValue only rewrites unsafe free-text strings; numeric/enum/date cells pass through.
+	@SneakyThrows
+	private static void printSafeRecord(CSVPrinter printer, Object... values) {
+		printer.printRecord(Arrays.stream(values).map(v -> sanitizeCsvValue(v)).toArray());
+	}
+
+	@SneakyThrows
+	private static void printSafeRecord(CSVPrinter printer, List<?> values) {
+		printer.printRecord(values.stream().map(v -> sanitizeCsvValue(v)).toList());
 	}
 
 	private CSVFormat buildCsvFormat(List<String> headers) {
@@ -486,16 +499,16 @@ public class FileExportServiceImpl implements FileExportService {
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out), CSVFormat.DEFAULT)) {
 
 			// Metadata header — mirrors generateCsvReport's layout
-			csvPrinter.printRecord("Batch Reference:", batch.getReference());
-			csvPrinter.printRecord("Source Account:", batch.getSourceAccount());
-			csvPrinter.printRecord("Fee Account:", batch.getFeeAccount());
+			printSafeRecord(csvPrinter, "Batch Reference:", batch.getReference());
+			printSafeRecord(csvPrinter, "Source Account:", batch.getSourceAccount());
+			printSafeRecord(csvPrinter, "Fee Account:", batch.getFeeAccount());
 			csvPrinter.printRecord("Number of Instructions:", instructions.size());
 			csvPrinter.printRecord("Generated:", LocalDateTime.now().format(metaDateFormatter));
 			csvPrinter.println();
 
 			csvPrinter.printRecord("Reference", "Amount", "Currency", "Narration", "Details", "Status");
 			for (var instruction : instructions) {
-				csvPrinter.printRecord(
+				printSafeRecord(csvPrinter,
 						StringUtils.defaultString(instruction.getReference()),
 						instruction.getAmount(),
 						currency,
@@ -555,10 +568,10 @@ public class FileExportServiceImpl implements FileExportService {
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out), CSVFormat.DEFAULT)) {
 
 			// Metadata Header
-			csvPrinter.printRecord("Customer: ", String.format("%s %s",
+			printSafeRecord(csvPrinter, "Customer: ", String.format("%s %s",
 					WordUtils.capitalizeFully(accountDetails.getFirstName()),
 					WordUtils.capitalizeFully(accountDetails.getLastName())));
-			csvPrinter.printRecord("Account Number: ", accountNumber);
+			printSafeRecord(csvPrinter, "Account Number: ", accountNumber);
 			csvPrinter.printRecord("Account Currency: ", accountDetails.getCurrency());
 			csvPrinter.printRecord("Statement Start Date:", statementDto.getStartDate().format(metaDateFormatter));
 			csvPrinter.printRecord("Statement End Date:", statementDto.getEndDate().format(metaDateFormatter));
@@ -568,7 +581,7 @@ public class FileExportServiceImpl implements FileExportService {
 			csvPrinter.printRecord("Date", "Description", "Reference", "Debit", "Credit", "Balance");
 
 			for (var tran : statementDto.getTransactions()) {
-				csvPrinter.printRecord(
+				printSafeRecord(csvPrinter,
 						formatter.format(tran.getTransactionDate()),
 						getDisplayText(tran.getNarration()),
 						getDisplayText(tran.getReference()),

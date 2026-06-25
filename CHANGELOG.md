@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Each instruction in a batch is still individually viewable, with its own reference and confirmation
   - Batch Payments and the new Batch Cash Requests now live together under a new "Batch Processing" menu
 
+### Fixed
+- Downloaded CSV reports now open safely in spreadsheet apps
+  - Text you enter — narrations, beneficiary names, references — that happens to look like a spreadsheet formula is now kept as plain text, so it can't run when a report is opened in Excel or Google Sheets
+  - Applies everywhere reports are downloaded, including account statements and batch payment exports
+  - Genuine amounts are unaffected and still display exactly as before
+
 
 ## [1.1.2] - 2026-06-22
 

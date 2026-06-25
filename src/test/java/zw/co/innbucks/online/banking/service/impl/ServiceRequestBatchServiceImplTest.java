@@ -45,6 +45,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -217,6 +219,46 @@ class ServiceRequestBatchServiceImplTest {
 			verify(serviceRequestRepository, never()).saveAll(anyList());
 			verify(authorizationService, never()).initiateAction(any(), any(), any());
 		}
+
+		@Test
+		void mixedFileKeepsOnlyValidRowsAndBasketTotalReflectsThem() {
+			// Mixed-success batch (CLAUDE.md): a file with valid AND invalid rows proceeds on the valid
+			// subset — the invalid rows are silently dropped (mirrors the batch-payments guard). Pins that
+			// exactly the valid rows become children AND that the basket total driving tier routing sums
+			// only those rows, never the dropped one.
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "src"))
+					.thenReturn(Optional.of(custodialAccount("2637000001")));
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "fee"))
+					.thenReturn(Optional.of(fullAccount("1009000001")));
+			when(repository.saveAndFlush(any(ServiceRequestBatch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(userService.getClientUsersByPermission(TestFixtures.PARTICIPANT_ID,
+					SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION)).thenReturn(List.of());
+
+			// 2 valid rows + 1 invalid (blank narration) sandwiched between them
+			var mixed = csv("amount,narration,details\n"
+					+ "500.00,Magya withdrawal,ref 0012\n"
+					+ "250.00,,ref 0013\n"                          // invalid: required narration blank → dropped
+					+ "1000.00,Magya withdrawal,ref 0014\n");
+
+			var response = service.processBatchUpload(mixed, "Magya 25-Jun", "src", "fee", List.of());
+
+			assertThat(response.getResponseCode()).isEqualTo("00");
+
+			// only the 2 valid rows become children — the blank-narration row is dropped
+			@SuppressWarnings("unchecked")
+			ArgumentCaptor<List<ServiceRequest>> childrenCaptor = ArgumentCaptor.forClass(List.class);
+			verify(serviceRequestRepository).saveAll(childrenCaptor.capture());
+			assertThat(childrenCaptor.getValue()).hasSize(2);
+
+			// basket total = 500 + 1000 only; the dropped 250 is NOT counted
+			ArgumentCaptor<BigDecimal> totalCaptor = ArgumentCaptor.forClass(BigDecimal.class);
+			verify(authorizationService).initiateAction(any(QueuedAction.class), totalCaptor.capture(),
+					eq(Currency.USD));
+			assertThat(totalCaptor.getValue()).isEqualByComparingTo("1500.00");
+		}
 	}
 
 	@Nested
@@ -254,6 +296,42 @@ class ServiceRequestBatchServiceImplTest {
 			assertThat(b.getStatus()).isEqualTo(TranStatus.COMPLETED);
 			// every child flipped to COMPLETED in ONE bulk statement
 			verify(serviceRequestRepository).approveByBatchId(eq("batch-1"), anyList(), eq(TranStatus.COMPLETED));
+		}
+
+		@Test
+		void fullApprovalSendsConsolidatedEmailWithCombinedPdfToCashManagement() {
+			// Marquee feature: on full approval the Cash Management team receives ONE consolidated email
+			// carrying ONE combined PDF confirmation. fullApprovalCompletesBatchAndAllChildren stubs every
+			// recipient empty, so neither send branch fires there — this variant configures a real
+			// notification recipient and asserts the email + PDF attachment actually go out, guarding the
+			// headline against a silent regression.
+			ServiceRequestBatch b = batch(TranStatus.INITIATED);
+			QueuedAction qa = action();
+
+			when(actionService.get(qa.getId())).thenReturn(Optional.of(qa));
+			when(repository.findById("batch-1")).thenReturn(Optional.of(b));
+			when(repository.saveAndFlush(any(ServiceRequestBatch.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(serviceRequestRepository.findAllByBatchIdOrderByCreatedAsc("batch-1")).thenReturn(List.of());
+			when(serviceConfig.getServiceRequestNotificationRecipients())
+					.thenReturn(List.of("cashmanagement@innbucks.co.zw"));
+			when(serviceConfig.getServiceRequestNotificationCcRecipients()).thenReturn(List.of());
+			when(userService.get(TestFixtures.USER_ID)).thenReturn(Optional.empty());
+			when(fileExportService.generateServiceRequestBatchConfirmation(anyString(), anyString()))
+					.thenReturn(new ByteArrayInputStream(new byte[0]));
+
+			service.processApproval(ActionApprovalRequest.builder()
+					.actionId(qa.getId()).resourceId("batch-1")
+					.status(ApprovalStatus.APPROVED).token("123456").build());
+
+			// the combined PDF confirmation is generated for this batch...
+			verify(fileExportService).generateServiceRequestBatchConfirmation(TestFixtures.PARTICIPANT_ID, "batch-1");
+			// ...and sent in ONE email (7-arg attachment overload) to the configured Cash Management recipient
+			ArgumentCaptor<String[]> toCaptor = ArgumentCaptor.forClass(String[].class);
+			verify(notificationService).sendEmail(toCaptor.capture(), any(String[].class), any(String[].class),
+					contains("Approved"), anyString(), any(ByteArrayInputStream.class), endsWith(".pdf"));
+			assertThat(toCaptor.getValue()).containsExactly("cashmanagement@innbucks.co.zw");
 		}
 
 		@Test

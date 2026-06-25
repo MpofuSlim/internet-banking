@@ -538,6 +538,39 @@ class AuthorizationServiceImplTest {
 			verify(tokenService).verifyAndValidateActionToken(req);
 			verify(actionService, never()).persistEvent(any());   // entry approvals persist no event
 		}
+
+		@Test
+		void resourceEntryRejectionAllowedWhileParentPartiallyApproved() {
+			// REGRESSION: per-instruction rejection of a Batch Cash Requests child was gated to the parent
+			// action being PENDING only. Under EXTENDED the first approval flips the parent to
+			// PARTIALLY_APPROVED while the child instructions stay INITIATED, so the FINALIZING approver saw
+			// the "Reject Instruction" button (gated on the child status) but the reject POST failed with
+			// "already PARTIALLY_APPROVED" — forcing all-approve or reject-the-whole-batch. A resource-entry
+			// rejection persists no event and never mutates the parent state, so it must be allowed in any
+			// non-terminal state.
+			QueuedAction qa = TestFixtures.queuedAction(Action.SERVICE_REQUEST_BATCH, AuthType.EXTENDED,
+					"initiator-user");
+			qa.setStatus(ActionStatus.PARTIALLY_APPROVED);
+			qa.setResourceEntry(true);   // caller stamps this for a per-instruction (batch child) decision
+			qa.getActionEvents().add(QueuedActionEvent.builder()
+					.createdBy("approver-1").status(ApprovalStatus.APPROVED).state(ApprovalState.COMPLETED).build());
+			MockSecurityContext.setUserWithIdAndPermissions("approver-2",
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.REJECTED);
+			req.setResourceEntryId("entry-1");
+			req.setMessage("Wrong amount");
+
+			ActionResponseDto result = service.authorizeAction(req, qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("02");   // rejected, NOT "06" not-approvable
+			// a resource-entry decision must not advance/finalise the parent action or persist an event
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.PARTIALLY_APPROVED);
+			verify(actionService, never()).persistEvent(any());
+			verify(tokenService, never()).verifyAndValidateActionToken(any());   // rejection needs no 2FA
+		}
 	}
 
 	@Nested
