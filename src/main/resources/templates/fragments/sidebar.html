@@ -91,11 +91,26 @@
               </a>
             </div>
             <div class="nav-item">
-              <a class="nav-link" th:href="@{/batch-payments}" data-placement="left"
-                 th:classappend="${servletPath == '/batch-payments' ? 'active':''}">
+              <a class="nav-link dropdown-toggle" href="#navbarClientBatchProcessingMenu" role="button"
+                 data-bs-toggle="collapse" data-bs-target="#navbarClientBatchProcessingMenu"
+                 th:attr="aria-expanded=${#strings.contains(servletPath, '/batch-payments') || #strings.contains(servletPath, '/service-request-batches')
+                 ? 'true' : 'false'}"
+                 th:classappend="${#strings.contains(servletPath, '/batch-payments') || #strings.contains(servletPath, '/service-request-batches')
+                    ? 'active':'collapsed'}"
+                 aria-controls="navbarClientBatchProcessingMenu">
                 <i class="bi bi-journals nav-icon"></i>
-                <span class="nav-link-title">Batch Payments</span>
+                <span class="nav-link-title">Batch Processing</span>
               </a>
+              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenuPagesMenu"
+                   id="navbarClientBatchProcessingMenu"
+                   th:classappend="${#strings.contains(servletPath, '/batch-payments') || #strings.contains(servletPath, '/service-request-batches') ? 'show':''}">
+                <a class="nav-link "
+                   th:classappend="${servletPath == '/batch-payments' ? 'active':''}"
+                   th:href="@{/batch-payments}">Payments</a>
+                <a class="nav-link " th:if="${hasReadOnlyAccounts}"
+                   th:classappend="${#strings.contains(servletPath, '/service-request-batches') ? 'active':''}"
+                   th:href="@{/service-request-batches}">Cash Requests</a>
+              </div>
             </div>
             <div class="nav-item">
               <a class="nav-link" th:href="@{/beneficiaries}" data-placement="left"

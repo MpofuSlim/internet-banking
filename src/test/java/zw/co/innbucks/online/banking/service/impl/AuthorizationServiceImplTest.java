@@ -468,6 +468,41 @@ class AuthorizationServiceImplTest {
 		}
 
 		@Test
+		void serviceRequestBatchIsClientApprovable() {
+			// REGRESSION: SERVICE_REQUEST_BATCH was missing from the authorizeAction action switch, so it
+			// fell through to the default "unauthorized" branch — meaning NO approver could ever authorize
+			// a Batch Cash Requests upload (the whole feature was un-approvable). A client approver who is
+			// not the initiator must be allowed through, exactly like SERVICE_REQUEST / BATCH_PAYMENT.
+			QueuedAction qa = TestFixtures.queuedAction(Action.SERVICE_REQUEST_BATCH, AuthType.SIMPLE,
+					"some-other-user");
+			MockSecurityContext.setUserWithPermissions(
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
+			ActionResponseDto result = service.authorizeAction(req, qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
+			verify(tokenService).verifyAndValidateActionToken(req);
+		}
+
+		@Test
+		void serviceRequestBatchRejectsNonApprover() {
+			// The flip side of the switch fix — the SERVICE_REQUEST_BATCH case still enforces the approver
+			// permission (a client without ROLE_CLIENT_APPROVE_TRANSACTION is refused, not waved through).
+			QueuedAction qa = TestFixtures.queuedAction(Action.SERVICE_REQUEST_BATCH, AuthType.SIMPLE,
+					"some-other-user");
+			// default mock user holds ROLE_CLIENT + INITIATE only, no APPROVE
+			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
+			ActionResponseDto result = service.authorizeAction(req, qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			assertThat(result.getResponseDescription()).contains("unauthorized");
+		}
+
+		@Test
 		void authActionInitiatorIsNotBlockedByMakerChecker() {
 			// AUTH (device/login authorization) is self-service: the same user authorizes. Even with a
 			// non-SIMPLE auth type the AUTH action must be exempt from the maker-checker initiator gate.

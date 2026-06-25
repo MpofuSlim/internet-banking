@@ -242,8 +242,12 @@ const events = {
     },
 
     rejectRequest: () => {
+        // For a batched child this is a per-instruction (resource-entry) rejection: the parent batch is
+        // the resource and THIS instruction is the entry. A standalone request rejects itself.
+        const isBatchEntry = !isNullOrUndefined(batchId) && batchId !== 'null' && batchId !== '';
         const rejectData = {
-            requestId: requestId,
+            requestId: isBatchEntry ? batchId : requestId,
+            requestEntryId: isBatchEntry ? requestId : null,
             message: rejectionMessageInput.val()
         };
 

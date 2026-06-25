@@ -38,6 +38,11 @@
                                       th:if="${request.status.name() eq 'PARTIALLY_APPROVED'}">
                                     <span class="legend-indicator bg-primary"></span>PARTIALLY APPROVED
                                 </span>
+                                <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                                      th:if="${request.status.name() eq 'COMPLETED'
+                                      and request.approvedBy != null and !request.approvedBy.isEmpty()}">
+                                    <span class="legend-indicator bg-info"></span>AUTH APPROVED
+                                </span>
                                 <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
                                       th:if="${request.status.name() eq 'COMPLETED'}">
                                     <span class="legend-indicator bg-success"></span>SUBMITTED FOR PROCESSING
@@ -223,8 +228,28 @@
                                         <i class="bi-file-earmark-arrow-down-fill me-1"></i> Download PDF
                                     </button>
                                 </div>
+                                <!-- A batched child is governed by its parent batch, not individually — mirror the
+                                     transaction-details "View Linked Batch Payment" button so users see the batch
+                                     linkage the same way they do for batched transactions. -->
+                                <div id="batchDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
+                                     th:if="${request.batchId != null}">
+                                    <a class="btn btn-soft-info"
+                                       th:href="@{/service-request-batches/{batchId}(batchId=${request.batchId})}">
+                                        <i class="bi-journals me-1"></i> View Linked Cash Request Batch
+                                    </a>
+                                    <!-- Per-instruction rejection: an approver (not the initiator) may reject this
+                                         single instruction while the batch is still pending; the rest of the batch can
+                                         then be approved. Approval stays at the batch level — only Reject is per-entry. -->
+                                    <button th:if="${request.status.name() eq 'INITIATED'
+                                            and request.initiatedBy ne #authentication.getPrincipal().getId()}"
+                                            sec:authorize="hasRole('ROLE_CLIENT_APPROVE_TRANSACTION')"
+                                            class="btn btn-soft-danger" type="button" id="rejectBtn"
+                                            data-bs-toggle="modal" data-bs-target="#rejectRequestModal">
+                                        <i class="bi-x-octagon"></i> Reject Instruction
+                                    </button>
+                                </div>
                                 <div id="approvalDiv"
-                                     th:if="${request.status.name() eq 'INITIATED' or request.status.name() eq 'PARTIALLY_APPROVED'}">
+                                     th:if="${request.batchId == null and (request.status.name() eq 'INITIATED' or request.status.name() eq 'PARTIALLY_APPROVED')}">
                                     <hr class="my-4">
                                     <div class="row gx-3">
                                         <div class="col-sm mb-2 mb-sm-0"
@@ -510,6 +535,8 @@
     <script th:inline="javascript">
         /*<![CDATA[*/
         requestId = /*[[${request.id}]]*/ 'default';
+        // Non-null only for a batched child — drives the per-instruction (resource-entry) reject.
+        batchId = /*[[${request.batchId}]]*/ null;
         /*]]>*/
     </script>
     <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>

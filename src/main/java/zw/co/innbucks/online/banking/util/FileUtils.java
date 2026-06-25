@@ -24,10 +24,12 @@ import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
+import zw.co.innbucks.online.banking.domain.model.ServiceRequestBatch;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -607,6 +609,117 @@ public class FileUtils {
 
 		paragraph.setAlignment(Element.ALIGN_LEFT);
 		document.add(paragraph);
+	}
+
+	public static void addServiceRequestBatchDetails(Document document, ServiceRequestBatch batch, String clientName,
+	                                                 List<ServiceRequest> instructions) throws DocumentException {
+
+		var currency = String.valueOf(batch.getCurrency());
+		BigDecimal total = BigDecimal.ZERO;
+		for (var instruction : instructions) {
+			if (instruction.getAmount() != null) total = total.add(instruction.getAmount());
+		}
+
+		var paragraph = new Paragraph();
+		paragraph.add(new Phrase("Batch Cash Requests Confirmation", SMALL_HEADER_BOLD_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase("Date", NORMAL_BOLD_TEXT));
+		var formatter = DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm:ss");
+		paragraph.add(new Phrase(String.format(": %s", LocalDateTime.now().format(formatter)), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("This is a notification from InnBucks MicroBank Limited confirming that the " +
+				"following batch of cash instructions has been approved and submitted for processing", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Client Name", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", clientName), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Batch Reference", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", batch.getReference()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Source Account", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", batch.getSourceAccount()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		if (StringUtils.hasText(batch.getFeeAccount())) {
+			paragraph.add(new Phrase("Fee Account", NORMAL_TEXT));
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(Chunk.TABBING);
+			paragraph.add(new Phrase(String.format(":%s", batch.getFeeAccount()), NORMAL_TEXT));
+			paragraph.add(Chunk.NEWLINE);
+		}
+
+		paragraph.add(new Phrase("Total Amount", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", WebUtil.formatAmount(total, currency)), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Number of Instructions", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", instructions.size()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Initiated By", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(new Phrase(String.format(":%s", batch.getInitiatorName()), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Approved By", NORMAL_TEXT));
+		paragraph.add(Chunk.TABBING);
+		paragraph.add(Chunk.TABBING);
+		String approvalsDisplayList = batch.getApprovedBy().stream()
+				.collect(Collectors.collectingAndThen(
+						Collectors.joining(", "),
+						s -> s.isEmpty() ? "None" : s.replaceFirst(", ([^,]+)$", " and $1")));
+		paragraph.add(new Phrase(String.format(":%s", approvalsDisplayList), NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Instructions", NORMAL_BOLD_TEXT));
+		paragraph.setAlignment(Element.ALIGN_LEFT);
+		document.add(paragraph);
+
+		PdfPTable table = new PdfPTable(5);
+		table.setWidthPercentage(100);
+		table.setWidths(new float[]{1f, 3f, 2.2f, 3.2f, 3.2f});
+
+		for (String columnName : List.of("#", "Reference", "Amount", "Narration", "Details")) {
+			PdfPCell cell = new PdfPCell(new Phrase(columnName, TABLE_HEADER));
+			cell.setHorizontalAlignment(Element.ALIGN_CENTER);
+			cell.setBackgroundColor(new BaseColor(19, 41, 75));
+			table.addCell(cell);
+		}
+		table.setHeaderRows(1);
+
+		int index = 1;
+		for (var instruction : instructions) {
+			table.addCell(getCellData(String.valueOf(index++)));
+			table.addCell(getCellData(StringUtils.hasText(instruction.getReference())
+					? instruction.getReference() : "- - -"));
+			table.addCell(getCellData(instruction.getAmount() != null
+					? WebUtil.formatAmount(instruction.getAmount(), currency) : "- - -"));
+			table.addCell(getCellData(StringUtils.hasText(instruction.getNarration())
+					? instruction.getNarration() : "- - -"));
+			table.addCell(getCellData(StringUtils.hasText(instruction.getDetails())
+					? instruction.getDetails() : "- - -"));
+		}
+
+		document.add(table);
 	}
 
 	public static void addServiceRequestFooter(Document document) throws DocumentException {

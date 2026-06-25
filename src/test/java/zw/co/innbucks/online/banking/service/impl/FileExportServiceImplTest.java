@@ -16,6 +16,7 @@ import zw.co.innbucks.online.banking.service.ApprovalTierService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.CacheService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ServiceRequestBatchService;
 import zw.co.innbucks.online.banking.service.ServiceRequestService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -44,6 +45,7 @@ class FileExportServiceImplTest {
 	@Mock private TransactionService transactionService;
 	@Mock private ParticipantService participantService;
 	@Mock private ServiceRequestService serviceRequestService;
+	@Mock private ServiceRequestBatchService serviceRequestBatchService;
 	@Mock private ApprovalTierService approvalTierService;
 
 	private FileExportServiceImpl service;
@@ -51,7 +53,7 @@ class FileExportServiceImplTest {
 	@BeforeEach
 	void setUp() {
 		service = new FileExportServiceImpl(cacheService, batchService, transactionService,
-				participantService, serviceRequestService, approvalTierService);
+				participantService, serviceRequestService, serviceRequestBatchService, approvalTierService);
 	}
 
 	@Nested
