@@ -30,6 +30,7 @@ import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.CacheService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ServiceRequestBatchService;
 import zw.co.innbucks.online.banking.service.ServiceRequestService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
@@ -38,6 +39,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintWriter;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -51,6 +53,7 @@ import static zw.co.innbucks.online.banking.util.FileUtils.addBatchDetails;
 import static zw.co.innbucks.online.banking.util.FileUtils.addBatchReportFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addDocTitle;
 import static zw.co.innbucks.online.banking.util.FileUtils.addLogo;
+import static zw.co.innbucks.online.banking.util.FileUtils.addServiceRequestBatchDetails;
 import static zw.co.innbucks.online.banking.util.FileUtils.addServiceRequestDetails;
 import static zw.co.innbucks.online.banking.util.FileUtils.addServiceRequestFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addStatementFooter;
@@ -65,17 +68,19 @@ import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 @Service
 public class FileExportServiceImpl implements FileExportService {
 
-	final CacheService          cacheService;
-	final BatchService          batchService;
-	final TransactionService    transactionService;
-	final ParticipantService    participantService;
-	final ServiceRequestService serviceRequestService;
+	final CacheService               cacheService;
+	final BatchService               batchService;
+	final TransactionService         transactionService;
+	final ParticipantService         participantService;
+	final ServiceRequestService      serviceRequestService;
+	final ServiceRequestBatchService serviceRequestBatchService;
 	final zw.co.innbucks.online.banking.service.ApprovalTierService approvalTierService;
 
 	public FileExportServiceImpl(CacheService cacheService, @Lazy BatchService batchService,
 	                             @Lazy TransactionService transactionService,
 	                             ParticipantService participantService,
 	                             @Lazy ServiceRequestService serviceRequestService,
+	                             @Lazy ServiceRequestBatchService serviceRequestBatchService,
 	                             zw.co.innbucks.online.banking.service.ApprovalTierService approvalTierService) {
 
 		this.cacheService = cacheService;
@@ -83,6 +88,7 @@ public class FileExportServiceImpl implements FileExportService {
 		this.transactionService = transactionService;
 		this.participantService = participantService;
 		this.serviceRequestService = serviceRequestService;
+		this.serviceRequestBatchService = serviceRequestBatchService;
 		this.approvalTierService = approvalTierService;
 	}
 
@@ -415,6 +421,91 @@ public class FileExportServiceImpl implements FileExportService {
 			log.error("Error generating service request confirmation pdf", e);
 			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Service currently not available, " +
 					"please try again later");
+		}
+	}
+
+	@Override
+	@SneakyThrows
+	public ByteArrayInputStream generateServiceRequestBatchConfirmation(String clientId, String batchId) {
+
+		//getClientBatch enforces ownership via findFirstByIdAndClientId
+		var batchOptional = serviceRequestBatchService.getClientBatch(clientId, batchId);
+
+		if (batchOptional.isEmpty()) {
+			log.warn("Failed to locate cash requests batch with id: {} for client: {}", batchId, clientId);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested batch");
+		}
+
+		var batch = batchOptional.get();
+		// The confirmation lists only the APPROVED instructions — any rejected during review are not being
+		// processed, so they don't belong on the proof Cash Management acts from.
+		var instructions = serviceRequestBatchService.listBatchInstructions(batchId).stream()
+				.filter(instruction -> instruction.getStatus() == TranStatus.COMPLETED)
+				.toList();
+		var clientName = participantService.get(clientId).map(p -> p.getName()).orElse("Unknown Client");
+
+		ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+		Document document = new Document();
+		Float[] logoImageScale = new Float[]{22.5F, 22.5F};
+
+		try {
+			PdfWriter.getInstance(document, outputStream);
+			document.open();
+			addLogo(document, getFile("static/img/bank-logo.jpeg"), logoImageScale);
+			addServiceRequestBatchDetails(document, batch, clientName, instructions);
+			addServiceRequestFooter(document);
+			document.close();
+
+			return new ByteArrayInputStream(outputStream.toByteArray());
+
+		} catch (DocumentException e) {
+			log.error("Error generating cash requests batch confirmation pdf", e);
+			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Service currently not available, " +
+					"please try again later");
+		}
+	}
+
+	@Override
+	@SneakyThrows
+	public ByteArrayInputStream generateServiceRequestBatchDetailedReport(String clientId, String batchId) {
+
+		//getClientBatch enforces ownership via findFirstByIdAndClientId
+		var batchOptional = serviceRequestBatchService.getClientBatch(clientId, batchId);
+
+		if (batchOptional.isEmpty()) {
+			log.warn("Failed to locate cash requests batch with id: {} for client: {}", batchId, clientId);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested batch");
+		}
+
+		var batch = batchOptional.get();
+		var instructions = serviceRequestBatchService.listBatchInstructions(batchId);
+		var currency = String.valueOf(batch.getCurrency());
+		var metaDateFormatter = DateTimeFormatter.ofPattern("dd MMMM yyyy HH:mm:ss");
+
+		try (var out = new ByteArrayOutputStream();
+		     var csvPrinter = new CSVPrinter(new PrintWriter(out), CSVFormat.DEFAULT)) {
+
+			// Metadata header — mirrors generateCsvReport's layout
+			csvPrinter.printRecord("Batch Reference:", batch.getReference());
+			csvPrinter.printRecord("Source Account:", batch.getSourceAccount());
+			csvPrinter.printRecord("Fee Account:", batch.getFeeAccount());
+			csvPrinter.printRecord("Number of Instructions:", instructions.size());
+			csvPrinter.printRecord("Generated:", LocalDateTime.now().format(metaDateFormatter));
+			csvPrinter.println();
+
+			csvPrinter.printRecord("Reference", "Amount", "Currency", "Narration", "Details", "Status");
+			for (var instruction : instructions) {
+				csvPrinter.printRecord(
+						StringUtils.defaultString(instruction.getReference()),
+						instruction.getAmount(),
+						currency,
+						StringUtils.defaultString(instruction.getNarration()),
+						StringUtils.defaultString(instruction.getDetails()),
+						instruction.getStatus() == null ? "" : instruction.getStatus().name());
+			}
+
+			csvPrinter.flush();
+			return new ByteArrayInputStream(out.toByteArray());
 		}
 	}
 

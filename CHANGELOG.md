@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Each row shows the beneficiary account, the confirmed account-holder name, narration and amount, so you can validate who is being paid before you approve
   - Entries whose account could not be verified are listed too and clearly marked (e.g. "Not verified - account not found"), so you can see exactly which payments will and won't go through
   - Available to both clients and back office
+- Submit many cash instructions at once as a batch
+  - Upload a CSV of cash instructions (amount, narration, details) against one custodial account and one fee account, instead of capturing them one at a time
+  - The whole batch goes through your usual approval set-up in a single approval — the same way Batch Payments work
+  - An approver can reject individual instructions in a batch and still approve the rest — only the rejected ones are left out
+  - Once approved, the Cash Management team receives a single consolidated email listing every instruction, plus one combined PDF confirmation — so nothing gets missed in a flurry of separate emails
+  - Each instruction in a batch is still individually viewable, with its own reference and confirmation
+  - Batch Payments and the new Batch Cash Requests now live together under a new "Batch Processing" menu
 
 
 ## [1.1.2] - 2026-06-22

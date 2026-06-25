@@ -24,6 +24,10 @@ public interface FileExportService {
 
 	ByteArrayInputStream generateServiceRequestConfirmation(String clientId, String requestId);
 
+	ByteArrayInputStream generateServiceRequestBatchConfirmation(String clientId, String batchId);
+
+	ByteArrayInputStream generateServiceRequestBatchDetailedReport(String clientId, String batchId);
+
 	ByteArrayInputStream generateApprovalTierProfile(String clientId);
 
 }
