@@ -80,7 +80,10 @@ const events = {
                     }
                 },
                 {
-                    "data": "narration"
+                    "data": "narration",
+                    fnCreatedCell: function (nTd, sData, oData) {
+                        $(nTd).html(escapeHtml(getDisplayText(oData.narration)));
+                    }
                 },
                 {
                     "data": "reference",
@@ -126,7 +129,7 @@ const events = {
 const helpers = {
     dateFilterCallBack: (startDateOb, endDateOb) => {
         $('#js-daterangepicker-predefined .js-daterangepicker-predefined-preview')
-            .html(startDateOb.format('MMM D') + ' - ' + endDateOb.format('MMM D, YYYY'));
+            .html(startDateOb.format('DD MMM YYYY') + ' - ' + endDateOb.format('DD MMM YYYY'));
 
         const startDate = startDateOb.format('YYYY-MM-DD');
         const endDate = endDateOb.format('YYYY-MM-DD');

@@ -237,7 +237,7 @@ const events = {
                 if (xhr.status === 404) {
                     displayToaster('Error', 'Account not found', 'error');
                 } else if (xhr.status === 400) {
-                    const message = xhr.responseText || 'Failed to unlink account';
+                    const message = getSafeErrorMessage(xhr, 'Failed to unlink account');
                     displayToaster('Error', message, 'error');
                 } else if (xhr.status === 403) {
                     displayToaster('Error', 'You do not have permission to perform this action', 'error');

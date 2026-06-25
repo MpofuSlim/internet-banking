@@ -24,6 +24,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Each instruction in a batch is still individually viewable, with its own reference and confirmation
   - Batch Payments and the new Batch Cash Requests now live together under a new "Batch Processing" menu
 
+### Changed
+- A more consistent, easier-to-use experience across detail and approval screens
+  - Dates now read the same way everywhere (for example "23 Jun 2026 14:30"), including on transaction, transfer and RTGS detail pages and on user profiles
+  - The verification code boxes now describe themselves to screen readers ("Verification code digit 1" and so on), making two-step verification easier to complete with assistive technology
+  - Buttons now switch off while a request is being submitted, so a quick double-click can't send the same thing twice
+  - Action buttons across the app now use the same consistent styling
+
+### Fixed
+- Buying airtime that needs two-step verification now works
+  - The code you enter is now picked up correctly, so airtime purchases that require a verification code no longer fail to go through
+- Mistyping a verification code no longer makes you start over
+  - If you enter the wrong code when approving something, the screen now stays where it is and shows the error so you can simply re-enter the code, instead of resetting
+- Names and references are shown safely in more places
+  - Beneficiary names, account numbers and narrations that appear in account statements, beneficiary lists, back-office transaction history and service requests are now always displayed as plain text
+- The back office "Individual Clients" page now opens properly instead of showing a blank screen
+- Clearer messages when a request can't be completed
+  - More screens now show a helpful explanation when something fails, instead of a blank or technical message
+- Approving, rejecting or cancelling a service request is easier to retry
+  - If one of these actions doesn't go through, the buttons stay available so you can try again rather than being left with nothing to click
+
 
 ## [1.1.2] - 2026-06-22
 

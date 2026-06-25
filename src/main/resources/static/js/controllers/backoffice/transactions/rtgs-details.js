@@ -72,7 +72,7 @@ const events = {
                 }
             },
             error: function(xhr) {
-                displayToaster('Error', 'An error occurred while approving the transaction', 'error');
+                displayToaster('Error', getSafeErrorMessage(xhr, 'An error occurred while approving the transaction'), 'error');
                 $('#approveStpBtn').prop('disabled', false).html('<i class="bi-check-circle me-1"></i> Approve for Submission');
             }
         });
@@ -99,7 +99,7 @@ const events = {
                 }
             },
             error: function(xhr) {
-                displayToaster('Error', 'An error occurred while rejecting the transaction', 'error');
+                displayToaster('Error', getSafeErrorMessage(xhr, 'An error occurred while rejecting the transaction'), 'error');
                 $('#confirmRejectBtn').prop('disabled', false).html('Reject');
             }
         });

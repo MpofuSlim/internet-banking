@@ -320,14 +320,20 @@ const events = {
                 description: description,
                 jsonValue: jsonValue
             }),
+            beforeSend: function () {
+                disableFormSubmit(true, $('#addSettingSubmitBtn'));
+            },
             success: function(response) {
                 displayToaster('Success', 'Setting created successfully', 'success');
                 addSettingModal.modal('hide');
                 settingsTable.ajax.reload();
             },
             error: function(xhr) {
-                const message = xhr.responseJSON?.message || xhr.responseText || 'Failed to create setting';
+                const message = getSafeErrorMessage(xhr, 'Failed to create setting');
                 displayToaster('Error', message, 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, $('#addSettingSubmitBtn'));
             }
         });
     },
@@ -342,14 +348,20 @@ const events = {
             url: `/api/admin/system-settings/key/${encodeURIComponent(key)}`,
             contentType: "application/json",
             data: JSON.stringify({ value: value, enabled: enabled }),
+            beforeSend: function () {
+                disableFormSubmit(true, $('#editSettingSubmitBtn'));
+            },
             success: function(response) {
                 displayToaster('Success', 'Setting updated successfully', 'success');
                 editSettingModal.modal('hide');
                 settingsTable.ajax.reload();
             },
             error: function(xhr) {
-                const message = xhr.responseJSON?.message || xhr.responseText || 'Failed to update setting';
+                const message = getSafeErrorMessage(xhr, 'Failed to update setting');
                 displayToaster('Error', message, 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, $('#editSettingSubmitBtn'));
             }
         });
     },

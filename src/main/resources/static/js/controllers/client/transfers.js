@@ -228,6 +228,7 @@ const events = {
                 contentType: "application/json; charset=utf-8",
                 data: JSON.stringify(approveTranRequest),
                 beforeSend: function (msg) {
+                    disableFormSubmit(true, $('#transferAuthorizeBtn'));
                 },
                 success: function (response) {
                     if (isSuccessfulResponse(response)) {
@@ -246,6 +247,9 @@ const events = {
                     toggleElementVisibility('tranProcessingDisplayDiv');
                     const message = getSafeErrorMessage(xhr, 'Transfer approval failed. Please try again.');
                     tranResponseMessageHeader.text(`Request failed: ${message}`);
+                },
+                complete: function () {
+                    disableFormSubmit(false, $('#transferAuthorizeBtn'));
                 }
             });
         }
