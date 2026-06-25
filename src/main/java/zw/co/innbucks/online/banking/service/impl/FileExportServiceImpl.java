@@ -23,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.dto.profile.StatementDto;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.ReportType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.BatchService;
@@ -225,6 +226,79 @@ public class FileExportServiceImpl implements FileExportService {
 			csvPrinter.flush();
 			return new ByteArrayInputStream(out.toByteArray());
 		}
+	}
+
+	/**
+	 * Reconstructs the validated batch entries so an approver can download and eyeball the resolved
+	 * account details BEFORE approving. Internal-transfer only: PRE_APPROVAL is the one mode where
+	 * beneficiary accounts are looked up and names resolved before the approval stage (see
+	 * TransactionProcessor#isBeneficiaryAccountValid), and only internal accounts can be looked up.
+	 * The view gates the download on PRE_APPROVAL + verification-complete.
+	 * <p>
+	 * Unlike the post-processing detailed report this carries no reference/processed_on (nothing has
+	 * processed yet) — but it DOES surface the verification outcome: each row shows the resolved name
+	 * and a status that distinguishes verified entries from those whose account lookup failed (those
+	 * are stamped with a responseDescription and parked at COMPLETED, never reaching INITIATED).
+	 */
+	@Override
+	@SneakyThrows
+	public ByteArrayInputStream generateBatchEntriesReport(String clientId, String batchId) {
+
+		var batch = getBatchAndValidate(clientId, batchId);
+		var transactions = transactionService.getClientBatchTransactions(clientId, batchId);
+
+		boolean isMultiSource = batch.isMultiSourceAccount();
+
+		var headers = new ArrayList<String>();
+		if (isMultiSource) headers.add("source_account");
+		headers.addAll(List.of("beneficiary_account", "beneficiary_name", "narration", "amount",
+				"verification_status"));
+
+		var csvFormat = buildCsvFormat(headers);
+
+		try (var out = new ByteArrayOutputStream();
+		     var csvPrinter = new CSVPrinter(new PrintWriter(out), csvFormat)) {
+
+			for (var transaction : transactions) {
+				var row = new ArrayList<>();
+				if (isMultiSource) {
+					row.add(StringUtils.defaultString(transaction.getSourceAccount()));
+				}
+				row.add(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn())
+						? transaction.getBeneficiaryMsisdn()
+						: StringUtils.defaultString(transaction.getBeneficiaryAccount()));
+				row.addAll(Arrays.asList(StringUtils.defaultString(transaction.getBeneficiaryName()),
+						StringUtils.defaultString(transaction.getNarration()), transaction.getAmount(),
+						verificationStatus(transaction)));
+				csvPrinter.printRecord(row);
+			}
+
+			csvPrinter.flush();
+			return new ByteArrayInputStream(out.toByteArray());
+		}
+	}
+
+	/**
+	 * An entry that passed account verification advances to INITIATED and joins the approval; entries
+	 * whose lookup failed are parked (COMPLETED/ERROR) carrying the failure reason. Key off STATUS,
+	 * not the presence of a responseDescription: a verified entry can still carry a non-fatal
+	 * description (e.g. a transient downstream error during a verification retry) and must not be
+	 * mislabelled "Not verified". The redundant "Beneficiary account:" prefix the verifier prepends is
+	 * dropped so the reason reads cleanly as "Not verified - account not found".
+	 */
+	private String verificationStatus(Transaction transaction) {
+		if (TranStatus.INITIATED == transaction.getStatus()) {
+			return "Verified";
+		}
+		var description = transaction.getResponseDescription();
+		if (StringUtils.isBlank(description)) {
+			return "Not verified";
+		}
+		var reason = description.replaceFirst("(?i)^beneficiary account:\\s*", "").trim();
+		if (!reason.isEmpty()) {
+			reason = Character.toLowerCase(reason.charAt(0)) + reason.substring(1);
+		}
+		return "Not verified - " + reason;
 	}
 
 	@Override

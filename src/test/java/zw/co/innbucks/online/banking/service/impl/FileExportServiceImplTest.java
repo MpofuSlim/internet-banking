@@ -12,6 +12,7 @@ import zw.co.innbucks.core.dto.AccountDetailsDto;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.dto.profile.StatementDto;
 import zw.co.innbucks.online.banking.domain.enums.ReportType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.service.ApprovalTierService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.CacheService;
@@ -21,9 +22,11 @@ import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -119,6 +122,81 @@ class FileExportServiceImplTest {
 
 			assertThatThrownBy(() -> service.generateAccountStatement("acc-1", "ref-1", ReportType.CSV))
 					.isInstanceOf(ResponseStatusException.class);
+		}
+	}
+
+	/**
+	 * The pre-approval "Download Entries" CSV (internal batches only) must surface the verification
+	 * outcome — the resolved beneficiary name plus a status that distinguishes verified entries from
+	 * those whose account lookup failed — while carrying NO post-processing columns, since nothing
+	 * has been processed yet at the approval stage.
+	 */
+	@Nested
+	@DisplayName("generateBatchEntriesReport()")
+	class BatchEntriesReport {
+
+		@Test
+		void showsResolvedNameAndDistinguishesVerifiedFromFailedEntries() {
+			var batch = TestFixtures.batch();
+
+			// verified: account looked up, name resolved, advanced to INITIATED (joins the approval)
+			var verified = TestFixtures.transferTransaction();
+			verified.setStatus(TranStatus.INITIATED);
+
+			// failed verification: parked at COMPLETED, name never resolved, stamped with the reason
+			var failed = TestFixtures.transferTransaction();
+			failed.setStatus(TranStatus.COMPLETED);
+			failed.setBeneficiaryAccount("9999999999");
+			failed.setBeneficiaryName(null);
+			failed.setResponseDescription("Beneficiary account: Account not found");
+
+			when(batchService.getClientBatch(batch.getClientId(), batch.getId()))
+					.thenReturn(Optional.of(batch));
+			when(transactionService.getClientBatchTransactions(batch.getClientId(), batch.getId()))
+					.thenReturn(List.of(verified, failed));
+
+			var stream = service.generateBatchEntriesReport(batch.getClientId(), batch.getId());
+			var csv = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+			// resolved name column present and populated for the verified entry
+			assertThat(csv).contains("beneficiary_account", "beneficiary_name", "narration", "amount",
+					"verification_status");
+			assertThat(csv).contains("2000000002", "Jane Doe", "Verified");
+			// the failed entry is shown, not hidden, and clearly flagged with the redundant
+			// "Beneficiary account:" prefix stripped from the reason
+			assertThat(csv).contains("9999999999", "Not verified - account not found");
+			// post-processing columns deliberately absent at the approval stage
+			assertThat(csv).doesNotContain("processed_on", "response_description");
+		}
+
+		// Live QA surfaced an entry that verified (resolved its name, advanced to INITIATED) yet still
+		// carried a stale downstream error description. Status — not the description — decides the label.
+		@Test
+		void initiatedEntryReadsVerifiedEvenWhenCarryingAStaleDescription() {
+			var batch = TestFixtures.batch();
+			var entry = TestFixtures.transferTransaction();
+			entry.setStatus(TranStatus.INITIATED);
+			entry.setResponseDescription("An error occurred while verifying account details");
+
+			when(batchService.getClientBatch(batch.getClientId(), batch.getId()))
+					.thenReturn(Optional.of(batch));
+			when(transactionService.getClientBatchTransactions(batch.getClientId(), batch.getId()))
+					.thenReturn(List.of(entry));
+
+			var stream = service.generateBatchEntriesReport(batch.getClientId(), batch.getId());
+			var csv = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+			assertThat(csv).contains("Verified");
+			assertThat(csv).doesNotContain("Not verified");
+		}
+
+		@Test
+		void missingBatchIsRejected() {
+			when(batchService.getClientBatch("client-1", "batch-1")).thenReturn(Optional.empty());
+
+			assertThatThrownBy(() -> service.generateBatchEntriesReport("client-1", "batch-1"))
+					.isInstanceOf(ResponseStatusException.class)
+					.hasMessageContaining("Failed to locate requested batch");
 		}
 	}
 }

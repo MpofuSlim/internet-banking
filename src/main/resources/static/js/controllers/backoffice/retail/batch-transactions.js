@@ -68,6 +68,10 @@ const setup = {
         $(document).on('click', '.downloadDetailedReportBtn', function () {
             events.downloadDetailedReport();
         });
+
+        $(document).on('click', '.downloadBatchEntriesBtn', function () {
+            events.downloadBatchEntries();
+        });
     },
     onFormSubmit: () => {
         approveBatchForm.submit(function (ev) {
@@ -449,6 +453,15 @@ const events = {
     },
     downloadDetailedReport: () => {
         let url = `/api/back-office/batch/${batchId}/report/detailed`;
+        const win = window.open(url, '_blank');
+        if (win) {
+            win.focus();
+        } else {
+            alert('Please allow popups for this website');
+        }
+    },
+    downloadBatchEntries: () => {
+        let url = `/api/back-office/batch/${batchId}/report/entries`;
         const win = window.open(url, '_blank');
         if (win) {
             win.focus();

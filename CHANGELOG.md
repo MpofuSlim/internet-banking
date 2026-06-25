@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Download a batch's entries before approving it, to check the account details
+  - For internal batch payments uploaded with account verification, the batch details page now offers a "Download Entries (CSV)" option once the accounts have been checked
+  - Each row shows the beneficiary account, the confirmed account-holder name, narration and amount, so you can validate who is being paid before you approve
+  - Entries whose account could not be verified are listed too and clearly marked (e.g. "Not verified - account not found"), so you can see exactly which payments will and won't go through
+  - Available to both clients and back office
+
 
 ## [1.1.2] - 2026-06-22
 
