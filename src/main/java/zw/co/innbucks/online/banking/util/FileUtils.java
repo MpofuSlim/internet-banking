@@ -60,6 +60,44 @@ public class FileUtils {
 	private static final Font SMALL_HEADER_BOLD_TEXT = new Font(Font.FontFamily.TIMES_ROMAN, 12, Font.BOLD,
 			new BaseColor(19, 41, 75));
 
+	/**
+	 * Neutralises CSV/spreadsheet formula injection (OWASP) for a single cell value. A text cell whose
+	 * first character is {@code =}, {@code +}, {@code -}, {@code @}, TAB or CR is interpreted as a
+	 * formula by Excel / Google Sheets / LibreOffice when the file is opened — so a client could smuggle
+	 * {@code =HYPERLINK(...)} or {@code =cmd|...} through a free-text narration, beneficiary name or
+	 * account reference and have it execute on whoever opens the export (e.g. the Cash Management team).
+	 * Prefixing a single quote forces the cell to plain text; the reader still sees the original
+	 * characters.
+	 * <p>
+	 * Only {@code String} cells are guarded, and only when they are NOT a plain numeric literal — a
+	 * genuinely numeric value (a negative amount {@code -100.00} or a formatted {@code -1,234.56}) starts
+	 * with {@code -} but is data, not a formula, and must render unchanged. Numbers passed as
+	 * {@link BigDecimal}/{@link Number} are never strings here, so they pass through untouched too.
+	 */
+	public static Object sanitizeCsvValue(Object value) {
+		if (!(value instanceof String text) || text.isEmpty()) {
+			return value;
+		}
+		char first = text.charAt(0);
+		boolean formulaTrigger = first == '=' || first == '+' || first == '-'
+				|| first == '@' || first == '\t' || first == '\r';
+		if (formulaTrigger && !isNumericLiteral(text)) {
+			return "'" + text;
+		}
+		return value;
+	}
+
+	/** True when {@code text} is a plain (optionally signed, comma-grouped, decimal) number — e.g. a
+	 *  formatted statement amount — so the formula guard leaves it intact. */
+	private static boolean isNumericLiteral(String text) {
+		try {
+			new BigDecimal(text.replace(",", ""));
+			return true;
+		} catch (NumberFormatException e) {
+			return false;
+		}
+	}
+
 	public static void addLogo(Document document, byte[] imageBytes, Float[] logoImageScale) {
 
 		try {
