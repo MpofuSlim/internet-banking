@@ -202,25 +202,21 @@
                 </div>
                 <div class="btn-group" role="group"
                      th:if="${batch.status.name() eq 'COMPLETED' or batch.status.name() eq 'BULK_DEBIT_FAILED' or batch.status.name() eq 'ERROR'}">
-                    <button type="button" class="btn btn-sm btn-soft-primary">
+                    <button type="button" class="btn btn-sm btn-soft-primary dropdown-toggle" id="uploadGroupDropdown"
+                            data-bs-toggle="dropdown" aria-expanded="false">
                         <i class="bi-file-earmark-arrow-down-fill me-1"></i> Download Reports
                     </button>
-
-                    <div class="btn-group">
-                        <button type="button" class="btn btn-soft-primary dropdown-toggle" id="uploadGroupDropdown"
-                                data-bs-toggle="dropdown" aria-expanded="false"></button>
-                        <div class="dropdown-menu dropdown-menu-end" aria-labelledby="uploadGroupDropdown">
-                            <a class="dropdown-item downloadSummaryReportBtn" href="#">
-                                <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Summary Report (PDF)
-                            </a>
-                            <a class="dropdown-item downloadDetailedReportBtn" href="#">
-                                <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Detailed Report (CSV)
-                            </a>
-                            <a class="dropdown-item downloadFailedReportBtn" href="#"
-                               th:if="${batch.failedEntries > 0}">
-                                <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Failed Payments (CSV)
-                            </a>
-                        </div>
+                    <div class="dropdown-menu dropdown-menu-end" aria-labelledby="uploadGroupDropdown">
+                        <a class="dropdown-item downloadSummaryReportBtn" href="#">
+                            <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Summary Report (PDF)
+                        </a>
+                        <a class="dropdown-item downloadDetailedReportBtn" href="#">
+                            <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Detailed Report (CSV)
+                        </a>
+                        <a class="dropdown-item downloadFailedReportBtn" href="#"
+                           th:if="${batch.failedEntries > 0}">
+                            <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Failed Payments (CSV)
+                        </a>
                     </div>
                 </div>
                 <div id="approvalDiv"

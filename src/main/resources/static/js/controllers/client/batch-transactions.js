@@ -174,7 +174,8 @@ const events = {
                             {
                                 "data": "narration",
                                 fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(escapeHtml(truncateString(oData.narration, 8)));
+                                    $(nTd).html(escapeHtml(truncateString(oData.narration, 20)))
+                                        .attr('title', oData.narration || '');
                                 }
                             },
                             {
@@ -400,7 +401,7 @@ const events = {
                 contentType: "application/json; charset=utf-8",
                 data: JSON.stringify(rejectBatchRequest),
                 beforeSend: function () {
-                    $('#rejectTranModal').modal('hide');
+                    $('#rejectBatchModal').modal('hide');
                 },
                 success: function (response) {
                     if (isResponseCode(response, '02')) {

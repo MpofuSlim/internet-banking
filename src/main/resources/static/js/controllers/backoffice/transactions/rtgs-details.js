@@ -49,7 +49,7 @@ const events = {
         if (win) {
             win.focus();
         } else {
-            alert('Please allow popups for this website');
+            displayToaster('Download blocked', 'Please allow pop-ups to download the confirmation', 'warning');
         }
     },
 

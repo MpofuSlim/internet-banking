@@ -396,9 +396,4 @@ const events = {
     }
 }
 
-function escapeHtml(text) {
-    if (!text) return '';
-    const div = document.createElement('div');
-    div.appendChild(document.createTextNode(text));
-    return div.innerHTML;
-}
+// escapeHtml is provided globally by helper.js — no local copy needed.

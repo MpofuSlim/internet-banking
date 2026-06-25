@@ -69,6 +69,7 @@ const events = {
                         datatable.column(targetColumnIndex).search(elVal).draw();
                     });
                 } else {
+                    HSCore.components.HSDatatables.init($('#exchangeRatesDataTable'), getDefaultDatatableOptions());
                 }
             },
             error: function (xhr, status, error) {

@@ -120,7 +120,7 @@ const events = {
         if (win) {
             win.focus();
         } else {
-            alert('Please allow popups for this website');
+            displayToaster('Download blocked', 'Please allow pop-ups for this site to download your statement', 'warning');
         }
     }
 }

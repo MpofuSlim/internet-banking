@@ -50,6 +50,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Account balances now show a single, correct currency
   - Balances and account details no longer show a mixed symbol like "$1,234.56 ZWG" — they now read as, for example, "ZWG 1,234.56"
 - The "Email Us" link on the Get In Touch page now opens the correct support address
+- Polish across the app
+  - The "Download Reports" button on batch details opens its menu when you click the label, not just the small arrow
+  - Pop-up-blocked downloads now show an in-app message instead of a plain browser pop-up
+  - Empty lists show a friendly "Nothing to show yet" message
+  - Smaller tidy-ups: correct menu highlighting for Users and Roles, search boxes that fit on small screens, clearer wording, and consistent icons and button styles
 
 
 ## [1.1.2] - 2026-06-22
