@@ -19,8 +19,19 @@
     <!-- End Page Header -->
     <div class="row justify-content-lg-center">
         <div class="col-lg-8">
+            <!-- No accounts empty state -->
+            <div th:if="${#lists.isEmpty(accounts)}" class="card">
+                <div class="card-body text-center py-5">
+                    <img class="avatar avatar-xl mb-3" src="/svg/illustrations/oc-browse.svg"
+                         data-hs-theme-appearance="default" alt="">
+                    <img class="avatar avatar-xl mb-3" src="/svg/illustrations-light/oc-browse.svg"
+                         data-hs-theme-appearance="dark" alt="">
+                    <p class="mb-1">No eligible accounts available</p>
+                    <p class="text-muted small">Contact the bank to register accounts before buying airtime</p>
+                </div>
+            </div>
             <!-- Step Form -->
-            <form class="js-step-form js-validate" data-hs-step-form-options='{
+            <form class="js-step-form js-validate" th:if="${!#lists.isEmpty(accounts)}" data-hs-step-form-options='{
                       "progressSelector": "#paymentStepFormProgress",
                       "stepsSelector": "#paymentStepFormContent",
                       "endSelector": "#paymentAuthorizeBtn",

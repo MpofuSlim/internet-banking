@@ -112,7 +112,7 @@ const events = {
                                 "data": "id",
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     $(nTd).html(
-                                        `<button class="btn btn-outline-danger btn-sm unlink-account" data-account-id="${oData.id}">
+                                        `<button class="btn btn-soft-danger btn-sm unlink-account" data-account-id="${oData.id}">
                                             <i class="bi-x-octagon"></i> Unlink
                                         </button>`
                                     );

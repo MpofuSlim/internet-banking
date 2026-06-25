@@ -262,6 +262,11 @@ const events = {
             $.ajax({
                 type: "GET",
                 url: `/api/client/${clientId}/account/${accountNumber}/inquiry?currency=${selectedAccount.currency}`,
+                beforeSend: function () {
+                    // Show a loading state while the beneficiary name resolves, instead of the
+                    // static '- - -' placeholder sitting there until the inquiry returns.
+                    beneficiaryNameSpan.text('Verifying...');
+                },
                 success: function (response) {
                     if (!isNullOrUndefined(response) && !isNullOrUndefined(response.currency) && !isNullOrUndefined(response.accountNumber)) {
                         //validate selected account currency and destination account currency

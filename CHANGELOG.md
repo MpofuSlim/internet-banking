@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The verification code boxes now describe themselves to screen readers ("Verification code digit 1" and so on), making two-step verification easier to complete with assistive technology
   - Buttons now switch off while a request is being submitted, so a quick double-click can't send the same thing twice
   - Action buttons across the app now use the same consistent styling
+- Clearer empty screens when there's nothing to show yet
+  - If no accounts are available, the Accounts, Transfer and Airtime pages now show a short explanation instead of a blank list or an unusable form
 
 ### Fixed
 - Buying airtime that needs two-step verification now works
@@ -43,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - More screens now show a helpful explanation when something fails, instead of a blank or technical message
 - Approving, rejecting or cancelling a service request is easier to retry
   - If one of these actions doesn't go through, the buttons stay available so you can try again rather than being left with nothing to click
+- Account balances now show a single, correct currency
+  - Balances and account details no longer show a mixed symbol like "$1,234.56 ZWG" — they now read as, for example, "ZWG 1,234.56"
+- The "Email Us" link on the Get In Touch page now opens the correct support address
 
 
 ## [1.1.2] - 2026-06-22

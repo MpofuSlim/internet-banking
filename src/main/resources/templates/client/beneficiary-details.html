@@ -254,7 +254,7 @@
 
     <!-- Authorization Modal -->
     <div class="modal fade" data-bs-backdrop="static" id="authorizationModal" tabindex="-1" role="dialog"
-         aria-hidden="true">
+         aria-labelledby="authHeader" aria-hidden="true">
         <div class="modal-dialog" role="document">
             <div class="modal-content">
                 <form id="authForm" class="js-validate needs-validation" novalidate>
@@ -428,7 +428,7 @@
                         <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-thinking.svg"
                              alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
                         <div class="mb-4">
-                            <h2>Reject Beneficiary</h2>
+                            <h2 id="rejectBeneficiaryModalLabel">Reject Beneficiary</h2>
                             <div class="mb-3 js-form-message">
                                 <textarea id="rejectionMessageInput" class="form-control" required
                                           placeholder="Enter a reason why you are rejecting this beneficiary" rows="3"
@@ -453,7 +453,7 @@
 
     <!-- Confirmation Dialog -->
     <div class="modal fade" id="confirmationDialog" tabindex="-1" role="dialog"
-         aria-labelledby="confirmationDialogLabel" aria-hidden="true">
+         aria-labelledby="confirmationTitle" aria-hidden="true">
         <div class="modal-dialog" role="document">
             <div class="modal-content">
                 <div class="modal-header">
