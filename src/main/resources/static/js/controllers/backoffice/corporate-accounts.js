@@ -47,7 +47,8 @@ const setup = {
         $(document).on('click', '.unlink-account', function (e) {
             e.preventDefault();
             const accountId = $(this).data('account-id');
-            events.unlinkAccount(accountId);
+            confirmationPrompt(() => events.unlinkAccount(accountId), 'Unlink account',
+                'Unlink this account from the client? They will no longer be able to transact on it until it is re-linked.');
         });
     },
     accountModalEvents: () => {

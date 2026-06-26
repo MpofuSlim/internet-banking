@@ -47,7 +47,7 @@ const setup = {
     },
     onClickEvents: () => {
         $(document).on('click', '#cancelBtn', function () {
-            confirmationPrompt(events.cancelRequest, 'Cancel Request');
+            confirmationPrompt(events.cancelRequest, 'Cancel Request', 'Are you sure you want to cancel this service request?');
         });
 
         $(document).on('click', '.resendTokenBtn', function () {

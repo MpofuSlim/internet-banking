@@ -276,6 +276,7 @@ const events = {
                             beneficiaryNameSpan.text(response.name);
                             toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
                         } else {
+                            beneficiaryNameSpan.text('- - -');
                             tranAlertHeader.text("Cross currency not allowed");
                             tranAlertText.html('Source account currency (<span class="currency-source"></span>) differs from beneficiary account currency (<span class="currency-dest"></span>).<br>Please verify and try again.');
                             tranAlertText.find('.currency-source').text(selectedAccount.currency);
@@ -283,6 +284,7 @@ const events = {
                             toggleElementVisibility('tranAlertDiv', true);
                         }
                     } else {
+                        beneficiaryNameSpan.text('- - -');
                         tranAlertHeader.text("Beneficiary account not found");
                         tranAlertText.text("We could not find the beneficiary account, please verify and try again.");
                         toggleElementVisibility('tranAlertDiv', true);
@@ -290,6 +292,7 @@ const events = {
                 },
                 error: function (response) {
                     destinationAccountSpan.text(`${accountNumber}`);
+                    beneficiaryNameSpan.text('- - -');
                     tranAlertHeader.text("Failed to get beneficiary account details");
                     tranAlertText.text("Something went wrong looking up beneficiary account details, please try" +
                         " again later");
