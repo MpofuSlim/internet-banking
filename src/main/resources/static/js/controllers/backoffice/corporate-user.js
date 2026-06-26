@@ -47,15 +47,18 @@ const setup = {
 
     onClickEvents: () => {
         activateUserBtn.on('click', function () {
-            events.updateUserStatus('ACTIVE');
+            confirmationPrompt(() => events.updateUserStatus('ACTIVE'),
+                'Activate user', 'Activate this user so they can sign in again?');
         });
 
         deactivateUserBtn.on('click', function () {
-            events.updateUserStatus('INACTIVE');
+            confirmationPrompt(() => events.updateUserStatus('INACTIVE'),
+                'Deactivate user', 'Deactivate this user? They will be signed out and blocked from signing in until reactivated.');
         });
 
         resetPasswordBtn.on('click', function () {
-            events.initiatePasswordReset();
+            confirmationPrompt(() => events.initiatePasswordReset(),
+                'Reset password', 'Send this user a password reset link? Their current password keeps working until they complete the reset.');
         });
 
         deleteUserBtn.on('click', function () {
