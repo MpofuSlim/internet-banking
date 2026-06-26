@@ -34,9 +34,13 @@ const events = {
                     accountTypeDiv.text(getDisplayText(response.accountType));
                     accountStatusDiv.text(getDisplayText(response.accountStatus));
                     accountProductDiv.text(getDisplayText(response.productId));
-                    accountMinimumBalanceDiv.text(formatAmount(response.minimumBalance));
-                    accountLastCreditAmountDiv.text(formatAmount(response.lastCreditAmount));
-                    accountLastDebitAmountDiv.text(formatAmount(response.lastDebitAmount));
+                    // Currency is rendered server-side (#accountCurrencyValue); read it so amounts
+                    // show the account's real currency instead of formatAmount's '$' fallback.
+                    const accountCurrency = $('#accountCurrencyValue').text().trim();
+                    const currencyArg = accountCurrency ? accountCurrency + ' ' : undefined;
+                    accountMinimumBalanceDiv.text(formatAmount(response.minimumBalance, currencyArg));
+                    accountLastCreditAmountDiv.text(formatAmount(response.lastCreditAmount, currencyArg));
+                    accountLastDebitAmountDiv.text(formatAmount(response.lastDebitAmount, currencyArg));
                     accountLastCreditDateDiv.text(formatDate(response.lastCreditDate));
                     accountLastDebitDateDiv.text(formatDate(response.lastDebitDate));
                 } else {

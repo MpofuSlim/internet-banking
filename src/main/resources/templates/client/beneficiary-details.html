@@ -126,7 +126,7 @@
                                                  th:each="user : ${beneficiary.rejectedBy}">
                                                 <span class="card-title text-inherit">
                                                     <span th:text="${user}"></span>
-                                                    <i class="bi-patch-check-fill text-danger"
+                                                    <i class="bi-x-octagon-fill text-danger"
                                                        data-bs-toggle="tooltip"
                                                        data-bs-placement="top"
                                                        aria-label="Rejected"
@@ -254,7 +254,7 @@
 
     <!-- Authorization Modal -->
     <div class="modal fade" data-bs-backdrop="static" id="authorizationModal" tabindex="-1" role="dialog"
-         aria-hidden="true">
+         aria-labelledby="authHeader" aria-hidden="true">
         <div class="modal-dialog" role="document">
             <div class="modal-content">
                 <form id="authForm" class="js-validate needs-validation" novalidate>
@@ -307,7 +307,7 @@
                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                    name="code1" id="twoStepCodeInput1" required
                                                    autocomplete="off" autocapitalize="off"
-                                                   spellcheck="false" autofocus>
+                                                   spellcheck="false" autofocus aria-label="Verification code digit 1">
                                         </div>
                                     </div>
                                     <div class="col">
@@ -315,7 +315,7 @@
                                             <input type="number" step="1" min="0" max="9" pattern="\d*"
                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                    name="code2" id="twoStepCodeInput2" required
-                                                   autocomplete="off" autocapitalize="off" spellcheck="false">
+                                                   autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Verification code digit 2">
                                         </div>
                                     </div>
                                     <div class="col">
@@ -323,7 +323,7 @@
                                             <input type="number" step="1" min="0" max="9" pattern="\d*"
                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                    name="code3" id="twoStepCodeInput3" required
-                                                   autocomplete="off" autocapitalize="off" spellcheck="false">
+                                                   autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Verification code digit 3">
                                         </div>
                                     </div>
                                     <div class="col">
@@ -331,7 +331,7 @@
                                             <input type="number" step="1" min="0" max="9" pattern="\d*"
                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                    name="code4" id="twoStepCodeInput4" required
-                                                   autocomplete="off" autocapitalize="off" spellcheck="false">
+                                                   autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Verification code digit 4">
                                         </div>
                                     </div>
                                     <div class="col">
@@ -339,7 +339,7 @@
                                             <input type="number" step="1" min="0" max="9" pattern="\d*"
                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                    name="code5" id="twoStepCodeInput5" required
-                                                   autocomplete="off" autocapitalize="off" spellcheck="false">
+                                                   autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Verification code digit 5">
                                         </div>
                                     </div>
                                     <div class="col">
@@ -347,7 +347,7 @@
                                             <input type="number" step="1" min="0" max="9" pattern="\d*"
                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                    name="code6" id="twoStepCodeInput6" required
-                                                   autocomplete="off" autocapitalize="off" spellcheck="false">
+                                                   autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Verification code digit 6">
                                         </div>
                                     </div>
                                 </div>
@@ -428,7 +428,7 @@
                         <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-thinking.svg"
                              alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
                         <div class="mb-4">
-                            <h2>Reject Beneficiary</h2>
+                            <h2 id="rejectBeneficiaryModalLabel">Reject Beneficiary</h2>
                             <div class="mb-3 js-form-message">
                                 <textarea id="rejectionMessageInput" class="form-control" required
                                           placeholder="Enter a reason why you are rejecting this beneficiary" rows="3"
@@ -452,34 +452,7 @@
     <!-- End Reject Beneficiary Modal -->
 
     <!-- Confirmation Dialog -->
-    <div class="modal fade" id="confirmationDialog" tabindex="-1" role="dialog"
-         aria-labelledby="confirmationDialogLabel" aria-hidden="true">
-        <div class="modal-dialog" role="document">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body text-center">
-                    <img class="img-fluid mb-3" src="/svg/illustrations/oc-looking-for-answers.svg"
-                         alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
-                    <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-looking-for-answers.svg"
-                         alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
-                    <div class="mb-4">
-                        <h2 id="confirmationTitle">ABC Request</h2>
-                        <p id="confirmMessage">Are you sure you want to proceed?</p>
-                    </div>
-                    <div class="d-flex justify-content-center gap-3">
-                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">
-                            <i class="bi-chevron-left"></i> No
-                        </button>
-                        <button type="submit" class="btn btn-primary" id="confirmBtn">
-                            <i class="bi-check2-square"></i> Yes
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
+    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
 
 </div>
 

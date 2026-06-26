@@ -358,7 +358,7 @@ const events = {
                 }
             },
             error: function (xhr) {
-                const errorMessage = xhr.responseJSON?.message || xhr.responseJSON?.responseDescription || 'Failed to validate account';
+                const errorMessage = getSafeErrorMessage(xhr, 'Failed to validate account');
                 displayToaster('Validation Failed', errorMessage, 'error');
             },
             complete: function () {
@@ -390,7 +390,7 @@ const events = {
                 }
             },
             error: function (xhr) {
-                displayToaster('Request failed', (xhr.responseJSON?.message || "Upload failed"), 'error');
+                displayToaster('Request failed', getSafeErrorMessage(xhr, 'Upload failed'), 'error');
             },
             complete: function (data) {
                 disableFormSubmit(false, formSubmitBtn);

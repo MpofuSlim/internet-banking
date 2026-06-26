@@ -37,8 +37,8 @@ const events = {
                 url: `/api/client/${clientId}/account/${accountId}/balance`,
                 success: function (response) {
                     if (isSuccessfulResponse(response)) {
-                        $(`#${ledgerBalanceDisplay}`).text(`${formatAmount(response.balance.ledgerBalance)} ${response.balance.currency} `);
-                        $(`#${availableBalanceDisplay}`).text(`${formatAmount(response.balance.availableBalance)} ${response.balance.currency} `);
+                        $(`#${ledgerBalanceDisplay}`).text(`${formatAmount(response.balance.ledgerBalance, response.balance.currency + ' ')}`);
+                        $(`#${availableBalanceDisplay}`).text(`${formatAmount(response.balance.availableBalance, response.balance.currency + ' ')}`);
                         $(`#${balanceDateText}`).text(`${moment(response.balance.balanceAsAt).format("DD MMM YYYY HH:mm")}`);
 
                         if (!initialLoad) {

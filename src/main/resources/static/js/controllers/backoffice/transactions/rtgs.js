@@ -137,5 +137,5 @@ function getStpStatusBadge(status) {
         'REVIEW_REJECTED': '<span class="badge bg-soft-danger text-danger"><span class="legend-indicator bg-danger"></span>REJECTED</span>',
         'NOT_REQUIRED': '<span class="badge bg-soft-secondary text-secondary"><span class="legend-indicator bg-secondary"></span>NOT APPLICABLE</span>'
     };
-    return badges[status] || '<span class="badge bg-soft-dark text-dark">' + status + '</span>';
+    return badges[status] || '<span class="badge bg-soft-dark text-dark">' + escapeHtml(status.replaceAll('_', ' ')) + '</span>';
 }

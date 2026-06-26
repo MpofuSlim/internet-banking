@@ -19,8 +19,19 @@
     <!-- End Page Header -->
     <div class="row justify-content-lg-center">
         <div class="col-lg-8">
+            <!-- No accounts empty state -->
+            <div th:if="${#lists.isEmpty(accounts)}" class="card">
+                <div class="card-body text-center py-5">
+                    <img class="avatar avatar-xl mb-3" src="/svg/illustrations/oc-browse.svg"
+                         data-hs-theme-appearance="default" alt="">
+                    <img class="avatar avatar-xl mb-3" src="/svg/illustrations-light/oc-browse.svg"
+                         data-hs-theme-appearance="dark" alt="">
+                    <p class="mb-1">No eligible accounts available</p>
+                    <p class="text-muted small">Contact the bank to register accounts before making a transfer</p>
+                </div>
+            </div>
             <!-- Step Form -->
-            <form class="js-step-form js-validate" data-hs-step-form-options='{
+            <form class="js-step-form js-validate" th:if="${!#lists.isEmpty(accounts)}" data-hs-step-form-options='{
                       "progressSelector": "#transferStepFormProgress",
                       "stepsSelector": "#transferStepFormContent",
                       "endSelector": "#transferAuthorizeBtn",
@@ -302,7 +313,7 @@
                                                     <div class="col">
                                                         <!-- Form -->
                                                         <div class="mb-4">
-                                                            <input aria-label="" autocapitalize="off" autocomplete="off" autofocus
+                                                            <input aria-label="Verification code digit 1" autocapitalize="off" autocomplete="off" autofocus
                                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="twoStepCodeInput1"
                                                                    max="9" min="0" name="code1"
@@ -316,7 +327,7 @@
                                                     <div class="col">
                                                         <!-- Form -->
                                                         <div class="mb-4">
-                                                            <input aria-label="" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
+                                                            <input aria-label="Verification code digit 2" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="twoStepCodeInput2"
                                                                    max="9"
                                                                    min="0" name="code2" pattern="\d*"
@@ -330,7 +341,7 @@
                                                     <div class="col">
                                                         <!-- Form -->
                                                         <div class="mb-4">
-                                                            <input aria-label="" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
+                                                            <input aria-label="Verification code digit 3" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="twoStepCodeInput3"
                                                                    max="9"
                                                                    min="0" name="code3" pattern="\d*"
@@ -344,7 +355,7 @@
                                                     <div class="col">
                                                         <!-- Form -->
                                                         <div class="mb-4">
-                                                            <input aria-label="" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
+                                                            <input aria-label="Verification code digit 4" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="twoStepCodeInput4"
                                                                    max="9"
                                                                    min="0" name="code4" pattern="\d*"
@@ -358,7 +369,7 @@
                                                     <div class="col">
                                                         <!-- Form -->
                                                         <div class="mb-4">
-                                                            <input aria-label="" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
+                                                            <input aria-label="Verification code digit 5" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="twoStepCodeInput5"
                                                                    max="9"
                                                                    min="0" name="code5" pattern="\d*"
@@ -372,7 +383,7 @@
                                                     <div class="col">
                                                         <!-- Form -->
                                                         <div class="mb-4">
-                                                            <input aria-label="" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
+                                                            <input aria-label="Verification code digit 6" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="twoStepCodeInput6"
                                                                    max="9"
                                                                    min="0" name="code6" pattern="\d*"
