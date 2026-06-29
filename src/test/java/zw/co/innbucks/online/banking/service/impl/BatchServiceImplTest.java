@@ -7,11 +7,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockMultipartFile;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.domain.dto.AccountBranchDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.TransferCsvLiveMultiSource;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
@@ -364,7 +368,7 @@ class BatchServiceImplTest {
 		@Test
 		void multiSourceAccountForcesIndividualDebit() {
 			MockMultipartFile csv = csvFile(
-					"sourceAccount,beneficiaryAccount,narration,amount\n1000000001,2000000002,salary,100.00\n");
+					"source_account,beneficiary_account,narration,amount\n1000000001,2000000002,salary,100.00\n");
 			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
 
 			when(repository.saveAndFlush(any(Batch.class)))
@@ -378,6 +382,52 @@ class BatchServiceImplTest {
 					Optional.of(Currency.ZWG), true);
 
 			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.INDIVIDUAL));
+		}
+
+		@Test
+		void multiSourceInternalCarriesOptionalBranchColumnsRegardlessOfOrder() {
+			// Columns are bound by header NAME (Util.readCsvByHeader): branches appear in an arbitrary
+			// order, and the account/amount columns still land correctly.
+			MockMultipartFile csv = csvFile(
+					"beneficiary_account,amount,source_account,narration,source_account_branch,destination_account_branch\n"
+							+ "110464,100.00,117006,salary,BR01,BR02\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+			when(systemSettingService.getAccountBranches()).thenReturn(List.of(
+					AccountBranchDto.builder().code("BR01").name("Branch 1").build(),
+					AccountBranchDto.builder().code("BR02").name("Branch 2").build()));
+			ArgumentCaptor<Batch> batchCaptor = ArgumentCaptor.forClass(Batch.class);
+			when(repository.saveAndFlush(batchCaptor.capture()))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.INTERNAL_TRANSFER, "None", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.of(Currency.ZWG), true);
+
+			var entry = (TransferCsvLiveMultiSource) batchCaptor.getValue().getInternalTransferEntries().get(0);
+			assertThat(entry.getSourceAccount()).isEqualTo("117006");
+			assertThat(entry.getBeneficiaryAccount()).isEqualTo("110464");
+			assertThat(entry.getSourceAccountBranch()).isEqualTo("BR01");
+			assertThat(entry.getDestinationAccountBranch()).isEqualTo("BR02");
+		}
+
+		@Test
+		void unknownBranchCodeRejectsMultiSourceInternalUpload() {
+			MockMultipartFile csv = csvFile(
+					"source_account,beneficiary_account,narration,amount,source_account_branch\n"
+							+ "117006,110464,salary,100.00,NOPE\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+			when(systemSettingService.getAccountBranches()).thenReturn(List.of(
+					AccountBranchDto.builder().code("BR01").name("Branch 1").build()));
+
+			ActionResponseDto result = service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.INTERNAL_TRANSFER, "None", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.of(Currency.ZWG), true);
+
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(result.getResponseDescription()).contains("NOPE");
+			verify(transactionService, never()).postBatchTransactions(any(), any(), any());
 		}
 	}
 }

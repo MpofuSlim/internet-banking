@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Once approved, the Cash Management team receives a single consolidated email listing every instruction, plus one combined PDF confirmation — so nothing gets missed in a flurry of separate emails
   - Each instruction in a batch is still individually viewable, with its own reference and confirmation
   - Batch Payments and the new Batch Cash Requests now live together under a new "Batch Processing" menu
+- Back office can now record branch codes for general-ledger accounts in multi-source internal batches
+  - The multi-source internal transfer template has two new optional columns, source_account_branch and destination_account_branch
+  - Fill them in only when a row pays from or to a general-ledger account, which has no branch in its account number; leave them blank for ordinary accounts and the branch is worked out automatically
+  - You can place these columns in any order in the file, and older files without them still upload as before
+  - An upload is rejected up front, naming the row, if a branch code isn't one of the recognised branches
 
 ### Changed
 - A more consistent, easier-to-use experience across detail and approval screens
@@ -37,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Applies to both the admin user pages and the back-office client-user and account pages
 
 ### Fixed
+- General-ledger batch payments no longer fail at the core banking system for a missing branch
+  - Internal transfers to or from a general-ledger account were being declined with "Source and destination account branches are required" because the branch couldn't be supplied
+  - Back office can now provide the branch for each side, so these settlements go through
 - Downloaded CSV reports now open safely in spreadsheet apps
   - Text you enter — narrations, beneficiary names, references — that happens to look like a spreadsheet formula is now kept as plain text, so it can't run when a report is opened in Excel or Google Sheets
   - Applies everywhere reports are downloaded, including account statements and batch payment exports

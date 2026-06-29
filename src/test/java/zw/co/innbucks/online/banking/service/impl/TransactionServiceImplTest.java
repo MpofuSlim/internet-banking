@@ -546,6 +546,26 @@ class TransactionServiceImplTest {
 		}
 
 		@Test
+		void propagatesSourceAndDestinationBranchToCoreBanking() {
+			// GL-to-GL internal transfers fail at BankersRealm without both branch codes; the outbound
+			// request must carry the source AND destination branch persisted on the transaction.
+			Transaction tx = TestFixtures.transferTransaction();   // INTERNAL, INDIVIDUAL
+			tx.setBatchId("batch-1");                              // suppress the per-transaction notification
+			tx.setSourceAccountBranch("BR01");
+			tx.setDestinationAccountBranch("BR02");
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(bankClient.postTransaction(any(TransactionDto.class)))
+					.thenReturn(TransactionDto.builder().responseCode("000").build());
+
+			service.processApprovedTransaction(tx);
+
+			verify(bankClient).postTransaction(argThat(dto ->
+					"BR01".equals(dto.getSourceAccountBranch())
+							&& "BR02".equals(dto.getDestinationAccountBranch())));
+		}
+
+		@Test
 		void dispatchExceptionRecordsErrorAfterTheClaim() {
 			Transaction tx = TestFixtures.transferTransaction();
 			var savedStatuses = recordSavedStatuses(tx);
