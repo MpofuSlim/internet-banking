@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Each instruction in a batch is still individually viewable, with its own reference and confirmation
   - Batch Payments and the new Batch Cash Requests now live together under a new "Batch Processing" menu
 - Back office can now record branch codes for general-ledger accounts in multi-source internal batches
-  - The multi-source internal transfer template has two new optional columns, source_account_branch and destination_account_branch
+  - The multi-source internal transfer template has two new optional columns, source_account_branch and beneficiary_account_branch
   - Fill them in only when a row pays from or to a general-ledger account, which has no branch in its account number; leave them blank for ordinary accounts and the branch is worked out automatically
   - You can place these columns in any order in the file, and older files without them still upload as before
   - An upload is rejected up front, naming the row, if a branch code isn't one of the recognised branches

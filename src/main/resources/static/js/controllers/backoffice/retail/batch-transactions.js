@@ -160,7 +160,12 @@ const events = {
                                 if (!isNullOrUndefined(oData.sourceAccountName)) {
                                     display += ` - ${truncateString(oData.sourceAccountName, 10)}`;
                                 }
-                                $(nTd).html(escapeHtml(display));
+                                let html = escapeHtml(display);
+                                // GL rows carry an explicit branch code; ordinary accounts leave it blank
+                                if (!isNullOrUndefined(oData.sourceAccountBranch) && oData.sourceAccountBranch !== '') {
+                                    html += `<small class="d-block text-muted">Branch ${escapeHtml(oData.sourceAccountBranch)}</small>`;
+                                }
+                                $(nTd).html(html);
                             }
                         });
                     }
@@ -170,11 +175,14 @@ const events = {
                             "data": "beneficiaryAccount",
                             fnCreatedCell: function (nTd, sData, oData) {
                                 let displayAccount = !isNullOrUndefined(oData.beneficiaryMsisdn) ? oData.beneficiaryMsisdn : oData.beneficiaryAccount
-                                if (!isNullOrUndefined(oData.beneficiaryName)) {
-                                    $(nTd).html(`${escapeHtml(displayAccount)} - ${escapeHtml(truncateString(oData.beneficiaryName, 10))}`);
-                                } else {
-                                    $(nTd).html(escapeHtml(displayAccount));
+                                let html = !isNullOrUndefined(oData.beneficiaryName)
+                                    ? `${escapeHtml(displayAccount)} - ${escapeHtml(truncateString(oData.beneficiaryName, 10))}`
+                                    : escapeHtml(displayAccount);
+                                // GL rows carry an explicit branch code; ordinary accounts leave it blank
+                                if (!isNullOrUndefined(oData.beneficiaryAccountBranch) && oData.beneficiaryAccountBranch !== '') {
+                                    html += `<small class="d-block text-muted">Branch ${escapeHtml(oData.beneficiaryAccountBranch)}</small>`;
                                 }
+                                $(nTd).html(html);
                             }
                         },
                         {

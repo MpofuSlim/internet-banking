@@ -29,12 +29,12 @@ User-facing additions plus security/quality hardening, all already on `develop`:
    (`=`, `+`, `-`, `@`, TAB, CR) is kept as plain text so it cannot execute when opened in Excel/Sheets. Genuine
    amounts are unaffected.
 4. **GL branch codes on multi-source internal batches** — the multi-source internal-transfer template gains two
-   **optional** columns, `source_account_branch` and `destination_account_branch`, so general-ledger rows (whose
+   **optional** columns, `source_account_branch` and `beneficiary_account_branch`, so general-ledger rows (whose
    account number carries no branch) can supply the branch BankersRealm needs. Fixes the prior "Source and
    destination account branches are required" decline for GL-to-GL settlements. Columns are bound by **header name**
    (`Util.readCsvByHeader`), so they may be reordered or omitted and legacy 4-column files still upload. An upload
    with an unrecognised branch code is rejected up front, naming the row. New nullable
-   `transactions.destination_account_branch` column (see §1).
+   `transactions.beneficiary_account_branch` column (see §1).
 5. **UI/UX P1 hardening sweep (~70 templates)** — consistent dates (`DD MMM YYYY HH:mm`), `btn-soft-*` action
    buttons, humanised enum labels, empty-state copy, accessibility labels on 2FA inputs, a shared confirm-dialog
    fragment with confirmations on sensitive staff actions (deactivate/activate/unlock user, password-reset, unlink
@@ -73,7 +73,7 @@ Unlike 1.1.2, this release adds **no** manual SQL. All schema moves are additive
 - **`Action.SERVICE_REQUEST_BATCH`** (new enum value on `queued_actions.action`) — **no manual CHECK ALTER**. The
   `EnumCheckConstraintReconciler` rebuilds every `@Enumerated(STRING)` CHECK from its enum on each boot (widen-only,
   `NOT VALID`, atomic), so the new value is admitted automatically. See §3.
-- **`transactions.destination_account_branch`** (GL branch codes, item 4) — a **nullable `String`**, so
+- **`transactions.beneficiary_account_branch`** (GL branch codes, item 4) — a **nullable `String`**, so
   `ALTER TABLE … ADD COLUMN` succeeds against existing rows (pre-existing transactions get NULL; non-GL transfers
   keep relying on BankersRealm auto-derivation). No `@ColumnDefault` needed (the rule applies only to NOT NULL
   primitives); it mirrors the existing `transactions.source_account_branch`.
@@ -87,7 +87,7 @@ standalone Service Requests list to `batch_id IS NULL`, which all legacy rows sa
 
 Standard app deploy of the new build (no infra changes). On first start `ddl-auto=update` creates
 `service_request_batches`, adds `service_requests.batch_id` + its index and the new
-`transactions.destination_account_branch` column, and the enum-CHECK reconciler rebuilds the `queued_actions.action`
+`transactions.beneficiary_account_branch` column, and the enum-CHECK reconciler rebuilds the `queued_actions.action`
 CHECK to include `SERVICE_REQUEST_BATCH`. Expected and safe.
 
 ## 4. Post-deploy verification
@@ -108,7 +108,7 @@ WHERE table_name = 'service_requests' AND column_name = 'batch_id';
 -- GL branch column present and nullable
 SELECT column_name, is_nullable, data_type
 FROM information_schema.columns
-WHERE table_name = 'transactions' AND column_name = 'destination_account_branch';
+WHERE table_name = 'transactions' AND column_name = 'beneficiary_account_branch';
 -- new enum value admitted by the rebuilt CHECK
 SELECT pg_get_constraintdef(oid)
 FROM pg_constraint
@@ -117,18 +117,18 @@ WHERE conrelid = 'queued_actions'::regclass AND conname = 'queued_actions_action
 
 ### Smoke tests
 
-The 699 automated tests already cover branch-code validation and `destinationAccountBranch` propagation; the smoke
+The 699 automated tests already cover branch-code validation and `beneficiaryAccountBranch` propagation; the smoke
 below targets only what tests can't — live BankersRealm/Veengu calls, the real DB ALTER, real CSV uploads, real
 2FA/email, and rendered UI. Run **P0** as a gate, then **P1** (the new feature), **P2** (the core jump), **P3/P4**
 (regression). Where a real GL settlement can't be driven, use a UAT/stub source account and note it.
 
 **P0 — Deploy preconditions (gate)**
 - [ ] **0.1** App boots against core 1.3.4 (boot-log check above), Spring context loads.
-- [ ] **0.2** `transactions.destination_account_branch` exists and is nullable (schema spot-check above).
+- [ ] **0.2** `transactions.beneficiary_account_branch` exists and is nullable (schema spot-check above).
 - [ ] **0.3** `BRANCH_CODES_KEY` resolves a non-empty branch list (the GL branch dropdown / reference list populates).
 
 **P1 — New feature: GL batch branch codes**
-- [ ] **1.1** Upload a multi-source internal batch with `source_account_branch`/`destination_account_branch` filled
+- [ ] **1.1** Upload a multi-source internal batch with `source_account_branch`/`beneficiary_account_branch` filled
       on a **GL row** → approve → process. Reaches BankersRealm with **both** branches and settles **COMPLETED**
       (the prior "Source and destination account branches are required" decline is gone).
 - [ ] **1.2** **Legacy 4-column** file (no branch columns) still uploads and processes; branches null, BR derives.

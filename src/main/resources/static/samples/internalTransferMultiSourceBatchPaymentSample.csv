@@ -1,4 +1,4 @@
-source_account,source_account_branch,beneficiary_account,destination_account_branch,narration,amount
+source_account,source_account_branch,beneficiary_account,beneficiary_account_branch,narration,amount
 0100100100101,,263771001001,,test payment to wallet,7.50
 0200200200202,,0701001001,,test payment to wallet,3
 0100100100101,,3002311278516,,test payment to wallet by account,9.75
