@@ -22,9 +22,15 @@ public interface FileExportService {
 
 	ByteArrayInputStream generateDetailedBatchReport(String clientId, String batchId);
 
+	ByteArrayInputStream generateBatchEntriesReport(String clientId, String batchId);
+
 	ByteArrayInputStream generateFailedPaymentsExtract(String clientId, String batchId);
 
 	ByteArrayInputStream generateServiceRequestConfirmation(String clientId, String requestId);
+
+	ByteArrayInputStream generateServiceRequestBatchConfirmation(String clientId, String batchId);
+
+	ByteArrayInputStream generateServiceRequestBatchDetailedReport(String clientId, String batchId);
 
 	ByteArrayInputStream generateApprovalTierProfile(String clientId);
 

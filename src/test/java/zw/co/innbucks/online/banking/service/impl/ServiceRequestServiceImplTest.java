@@ -169,6 +169,40 @@ class ServiceRequestServiceImplTest {
 		}
 
 		@Test
+		void batchEntryRejectionRejectsOnlyTheChildAndStaysQuiet() {
+			// Per-instruction rejection inside a Batch Cash Requests upload: resourceId = parent batchId,
+			// resourceEntryId = the child instruction. The hook loads the child via the batch-scoped
+			// lookup, marks ONLY it REJECTED, and sends NO per-child email — the batch-level outcome
+			// notifies the initiator (mirrors batch-payment entry rejection).
+			ServiceRequest child = serviceRequest(TranStatus.INITIATED);
+			child.setBatchId("batch-1");
+			QueuedAction qa = TestFixtures.queuedAction(Action.SERVICE_REQUEST_BATCH, AuthType.BASIC, "approver-2");
+			qa.setResourceId("batch-1");
+
+			when(actionService.getActionByResource("batch-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(qa));
+			when(repository.findFirstByIdAndBatchIdAndClientId(child.getId(), "batch-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(child));
+			// put() re-reads by id before saving (AbstractJpaCrudService.put)
+			when(repository.findById(child.getId())).thenReturn(Optional.of(child));
+			when(repository.saveAndFlush(any(ServiceRequest.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("02")
+							.responseDescription("rejected").build());
+			when(userService.get(TestFixtures.USER_ID)).thenReturn(Optional.of(TestFixtures.user()));
+
+			service.processApproval(ActionApprovalRequest.builder()
+					.resourceId("batch-1").resourceEntryId(child.getId()).message("Bad amount")
+					.status(ApprovalStatus.REJECTED).build());
+
+			assertThat(child.getStatus()).isEqualTo(TranStatus.REJECTED);
+			assertThat(child.getRejectedReason()).isEqualTo("Bad amount");
+			// batch-entry rejection stays quiet — no per-child email even though the initiator has one
+			verify(notificationService, never()).sendEmail(any(String[].class), anyString(), anyString(),
+					org.mockito.ArgumentMatchers.eq(true));
+		}
+
+		@Test
 		void missingActionReturnsNotFoundResponse() {
 			when(actionService.get("missing")).thenReturn(Optional.empty());
 

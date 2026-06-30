@@ -38,14 +38,14 @@
                     </li>
                     <li class="list-inline-item">
                         <i class="bi-building-add me-1"></i>
-                        <span th:text="${'Joined: ' + #temporals.format(user.created, 'dd MMM YYYY HH:mm')}">
+                        <span th:text="${'Joined: ' + #temporals.format(user.created, 'dd MMM yyyy HH:mm')}">
                             Joined March 2024
                         </span>
                     </li>
                     <li class="list-inline-item">
                         <i class="bi-box-arrow-in-right me-1"></i>
                         <span
-                                th:text="${'Last Login: ' + #temporals.format(user.credential.lastLogin, 'dd MMM YYYY HH:mm')}">
+                                th:text="${'Last Login: ' + #temporals.format(user.credential.lastLogin, 'dd MMM yyyy HH:mm')}">
                             Joined March 2024
                         </span>
                     </li>
@@ -280,7 +280,7 @@
                                         <i class="bi bi-unlock me-2"></i>
                                         Activate User
                                     </button>
-                                    <button type="button" id="deactivateUserBtn" class="btn btn-sm btn-warning m-2"
+                                    <button type="button" id="deactivateUserBtn" class="btn btn-sm btn-soft-danger m-2"
                                             th:if="${user.active}">
                                         <i class="bi bi-ban me-2"></i>
                                         Deactivate User
@@ -301,34 +301,7 @@
     </div>
 
     <!-- Confirmation Dialog — used by confirmationPrompt() for permanent user deletion -->
-    <div class="modal fade" id="confirmationDialog" tabindex="-1" role="dialog"
-         aria-labelledby="confirmationDialogLabel" aria-hidden="true">
-        <div class="modal-dialog" role="document">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body text-center">
-                    <img class="img-fluid mb-3" src="/svg/illustrations/oc-looking-for-answers.svg"
-                         alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
-                    <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-looking-for-answers.svg"
-                         alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
-                    <div class="mb-4">
-                        <h2 id="confirmationTitle">Confirm</h2>
-                        <p id="confirmMessage">Are you sure you want to proceed?</p>
-                    </div>
-                    <div class="d-flex justify-content-center gap-3">
-                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">
-                            <i class="bi-chevron-left"></i> No
-                        </button>
-                        <button type="button" class="btn btn-primary" id="confirmBtn">
-                            <i class="bi-check2-square"></i> Yes
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
+    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
 </div>
 
 <section layout:fragment="optional">

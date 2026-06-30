@@ -351,7 +351,7 @@
                                                 <div class="row gx-2 gx-sm-3" id="otp-input">
                                                     <div class="col" th:each="i : ${#numbers.sequence(1, 6)}">
                                                         <div class="mb-4">
-                                                            <input aria-label="" autocapitalize="off" autocomplete="off"
+                                                            <input th:attr="aria-label='Verification code digit ' + ${i}" autocapitalize="off" autocomplete="off"
                                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                                    th:id="'twoStepCodeInput' + ${i}"
                                                                    max="9" min="0" th:name="'code' + ${i}"
@@ -471,7 +471,6 @@
     </script>
     <script th:src="@{/vendor/hs-step-form/dist/hs-step-form.min.js}"></script>
     <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
-    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
     <script th:src="@{/js/controllers/client/utility-payment.js}"></script>
 </section>
 </body>

@@ -45,10 +45,10 @@
                                 <span class="ms-2 ms-sm-3">
                                     <i class="bi-calendar-week"></i>
                                     <span th:if="${transaction.processed != null}"
-                                          th:text="${#temporals.format(transaction.processed, 'MMM dd, yyyy, HH:mm')}">
+                                          th:text="${#temporals.format(transaction.processed, 'dd MMM yyyy HH:mm')}">
                                     </span>
                                     <span th:if="${transaction.processed == null}"
-                                          th:text="${#temporals.format(transaction.updated, 'MMM dd, yyyy, HH:mm')}">
+                                          th:text="${#temporals.format(transaction.updated, 'dd MMM yyyy HH:mm')}">
                                     </span>
                                 </span>
                             </div>
@@ -274,7 +274,7 @@
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-white" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" class="btn btn-danger" id="confirmRejectBtn">Reject</button>
+                        <button type="submit" class="btn btn-soft-danger" id="confirmRejectBtn">Reject</button>
                     </div>
                 </form>
             </div>

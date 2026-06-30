@@ -3,7 +3,7 @@
   <div class="navbar-vertical-container">
     <div class="navbar-vertical-footer-offset">
       <!-- Logo -->
-      <a class="navbar-brand" th:href="@{/}" aria-label="Front">
+      <a class="navbar-brand" th:href="@{/}" aria-label="InnBucks home">
         <img class="navbar-brand-logo custom-nav mt-3" src="/svg/logos/logo.png" alt="Logo"
              data-hs-theme-appearance="default">
         <img class="navbar-brand-logo custom-nav mt-3" src="/svg/logos-light/logo.png" alt="Logo"
@@ -54,7 +54,7 @@
                 <i class="bi bi-send-plus nav-icon"></i>
                 <span class="nav-link-title">Transfers</span>
               </a>
-              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenuPagesMenu"
+              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenu"
                    id="navbarVerticalMenuPagesTransactionsMenu"
                    th:classappend="${servletPath == '/transfer/rtgs' ||  servletPath == '/transfer/internal'
                     ? 'show':''}">
@@ -77,7 +77,7 @@
                 <i class="bi bi-wallet2 nav-icon"></i>
                 <span class="nav-link-title">Payments</span>
               </a>
-              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenuPagesMenu"
+              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenu"
                    id="navbarClientPaymentsMenu"
                    th:classappend="${#strings.contains(servletPath, '/payment/') ? 'show':''}">
                 <a class="nav-link "
@@ -93,11 +93,26 @@
               </a>
             </div>
             <div class="nav-item">
-              <a class="nav-link" th:href="@{/batch-payments}" data-placement="left"
-                 th:classappend="${servletPath == '/batch-payments' ? 'active':''}">
+              <a class="nav-link dropdown-toggle" href="#navbarClientBatchProcessingMenu" role="button"
+                 data-bs-toggle="collapse" data-bs-target="#navbarClientBatchProcessingMenu"
+                 th:attr="aria-expanded=${#strings.contains(servletPath, '/batch-payments') || #strings.contains(servletPath, '/service-request-batches')
+                 ? 'true' : 'false'}"
+                 th:classappend="${#strings.contains(servletPath, '/batch-payments') || #strings.contains(servletPath, '/service-request-batches')
+                    ? 'active':'collapsed'}"
+                 aria-controls="navbarClientBatchProcessingMenu">
                 <i class="bi bi-journals nav-icon"></i>
-                <span class="nav-link-title">Batch Payments</span>
+                <span class="nav-link-title">Batch Processing</span>
               </a>
+              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenu"
+                   id="navbarClientBatchProcessingMenu"
+                   th:classappend="${#strings.contains(servletPath, '/batch-payments') || #strings.contains(servletPath, '/service-request-batches') ? 'show':''}">
+                <a class="nav-link "
+                   th:classappend="${servletPath == '/batch-payments' ? 'active':''}"
+                   th:href="@{/batch-payments}">Payments</a>
+                <a class="nav-link " th:if="${hasReadOnlyAccounts}"
+                   th:classappend="${#strings.contains(servletPath, '/service-request-batches') ? 'active':''}"
+                   th:href="@{/service-request-batches}">Cash Requests</a>
+              </div>
             </div>
             <div class="nav-item">
               <a class="nav-link" th:href="@{/beneficiaries}" data-placement="left"
@@ -159,7 +174,7 @@
                 <i class="bi bi-send-plus nav-icon"></i>
                 <span class="nav-link-title">Transfers</span>
               </a>
-              <div class="nav-collapse collapse" data-bs-parent="#navbarBackOfficeTransfersMenu"
+              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenu"
                    id="navbarBackOfficeTransfersMenu"
                    th:classappend="${#strings.contains(servletPath, '/back-office/transfer/') ? 'show':''}">
                 <a class="nav-link "
@@ -241,7 +256,8 @@
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'USERS_VIEW')">
-              <a class="nav-link" th:href="@{/admin/users}" data-placement="left">
+              <a class="nav-link" th:href="@{/admin/users}" data-placement="left"
+                 th:classappend="${servletPath == '/admin/users' ? 'active':''}">
                 <i class="bi-people nav-icon"></i>
                 <span class="nav-link-title">Users</span>
               </a>
@@ -254,7 +270,8 @@
               </a>
             </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ROLES_VIEW')">
-              <a class="nav-link" th:href="@{/admin/roles}" data-placement="left">
+              <a class="nav-link" th:href="@{/admin/roles}" data-placement="left"
+                 th:classappend="${servletPath == '/admin/roles' ? 'active':''}">
                 <i class="bi-shield-lock nav-icon"></i>
                 <span class="nav-link-title">Roles</span>
               </a>
@@ -300,7 +317,7 @@
             <!-- Style Switcher -->
             <div class="dropdown dropup">
               <button type="button" class="btn btn-ghost-secondary btn-icon rounded-circle" id="selectThemeDropdown"
-                      data-bs-toggle="dropdown" aria-expanded="false" data-bs-dropdown-animation>
+                      data-bs-toggle="dropdown" aria-expanded="false" aria-label="Select theme" data-bs-dropdown-animation>
 
               </button>
 

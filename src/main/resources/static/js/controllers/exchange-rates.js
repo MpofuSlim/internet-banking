@@ -69,10 +69,11 @@ const events = {
                         datatable.column(targetColumnIndex).search(elVal).draw();
                     });
                 } else {
+                    HSCore.components.HSDatatables.init($('#exchangeRatesDataTable'), getDefaultDatatableOptions());
                 }
             },
             error: function (xhr, status, error) {
-                displayToaster('Failed to get data', error, 'error');
+                displayToaster('Failed to get data', getSafeErrorMessage(xhr, 'Unable to load exchange rates'), 'error');
                 HSCore.components.HSDatatables.init($('#exchangeRatesDataTable'), getDefaultDatatableOptions());
             }
         });

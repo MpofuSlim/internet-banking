@@ -212,6 +212,8 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false, 
         legendColor = 'bg-secondary';
         badgeColor = 'bg-soft-secondary text-secondary';
     } else {
+        // Unmapped state: humanize the raw enum (e.g. BULK_DEBIT_APPROVED -> BULK DEBIT APPROVED)
+        displayText = displayText.replaceAll('_', ' ');
         legendColor = 'bg-dark';
         badgeColor = 'bg-soft-primary text-dark';
     }
@@ -1017,6 +1019,10 @@ function initServerSideDataTable(selector, url, columns, options = {}) {
                 '<img class="mb-3" src="/svg/illustrations/oc-error.svg" alt="No data" style="width: 10rem;" data-hs-theme-appearance="default">' +
                 '<img class="mb-3" src="/svg/illustrations-light/oc-error.svg" alt="No data" style="width: 10rem;" data-hs-theme-appearance="dark">' +
                 '<p class="mb-0">No data to show</p></div>',
+            emptyTable: '<div class="text-center p-4">' +
+                '<img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">' +
+                '<img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">' +
+                '<p class="mb-0">Nothing to show yet</p></div>',
             processing: '<div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div>'
         },
         columns: columns

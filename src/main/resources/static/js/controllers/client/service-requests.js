@@ -90,7 +90,7 @@ const events = {
             {
                 data: "narration",
                 render: function (data) {
-                    return truncateString(data || '-', 30);
+                    return escapeHtml(truncateString(data || '-', 30));
                 }
             },
             {
@@ -147,7 +147,7 @@ const events = {
                     }
                 },
                 error: function (xhr) {
-                    displayToaster('Request failed', (xhr.responseJSON?.message || "Failed to initiate request"), 'error');
+                    displayToaster('Request failed', getSafeErrorMessage(xhr, 'Failed to initiate request'), 'error');
                 },
                 complete: function (data) {
                     disableFormSubmit(false, formSubmitBtn);

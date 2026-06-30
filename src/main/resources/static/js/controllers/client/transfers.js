@@ -288,6 +288,7 @@ const events = {
                 contentType: "application/json; charset=utf-8",
                 data: JSON.stringify(approveTranRequest),
                 beforeSend: function (msg) {
+                    disableFormSubmit(true, $('#transferAuthorizeBtn'));
                 },
                 success: function (response) {
                     // Telegraphic transfers never settle on the portal — a successful client
@@ -317,6 +318,9 @@ const events = {
                     toggleElementVisibility('tranProcessingDisplayDiv');
                     const message = getSafeErrorMessage(xhr, 'Transfer approval failed. Please try again.');
                     tranResponseMessageHeader.text(`Request failed: ${message}`);
+                },
+                complete: function () {
+                    disableFormSubmit(false, $('#transferAuthorizeBtn'));
                 }
             });
         }
@@ -329,6 +333,11 @@ const events = {
             $.ajax({
                 type: "GET",
                 url: `/api/client/${clientId}/account/${accountNumber}/inquiry?currency=${selectedAccount.currency}`,
+                beforeSend: function () {
+                    // Show a loading state while the beneficiary name resolves, instead of the
+                    // static '- - -' placeholder sitting there until the inquiry returns.
+                    beneficiaryNameSpan.text('Verifying...');
+                },
                 success: function (response) {
                     if (!isNullOrUndefined(response) && !isNullOrUndefined(response.currency) && !isNullOrUndefined(response.accountNumber)) {
                         //validate selected account currency and destination account currency
@@ -338,6 +347,7 @@ const events = {
                             beneficiaryNameSpan.text(response.name);
                             toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
                         } else {
+                            beneficiaryNameSpan.text('- - -');
                             tranAlertHeader.text("Cross currency not allowed");
                             tranAlertText.html('Source account currency (<span class="currency-source"></span>) differs from beneficiary account currency (<span class="currency-dest"></span>).<br>Please verify and try again.');
                             tranAlertText.find('.currency-source').text(selectedAccount.currency);
@@ -345,6 +355,7 @@ const events = {
                             toggleElementVisibility('tranAlertDiv', true);
                         }
                     } else {
+                        beneficiaryNameSpan.text('- - -');
                         tranAlertHeader.text("Beneficiary account not found");
                         tranAlertText.text("We could not find the beneficiary account, please verify and try again.");
                         toggleElementVisibility('tranAlertDiv', true);
@@ -352,6 +363,7 @@ const events = {
                 },
                 error: function (response) {
                     destinationAccountSpan.text(`${accountNumber}`);
+                    beneficiaryNameSpan.text('- - -');
                     tranAlertHeader.text("Failed to get beneficiary account details");
                     tranAlertText.text("Something went wrong looking up beneficiary account details, please try" +
                         " again later");

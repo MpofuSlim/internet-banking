@@ -335,10 +335,14 @@ const events = {
                         reloadPage();
                     } else {
                         displayToaster('Request failed', response.responseDescription, 'error');
+                        // Restore the action buttons hidden in beforeSend so the user can retry.
+                        toggleElementVisibility('tranOptionsDiv', true);
                     }
                 },
-                error: function () {
-                    displayToaster('Request failed', 'Error processing request', 'error');
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Failed to reject transaction.');
+                    displayToaster('Request failed', message, 'error');
+                    toggleElementVisibility('tranOptionsDiv', true);
                 },
                 complete: function (data) {
                     toggleElementVisibility('requestProcessingDiv');

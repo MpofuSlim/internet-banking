@@ -429,4 +429,7 @@ $(document).on('ready', function () {
     setup.bindUI();
     setup.initializeComponents();
     setup.onClickEvents();
+    // Wire the six 2FA digit boxes to #authCodeInput; without this an airtime
+    // purchase that requires 2FA submits an empty token and approval fails.
+    initializeOtpEvents();
 });

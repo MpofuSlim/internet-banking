@@ -101,6 +101,10 @@ public class Transaction extends AbstractEntity {
 	private String               sourceAccount;
 	private String               sourceAccountName;
 	private String               sourceAccountBranch;
+	// GL/internal transfers in BankersRealm require an explicit destination branch when it cannot be
+	// derived from the account number (e.g. general-ledger accounts). Populated per-row from the
+	// multi-source batch CSV; nullable so non-GL transfers keep relying on BR's auto-derivation.
+	private String               destinationAccountBranch;
 	@Transient
 	private String               sourceAccountId;
 	private String               beneficiaryAccount;

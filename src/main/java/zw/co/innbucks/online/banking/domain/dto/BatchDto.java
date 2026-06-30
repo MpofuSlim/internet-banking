@@ -10,6 +10,7 @@ import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import zw.co.innbucks.core.dto.BaseDto;
 import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 
@@ -30,6 +31,8 @@ public class BatchDto extends BaseDto {
 	private TranStatus   status;
 	@Enumerated(EnumType.STRING)
 	private Currency     currency;
+	@Enumerated(EnumType.STRING)
+	private BatchEntryValidationMode entryValidationMode;
 	private String       reference;
 	private String       initiatedBy;
 	private String       sourceAccount;

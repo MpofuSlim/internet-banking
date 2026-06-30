@@ -1,0 +1,472 @@
+let approveBatchForm, rejectBatchForm, batchAuthorizationModal
+let twoStepCodeInput1, authCodeInput, actionIdHiddenInput, tokenReferenceHiddenInput, rejectionMessageInput;
+let authSpinnerText, verificationCodeSpan, authInputText, tranResponseMessageHeader;
+let authHeader, deliveryChannelSpan;
+
+const setup = {
+    bindUI: () => {
+        rejectBatchForm = $('#rejectBatchForm');
+        approveBatchForm = $('#approveBatchForm');
+        rejectionMessageInput = $('#rejectionMessageInput');
+        batchAuthorizationModal = $('#batchAuthorizationModal');
+        verificationCodeSpan = $('#verificationCodeSpan');
+        authSpinnerText = $('#authSpinnerText');
+        authInputText = $('#authInputText');
+        authCodeInput = $('#authCodeInput');
+        twoStepCodeInput1 = $('#twoStepCodeInput1');
+        actionIdHiddenInput = $('#actionIdHiddenInput');
+        tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
+        tranResponseMessageHeader = $('#tranResponseMessageHeader');
+        deliveryChannelSpan = $('#deliveryChannelSpan');
+        authHeader = $('#authHeader');
+    },
+    loadData: () => {
+        events.loadTableData();
+    },
+    onClickEvents: () => {
+        $(document).on('click', '.cancelTranBtn', function () {
+            confirmationPrompt(events.cancelBatch, 'Cancel Batch');
+        });
+
+        $(document).on('click', '.resentTokenBtn', function () {
+            authSpinnerText.text("Processing...");
+            $('.code-input').val('');
+            helper.resetAuthInputHelperText();
+            manageElementClass(authSpinnerText, 'text-danger');
+            manageElementClass(authSpinnerText, 'text-primary', true);
+            toggleElementsVisibility(['authProcessingDisplayDiv', 'authSpinnerDiv'], true);
+            events.resendAuthToken(false);
+        });
+
+        $(document).on('click', '.resentTokenAlternateChannelBtn', function () {
+            authSpinnerText.text("Processing...");
+            $('.code-input').val('');
+            helper.resetAuthInputHelperText();
+            manageElementClass(authSpinnerText, 'text-danger');
+            manageElementClass(authSpinnerText, 'text-primary', true);
+            toggleElementsVisibility(['authProcessingDisplayDiv', 'authSpinnerDiv'], true);
+            events.resendAuthToken(true);
+        });
+
+        $(document).on('click', '.initiateBatchAuthorizationBtn', function () {
+            events.initiateBatchAproval();
+            batchAuthorizationModal.modal('show');
+        });
+
+        $(document).on('click', '.downloadSummaryReportBtn', function () {
+            events.downloadSummaryReport();
+        });
+
+        $(document).on('click', '.downloadDetailedReportBtn', function () {
+            events.downloadDetailedReport();
+        });
+    },
+    onFormSubmit: () => {
+        approveBatchForm.submit(function (ev) {
+                if (isElementVisible('authReferenceDisplayDiv') && isElementVisible('authInputDisplayDiv')) {
+                    if (ev.target.checkValidity()) {
+                        ev.preventDefault();
+                        helper.resetAuthInputHelperText();
+                        toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+                        toggleElementVisibility('authProcessingDisplayDiv', true);
+                        events.approveBatch();
+
+                    } else {
+                        authInputText.text("Enter complete verification code");
+                        toggleElementVisibility('authInputTextDiv', true);
+                    }
+                } else {
+                    toggleElementsVisibility(['noAuthDisplayDiv']);
+                    toggleElementVisibility('authProcessingDisplayDiv', true);
+                    events.approveBatch();
+                }
+            }
+        );
+        rejectBatchForm.submit(function (ev) {
+            ev.preventDefault();
+
+            if (ev.target.checkValidity()) {
+                events.rejectBatch();
+            } else {
+                $(this).addClass('was-validated');
+            }
+        });
+    },
+    modalEvents: () => {
+        batchAuthorizationModal.on('hidden.bs.modal', function (e) {
+            authInputText.text("");
+            $('.code-input').val('');
+            toggleElementVisibility('authInputTextDiv');
+            toggleProperty('authorizeBatchBtn', 'disabled', 'disabled', true);
+            toggleElementVisibility('authProcessingDisplayDiv', true);
+            toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+            toggleElementVisibility('authSpinnerDiv', true);
+            manageElementClass(authSpinnerText, 'text-primary', true);
+            manageElementClass(authSpinnerText, 'text-danger');
+            authSpinnerText.text("Processing...");
+        })
+    },
+    initializeUtils: () => {
+        HSBsValidation.init('.js-validate', {
+            onSubmit: data => {
+            }
+        });
+    }
+}
+
+const events = {
+    loadTableData: () => {
+        const columns = [
+            {
+                data: "created",
+                render: function (data) {
+                    return moment(data).format("DD MMM YYYY HH:mm");
+                }
+            },
+            {
+                data: "reference"
+            },
+            {
+                data: "amount",
+                render: function (data, type, row) {
+                    return formatAmount(row.amount, row.currency);
+                }
+            },
+            {
+                data: "narration",
+                render: function (data) {
+                    return escapeHtml(truncateString(data || '-', 30));
+                }
+            },
+            {
+                data: "status",
+                render: function (data) {
+                    return helper.getStatusBadge(data);
+                }
+            },
+            {
+                data: "id",
+                render: function (data) {
+                    return "<a class='btn btn-white btn-sm' href='/service-requests/" + data + "'><i class='bi-eye'></i> View</a>";
+                }
+            }
+        ];
+
+        initServerSideDataTable(
+            '#clientTransactionDataTable',
+            `/api/client/service-request-batch/${batchId}/instructions`,
+            columns,
+            {
+                ordering: false,
+                pagination: "datatablePagination",
+                info: {
+                    totalQty: "#datatableWithPaginationInfoTotalQty"
+                }
+            }
+        );
+    },
+    initiateBatchAproval: () => {
+        let URL = '/api/client/service-request-batch/initiate/approval';
+        let httpMethod = 'POST';
+        const tranRequest = helper.getActionRequest();
+
+        if (!isNullOrUndefined(tranRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(tranRequest),
+                beforeSend: function (msg) {
+                },
+                success: function (response) {
+                    if (isSuccessfulResponse(response)) {
+                        verificationCodeSpan.text(response.reference);
+                        actionIdHiddenInput.val(response.actionId);
+                        tokenReferenceHiddenInput.val(response.reference);
+                        deliveryChannelSpan.text(response.deliveryChannel);
+
+                        toggleElementVisibility('authProcessingDisplayDiv');
+                        toggleProperty('authorizeBatchBtn', 'disabled');
+
+                        if (response.twoFactorAuthEnabled) {
+                            authHeader.text("2-Step Batch Authorization");
+                            verificationCodeSpan.text(response.reference);
+                            deliveryChannelSpan.text(response.deliveryChannel);
+                            $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                            $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
+                            toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                            twoStepCodeInput1.focus();
+                        } else {
+                            authHeader.text("Batch Authorization");
+                            toggleElementsVisibility(['noAuthDisplayDiv'], true);
+                        }
+                    } else {
+                        toggleElementVisibility('authSpinnerDiv');
+                        manageElementClass(authSpinnerText, 'text-primary');
+                        manageElementClass(authSpinnerText, 'text-danger', true);
+                        authSpinnerText.text(response.responseDescription);
+                    }
+                },
+                error: function (xhr) {
+                    toggleElementVisibility('authSpinnerDiv');
+                    manageElementClass(authSpinnerText, 'text-primary');
+                    manageElementClass(authSpinnerText, 'text-danger', true);
+                    const message = getSafeErrorMessage(xhr, 'Failed to initiate approval.');
+                    authSpinnerText.text(message);
+                }
+            });
+        }
+    },
+    resendAuthToken: (useAlternateChannel) => {
+        let URL = '/api/client/service-request-batch/resendToken';
+
+        if (useAlternateChannel) {
+            URL = '/api/client/service-request-batch/resendToken/alternateChannel';
+        }
+
+        let httpMethod = 'POST';
+        const resendAuthTokenRequest = helper.getResendAuthTokenRequest();
+
+        if (!isNullOrUndefined(resendAuthTokenRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(resendAuthTokenRequest),
+                beforeSend: function (msg) {
+                    toggleElementVisibility('authProcessingDisplayDiv', true);
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+                    toggleProperty('authorizeBatchBtn', 'disabled', 'disabled', true);
+                },
+                success: function (response) {
+                    if (isSuccessfulResponse(response)) {
+                        verificationCodeSpan.text(response.reference);
+                        actionIdHiddenInput.val(response.actionId);
+                        tokenReferenceHiddenInput.val(response.reference);
+                        deliveryChannelSpan.text(response.deliveryChannel);
+                        displayToaster('Request processed', response.responseDescription, 'success');
+
+                        if (useAlternateChannel) {
+                            $('.resentTokenBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'email' : 'sms'}`);
+                            $('.resentTokenAlternateChannelBtn').text(`Resend a new code on ${response.deliveryChannel === 'email' ? 'sms' : 'email'}`);
+                        }
+
+                    } else {
+                        displayToaster('Request failed', response.responseDescription, 'error');
+                    }
+                },
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Failed to resend code.');
+                    displayToaster('Request failed', message, 'error');
+                },
+                complete: function (response) {
+                    toggleProperty('authorizeBatchBtn', 'disabled');
+                    toggleElementVisibility('authProcessingDisplayDiv');
+                    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv'], true);
+                    twoStepCodeInput1.focus();
+                }
+            });
+        }
+    },
+    approveBatch: () => {
+        let URL = '/api/client/service-request-batch/approve';
+        let httpMethod = 'POST';
+        const approveBatchRequest = helper.getBatchApprovalRequest();
+
+        if (!isNullOrUndefined(approveBatchRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(approveBatchRequest),
+                beforeSend: function (msg) {
+                    toggleProperty('authorizeBatchBtn', 'disabled', 'disabled', true);
+                },
+                success: function (response) {
+                    if (isSuccessfulResponse(response)) {
+                        toggleElementVisibility('authorizeBatchBtn');
+                        tranResponseMessageHeader.text("Your batch is approved and now scheduled for processing!")
+                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv'], true);
+                        toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
+                        reloadPage();
+                    } else if (isResponseCode(response, '01')) {
+                        toggleElementVisibility('authorizeBatchBtn');
+                        tranResponseMessageHeader.text("Your batch is partially approved")
+                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv'], true);
+                        toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
+                        reloadPage();
+                    } else {
+                        // Auth failure (e.g. invalid/expired code, or approval not permitted) — keep the user
+                        // on the modal showing the server's reason and let them retry. Do NOT reload, which
+                        // would flash the error away. Mirrors the error() handler below.
+                        helper.resetAuthInputTextBox();
+                        authInputText.text(response.responseDescription || 'Authorization failed, please try again.');
+                        manageElementClass(authInputText, 'text-danger', true);
+                        toggleProperty('authorizeBatchBtn', 'disabled');
+                        toggleElementVisibility('authProcessingDisplayDiv');
+                        toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
+                    }
+                },
+                error: function (xhr) {
+                    helper.resetAuthInputTextBox();
+                    const message = getSafeErrorMessage(xhr, 'Batch approval failed.');
+                    authInputText.text(message);
+                    manageElementClass(authInputText, 'text-danger', true);
+                    toggleProperty('authorizeBatchBtn', 'disabled');
+                    toggleElementVisibility('authProcessingDisplayDiv');
+                    toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
+                }
+            });
+        }
+    },
+    cancelBatch: () => {
+        let URL = '/api/client/service-request-batch/cancel';
+        let httpMethod = 'POST';
+        const successNote = 'Batch was successfully cancelled';
+        const cancelBatchRequest = helper.getActionRequest();
+
+        if (!isNullOrUndefined(cancelBatchRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(cancelBatchRequest),
+                success: function () {
+                    displayToaster('Request processed', successNote, 'success');
+                    reloadPage();
+                },
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Failed to cancel batch.');
+                    displayToaster('Request failed', message, 'error');
+                }
+            });
+        }
+    },
+    rejectBatch: () => {
+        let URL = '/api/client/service-request-batch/reject';
+        let httpMethod = 'POST';
+        const rejectBatchRequest = helper.getBatchRejectionRequest();
+
+        if (!isNullOrUndefined(rejectBatchRequest)) {
+            $.ajax({
+                type: httpMethod,
+                url: URL,
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify(rejectBatchRequest),
+                beforeSend: function () {
+                    $('#rejectBatchModal').modal('hide');
+                },
+                success: function (response) {
+                    if (isResponseCode(response, '02')) {
+                        displayToaster('Request processed', response.responseDescription, 'success');
+                        reloadPage();
+                    } else {
+                        displayToaster('Request failed', response.responseDescription, 'error');
+                    }
+                },
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Error processing request');
+                    displayToaster('Request failed', message, 'error');
+                }
+            });
+        }
+    },
+    downloadSummaryReport: () => {
+        let url = `/api/client/service-request-batch/${batchId}/report/summary`;
+        const win = window.open(url, '_blank');
+        if (win) {
+            win.focus();
+        } else {
+            alert('Please allow popups for this website');
+        }
+    },
+    downloadDetailedReport: () => {
+        let url = `/api/client/service-request-batch/${batchId}/report/detailed`;
+        const win = window.open(url, '_blank');
+        if (win) {
+            win.focus();
+        } else {
+            alert('Please allow popups for this website');
+        }
+    }
+}
+
+const helper = {
+    getStatusBadge: (status) => {
+        let badgeColor, legendColor, displayText;
+        displayText = status.replaceAll('_', ' ');
+
+        switch (status) {
+            case 'COMPLETED':
+                displayText = 'SUBMITTED FOR PROCESSING';
+                legendColor = 'bg-success';
+                badgeColor = 'bg-soft-success text-success';
+                break;
+            case 'INITIATED':
+            case 'PARTIALLY_APPROVED':
+                legendColor = 'bg-primary';
+                badgeColor = 'bg-soft-primary text-primary';
+                break;
+            case 'REJECTED':
+            case 'ERROR':
+                legendColor = 'bg-danger';
+                badgeColor = 'bg-soft-danger text-danger';
+                break;
+            case 'CANCELLED':
+                legendColor = 'bg-secondary';
+                badgeColor = 'bg-soft-secondary text-secondary';
+                break;
+            default:
+                legendColor = 'bg-dark';
+                badgeColor = 'bg-soft-primary text-dark';
+        }
+
+        return `<span class="badge ${badgeColor}">
+                <span class="legend-indicator ${legendColor}"></span>
+                ${displayText}
+                </span>`;
+    },
+    getActionRequest: () => {
+        return {
+            requestId: batchId
+        }
+    },
+    getResendAuthTokenRequest: () => {
+        return {
+            actionId: actionIdHiddenInput.val(),
+            reference: tokenReferenceHiddenInput.val()
+        }
+    },
+    getBatchApprovalRequest: () => {
+        return {
+            reference: tokenReferenceHiddenInput.val(),
+            actionId: actionIdHiddenInput.val(),
+            token: authCodeInput.val()
+        }
+    },
+    getBatchRejectionRequest: () => {
+        return {
+            requestId: batchId,
+            message: rejectionMessageInput.val(),
+        }
+    },
+    resetAuthInputHelperText: () => {
+        authInputText.text("");
+        authSpinnerText.text("");
+        toggleElementsVisibility(['authInputTextDiv', 'authSpinnerText']);
+    },
+    resetAuthInputTextBox: () => {
+        $('.code-input').val('');
+    }
+}
+
+$(document).ready(function () {
+    setup.bindUI();
+    initializeCsrf();
+    setup.modalEvents();
+    setup.onFormSubmit();
+    initializeOtpEvents();
+    setup.onClickEvents();
+    setup.initializeUtils();
+    setup.loadData();
+});

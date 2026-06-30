@@ -21,7 +21,7 @@ const events = {
             {
                 data: "beneficiaryName",
                 render: function (data) {
-                    return truncateString(data, 15);
+                    return escapeHtml(truncateString(data, 15));
                 }
             },
             {
@@ -33,7 +33,7 @@ const events = {
             {
                 data: "narration",
                 render: function (data) {
-                    return truncateString(data, 20);
+                    return escapeHtml(truncateString(data, 20));
                 }
             },
             {

@@ -35,12 +35,14 @@ import java.util.List;
 				@Index(name = "service_requests_status_index", columnList = "status"),
 				@Index(name = "service_requests_created_index", columnList = "created"),
 				@Index(name = "service_requests_updated_index", columnList = "updated"),
-				@Index(name = "service_requests_deleted_index", columnList = "deleted")
+				@Index(name = "service_requests_deleted_index", columnList = "deleted"),
+				@Index(name = "service_requests_batch_id_index", columnList = "batchId")
 		})
 @Where(clause = "deleted is null")
 public class ServiceRequest extends AbstractEntity {
 
 	private String       clientId;
+	private String       batchId;
 	@Enumerated(EnumType.STRING)
 	private RequestType  type;
 	@Enumerated(EnumType.STRING)

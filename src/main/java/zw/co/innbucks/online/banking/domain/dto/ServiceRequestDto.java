@@ -28,6 +28,7 @@ import java.util.List;
 public class ServiceRequestDto extends BaseDto {
 
 	private String       clientId;
+	private String       batchId;
 	@Enumerated(EnumType.STRING)
 	private RequestType  type;
 	@Enumerated(EnumType.STRING)
