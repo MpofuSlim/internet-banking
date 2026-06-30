@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 
-## [1.1.3] - 2026-06-25
+## [1.1.3] - 2026-06-30
 
 ### Added
 - Download a batch's entries before approving it, to check the account details
@@ -26,12 +26,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Once approved, the Cash Management team receives a single consolidated email listing every instruction, plus one combined PDF confirmation — so nothing gets missed in a flurry of separate emails
   - Each instruction in a batch is still individually viewable, with its own reference and confirmation
   - Batch Payments and the new Batch Cash Requests now live together under a new "Batch Processing" menu
+- Back office can now record branch codes for general-ledger accounts in multi-source internal batches
+  - The multi-source internal transfer template has two new optional columns, source_account_branch and destination_account_branch
+  - Fill them in only when a row pays from or to a general-ledger account, which has no branch in its account number; leave them blank for ordinary accounts and the branch is worked out automatically
+  - You can place these columns in any order in the file, and older files without them still upload as before
+  - An upload is rejected up front, naming the row, if a branch code isn't one of the recognised branches
+
+### Changed
+- A more consistent, easier-to-use experience across detail and approval screens
+  - Dates now read the same way everywhere (for example "23 Jun 2026 14:30"), including on transaction, transfer and RTGS detail pages and on user profiles
+  - The verification code boxes now describe themselves to screen readers ("Verification code digit 1" and so on), making two-step verification easier to complete with assistive technology
+  - Buttons now switch off while a request is being submitted, so a quick double-click can't send the same thing twice
+  - Action buttons across the app now use the same consistent styling
+- Clearer empty screens when there's nothing to show yet
+  - If no accounts are available, the Accounts, Transfer and Airtime pages now show a short explanation instead of a blank list or an unusable form
+- Sensitive staff actions now ask you to confirm first
+  - Deactivating, activating or unlocking a user, sending a password-reset link, or unlinking an account from a client now shows a confirmation prompt — so a mis-click from the menu can't trigger them by accident
+  - Applies to both the admin user pages and the back-office client-user and account pages
 
 ### Fixed
+- General-ledger batch payments no longer fail at the core banking system for a missing branch
+  - Internal transfers to or from a general-ledger account were being declined with "Source and destination account branches are required" because the branch couldn't be supplied
+  - Back office can now provide the branch for each side, so these settlements go through
 - Downloaded CSV reports now open safely in spreadsheet apps
   - Text you enter — narrations, beneficiary names, references — that happens to look like a spreadsheet formula is now kept as plain text, so it can't run when a report is opened in Excel or Google Sheets
   - Applies everywhere reports are downloaded, including account statements and batch payment exports
   - Genuine amounts are unaffected and still display exactly as before
+- Buying airtime that needs two-step verification now works
+  - The code you enter is now picked up correctly, so airtime purchases that require a verification code no longer fail to go through
+- Mistyping a verification code no longer makes you start over
+  - If you enter the wrong code when approving something, the screen now stays where it is and shows the error so you can simply re-enter the code, instead of resetting
+- Names and references are shown safely in more places
+  - Beneficiary names, account numbers and narrations that appear in account statements, beneficiary lists, back-office transaction history and service requests are now always displayed as plain text
+- The back office "Individual Clients" page now opens properly instead of showing a blank screen
+- Clearer messages when a request can't be completed
+  - More screens now show a helpful explanation when something fails, instead of a blank or technical message
+- Approving, rejecting or cancelling a service request is easier to retry
+  - If one of these actions doesn't go through, the buttons stay available so you can try again rather than being left with nothing to click
+- Account balances now show a single, correct currency
+  - Balances and account details no longer show a mixed symbol like "$1,234.56 ZWG" — they now read as, for example, "ZWG 1,234.56"
+- The "Email Us" link on the Get In Touch page now opens the correct support address
+- Polish across the app
+  - The "Download Reports" button on batch details opens its menu when you click the label, not just the small arrow
+  - Pop-up-blocked downloads now show an in-app message instead of a plain browser pop-up
+  - Empty lists show a friendly "Nothing to show yet" message
+  - Smaller tidy-ups: correct menu highlighting for Users and Roles, search boxes that fit on small screens, clearer wording, and consistent icons and button styles
 
 
 ## [1.1.2] - 2026-06-22

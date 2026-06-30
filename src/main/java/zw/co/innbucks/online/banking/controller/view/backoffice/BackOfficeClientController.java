@@ -63,22 +63,6 @@ public class BackOfficeClientController {
 		return modelView;
 	}
 
-	@GetMapping(value = "corporates/{corporateId}/transactions")
-	public ModelAndView getCorporateTransactions(@PathVariable String corporateId) {
-
-		var modelView = new ModelAndView("backoffice/client/corporate-transactions");
-		mapClient(corporateId, modelView);
-		return modelView;
-	}
-
-	@GetMapping(value = "corporates/{corporateId}/authorizations")
-	public ModelAndView getCorporateAuthorizations(@PathVariable String corporateId) {
-
-		var modelView = new ModelAndView("backoffice/client/corporate-authorizations");
-		mapClient(corporateId, modelView);
-		return modelView;
-	}
-
 	@GetMapping(value = "corporates/{corporateId}/approval-tiers")
 	public ModelAndView getCorporateApprovalTiers(@PathVariable String corporateId) {
 

@@ -66,12 +66,17 @@ const setup = {
                     return data ? moment(data).format('DD MMM YYYY HH:mm') : '-';
                 }
             },
-            {data: 'name'},
+            {
+                data: 'name',
+                render: function (data) {
+                    return escapeHtml(data || '-');
+                }
+            },
             {
                 data: 'accountNumber',
                 render: function (data, type, row) {
                     if (!data) return '-';
-                    return data + (row.currency ? ' (' + row.currency + ')' : '');
+                    return escapeHtml(data) + (row.currency ? ' (' + escapeHtml(row.currency) + ')' : '');
                 }
             },
             {

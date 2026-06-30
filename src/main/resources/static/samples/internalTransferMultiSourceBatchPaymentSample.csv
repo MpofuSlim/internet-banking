@@ -1,5 +1,5 @@
-source_account,beneficiary_account,narration,amount
-0100100100101,263771001001,test payment to wallet,7.50
-0200200200202,0701001001,test payment to wallet,3
-0100100100101,3002311278516,test payment to wallet by account,9.75
-0300300300303,2000287562249,test payment to wallet by account,5.5
+source_account,source_account_branch,beneficiary_account,destination_account_branch,narration,amount
+0100100100101,,263771001001,,test payment to wallet,7.50
+0200200200202,,0701001001,,test payment to wallet,3
+0100100100101,,3002311278516,,test payment to wallet by account,9.75
+117006,BR01,110464,BR02,gl settlement (branch codes only needed for gl accounts),761358.00

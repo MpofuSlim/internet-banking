@@ -26,7 +26,7 @@ const setup = {
                 data: 'amount',
                 render: function (data, type, row) {
                     if (data == null) return '-';
-                    return (row.currency ? row.currency + ' ' : '') + Number(data).toFixed(2);
+                    return formatAmount(data, row.currency ? row.currency + ' ' : undefined);
                 }
             },
             {

@@ -7,12 +7,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.domain.dto.AccountBranchDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.RtgsCsvLine;
@@ -52,6 +54,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -347,7 +350,10 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 
 			if (multiSourceAccount) {
 				if (BatchType.INTERNAL_TRANSFER == batchType) {
-					var entries = Util.readCsv(TransferCsvLiveMultiSource.class, batchFile.getInputStream(), true);
+					// Header-name binding (not positional): the optional per-row GL branch columns can be
+					// present, absent or reordered without shifting the account/amount columns. A legacy
+					// 4-column file still parses, leaving the branch fields null for BR to auto-derive.
+					var entries = Util.readCsvByHeader(TransferCsvLiveMultiSource.class, batchFile.getInputStream());
 					batch.setInternalTransferEntries(new ArrayList<>(entries));
 				} else {
 					var entries = Util.readCsv(RtgsCsvLineMultiSource.class, batchFile.getInputStream(), true);
@@ -396,6 +402,14 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 					.build();
 		}
 
+		// Reject unknown per-row branch codes before the batch is persisted, so a mistyped branch fails
+		// fast at upload with a row-identifying message instead of bouncing off BankersRealm later as a
+		// failed entry.
+		var branchValidation = validateMultiSourceInternalBranches(batch, multiSourceAccount, batchType);
+		if (branchValidation.isPresent()) {
+			return branchValidation.get();
+		}
+
 		batch = this.post(batch);
 
 		//initiate action
@@ -431,6 +445,54 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 				.responseCode(ResponseCodes.SUCCESS)
 				.responseDescription("Batch has been successfully submitted")
 				.resourceId(batch.getId())
+				.build();
+	}
+
+	/**
+	 * Validates the optional per-row source/destination branch codes carried by a multi-source internal
+	 * transfer batch. Only multi-source internal transfers expose these columns; every other batch type
+	 * short-circuits to {@link Optional#empty()}. A blank branch is allowed (BankersRealm auto-derives
+	 * the branch from the account number); a non-blank branch that is not a known code rejects the whole
+	 * upload with a row-identifying message.
+	 */
+	private Optional<ActionResponseDto> validateMultiSourceInternalBranches(Batch batch, boolean multiSourceAccount,
+	                                                                         BatchType batchType) {
+
+		if (!multiSourceAccount || BatchType.INTERNAL_TRANSFER != batchType
+				|| CollectionUtils.isEmpty(batch.getInternalTransferEntries())) {
+			return Optional.empty();
+		}
+
+		var knownBranchCodes = systemSettingService.getAccountBranches().stream()
+				.map(AccountBranchDto::getCode)
+				.collect(Collectors.toSet());
+
+		for (var entry : batch.getInternalTransferEntries()) {
+			if (!(entry instanceof TransferCsvLiveMultiSource multiEntry) || !multiEntry.isValidRequest()) {
+				continue;
+			}
+
+			var sourceBranch = multiEntry.getSourceAccountBranch();
+			if (StringUtils.hasText(sourceBranch) && !knownBranchCodes.contains(sourceBranch)) {
+				return Optional.of(unknownBranchResponse(sourceBranch, "source", multiEntry.getSourceAccount()));
+			}
+
+			var destinationBranch = multiEntry.getDestinationAccountBranch();
+			if (StringUtils.hasText(destinationBranch) && !knownBranchCodes.contains(destinationBranch)) {
+				return Optional.of(unknownBranchResponse(destinationBranch, "destination", multiEntry.getBeneficiaryAccount()));
+			}
+		}
+
+		return Optional.empty();
+	}
+
+	private ActionResponseDto unknownBranchResponse(String branchCode, String side, String account) {
+
+		return ActionResponseDto.builder()
+				.responseCode(ResponseCodes.INVALID_REQUEST)
+				.responseDescription(String.format(
+						"Unknown %s branch code '%s' for account %s. Use a branch code from the template's reference list, "
+								+ "or leave it blank to derive it from the account number.", side, branchCode, account))
 				.build();
 	}
 

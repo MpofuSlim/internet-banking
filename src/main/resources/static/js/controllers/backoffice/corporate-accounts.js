@@ -47,7 +47,8 @@ const setup = {
         $(document).on('click', '.unlink-account', function (e) {
             e.preventDefault();
             const accountId = $(this).data('account-id');
-            events.unlinkAccount(accountId);
+            confirmationPrompt(() => events.unlinkAccount(accountId), 'Unlink account',
+                'Unlink this account from the client? They will no longer be able to transact on it until it is re-linked.');
         });
     },
     accountModalEvents: () => {
@@ -93,7 +94,7 @@ const events = {
                                 "data": "readOnlyAccount",
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     let displaySpan = oData.readOnlyAccount === true ?
-                                        '<span class="badge bg-secondary text-bg-secondary">READ-ONLY</span>'
+                                        '<span class="badge bg-soft-secondary text-secondary">READ-ONLY</span>'
                                         : '<span class="badge bg-soft-success text-success">FULL-ACCESS</span>';
 
                                     $(nTd).html(displaySpan);
@@ -112,7 +113,7 @@ const events = {
                                 "data": "id",
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     $(nTd).html(
-                                        `<button class="btn btn-outline-danger btn-sm unlink-account" data-account-id="${oData.id}">
+                                        `<button class="btn btn-soft-danger btn-sm unlink-account" data-account-id="${oData.id}">
                                             <i class="bi-x-octagon"></i> Unlink
                                         </button>`
                                     );
@@ -237,7 +238,7 @@ const events = {
                 if (xhr.status === 404) {
                     displayToaster('Error', 'Account not found', 'error');
                 } else if (xhr.status === 400) {
-                    const message = xhr.responseText || 'Failed to unlink account';
+                    const message = getSafeErrorMessage(xhr, 'Failed to unlink account');
                     displayToaster('Error', message, 'error');
                 } else if (xhr.status === 403) {
                     displayToaster('Error', 'You do not have permission to perform this action', 'error');
