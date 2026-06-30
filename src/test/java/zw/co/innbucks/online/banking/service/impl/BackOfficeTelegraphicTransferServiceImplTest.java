@@ -221,4 +221,28 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 		assertThat(csv).contains("system_reference", "client_name", "beneficiary_account",
 				"TT-0001", "Acme Ltd", "Barclays Bank", "BARCGB22", "APPROVED");
 	}
+
+	@Test
+	void csvReportNeutralisesFormulaInjectionInClientFreeText() throws Exception {
+		// Client-controlled free text that Excel/Sheets would execute on open. Each must be rendered
+		// inert (leading single-quote) so the International Banking team can't be attacked via the export.
+		review.setStatus(BackOfficeReviewStatus.APPROVED);
+		review.setParticipantName("-2+3+cmd|'/c calc'!A1");
+		transaction.setBeneficiaryName("=HYPERLINK(\"http://evil\",\"click\")");
+		transaction.setNarration("+1+1");
+		transaction.getTelegraphicTransferRequest().setPurposeOfPayment("@SUM(A1:A9)");
+		when(reviewService.findReviews(eq(ReviewResourceType.TELEGRAPHIC_TRANSFER), any(), any(), any(),
+				any(), any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(review)));
+		when(transactionRepository.findAllById(List.of("tx-1"))).thenReturn(List.of(transaction));
+
+		var stream = service.generateTelegraphicTransferCsvReport(
+				LocalDateTime.now().minusDays(7), LocalDateTime.now());
+
+		var out = new ByteArrayOutputStream();
+		stream.transferTo(out);
+		var csv = out.toString(StandardCharsets.UTF_8);
+		assertThat(csv).contains("'=HYPERLINK", "'@SUM", "'+1+1", "'-2+3");
+		// genuine numeric amount is data, not a formula — must stay untouched
+		assertThat(csv).contains("1500").doesNotContain("'1500");
+	}
 }

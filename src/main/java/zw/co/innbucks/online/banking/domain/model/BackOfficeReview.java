@@ -11,6 +11,7 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -74,4 +75,13 @@ public class BackOfficeReview extends AbstractEntity {
 	@OneToMany(mappedBy = "review", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	@Builder.Default
 	private List<BackOfficeReviewEvent> reviewEvents = new ArrayList<>();
+
+	// Optimistic lock so two back-office actors transitioning the same review concurrently
+	// (e.g. two supervisors both Approve, or Approve racing Reject) can't both commit and leave
+	// the review and the synced transaction in contradictory terminal states with duplicate
+	// client emails. The losing transaction fails with OptimisticLockException. Mirrors Transaction.
+	// This is a NEW table, so a clean deploy CREATEs it with version already present (no backfill);
+	// only envs that already ran the review subsystem need docs/db/back-office-review-optimistic-lock.sql.
+	@Version
+	private Long version;
 }

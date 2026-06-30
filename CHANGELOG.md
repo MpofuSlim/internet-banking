@@ -57,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Back office can now provide the branch for each side, so these settlements go through
 - Downloaded CSV reports now open safely in spreadsheet apps
   - Text you enter — narrations, beneficiary names, references — that happens to look like a spreadsheet formula is now kept as plain text, so it can't run when a report is opened in Excel or Google Sheets
-  - Applies everywhere reports are downloaded, including account statements and batch payment exports
+  - Applies everywhere reports are downloaded, including account statements, batch payment exports and telegraphic transfer reports
   - Genuine amounts are unaffected and still display exactly as before
 - Buying airtime that needs two-step verification now works
   - The code you enter is now picked up correctly, so airtime purchases that require a verification code no longer fail to go through

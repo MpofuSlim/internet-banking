@@ -43,7 +43,9 @@ import java.util.Comparator;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
+import static zw.co.innbucks.online.banking.util.FileUtils.sanitizeCsvValue;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferApprovedEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferClientRespondedEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferInfoRequestedEmailNotification;
@@ -189,7 +191,11 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 						var transaction = transactionsById.get(review.getResourceId());
 						var telegraphicTransferRequest = transaction != null ? transaction.getTelegraphicTransferRequest() : null;
 						try {
-							csvPrinter.printRecord(
+							// Every cell is routed through sanitizeCsvValue so client-controlled free text
+							// (participant/beneficiary/bank names, purpose, narration) cannot smuggle a
+							// spreadsheet formula that executes when International Banking opens the export —
+							// the same formula-injection guard every other CSV export already applies.
+							csvPrinter.printRecord(Stream.of(
 									review.getCreated() != null ? review.getCreated().format(CSV_DATE_FORMAT) : "",
 									StringUtils.defaultString(review.getParticipantName()),
 									transaction != null ? transaction.getSourceAccount() : "",
@@ -204,7 +210,9 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 									telegraphicTransferRequest != null ? telegraphicTransferRequest.getPaymentType() : "",
 									transaction != null ? StringUtils.defaultString(transaction.getNarration()) : "",
 									review.getStatus(),
-									StringUtils.defaultString(review.getReference()));
+									StringUtils.defaultString(review.getReference()))
+									.map(value -> sanitizeCsvValue(value))
+									.toArray());
 						} catch (Exception e) {
 							log.warn("Skipping TT CSV row for review {}: {}", review.getId(), e.getMessage());
 						}

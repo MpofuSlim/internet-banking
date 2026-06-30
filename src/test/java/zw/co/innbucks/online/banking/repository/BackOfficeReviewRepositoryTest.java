@@ -75,6 +75,31 @@ class BackOfficeReviewRepositoryTest {
 	}
 
 	@Test
+	void optimisticLockBlocksConcurrentStatusTransition() {
+		// Two back-office actors (e.g. two supervisors) transition the same review off PENDING_APPROVAL
+		// at once. With @Version, only the first commit wins; the second — working from a stale snapshot —
+		// fails instead of silently last-write-winning into a contradictory review/transaction state.
+		var review = persistReview("tx-lock", "Acme Ltd", "TT-LOCK", BackOfficeReviewStatus.PENDING_APPROVAL);
+		assertThat(review.getVersion()).isZero();
+		entityManager.clear();
+
+		// snapshot A — loaded at version 0, then detached
+		var staleA = reviewRepository.findById(review.getId()).orElseThrow();
+		entityManager.clear();
+
+		// snapshot B — also version 0; commits first and bumps the row to version 1
+		var freshB = reviewRepository.findById(review.getId()).orElseThrow();
+		freshB.setStatus(BackOfficeReviewStatus.APPROVED);
+		reviewRepository.saveAndFlush(freshB);
+		entityManager.clear();
+
+		// A now writes from the stale version-0 snapshot — must be rejected
+		staleA.setStatus(BackOfficeReviewStatus.REJECTED);
+		assertThatThrownBy(() -> reviewRepository.saveAndFlush(staleA))
+				.isInstanceOf(org.springframework.dao.OptimisticLockingFailureException.class);
+	}
+
+	@Test
 	void findFirstByResourceReturnsTheReview() {
 		persistReview("tx-2", "Acme Ltd", "TT-0002", BackOfficeReviewStatus.PENDING_PROCESSING);
 
