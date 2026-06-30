@@ -106,6 +106,7 @@ const setup = {
     },
     modalEvents: () => {
         batchAuthorizationModal.on('hidden.bs.modal', function (e) {
+            authHeader.text("Processing Request");
             authInputText.text("");
             $('.code-input').val('');
             toggleElementVisibility('authInputTextDiv');
@@ -263,6 +264,7 @@ const events = {
                             toggleElementsVisibility(['noAuthDisplayDiv'], true);
                         }
                     } else {
+                        authHeader.text("Failed to initiate request");
                         toggleElementVisibility('authSpinnerDiv');
                         manageElementClass(authSpinnerText, 'text-primary');
                         manageElementClass(authSpinnerText, 'text-danger', true);
@@ -270,6 +272,7 @@ const events = {
                     }
                 },
                 error: function (xhr) {
+                    authHeader.text("Failed to initiate request");
                     toggleElementVisibility('authSpinnerDiv');
                     manageElementClass(authSpinnerText, 'text-primary');
                     manageElementClass(authSpinnerText, 'text-danger', true);
