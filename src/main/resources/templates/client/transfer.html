@@ -22,9 +22,9 @@
             <!-- No accounts empty state -->
             <div th:if="${#lists.isEmpty(accounts)}" class="card">
                 <div class="card-body text-center py-5">
-                    <img class="avatar avatar-xl mb-3" src="/svg/illustrations/oc-browse.svg"
+                    <img class="avatar avatar-xl mb-3" th:src="@{/svg/illustrations/oc-browse.svg}"
                          data-hs-theme-appearance="default" alt="">
-                    <img class="avatar avatar-xl mb-3" src="/svg/illustrations-light/oc-browse.svg"
+                    <img class="avatar avatar-xl mb-3" th:src="@{/svg/illustrations-light/oc-browse.svg}"
                          data-hs-theme-appearance="dark" alt="">
                     <p class="mb-1">No eligible accounts available</p>
                     <p class="text-muted small">Contact the bank to register accounts before making a transfer</p>
@@ -134,11 +134,11 @@
                                                             <img alt=""
                                                                  class="avatar avatar-xl"
                                                                  data-hs-theme-appearance="default"
-                                                                 src="/svg/illustrations/oc-megaphone.svg">
+                                                                 th:src="@{/svg/illustrations/oc-megaphone.svg}">
                                                             <img alt=""
                                                                  class="avatar avatar-xl"
                                                                  data-hs-theme-appearance="dark"
-                                                                 src="/svg/illustrations-light/oc-megaphone.svg">
+                                                                 th:src="@{/svg/illustrations-light/oc-megaphone.svg}">
                                                         </div>
                                                         <div class="flex-grow-1 ms-3">
                                                             <h3 class="alert-heading mb-1 text-dark"
@@ -268,19 +268,19 @@
                                                 <img alt=""
                                                      class="avatar avatar-xxl avatar-4x3"
                                                      data-hs-theme-appearance="default"
-                                                     src="/svg/illustrations/oc-unlock.svg">
+                                                     th:src="@{/svg/illustrations/oc-unlock.svg}">
                                                 <img alt=""
                                                      class="avatar avatar-xxl avatar-4x3"
-                                                     data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-unlock.svg">
+                                                     data-hs-theme-appearance="dark" th:src="@{/svg/illustrations-light/oc-unlock.svg}">
                                             </div>
                                             <div class="mb-4 d-none" id="tranInitiatedImageDiv">
                                                 <img alt=""
                                                      class="avatar avatar-xxl avatar-4x3"
                                                      data-hs-theme-appearance="default"
-                                                     src="/svg/illustrations/oc-hi-five.svg">
+                                                     th:src="@{/svg/illustrations/oc-hi-five.svg}">
                                                 <img alt=""
                                                      class="avatar avatar-xxl avatar-4x3"
-                                                     data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-hi-five.svg">
+                                                     data-hs-theme-appearance="dark" th:src="@{/svg/illustrations-light/oc-hi-five.svg}">
                                             </div>
                                             <div class="mb-5">
                                                 <h1 class="display-5" id="authHeader">Processing Request</h1>
@@ -309,13 +309,14 @@
                                                 </div>
                                             </div>
                                             <div class="d-none" id="authInputDisplayDiv">
-                                                <div class="row gx-2 gx-sm-3" id="otp-input">
+                                                <div class="row gx-2 gx-sm-3 otp-row" id="otp-input">
                                                     <div class="col">
                                                         <!-- Form -->
                                                         <div class="mb-4">
-                                                            <input aria-label="Verification code digit 1" autocapitalize="off" autocomplete="off" autofocus
+                                                            <input aria-label="Verification code digit 1" autocapitalize="off" autocomplete="one-time-code" autofocus
                                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="twoStepCodeInput1"
+                                                                   inputmode="numeric"
                                                                    max="9" min="0" name="code1"
                                                                    pattern="\d*" placeholder=""
                                                                    required spellcheck="false"
@@ -329,6 +330,7 @@
                                                         <div class="mb-4">
                                                             <input aria-label="Verification code digit 2" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="twoStepCodeInput2"
+                                                                   inputmode="numeric"
                                                                    max="9"
                                                                    min="0" name="code2" pattern="\d*"
                                                                    placeholder="" required
@@ -343,6 +345,7 @@
                                                         <div class="mb-4">
                                                             <input aria-label="Verification code digit 3" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="twoStepCodeInput3"
+                                                                   inputmode="numeric"
                                                                    max="9"
                                                                    min="0" name="code3" pattern="\d*"
                                                                    placeholder="" required
@@ -357,6 +360,7 @@
                                                         <div class="mb-4">
                                                             <input aria-label="Verification code digit 4" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="twoStepCodeInput4"
+                                                                   inputmode="numeric"
                                                                    max="9"
                                                                    min="0" name="code4" pattern="\d*"
                                                                    placeholder="" required
@@ -371,6 +375,7 @@
                                                         <div class="mb-4">
                                                             <input aria-label="Verification code digit 5" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="twoStepCodeInput5"
+                                                                   inputmode="numeric"
                                                                    max="9"
                                                                    min="0" name="code5" pattern="\d*"
                                                                    placeholder="" required
@@ -385,6 +390,7 @@
                                                         <div class="mb-4">
                                                             <input aria-label="Verification code digit 6" autocapitalize="off" autocomplete="off" class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="twoStepCodeInput6"
+                                                                   inputmode="numeric"
                                                                    max="9"
                                                                    min="0" name="code6" pattern="\d*"
                                                                    placeholder="" required
@@ -474,19 +480,19 @@
                                     <img alt=""
                                          class="img-fluid mb-3 svg-illustrator"
                                          data-hs-theme-appearance="default"
-                                         src="/svg/illustrations/oc-hi-five.svg">
+                                         th:src="@{/svg/illustrations/oc-hi-five.svg}">
                                     <img alt=""
                                          class="img-fluid mb-3 svg-illustrator"
-                                         data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-hi-five.svg">
+                                         data-hs-theme-appearance="dark" th:src="@{/svg/illustrations-light/oc-hi-five.svg}">
                                 </div>
                                 <div id="tranErrorImageDiv">
                                     <img alt=""
                                          class="img-fluid mb-3 svg-illustrator"
                                          data-hs-theme-appearance="default"
-                                         src="/svg/illustrations/oc-error.svg">
+                                         th:src="@{/svg/illustrations/oc-error.svg}">
                                     <img alt=""
                                          class="img-fluid mb-3 svg-illustrator"
-                                         data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-error.svg">
+                                         data-hs-theme-appearance="dark" th:src="@{/svg/illustrations-light/oc-error.svg}">
                                 </div>
                                 <h3 id="tranResponseMessageHeader"></h3>
                                 <h3 class="d-none" id="tranReferenceHeader"></h3>

@@ -24,7 +24,7 @@
                     <div class="card-header card-header-content-md-between">
                         <div class="mb-2 mb-md-0">
                             <form>
-                                <div class="input-group input-group-merge input-group-flush" style="min-width: 400px;">
+                                <div class="input-group input-group-merge input-group-flush" style="max-width: 400px;">
                                     <div class="input-group-prepend input-group-text">
                                         <i class="bi-search"></i>
                                     </div>
@@ -203,10 +203,10 @@
                         <div class="text-center d-none" id="createNoAuthDiv">
                             <div class="mb-2">
                                 <img class="avatar avatar-xxl avatar-4x3"
-                                     src="/svg/illustrations/oc-unlock.svg" alt=""
+                                     th:src="@{/svg/illustrations/oc-unlock.svg}" alt=""
                                      data-hs-theme-appearance="default">
                                 <img class="avatar avatar-xxl avatar-4x3"
-                                     src="/svg/illustrations-light/oc-unlock.svg" alt=""
+                                     th:src="@{/svg/illustrations-light/oc-unlock.svg}" alt=""
                                      data-hs-theme-appearance="dark">
                             </div>
                             <h5>Beneficiary Authorization</h5>
@@ -217,10 +217,10 @@
                         <div class="text-center mb-3">
                             <div class="mb-2">
                                 <img class="avatar avatar-xxl avatar-4x3"
-                                     src="/svg/illustrations/oc-unlock.svg" alt=""
+                                     th:src="@{/svg/illustrations/oc-unlock.svg}" alt=""
                                      data-hs-theme-appearance="default">
                                 <img class="avatar avatar-xxl avatar-4x3"
-                                     src="/svg/illustrations-light/oc-unlock.svg" alt=""
+                                     th:src="@{/svg/illustrations-light/oc-unlock.svg}" alt=""
                                      data-hs-theme-appearance="dark">
                             </div>
                             <h5>2-Step Verification</h5>
@@ -233,20 +233,20 @@
                         <div class="row col text-center d-none" id="createAuthInputTextDiv">
                             <h4 id="createAuthInputText" class="text-danger"></h4>
                         </div>
-                        <div class="row gx-2 gx-sm-3" id="create-otp-input">
+                        <div class="row gx-2 gx-sm-3 otp-row" id="create-otp-input">
                             <div class="col">
                                 <div class="mb-4">
                                     <input type="number" step="1" min="0" max="9" pattern="\d*"
                                            class="form-control create-code-input form-control-single-number"
-                                           name="createCode1" id="createCodeInput1" required
-                                           autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Verification code digit 1">
+                                           name="createCode1" id="createCodeInput1" required inputmode="numeric"
+                                           autocomplete="one-time-code" autocapitalize="off" spellcheck="false" aria-label="Verification code digit 1">
                                 </div>
                             </div>
                             <div class="col">
                                 <div class="mb-4">
                                     <input type="number" step="1" min="0" max="9" pattern="\d*"
                                            class="form-control create-code-input form-control-single-number"
-                                           name="createCode2" id="createCodeInput2" required
+                                           name="createCode2" id="createCodeInput2" required inputmode="numeric"
                                            autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Verification code digit 2">
                                 </div>
                             </div>
@@ -254,7 +254,7 @@
                                 <div class="mb-4">
                                     <input type="number" step="1" min="0" max="9" pattern="\d*"
                                            class="form-control create-code-input form-control-single-number"
-                                           name="createCode3" id="createCodeInput3" required
+                                           name="createCode3" id="createCodeInput3" required inputmode="numeric"
                                            autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Verification code digit 3">
                                 </div>
                             </div>
@@ -262,7 +262,7 @@
                                 <div class="mb-4">
                                     <input type="number" step="1" min="0" max="9" pattern="\d*"
                                            class="form-control create-code-input form-control-single-number"
-                                           name="createCode4" id="createCodeInput4" required
+                                           name="createCode4" id="createCodeInput4" required inputmode="numeric"
                                            autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Verification code digit 4">
                                 </div>
                             </div>
@@ -270,7 +270,7 @@
                                 <div class="mb-4">
                                     <input type="number" step="1" min="0" max="9" pattern="\d*"
                                            class="form-control create-code-input form-control-single-number"
-                                           name="createCode5" id="createCodeInput5" required
+                                           name="createCode5" id="createCodeInput5" required inputmode="numeric"
                                            autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Verification code digit 5">
                                 </div>
                             </div>
@@ -278,7 +278,7 @@
                                 <div class="mb-4">
                                     <input type="number" step="1" min="0" max="9" pattern="\d*"
                                            class="form-control create-code-input form-control-single-number"
-                                           name="createCode6" id="createCodeInput6" required
+                                           name="createCode6" id="createCodeInput6" required inputmode="numeric"
                                            autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Verification code digit 6">
                                 </div>
                             </div>
@@ -314,10 +314,10 @@
                         <div class="text-center">
                             <div class="mb-4">
                                 <img class="avatar avatar-xxl avatar-4x3"
-                                     src="/svg/illustrations/oc-hi-five.svg" alt=""
+                                     th:src="@{/svg/illustrations/oc-hi-five.svg}" alt=""
                                      data-hs-theme-appearance="default">
                                 <img class="avatar avatar-xxl avatar-4x3"
-                                     src="/svg/illustrations-light/oc-hi-five.svg" alt=""
+                                     th:src="@{/svg/illustrations-light/oc-hi-five.svg}" alt=""
                                      data-hs-theme-appearance="dark">
                             </div>
                             <h4>Beneficiary Initiated</h4>

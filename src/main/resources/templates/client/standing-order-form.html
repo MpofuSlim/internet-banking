@@ -399,10 +399,10 @@
                                                         <div class="flex-shrink-0">
                                                             <img alt="" class="avatar avatar-xl"
                                                                  data-hs-theme-appearance="default"
-                                                                 src="/svg/illustrations/oc-megaphone.svg">
+                                                                 th:src="@{/svg/illustrations/oc-megaphone.svg}">
                                                             <img alt="" class="avatar avatar-xl"
                                                                  data-hs-theme-appearance="dark"
-                                                                 src="/svg/illustrations-light/oc-megaphone.svg">
+                                                                 th:src="@{/svg/illustrations-light/oc-megaphone.svg}">
                                                         </div>
                                                         <div class="flex-grow-1 ms-3">
                                                             <h3 class="alert-heading mb-1 text-dark" id="soAlertHeader"></h3>
@@ -578,19 +578,19 @@
                                                 <img alt=""
                                                      class="avatar avatar-xxl avatar-4x3"
                                                      data-hs-theme-appearance="default"
-                                                     src="/svg/illustrations/oc-unlock.svg">
+                                                     th:src="@{/svg/illustrations/oc-unlock.svg}">
                                                 <img alt=""
                                                      class="avatar avatar-xxl avatar-4x3"
-                                                     data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-unlock.svg">
+                                                     data-hs-theme-appearance="dark" th:src="@{/svg/illustrations-light/oc-unlock.svg}">
                                             </div>
                                             <div class="mb-4 d-none" id="soInitiatedImageDiv">
                                                 <img alt=""
                                                      class="avatar avatar-xxl avatar-4x3"
                                                      data-hs-theme-appearance="default"
-                                                     src="/svg/illustrations/oc-hi-five.svg">
+                                                     th:src="@{/svg/illustrations/oc-hi-five.svg}">
                                                 <img alt=""
                                                      class="avatar avatar-xxl avatar-4x3"
-                                                     data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-hi-five.svg">
+                                                     data-hs-theme-appearance="dark" th:src="@{/svg/illustrations-light/oc-hi-five.svg}">
                                             </div>
                                             <div class="mb-5">
                                                 <h1 class="display-5" id="soAuthHeader">Processing Request</h1>
@@ -618,12 +618,13 @@
                                                 </div>
                                             </div>
                                             <div class="d-none" id="soAuthInputDisplayDiv">
-                                                <div class="row gx-2 gx-sm-3" id="so-otp-input">
+                                                <div class="row gx-2 gx-sm-3 otp-row" id="so-otp-input">
                                                     <div class="col">
                                                         <div class="mb-4">
-                                                            <input aria-label="Verification code digit 1" autocapitalize="off" autocomplete="off" autofocus
+                                                            <input aria-label="Verification code digit 1" autocapitalize="off" autocomplete="one-time-code" autofocus
                                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                                    id="soCodeInput1"
+                                                                   inputmode="numeric"
                                                                    max="9" min="0" name="soCode1"
                                                                    pattern="\d*" placeholder=""
                                                                    required spellcheck="false"
@@ -634,7 +635,7 @@
                                                         <div class="mb-4">
                                                             <input aria-label="Verification code digit 2" autocapitalize="off" autocomplete="off"
                                                                    class="form-control code-input form-control-single-number js-input-mask"
-                                                                   id="soCodeInput2" max="9" min="0" name="soCode2"
+                                                                   id="soCodeInput2" inputmode="numeric" max="9" min="0" name="soCode2"
                                                                    pattern="\d*" placeholder="" required
                                                                    spellcheck="false" step="1" type="number">
                                                         </div>
@@ -643,7 +644,7 @@
                                                         <div class="mb-4">
                                                             <input aria-label="Verification code digit 3" autocapitalize="off" autocomplete="off"
                                                                    class="form-control code-input form-control-single-number js-input-mask"
-                                                                   id="soCodeInput3" max="9" min="0" name="soCode3"
+                                                                   id="soCodeInput3" inputmode="numeric" max="9" min="0" name="soCode3"
                                                                    pattern="\d*" placeholder="" required
                                                                    spellcheck="false" step="1" type="number">
                                                         </div>
@@ -652,7 +653,7 @@
                                                         <div class="mb-4">
                                                             <input aria-label="Verification code digit 4" autocapitalize="off" autocomplete="off"
                                                                    class="form-control code-input form-control-single-number js-input-mask"
-                                                                   id="soCodeInput4" max="9" min="0" name="soCode4"
+                                                                   id="soCodeInput4" inputmode="numeric" max="9" min="0" name="soCode4"
                                                                    pattern="\d*" placeholder="" required
                                                                    spellcheck="false" step="1" type="number">
                                                         </div>
@@ -661,7 +662,7 @@
                                                         <div class="mb-4">
                                                             <input aria-label="Verification code digit 5" autocapitalize="off" autocomplete="off"
                                                                    class="form-control code-input form-control-single-number js-input-mask"
-                                                                   id="soCodeInput5" max="9" min="0" name="soCode5"
+                                                                   id="soCodeInput5" inputmode="numeric" max="9" min="0" name="soCode5"
                                                                    pattern="\d*" placeholder="" required
                                                                    spellcheck="false" step="1" type="number">
                                                         </div>
@@ -670,7 +671,7 @@
                                                         <div class="mb-4">
                                                             <input aria-label="Verification code digit 6" autocapitalize="off" autocomplete="off"
                                                                    class="form-control code-input form-control-single-number js-input-mask"
-                                                                   id="soCodeInput6" max="9" min="0" name="soCode6"
+                                                                   id="soCodeInput6" inputmode="numeric" max="9" min="0" name="soCode6"
                                                                    pattern="\d*" placeholder="" required
                                                                    spellcheck="false" step="1" type="number">
                                                         </div>
@@ -750,19 +751,19 @@
                                     <img alt=""
                                          class="img-fluid mb-3 svg-illustrator"
                                          data-hs-theme-appearance="default"
-                                         src="/svg/illustrations/oc-hi-five.svg">
+                                         th:src="@{/svg/illustrations/oc-hi-five.svg}">
                                     <img alt=""
                                          class="img-fluid mb-3 svg-illustrator"
-                                         data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-hi-five.svg">
+                                         data-hs-theme-appearance="dark" th:src="@{/svg/illustrations-light/oc-hi-five.svg}">
                                 </div>
                                 <div id="soFinalErrorImageDiv">
                                     <img alt=""
                                          class="img-fluid mb-3 svg-illustrator"
                                          data-hs-theme-appearance="default"
-                                         src="/svg/illustrations/oc-error.svg">
+                                         th:src="@{/svg/illustrations/oc-error.svg}">
                                     <img alt=""
                                          class="img-fluid mb-3 svg-illustrator"
-                                         data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-error.svg">
+                                         data-hs-theme-appearance="dark" th:src="@{/svg/illustrations-light/oc-error.svg}">
                                 </div>
                                 <h3 id="soFinalResponseHeader"></h3>
                                 <h3 class="d-none" id="soFinalReferenceHeader"></h3>
