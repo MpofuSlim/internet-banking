@@ -919,6 +919,25 @@ function confirmationPrompt(callBackFunc, confirmationTitle, confirmationMessage
 }
 
 /**
+ * Stamp each body cell of a list table with its column header text as data-label
+ * and mark the table `.mobile-cards`, so custom.css can reflow the rows into
+ * labelled cards on phones (no per-page markup needed). Runs after every draw.
+ */
+function applyMobileCardLabels(selector) {
+    const table = document.querySelector(selector);
+    if (!table) return;
+    table.classList.add('mobile-cards');
+    const headers = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim());
+    table.querySelectorAll('tbody tr').forEach(tr => {
+        const cells = tr.querySelectorAll('td');
+        if (cells.length <= 1) return; // skip the empty / loading state row (single spanning cell)
+        cells.forEach((td, i) => {
+            if (headers[i]) td.setAttribute('data-label', headers[i]);
+        });
+    });
+}
+
+/**
  * Initialize a server-side paginated DataTable
  * @param {string} selector - jQuery selector for the table (e.g., '#corporatesDataTable')
  * @param {string} url - API endpoint URL
@@ -928,12 +947,18 @@ function confirmationPrompt(callBackFunc, confirmationTitle, confirmationMessage
  * @returns {DataTable} The initialized DataTable instance
  */
 function initServerSideDataTable(selector, url, columns, options = {}) {
-    const { extraData, ...restOptions } = options;
+    const { extraData, drawCallback: pageDrawCallback, ...restOptions } = options;
 
     const defaultOptions = {
         processing: true,
         serverSide: true,
         destroy: true,
+        drawCallback: function (settings) {
+            applyMobileCardLabels(selector);
+            if (typeof pageDrawCallback === 'function') {
+                pageDrawCallback.call(this, settings);
+            }
+        },
         ajax: {
             url: url,
             type: "GET",

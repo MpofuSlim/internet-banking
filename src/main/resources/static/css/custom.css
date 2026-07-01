@@ -622,3 +622,71 @@ html.dash-theme-dark .dash-num-attention {
         padding-right: 0.25rem;
     }
 }
+
+/* --- List tables as cards on phones/small tablets. Server-side list tables are
+   marked `.mobile-cards` by helper.js, which also stamps each body cell with its
+   column header in data-label. Below md we reflow the wide, sideways-scrolling
+   table into a stack of cards — one card per row, each cell a label→value line —
+   so nothing needs horizontal scrolling and the key columns lead. The table
+   layout is untouched from md up. */
+@media (max-width: 767.98px) {
+    /* Header row is only needed as the data-label source (already read by JS),
+       so hide it visually while keeping it in the DOM. */
+    table.mobile-cards thead {
+        display: none;
+    }
+    table.mobile-cards,
+    table.mobile-cards tbody,
+    table.mobile-cards tr,
+    table.mobile-cards td {
+        display: block;
+        width: 100% !important;
+    }
+    table.mobile-cards tr {
+        border: 1px solid var(--bs-border-color, #e7eaf3);
+        border-radius: 0.5rem;
+        margin-bottom: 0.75rem;
+        padding: 0.25rem 0.9rem;
+        background: var(--bs-card-bg, #fff);
+    }
+    /* Each cell becomes a label(left)→value(right) line. The theme centres list
+       cells (.card-table text-center); override to the label/value split. */
+    table.mobile-cards td {
+        display: flex !important;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        text-align: right;
+        border: 0;
+        border-bottom: 1px solid var(--bs-border-color, #f1f3f9);
+        padding: 0.55rem 0;
+        white-space: normal;
+        /* let long unbreakable values (account numbers, references, pasted
+           strings) wrap so a card never forces a horizontal scroll */
+        overflow-wrap: anywhere;
+    }
+    table.mobile-cards td > * {
+        min-width: 0;
+    }
+    table.mobile-cards tr td:last-child {
+        border-bottom: 0;
+    }
+    table.mobile-cards td::before {
+        content: attr(data-label);
+        font-weight: 600;
+        color: var(--bs-secondary, #71869d);
+        text-align: left;
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+    /* Empty / loading state renders as one spanning cell — keep it centred, no
+       label, no card split. */
+    table.mobile-cards td.dataTables_empty {
+        display: block !important;
+        text-align: center;
+        border-bottom: 0;
+    }
+    table.mobile-cards td.dataTables_empty::before {
+        display: none;
+    }
+}
