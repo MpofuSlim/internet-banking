@@ -53,6 +53,15 @@ src/main/java/zw/co/innbucks/online/banking/
 ### Documentation
 - `docs/guides/` - Architecture, security, integrations, configuration
 - `docs/flows/` - Authentication, transaction, batch, approval workflows
+
+### Feature Subsystems
+Beyond core transactions/batches, these live under the same layered structure (entity in `domain/model`, logic in `service/impl`, endpoints in `controller/{api,view}/{role}`):
+- **Tiered approval** - `ApprovalTier`, `ApprovalTierLimit`, `ApprovalTierAuditLog`; `ApprovalTierService` derives the required tier from an action amount (drives `AuthType.TIERED`).
+- **Service-request batches** - `ServiceRequestBatch` + `ServiceRequestBatchService`; one CSV upload → one approval → consolidated email/PDF. Child `ServiceRequest`s carry `batchId`; standalone list filters `batchId IS NULL`. Uses `Action.SERVICE_REQUEST_BATCH`.
+- **Invoice discounting (SAF)** - `SafTransaction` + `SafTransactionService`; granular `INVOICE_DISCOUNTING_*` permissions.
+- **Back-office departments** - `AdminDepartmentApiController` + `Group`/`GroupService`; scopes approval + list visibility by team when `serviceConfig.departmentSegregationEnabled`.
+- **Standing orders** - recurring payments (`SCHEDULED` status, per-occurrence emission).
+- **File exports** - `FileExportService` for PDF/CSV report downloads.
 </file_map>
 
 <paved_path>
@@ -123,21 +132,34 @@ public class Transaction extends BaseEntity {  // Extends for id, created, modif
 
 ### Approval Workflow Integration
 When creating features requiring approval:
-1. Create the entity with `INITIATED` status
-2. Call `AuthorizationService.createQueuedAction()` with action type
-3. QueuedAction handles notification to approvers
-4. On approval, service processes the action via callback
+1. Persist the entity, then build a `QueuedAction` (action type from `Action` enum, `ActionStatus.PENDING`, `resourceId` = entity id, `clientId`, `createdBy`).
+2. Call `AuthorizationService.initiateAction(...)` — it persists the action and notifies approvers.
+3. Check `actionResponse.getResponseCode()` — `"00"` means the action was queued.
+4. For `SIMPLE` auth, immediately drive `initiateActionApproval(queuedAction)` (direct processing). For all other auth types, leave the entity `PENDING_AUTHORIZATION` and let approvers act; approval calls back into the service.
 
 ```java
-// In service method after creating entity
-if (participant.getAuthType() != AuthType.SIMPLE) {
-    authorizationService.createQueuedAction(
-        transaction.getId(),
-        Action.TRANSFER,
-        participant.getAuthType()
-    );
-} else {
-    processTransaction(transaction);  // Direct processing for SIMPLE auth
+// In service method after persisting the entity
+var queuedAction = QueuedAction.builder()
+        .action(Action.TRANSACTION)          // pick the matching Action enum value
+        .status(ActionStatus.PENDING)
+        .resourceId(transaction.getId())
+        .clientId(WebUtil.getParticipantId())
+        .createdBy(WebUtil.getUserId())
+        .build();
+
+// Amount-aware overload — pass amount + currency for amount-bearing actions (Transaction, Batch,
+// CashInstruction, Standing Order). The impl computes the required TIERED tier from the amount and
+// sets it on the action; non-TIERED participants ignore it. Use the no-arg overload for amount-less
+// actions (add beneficiary, add/remove account).
+var actionResponse = authorizationService.initiateAction(
+        queuedAction, transaction.getAmount(), transaction.getCurrency());
+
+if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+    transaction.setStatus(TranStatus.INITIATED);
+    if (AuthType.SIMPLE == participant.getAuthType()) {
+        return authorizationService.initiateActionApproval(queuedAction);  // direct processing
+    }
+    // else: mark PENDING_AUTHORIZATION and notify approvers (scoped by department when segregation is on)
 }
 ```
 
@@ -266,13 +288,23 @@ boolean valid = tokenService.validateToken(user.getId(), tokenValue);
 ```
 
 ### Transaction Status Flow
-```
-INITIATED → PENDING → PENDING_VERIFICATION → AUTH_APPROVED →
-BULK_DEBIT_APPROVED → COMPLETED
+`TranStatus` (`domain/enums/TranStatus.java`) — full set:
+`ABORTED, ERROR, PENDING, EXPIRED, APPROVED, REJECTED, COMPLETED, CANCELLED, INITIATED,`
+`PENDING_VERIFICATION, PENDING_BULK_DEBIT, SCHEDULED, SUBMITTED, PROCESSING, AUTH_APPROVED,`
+`BULK_DEBIT_FAILED, BULK_DEBIT_APPROVED, PARTIALLY_APPROVED`
 
-Rejection: Any state → REJECTED
-Error: Any state → ERROR
 ```
+Single transfer:  INITIATED → (approval) → AUTH_APPROVED → PROCESSING → COMPLETED
+Bulk / batch:     INITIATED → AUTH_APPROVED → PENDING_BULK_DEBIT → BULK_DEBIT_APPROVED → COMPLETED
+                                                              ↘ BULK_DEBIT_FAILED
+Tiered / partial: ... → PARTIALLY_APPROVED → (remaining tiers approve) → AUTH_APPROVED → ...
+Standing order:   SCHEDULED (awaiting next run) → INITIATED per occurrence
+Terminal:         COMPLETED, REJECTED, CANCELLED, EXPIRED, ERROR, ABORTED
+
+Rejection: Any non-terminal state → REJECTED
+Error:     Any non-terminal state → ERROR
+```
+When adding a value, update `TranStatusTest`'s terminal/intermediate partitioning (it fails on purpose to force the decision).
 
 ### Batch Processing
 ```java
@@ -334,9 +366,11 @@ if (transaction == null) {
 - **BCrypt** - Password hashing with 12 rounds
 
 ### Transaction Rules
+`AuthType` (`domain/enums/AuthType.java`): `SIMPLE, BASIC, EXTENDED, TIERED`.
 - **SIMPLE** auth = direct processing, no approval
 - **BASIC** auth = single approver (Maker-Checker)
 - **EXTENDED** auth = dual approvers (Maker-Verifier-Approver)
+- **TIERED** auth = amount-banded approval tiers — the required tier is derived from the action amount (see `ApprovalTierService`); callers pass amount + currency to `initiateAction(...)` so the tier is computed. Batch/basket actions determine the tier from the **basket total**, not per-entry amounts.
 - **Bulk Debit** - Batch transactions debit from single source account
 
 ### Beneficiary Rules
@@ -372,7 +406,7 @@ if (transaction == null) {
 ## COMMON WORKFLOWS
 
 ### Adding a New Transaction Type
-1. Add enum value to `ExtendedType` in `domain/enums/ExtendedType.java`
+1. Add enum value to `ExtendedType` in `domain/enums/ExtendedType.java` (current: `RTGS, INTERNAL, OWN_ACCOUNT, WALLET_TO_BANK, BANK_TO_WALLET, PAYMENT`)
 2. Add processing logic in `TransactionServiceImpl.processTransaction()`
 3. Add Feign client method if new external service needed
 4. Add scheduled job if batch processing required
@@ -381,9 +415,9 @@ if (transaction == null) {
 7. **UI compliance check** — verify against Frontend Conventions (paved path)
 
 ### Adding a New Approval Action
-1. Add enum value to `Action` in `domain/enums/Action.java`
+1. Add enum value to `Action` in `domain/enums/Action.java` (current: `AUTH, TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, ADD_BENEFICIARY, STANDING_ORDER, SERVICE_REQUEST_BATCH`)
 2. Create entity class with approval-required fields
-3. Implement service with `AuthorizationService.createQueuedAction()` call
+3. Build a `QueuedAction` and call `AuthorizationService.initiateAction(...)` (amount-aware overload if the action carries a value) — see Approval Workflow Integration. Wire the new `Action` into `AuthorizationServiceImpl.authorizeAction()` and `TokenServiceImpl` switch statements (both must handle every `Action`, or approval/2FA silently drops the new type).
 4. Add callback method for approval completion
 5. Create approval view in appropriate role folder
 6. **UI compliance check** — verify against Frontend Conventions (paved path)
@@ -454,9 +488,14 @@ Comprehensive documentation available in `docs/`:
 - **[Security](docs/guides/security.md)** - Auth, RBAC, 2FA implementation
 - **[Data Model](docs/guides/data-model.md)** - Database schema and entities
 - **[Integrations](docs/guides/integrations.md)** - External services (BankersRealm, Veengu)
+- **[Configuration](docs/guides/configuration.md)** - Config-server keys and `serviceConfig` flags
+- **[Caching](docs/guides/caching.md)** - Hazelcast caches and TTLs
+- **[API Endpoints](docs/guides/api-endpoints.md)** - REST endpoint reference
+- **[Scheduled Jobs](docs/guides/scheduled-jobs.md)** - Cron jobs and processing windows
+- **[Potential Issues](docs/guides/potential-issues.md)** - Known issues and gotchas
 - **[Authentication Flow](docs/flows/authentication-flow.md)** - Login, 2FA, session management
 - **[Transaction Flow](docs/flows/transaction-flow.md)** - Transaction lifecycle
-- **[Approval Workflow](docs/flows/approval-workflow.md)** - Multi-level approvals
+- **[Approval Workflow](docs/flows/approval-workflow.md)** - Multi-level approvals (SIMPLE/BASIC/EXTENDED/TIERED)
 - **[Batch Payment Flow](docs/flows/batch-payment-flow.md)** - CSV upload processing
 - **[Standing Order Flow](docs/flows/standing-order-flow.md)** - Recurring payment scheduling
 - **[Service Request Flow](docs/flows/service-request-flow.md)** - Client service requests
