@@ -465,6 +465,42 @@ html.dash-theme-dark .dash-num-attention {
     #sessionTimeoutModal .display-5 { font-size: 1.25rem; }
 }
 
+/* --- Modals on phones. Client modals are top-anchored (plain .modal-dialog, not
+   centered) and not scrollable, so on short viewports (landscape) or with tall
+   content (the auth/OTP modal, or the confirm dialog's 15rem illustration) the
+   action buttons fall below the page fold and the user must scroll the whole page
+   to reach them. Below sm: centre every modal and cap it to the viewport height
+   with an internally-scrollable body, so the dialog always sits fully on-screen
+   and its actions stay reachable without scrolling the page. Mirrors Bootstrap's
+   own modal-dialog-centered + modal-dialog-scrollable, applied on phones. The
+   height condition also catches landscape phones (wide but short), where the
+   scroll-below-the-fold problem is worst; desktop/laptop (wide AND tall) is
+   untouched. */
+@media (max-width: 575.98px), (max-height: 600px) {
+    .modal-dialog {
+        display: flex;
+        align-items: center;
+        /* definite height (not min/max) so .modal-content max-height:100% resolves
+           and the body can scroll internally */
+        height: calc(100% - 1rem);
+        margin: 0.5rem auto;
+    }
+    .modal-dialog > .modal-content {
+        max-height: 100%;
+        overflow: hidden;
+    }
+    .modal-content > .modal-body {
+        overflow-y: auto;
+    }
+    /* The shared confirm dialog's 15rem illustration is purely decorative and
+       makes the dialog too tall to fit on short screens, pushing the No/Yes
+       buttons out of view. Hide it on phones/short viewports so the heading,
+       message and buttons all stay on-screen without any scroll. */
+    #confirmationDialog .modal-body img {
+        display: none;
+    }
+}
+
 /* --- OTP entry (#otp-input, the 6 single-digit code boxes shown on the auth
    step of every wizard and on detail-page approvals). The boxes sit in a 6-column
    row inside a spacious card; on phones the fixed box width + card padding push
