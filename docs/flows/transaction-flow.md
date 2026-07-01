@@ -68,8 +68,9 @@ Extended types provide sub-classification for transfers:
 | **OWN_ACCOUNT** | Transfers between user's own accounts | Simplified validation, same owner |
 | **BANK_TO_WALLET** | Bank account to mobile wallet transfers | Dual-leg: bank debit + wallet credit |
 | **WALLET_TO_BANK** | Mobile wallet to bank account transfers | Dual-leg: wallet debit + bank credit |
+| **PAYMENT** | Utility / bill payments (`TranType.UTILITY`) | Amount bounded $0.50–$500 (ZIMRA exempt); routed to the utility/wallet client |
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/ExtendedType.java:3-10`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/ExtendedType.java`
 
 
 
