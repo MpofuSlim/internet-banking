@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 
-## [1.1.3] - 2026-06-30
+## [1.1.3] - 2026-07-01
 
 ### Added
 - Download a batch's entries before approving it, to check the account details
@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sensitive staff actions now ask you to confirm first
   - Deactivating, activating or unlocking a user, sending a password-reset link, or unlinking an account from a client now shows a confirmation prompt — so a mis-click from the menu can't trigger them by accident
   - Applies to both the admin user pages and the back-office client-user and account pages
+- Cash requests are protected by the same permission as payments
+  - Starting a single cash request, or a batch of cash requests, now needs the same permission as making a payment, so only people who are allowed to start one can
 
 ### Fixed
 - General-ledger batch payments no longer fail at the core banking system for a missing branch
@@ -194,7 +196,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A payment being sent to the bank now shows a "Processing" badge, and it can't be approved or cancelled again while in flight
   - If the system is interrupted mid-payment, the payment stays visible as "Processing" for back office to review instead of disappearing
 - Upgrades that introduce new permissions, approval levels, payment types or statuses now take effect on their own when the system starts
-  - The system keeps its own list of allowed values in step as it starts up, so the deployment team no longer has to run a manual database step for each new value
+  - The system keeps its own list of allowed values in step as it starts up, so the team no longer has to run a manual setup step during upgrades for each new value
   - Removes a class of upgrade problems where a missed or out-of-order manual step could stop the system from starting or reject a valid new value
 
 ### Fixed
@@ -286,7 +288,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The person who initiated the payment receives the confirmation with proof of payment attached
   - Approvers are copied on the email so they have a record too
   - Previously only the final approver received the confirmation
-- Improved system stability with cache configuration updates
+- The app runs more reliably
 
 
 ## [1.0.6] - 2026-02-23
