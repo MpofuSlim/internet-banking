@@ -123,8 +123,11 @@
 }
 
 .auth-bg {
-    width: 100vw;
-    height: 100vh;
+    width: 100%;
+    /* min-height (not fixed height) so the background covers the full scrollable
+       area when a form is taller than the viewport (e.g. the 6-input MFA / change
+       -password pages on phones); 100vw would also add a horizontal scrollbar. */
+    min-height: 100vh;
     background: url('/img/bg/auth-bg.png');
     background-size: cover;
 }
@@ -415,4 +418,49 @@ html.dash-theme-dark .dash-attention-chip.is-warning:hover {
 }
 html.dash-theme-dark .dash-num-attention {
     color: #f0b357 !important;
+}
+
+/* --- Page-header banner titles. The theme applies `m-lg-8` (3rem margin) to
+   .page-header-title, so the heading only gets breathing room from lg (992px)
+   up. Below lg it has zero margin and sits flush in the banner's rounded
+   top-left corner, reading as clipped/cramped on phones and tablets. Restore
+   proportional spacing on smaller screens without disturbing the lg+ layout the
+   theme ships. Scoped to the image banners (.page-header + *-background) so
+   plain page headers are untouched. */
+@media (max-width: 991.98px) {
+    .page-header[class*="-background"] .page-header-title {
+        margin: 1.25rem 1.5rem !important;
+    }
+}
+
+/* --- DataTables pagination on phones. The pagination row doesn't wrap, so on
+   narrow viewports it runs a few pixels past the edge and introduces a
+   horizontal page scroll. Let it wrap and centre below sm. */
+@media (max-width: 575.98px) {
+    .datatable-custom-pagination {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+}
+
+/* --- Global app toast (#appToast in the main layout). Its inline style anchors
+   it top-right at a fixed ~350px width; on phones that width pushes the toast's
+   left edge off-screen, clipping the title and close button. Below sm, pin it to
+   both edges with a small inset so it stays fully on-screen. !important overrides
+   the element's inline top/right/width. */
+@media (max-width: 575.98px) {
+    #appToast {
+        top: 1rem !important;
+        right: 0.75rem !important;
+        left: 0.75rem !important;
+        width: auto !important;
+    }
+}
+
+/* --- Session-expiry modal. The countdown number and the word "seconds" both
+   render at display-3 (~4.5rem); at phone width "60 seconds" overflows one line
+   and wraps awkwardly. Scale the type down below sm so it reads on one line. */
+@media (max-width: 575.98px) {
+    #sessionTimeoutModal .display-3 { font-size: 2.5rem; }
+    #sessionTimeoutModal .display-5 { font-size: 1.25rem; }
 }
