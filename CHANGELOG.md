@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The whole app is now built for phones and small screens
+  - Lists — transactions, beneficiaries, standing orders, batches, service requests and more — now show each entry as a tidy, labelled card on a phone, instead of a wide table you had to scroll sideways to read
+  - Account cards, the transfer and payment steps, and the verification-code screen are laid out to fit a narrow screen, with comfortably sized buttons
+  - Confirmation and approval pop-ups now sit centred and fully on-screen, so their buttons are always reachable — including in landscape
+  - Page banners are shorter on phones so the content you came for shows sooner
+  - Success and error messages stay fully visible on a phone and now appear above any open pop-up
+  - Entering a verification code on a phone brings up the number keypad and can auto-fill the code sent to you
+  - Account and list pages read more clearly, with account number and type on one line, a labelled "As at" time, and a clear "Unavailable" note when a balance can't be fetched
+- Design and feature updates now reach you straight away
+  - After a new release, the app shows the latest styling and scripts immediately instead of a version your browser had cached
+
 
 ## [1.1.3] - 2026-07-01
 
