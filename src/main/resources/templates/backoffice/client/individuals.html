@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Individual Clients</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" href="#">Back Office</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">Individual Clients</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">Individual Clients
+                        <span class="badge bg-soft-dark text-dark ms-2" th:text="${numberOfIndividuals}">0</span></h1>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Card -->
+        <div class="card">
+            <!-- Body -->
+            <div class="card-body">
+                <div class="text-center py-5">
+                    <i class="bi-people text-secondary mb-3" style="font-size: 3rem;"></i>
+                    <h4 class="mb-1">Individual client management isn't available here yet</h4>
+                    <p class="text-muted mb-0">
+                        Your bank currently has
+                        <span class="fw-semibold" th:text="${numberOfIndividuals}">0</span>
+                        individual client<span th:unless="${numberOfIndividuals == 1}">s</span>.
+                        A dedicated view for managing them is on the way. In the meantime, use
+                        <a th:href="@{/back-office/clients/corporates}">Corporate Clients</a>
+                        to manage corporate accounts.
+                    </p>
+                </div>
+            </div>
+            <!-- End Body -->
+        </div>
+        <!-- End Card -->
+    </div>
+</div>
+</body>
+</html>

@@ -75,7 +75,7 @@ const setup = {
         soActionIdHiddenInput = $('#soActionIdHiddenInput');
         soResourceIdHiddenInput = $('#soResourceIdHiddenInput');
         soTokenReferenceHiddenInput = $('#soTokenReferenceHiddenInput');
-        soCodeInput1 = $('#soCodeInput1');
+        soCodeInput1 = $('#twoStepCodeInput1');
         soAuthCodeInput = $('#soAuthCodeInput');
         standingOrderFinishBtn = $('#standingOrderFinishBtn');
         soViewStandingOrderBtn = $('#soViewStandingOrderBtn');
@@ -568,7 +568,9 @@ const helper = {
 $(document).ready(function () {
     setup.bindUI();
     initializeCsrf();
-    initializeOtpEvents('#so-otp-input', '#soAuthCodeInput', 'soAuthSpinnerText');
+    // OTP boxes now come from the shared fragment (standard #otp-input / twoStepCodeInput* ids);
+    // this wizard keeps its own hidden code input + status text.
+    initializeOtpEvents('#otp-input', '#soAuthCodeInput', 'soAuthSpinnerText');
     setup.onClickEvents();
     setup.initializeComponents();
 });

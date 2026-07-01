@@ -456,7 +456,7 @@ Replaced `alt="Image Description"` with `alt=""` across 14 template files. These
 |----------|-------------|
 | Error pages | `page-not-found.html`, `internal-server-error.html`, `access-denied.html` |
 | Client templates | `transfer.html`, `index.html`, `batch-payment-details.html`, `transaction-details.html`, `service-request-detail.html` |
-| Backoffice templates | `transaction-details.html`, `rtgs-transfer.html`, `batch-payment-details.html`, `corporate-authorizations.html`, `corporate-transactions.html` |
+| Backoffice templates | `transaction-details.html`, `rtgs-transfer.html`, `batch-payment-details.html` |
 | Other | `admin/users.html`, `fragments/corporate-client.html` |
 
 **Total instances fixed:** 80+

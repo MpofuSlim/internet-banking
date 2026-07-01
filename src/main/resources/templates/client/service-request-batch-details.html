@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}" xmlns:sec="http://www.w3.org/1999/xhtml">
+<head>
+    <title th:text="${#authentication?.principal?.participantName + ' - Batch Cash Request'}">
+        Batch Cash Request
+    </title>
+</head>
+<body>
+<div layout:fragment="content">
+    <!-- Page Header -->
+    <div class="page-header transactions-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8"
+                    th:text="${'Batch Cash Request -  ' + batch.reference}">
+                    Batch Cash Request
+                </h1>
+            </div>
+        </div>
+    </div>
+    <!-- Page Header -->
+
+    <!-- Batch Summary -->
+    <div class="row col-lg-divider mb-4">
+        <div class="col-lg-4">
+            <!-- Card -->
+            <div class="text-center">
+                <img class="avatar avatar-xl avatar-4x3 mb-2" th:src="@{/svg/illustrations/oc-project-development.svg}"
+                     alt="" data-hs-theme-appearance="default" style="min-height: 6rem;">
+                <img class="avatar avatar-xl avatar-4x3 mb-2" th:src="@{/svg/illustrations-light/oc-project-development.svg}"
+                     alt="" data-hs-theme-appearance="dark" style="min-height: 6rem;">
+                <div class="align-items-center mb-1">
+                    <span class="badge bg-soft-secondary text-secondary ms-2 ms-sm-3"
+                          th:if="${batch.status.name() eq 'CANCELLED'}">
+                        <span class="legend-indicator bg-secondary"></span>BATCH CANCELLED
+                    </span>
+                    <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                          th:if="${batch.status.name() eq 'INITIATED'}">
+                        <span class="legend-indicator bg-primary"></span>APPROVAL PENDING
+                    </span>
+                    <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                          th:if="${batch.status.name() eq 'PARTIALLY_APPROVED'}">
+                        <span class="legend-indicator bg-primary"></span>PARTIALLY APPROVED
+                    </span>
+                    <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                          th:if="${batch.status.name() eq 'COMPLETED'
+                          and batch.approvedBy != null and !batch.approvedBy.isEmpty()}">
+                        <span class="legend-indicator bg-info"></span>AUTH APPROVED
+                    </span>
+                    <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
+                          th:if="${batch.status.name() eq 'COMPLETED'}">
+                        <span class="legend-indicator bg-success"></span>SUBMITTED FOR PROCESSING
+                    </span>
+                    <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                          th:if="${batch.status.name() eq 'REJECTED'}">
+                        <span class="legend-indicator bg-danger"></span>AUTH REJECTED
+                    </span>
+                    <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                          th:if="${batch.status.name() eq 'ERROR'}">
+                        <span class="legend-indicator bg-danger"></span>ERROR
+                    </span>
+                </div>
+                <span class="text-cap mb-2 text-body"
+                      th:text="${'Source Account: ' + batch.sourceAccount + ' - ' + batch.currency}">Source Account</span>
+                <span class="text-cap mb-2 text-body" th:if="${batch.feeAccount != null}"
+                      th:text="${'Fee Account: ' + batch.feeAccount + ' - ' + batch.currency}">Fee Account</span>
+                <span class="text-cap mb-2 text-body"
+                      th:text="${'Initiated on ' + #temporals.format(batch.created,'dd MMM yyyy HH:mm') + ' by ' + batch.initiatorName}">
+                    Initiator
+                </span>
+                <div class="text-cap mb-2 text-body"
+                     th:if="${batch.approvedBy != null and !batch.approvedBy.isEmpty()}">
+                    <span>Approved By</span>
+                    <span th:each="user, iterStat : ${batch.approvedBy}">
+                        <span class="card-title text-inherit">
+                            <span th:if="${iterStat.last and !iterStat.first}">and </span>
+                            <span th:text="${user}"></span>
+                            <i class="bi-patch-check-fill text-success" data-bs-toggle="tooltip"
+                               data-bs-placement="top" aria-label="Approved" data-bs-original-title="Approved"></i>
+                        </span>
+                    </span>
+                </div>
+                <div class="text-cap mb-2 text-body"
+                     th:if="${batch.rejectedBy != null and !batch.rejectedBy.isEmpty()}">
+                    <span>Rejected By</span>
+                    <span th:each="user : ${batch.rejectedBy}">
+                        <span class="card-title text-inherit">
+                            <span th:text="${user}"></span>
+                            <i class="bi-patch-check-fill text-danger" data-bs-toggle="tooltip"
+                               data-bs-placement="top" aria-label="Rejected" data-bs-original-title="Rejected"></i>
+                        </span>
+                    </span>
+                </div>
+                <span class="text-cap mb-2 text-body"
+                      th:if="${batch.rejectedBy != null and !batch.rejectedBy.isEmpty() and batch.rejectedReason != null}"
+                      th:text="${'Rejected Reason: ' + batch.rejectedReason}">Reason</span>
+                <span class="text-cap mb-2 text-body"
+                      th:if="${batch.status.name() eq 'ERROR' and batch.responseDescription != null}"
+                      th:text="${'Response: ' + batch.responseDescription}">responseDescription</span>
+            </div>
+            <!-- End Card -->
+        </div>
+
+        <div class="col-lg-5">
+            <!-- Card -->
+            <div class="text-center">
+                <img class="avatar avatar-xl avatar-4x3 mb-2" th:src="@{/svg/illustrations/oc-money-profits.svg}"
+                     alt="" data-hs-theme-appearance="default" style="min-height: 6rem;">
+                <img class="avatar avatar-xl avatar-4x3 mb-2" th:src="@{/svg/illustrations-light/oc-money-profits.svg}"
+                     alt="" data-hs-theme-appearance="dark" style="min-height: 6rem;">
+                <span class="text-cap text-body">Instructions Summary</span>
+                <span class="d-block display-4 text-dark mb-2"
+                      th:text="${batch.currency + ' ' +
+                      T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.totalAmount, '')
+                      + ' (' + batch.instructionCount + ')'}">
+                    $0.00 (0)</span>
+                <!-- Only split the total when there's actually a rejection — a clean, fully-approved
+                     batch just shows the headline so the summary stays calm (no red "Rejected $0.00"). -->
+                <div class="row col-divider mb-2" th:if="${batch.rejectedCount > 0}">
+                    <div class="col text-center">
+                        <span class="d-block fw-semibold text-dark"
+                              th:text="${batch.currency + ' ' +
+                              T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.submittedAmount, '')}">
+                            $0.00</span>
+                        <span class="d-block text-success"
+                              th:text="${'Submitted (' + batch.submittedCount + ')'}">Submitted (0)</span>
+                    </div>
+                    <div class="col text-center">
+                        <span class="d-block fw-semibold text-dark"
+                              th:text="${batch.currency + ' ' +
+                              T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.rejectedAmount, '')}">
+                            $0.00</span>
+                        <span class="d-block text-danger"
+                              th:text="${'Rejected (' + batch.rejectedCount + ')'}">Rejected (0)</span>
+                    </div>
+                </div>
+                <div th:if="${batch.notificationEmails != null and !batch.notificationEmails.isEmpty()}">
+                    <span class="text-cap text-body">Notification Recipients</span>
+                    <div>
+                        <span class="badge bg-soft-info text-info me-1 mb-1"
+                              th:each="email : ${batch.notificationEmails}" th:text="${email}"></span>
+                    </div>
+                </div>
+            </div>
+            <!-- End Card -->
+        </div>
+
+        <div class="col-lg-3">
+            <!-- Batch Options Card -->
+            <div class="text-center">
+                <img class="avatar avatar-xl avatar-4x3 mb-2" th:src="@{/svg/illustrations/oc-growing.svg}"
+                     alt="" data-hs-theme-appearance="default" style="min-height: 6rem;">
+                <img class="avatar avatar-xl avatar-4x3 mb-2" th:src="@{/svg/illustrations-light/oc-growing.svg}"
+                     alt="" data-hs-theme-appearance="dark" style="min-height: 6rem;">
+                <span class="text-cap text-body">Batch Options</span>
+                <div class="btn-group mb-2" role="group" th:if="${batch.status.name() eq 'COMPLETED'}">
+                    <button type="button" class="btn btn-sm btn-soft-primary downloadSummaryReportBtn">
+                        <i class="bi-file-earmark-arrow-down-fill me-1"></i> Download Reports
+                    </button>
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-sm btn-soft-primary dropdown-toggle"
+                                id="reportsGroupDropdown" data-bs-toggle="dropdown" aria-expanded="false"></button>
+                        <div class="dropdown-menu dropdown-menu-end" aria-labelledby="reportsGroupDropdown">
+                            <a class="dropdown-item downloadSummaryReportBtn" href="#">
+                                <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Summary Report (PDF)
+                            </a>
+                            <a class="dropdown-item downloadDetailedReportBtn" href="#">
+                                <i class="bi-file-earmark-arrow-down-fill dropdown-item-icon"></i>Detailed Report (CSV)
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <div id="approvalDiv"
+                     th:if="${batch.status.name() eq 'INITIATED' or batch.status.name() eq 'PARTIALLY_APPROVED'}">
+                    <button class="btn btn-soft-success initiateBatchAuthorizationBtn" type="button"
+                            id="initiateAuthorizationTranBtn"
+                            sec:authorize="hasRole('ROLE_CLIENT_APPROVE_TRANSACTION')">
+                        <i class="bi-check2-circle"></i> Approve
+                    </button>
+                    <button class="btn btn-soft-danger" type="button" id="rejectTranBtn"
+                            data-bs-toggle="modal" data-bs-target="#rejectBatchModal"
+                            th:if="${batch.initiatedBy ne #authentication.getPrincipal().getId()}"
+                            sec:authorize="hasRole('ROLE_CLIENT_APPROVE_TRANSACTION')">
+                        <i class="bi-x-octagon"></i> Reject
+                    </button>
+                    <button class="btn btn-soft-danger cancelTranBtn" type="button" id="cancelTranBtn"
+                            th:if="${batch.initiatedBy eq #authentication.getPrincipal().getId()}">
+                        <i class="bi-x-octagon"></i> Cancel
+                    </button>
+                </div>
+            </div>
+            <!-- End Card -->
+        </div>
+    </div>
+    <!-- Batch Summary -->
+
+
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-12">
+            <div class="d-grid gap-3 gap-lg-5">
+                <!-- Card -->
+                <div class="card">
+                    <!-- Header -->
+                    <div class="card-header card-header-content-md-between">
+                        <h4 class="card-header-title">Cash Instructions</h4>
+                        <div class="mb-2 mb-md-0">
+                            <form>
+                                <!-- Search -->
+                                <div class="input-group input-group-merge input-group-flush">
+                                    <div class="input-group-prepend input-group-text">
+                                        <i class="bi-search"></i>
+                                    </div>
+                                    <input aria-label="Search cash instructions" class="form-control"
+                                           id="datatableSearch" type="search"
+                                           placeholder="Search cash instructions">
+                                </div>
+                                <!-- End Search -->
+                            </form>
+                        </div>
+                    </div>
+                    <!-- End Header -->
+
+                    <!-- Table -->
+                    <div class="table-responsive datatable-custom">
+                        <table class="table table-striped table-borderless table-thead-bordered table-text-center card-table w-100"
+                               id="clientTransactionDataTable">
+                            <thead class="thead-light">
+                            <tr>
+                                <th class="table-column-pe-0">Date</th>
+                                <th>Reference</th>
+                                <th>Amount</th>
+                                <th>Narration</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            </tbody>
+                        </table>
+                    </div>
+                    <!-- End Table -->
+
+                    <!-- Footer -->
+                    <div class="card-footer">
+                        <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                            <div class="col-sm mb-2 mb-sm-0">
+                                <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                                    <span class="me-2">Showing:</span>
+                                    <!-- Select -->
+                                    <div class="tom-select-custom">
+                                        <select id="datatableEntries"
+                                                class="js-select form-select form-select-borderless" autocomplete="off"
+                                                data-hs-tom-select-options='{
+                                            "searchInDropdown": false,
+                                            "hideSearch": true
+                                          }'>
+                                            <option value="10">10</option>
+                                            <option value="25">25</option>
+                                            <option value="50">50</option>
+                                            <option value="100">100</option>
+                                        </select>
+                                    </div>
+                                    <!-- End Select -->
+
+                                    <span class="text-secondary me-2">of</span>
+
+                                    <!-- Pagination Quantity -->
+                                    <span id="datatableWithPaginationInfoTotalQty"></span>
+                                </div>
+                            </div>
+                            <!-- End Col -->
+
+                            <div class="col-sm-auto">
+                                <div class="d-flex justify-content-center justify-content-sm-end">
+                                    <!-- Pagination -->
+                                    <nav id="datatablePagination" aria-label="Activity pagination"></nav>
+                                </div>
+                            </div>
+                            <!-- End Col -->
+                        </div>
+                        <!-- End Row -->
+                    </div>
+                    <!-- End Footer -->
+                </div>
+                <!-- End Card -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Confirmation Modal -->
+    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
+    <!-- Confirmation Modal -->
+
+    <!-- Reject Batch Modal -->
+    <div class="modal fade" id="rejectBatchModal" tabindex="-1" role="dialog"
+         aria-labelledby="rejectBatchModalLabel" aria-hidden="true"
+         th:if="${(batch.status.name() eq 'INITIATED' or batch.status.name() eq 'PARTIALLY_APPROVED') and
+         batch.initiatedBy ne #authentication.getPrincipal().getId()}">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="rejectBatchForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body text-center pt-0">
+                        <img class="img-fluid mb-3" th:src="@{/svg/illustrations/oc-thinking.svg}"
+                             alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
+                        <img class="img-fluid mb-3" th:src="@{/svg/illustrations-light/oc-thinking.svg}"
+                             alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+                        <div class="mb-4">
+                            <h2>Reject Batch</h2>
+                            <div class="mb-3 js-form-message">
+                                <textarea id="rejectionMessageInput" class="form-control" required
+                                          placeholder="Enter a reason why you are rejecting this batch" rows="3"
+                                          maxlength="100"></textarea>
+                                <span class="invalid-feedback">Please enter a rejection reason</span>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-center gap-3">
+                            <button type="button" class="btn btn-white" data-bs-dismiss="modal">
+                                <i class="bi-chevron-left"></i> Close
+                            </button>
+                            <button type="submit" class="btn btn-soft-danger" id="rejectTranSubmitBtn">
+                                <i class="bi-x-octagon"></i> Reject
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- End Reject Batch Modal -->
+
+    <!-- Approve Batch Modal -->
+    <div class="modal fade" data-bs-backdrop="static" id="batchAuthorizationModal" tabindex="-1" role="dialog"
+         aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="approveBatchForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body text-center">
+                        <div id="tranProcessingDisplayDiv">
+                            <div class="mb-2">
+                                <img class="avatar avatar-xxl avatar-4x3"
+                                     th:src="@{/svg/illustrations/oc-unlock.svg}"
+                                     alt=""
+                                     data-hs-theme-appearance="default">
+                                <img class="avatar avatar-xxl avatar-4x3"
+                                     th:src="@{/svg/illustrations-light/oc-unlock.svg}"
+                                     alt="" data-hs-theme-appearance="dark">
+                            </div>
+                            <div class="mb-2">
+                                <h3 class="display-5" id="authHeader">Processing Request</h3>
+                                <div id="authProcessingDisplayDiv">
+                                    <div id="authSpinnerDiv" class="d-flex justify-content-center">
+                                        <div class="spinner-border text-primary" role="status"
+                                             style="width: 3rem; height: 3rem;">
+                                            <span class="visually-hidden">Loading...</span>
+                                        </div>
+                                    </div>
+                                    <h3 id="authSpinnerText" class="mt-2 text-primary">
+
+                                    </h3>
+                                </div>
+                                <div id="authReferenceDisplayDiv" class="d-none">
+                                    <p class="mb-0">We sent a verification code to your
+                                        <span id="deliveryChannelSpan">email</span>
+                                        with reference <span class="h4" id="verificationCodeSpan"></span>
+                                    </p>
+                                    <p>Enter the code below</p>
+                                </div>
+                                <div class="d-none" id="noAuthDisplayDiv">
+                                    <p class="mb-0">
+                                        Almost there! Tap Authorize to process your batch
+                                    </p>
+                                </div>
+                            </div>
+                            <div id="authInputDisplayDiv" class="d-none">
+                                <div class="row col text-center d-none" id="authInputTextDiv">
+                                    <h4 id="authInputText" class="text-danger"></h4>
+                                </div>
+                                <div th:replace="~{fragments/otp-input :: otpRow}"></div>
+                                <input type="hidden" name="authCodeInput" id="authCodeInput">
+                                <div class="text-center">
+                                    <h5>Haven't received it?</h5>
+                                    <div class="row gx-3">
+                                        <div class="col-sm mb-2 mb-sm-0">
+                                            <div class="d-grid">
+                                                <button type="button"
+                                                        class="btn btn-sm btn-ghost-primary resentTokenBtn">
+                                                    Resend a new code
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm">
+                                            <div class="d-grid">
+                                                <button type="button"
+                                                        class="btn btn-sm btn-ghost-primary resentTokenAlternateChannelBtn">
+                                                    Receive the code another way
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <input type="hidden" id="actionIdHiddenInput">
+                            <input type="hidden" id="tokenReferenceHiddenInput">
+                        </div>
+                        <div id="tranResponseDisplayDiv" class="mb-4 d-none">
+                            <div id="tranSuccessImageDiv" class="d-none">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     th:src="@{/svg/illustrations/oc-hi-five.svg}"
+                                     alt=""
+                                     data-hs-theme-appearance="default">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     th:src="@{/svg/illustrations-light/oc-hi-five.svg}"
+                                     alt="" data-hs-theme-appearance="dark">
+                            </div>
+                            <div id="tranErrorImageDiv">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     th:src="@{/svg/illustrations/oc-error.svg}"
+                                     alt=""
+                                     data-hs-theme-appearance="default">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     th:src="@{/svg/illustrations-light/oc-error.svg}"
+                                     alt="" data-hs-theme-appearance="dark">
+                            </div>
+                            <h4 id="tranResponseMessageHeader"></h4>
+                        </div>
+                    </div>
+                    <div class="modal-footer" id="tranAuthFooter">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">Close</button>
+                        <button id="authorizeBatchBtn" type="submit" class="btn btn-primary authorizeTranBtn"
+                                disabled>
+                            <i class="bi-cursor-fill me-1"></i>Authorize
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- Approve Batch Modal -->
+</div>
+
+<section layout:fragment="optional">
+
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        batchId = /*[[${batch.id}]]*/ 'default';
+        /*]]>*/
+    </script>
+
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
+    <script th:src="@{/js/controllers/client/service-request-batch-details.js}"></script>
+</section>
+</body>
+</html>

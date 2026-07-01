@@ -66,12 +66,17 @@ const setup = {
                     return data ? moment(data).format('DD MMM YYYY HH:mm') : '-';
                 }
             },
-            {data: 'name'},
+            {
+                data: 'name',
+                render: function (data) {
+                    return escapeHtml(data || '-');
+                }
+            },
             {
                 data: 'accountNumber',
                 render: function (data, type, row) {
                     if (!data) return '-';
-                    return data + (row.currency ? ' (' + row.currency + ')' : '');
+                    return escapeHtml(data) + (row.currency ? ' (' + escapeHtml(row.currency) + ')' : '');
                 }
             },
             {
@@ -302,7 +307,7 @@ function submitCreateBeneficiary() {
                     toggleElementVisibility('createOtpContentDiv', true);
                     toggleElementVisibility('createNoAuthDiv');
                     createSubmitBtn.text('Verify');
-                    $('#createCodeInput1').focus();
+                    $('#twoStepCodeInput1').focus();
                 } else {
                     // 2FA disabled: show simple authorize view
                     toggleElementVisibility('createNoAuthDiv', true);
@@ -381,7 +386,7 @@ function submitApprovalToken() {
                 toggleElementVisibility('createNoAuthDiv', true);
             } else {
                 toggleElementVisibility('createOtpContentDiv', true);
-                $('.create-code-input').val('');
+                $('.code-input').val('');
                 createAuthCodeInput.val('');
             }
             var message = getSafeErrorMessage(xhr, 'Approval failed');
@@ -403,7 +408,7 @@ function resendAuthToken(useAlternateChannel) {
 
     createResendTokenBtn.prop('disabled', true);
     createResendAlternateBtn.prop('disabled', true);
-    $('.create-code-input').val('');
+    $('.code-input').val('');
     createAuthCodeInput.val('');
     toggleElementVisibility('createAuthInputTextDiv');
 
@@ -445,7 +450,7 @@ function resendAuthToken(useAlternateChannel) {
             toggleElementVisibility('createOtpContentDiv', true);
             createResendTokenBtn.prop('disabled', false);
             createResendAlternateBtn.prop('disabled', false);
-            $('#createCodeInput1').focus();
+            $('#twoStepCodeInput1').focus();
         }
     });
 }
@@ -473,7 +478,7 @@ function resetCreateModal() {
     beneficiaryAccountName.val('').prop('readOnly', false);
     createResourceId = null;
     // Reset 6-digit OTP inputs
-    $('.create-code-input').val('');
+    $('.code-input').val('');
     createAuthCodeInput.val('');
     createAuthInputText.text('');
 
@@ -494,5 +499,7 @@ function resetCreateModal() {
 }
 
 function initializeCreateOtpEvents() {
-    initializeOtpEvents('#create-otp-input', '#createAuthCodeInput', 'createAuthInputText');
+    // OTP boxes now come from the shared fragment (standard #otp-input / twoStepCodeInput* ids);
+    // this modal keeps its own hidden code input + helper text.
+    initializeOtpEvents('#otp-input', '#createAuthCodeInput', 'createAuthInputText');
 }

@@ -219,7 +219,7 @@ if (!approvers.isEmpty()) {
 
 ## Approval Flow
 
-Service requests follow the same approval workflow as transactions, supporting SIMPLE, BASIC, and EXTENDED authentication types.
+Service requests follow the same approval workflow as transactions, supporting SIMPLE, BASIC, EXTENDED, and TIERED authentication types. For TIERED, the request's amount and currency are passed to `initiateAction(...)` so the required approval tier is derived from the amount.
 
 ### Step 1: Initiate Approval (2FA)
 

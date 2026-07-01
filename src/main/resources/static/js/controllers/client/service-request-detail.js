@@ -1,6 +1,5 @@
 let authorizationModal, rejectRequestModal;
 let approveRequestForm, rejectRequestForm;
-let initiateAuthorizationBtn, rejectSubmitBtn, authorizeBtn;
 let rejectionMessageInput;
 let actionIdHiddenInput, tokenReferenceHiddenInput, authCodeInput;
 let authSpinnerDiv, authSpinnerText, authReferenceDisplayDiv, authInputDisplayDiv, authProcessingDisplayDiv;
@@ -14,9 +13,6 @@ const setup = {
         rejectRequestModal = $('#rejectRequestModal');
         approveRequestForm = $('#approveRequestForm');
         rejectRequestForm = $('#rejectRequestForm');
-        initiateAuthorizationBtn = $('#initiateAuthorizationBtn');
-        rejectSubmitBtn = $('#rejectSubmitBtn');
-        authorizeBtn = $('#authorizeBtn');
         rejectionMessageInput = $('#rejectionMessageInput');
         actionIdHiddenInput = $('#actionIdHiddenInput');
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
@@ -47,7 +43,7 @@ const setup = {
     },
     onClickEvents: () => {
         $(document).on('click', '#cancelBtn', function () {
-            confirmationPrompt(events.cancelRequest, 'Cancel Request');
+            confirmationPrompt(events.cancelRequest, 'Cancel Request', 'Are you sure you want to cancel this service request?');
         });
 
         $(document).on('click', '.resendTokenBtn', function () {
@@ -210,23 +206,29 @@ const events = {
                     toggleProperty('authorizeBtn', 'disabled', 'disabled', true);
                 },
                 success: function (response) {
-                    toggleElementVisibility('authorizeBtn');
-
                     if (isSuccessfulResponse(response)) {
+                        toggleElementVisibility('authorizeBtn');
                         responseMessageHeader.text("Request approved and submitted for processing");
                         toggleElementsVisibility(['responseDisplayDiv', 'successImageDiv'], true);
                         toggleElementsVisibility(['processingDisplayDiv', 'errorImageDiv']);
+                        reloadPage();
                     } else if (isResponseCode(response, '01')) {
+                        toggleElementVisibility('authorizeBtn');
                         responseMessageHeader.text(response.responseDescription || 'Request partially approved');
                         toggleElementsVisibility(['responseDisplayDiv', 'successImageDiv'], true);
                         toggleElementsVisibility(['processingDisplayDiv', 'errorImageDiv']);
+                        reloadPage();
                     } else {
-                        responseMessageHeader.text(`Request failed: ${response.responseDescription}`);
-                        toggleElementVisibility('responseDisplayDiv', true);
-                        toggleElementVisibility('processingDisplayDiv');
+                        // Business failure (e.g. invalid token): keep the user on the verification
+                        // screen with an inline error so they can re-enter the code. No reloadPage()
+                        // here — reloading would discard the message. Mirrors the network-error path below.
+                        helper.resetAuthInputTextBox();
+                        authInputText.text(`Request failed: ${response.responseDescription}`);
+                        manageElementClass(authInputText, 'text-danger', true);
+                        toggleProperty('authorizeBtn', 'disabled');
+                        toggleElementVisibility('authProcessingDisplayDiv');
+                        toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
                     }
-
-                    reloadPage();
                 },
                 error: function (xhr) {
                     helper.resetAuthInputTextBox();
@@ -242,8 +244,12 @@ const events = {
     },
 
     rejectRequest: () => {
+        // For a batched child this is a per-instruction (resource-entry) rejection: the parent batch is
+        // the resource and THIS instruction is the entry. A standalone request rejects itself.
+        const isBatchEntry = !isNullOrUndefined(batchId) && batchId !== 'null' && batchId !== '';
         const rejectData = {
-            requestId: requestId,
+            requestId: isBatchEntry ? batchId : requestId,
+            requestEntryId: isBatchEntry ? requestId : null,
             message: rejectionMessageInput.val()
         };
 
@@ -254,7 +260,7 @@ const events = {
                 contentType: 'application/json; charset=utf-8',
                 data: JSON.stringify(rejectData),
                 beforeSend: function () {
-                    rejectSubmitBtn.prop('disabled', true);
+                    toggleProperty('rejectSubmitBtn', 'disabled', 'disabled', true);
                     $('#rejectRequestModal').modal('hide');
                     toggleElementVisibility('requestProcessingDiv', true);
                     toggleElementVisibility('requestOptionsDiv');
@@ -265,11 +271,17 @@ const events = {
                         reloadPage();
                     } else {
                         displayToaster('Request failed', response.responseDescription, 'error');
+                        // Restore the action buttons hidden in beforeSend so the user can retry.
+                        toggleProperty('rejectSubmitBtn', 'disabled');
+                        toggleElementVisibility('requestOptionsDiv', true);
                     }
                 },
                 error: function (xhr) {
                     const message = getSafeErrorMessage(xhr, 'Failed to reject request.');
                     displayToaster('Request failed', message, 'error');
+                    // Restore the action buttons hidden in beforeSend so the user can retry.
+                    toggleProperty('rejectSubmitBtn', 'disabled');
+                    toggleElementVisibility('requestOptionsDiv', true);
                 },
                 complete: function () {
                     toggleElementVisibility('requestProcessingDiv');
@@ -298,6 +310,8 @@ const events = {
                 error: function (xhr) {
                     const message = getSafeErrorMessage(xhr, 'Failed to cancel request.');
                     displayToaster('Request failed', message, 'error');
+                    // Restore the action buttons hidden in beforeSend so the user can retry.
+                    toggleElementVisibility('requestOptionsDiv', true);
                 },
                 complete: function () {
                     toggleElementVisibility('requestProcessingDiv');
@@ -376,7 +390,7 @@ const helper = {
         authCodeInput.val(code);
 
         if (code.length === 6) {
-            authorizeBtn.prop('disabled', false);
+            toggleProperty('authorizeBtn', 'disabled');
         }
     }
 };

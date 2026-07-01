@@ -194,7 +194,7 @@ public class SecurityConfig {
 						.requestMatchers("/admin/**", "/api/admin/**")
 							.hasAnyAuthority(adminViewAuthorities())
 
-						.requestMatchers("/accounts/**","/batch-payments/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/invoice-discounting/**","/api/client/**")
+						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/invoice-discounting/**","/api/client/**")
 							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())

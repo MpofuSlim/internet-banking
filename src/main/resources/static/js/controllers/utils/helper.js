@@ -189,6 +189,8 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
         legendColor = 'bg-secondary';
         badgeColor = 'bg-soft-secondary text-secondary';
     } else {
+        // Unmapped state: humanize the raw enum (e.g. BULK_DEBIT_APPROVED -> BULK DEBIT APPROVED)
+        displayText = displayText.replaceAll('_', ' ');
         legendColor = 'bg-dark';
         badgeColor = 'bg-soft-primary text-dark';
     }
@@ -691,9 +693,9 @@ function getDefaultDatatableOptions() {
         entries: "#datatableEntries",
         language: {
             zeroRecords: `<div class="text-center p-4">
-                <img class="mb-3" src="/svg/illustrations/oc-error.svg" alt="Image Description" style="width: 10rem;" data-hs-theme-appearance="default">
-                <img class="mb-3" src="/svg/illustrations-light/oc-error.svg" alt="Image Description" style="width: 10rem;" data-hs-theme-appearance="dark">
-                <p class="mb-0">No data to show</p>
+                <img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">
+                <img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">
+                <p class="mb-0">No matches found</p>
             </div>`,
             loadingRecords: `
                 <div class="spinner-grow" style="width: 6rem; height: 6rem;" role="status">
@@ -958,6 +960,25 @@ function confirmationPrompt(callBackFunc, confirmationTitle, confirmationMessage
 }
 
 /**
+ * Stamp each body cell of a list table with its column header text as data-label
+ * and mark the table `.mobile-cards`, so custom.css can reflow the rows into
+ * labelled cards on phones (no per-page markup needed). Runs after every draw.
+ */
+function applyMobileCardLabels(selector) {
+    const table = document.querySelector(selector);
+    if (!table) return;
+    table.classList.add('mobile-cards');
+    const headers = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim());
+    table.querySelectorAll('tbody tr').forEach(tr => {
+        const cells = tr.querySelectorAll('td');
+        if (cells.length <= 1) return; // skip the empty / loading state row (single spanning cell)
+        cells.forEach((td, i) => {
+            if (headers[i]) td.setAttribute('data-label', headers[i]);
+        });
+    });
+}
+
+/**
  * Initialize a server-side paginated DataTable
  * @param {string} selector - jQuery selector for the table (e.g., '#corporatesDataTable')
  * @param {string} url - API endpoint URL
@@ -967,12 +988,18 @@ function confirmationPrompt(callBackFunc, confirmationTitle, confirmationMessage
  * @returns {DataTable} The initialized DataTable instance
  */
 function initServerSideDataTable(selector, url, columns, options = {}) {
-    const { extraData, ...restOptions } = options;
+    const { extraData, drawCallback: pageDrawCallback, ...restOptions } = options;
 
     const defaultOptions = {
         processing: true,
         serverSide: true,
         destroy: true,
+        drawCallback: function (settings) {
+            applyMobileCardLabels(selector);
+            if (typeof pageDrawCallback === 'function') {
+                pageDrawCallback.call(this, settings);
+            }
+        },
         ajax: {
             url: url,
             type: "GET",
@@ -1003,9 +1030,13 @@ function initServerSideDataTable(selector, url, columns, options = {}) {
         searchDelay: 400,
         language: {
             zeroRecords: '<div class="text-center p-4">' +
-                '<img class="mb-3" src="/svg/illustrations/oc-error.svg" alt="No data" style="width: 10rem;" data-hs-theme-appearance="default">' +
-                '<img class="mb-3" src="/svg/illustrations-light/oc-error.svg" alt="No data" style="width: 10rem;" data-hs-theme-appearance="dark">' +
-                '<p class="mb-0">No data to show</p></div>',
+                '<img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">' +
+                '<img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">' +
+                '<p class="mb-0">No matches found</p></div>',
+            emptyTable: '<div class="text-center p-4">' +
+                '<img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">' +
+                '<img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">' +
+                '<p class="mb-0">Nothing to show yet</p></div>',
             processing: '<div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div>'
         },
         columns: columns

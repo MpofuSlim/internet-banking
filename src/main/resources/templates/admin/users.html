@@ -39,8 +39,8 @@
                             <div class="input-group-prepend input-group-text">
                                 <i class="bi-search"></i>
                             </div>
-                            <input id="datatableSearch" type="search" class="form-control" placeholder="Search clients"
-                                   aria-label="Search clients">
+                            <input id="datatableSearch" type="search" class="form-control" placeholder="Search users"
+                                   aria-label="Search users">
                         </div>
                         <!-- End Search -->
                     </form>
@@ -53,15 +53,15 @@
                     </a>
                     <!-- Export Dropdown -->
                     <div class="dropdown">
-                        <button type="button" class="btn btn-sm btn-soft-primary dropdown-toggle w-100"
+                        <button type="button" class="btn btn-sm btn-soft-secondary dropdown-toggle w-100"
                                 id="usersExportDropdown" data-bs-toggle="dropdown" aria-expanded="false">
                             <i class="bi-download me-2"></i> Export
                         </button>
                         <div class="dropdown-menu dropdown-menu-sm-end" aria-labelledby="usersExportDropdown">
-                            <span class="dropdown-header">Export</span>
-                            <span class="dropdown-item-text text-muted" style="white-space: normal; max-width: 17rem;">
-                                Copy, Print, Excel, CSV and PDF exports are coming soon.
-                            </span>
+                            <div class="text-center p-3">
+                                <i class="bi-hourglass-split text-muted mb-2" style="font-size: 1.5rem;"></i>
+                                <p class="text-muted mb-0 small">Export coming soon</p>
+                            </div>
                         </div>
                     </div>
                     <!-- Export End Dropdown -->
@@ -153,26 +153,26 @@
                             <label class="form-label" for="firstName">Name</label>
                             <input type="text" class="form-control form-control-light" name="firstName"
                                    id="firstName"
-                                   placeholder="John" aria-label="John" required>
+                                   placeholder="John" required>
                             <span class="invalid-feedback">Please enter a valid name.</span>
                         </div>
                         <div class="mb-4">
                             <label class="form-label" for="lastName">Surname</label>
                             <input type="text" class="form-control form-control-light" name="lastName"
                                    id="lastName"
-                                   placeholder="Phiri" aria-label="Phiri" required>
+                                   placeholder="Phiri" required>
                             <span class="invalid-feedback">Please enter a valid surname.</span>
                         </div>
                         <div class="mb-4">
                             <label class="form-label" for="email">Email</label>
                             <input type="email" class="form-control form-control-light" name="email"
                                    id="email"
-                                   placeholder="jphiri@innbucks" aria-label="Phiri" required>
+                                   placeholder="jphiri@innbucks" required>
                             <span class="invalid-feedback">Please enter a valid email.</span>
                         </div>
                         <div class="mb-4">
-                            <label class="form-label" for="email">Mobile Number</label>
-                            <input aria-label="263773123123" class="form-control form-control-light" id="mobileNumber"
+                            <label class="form-label" for="mobileNumber">Mobile Number</label>
+                            <input class="form-control form-control-light" id="mobileNumber"
                                    name="mobileNumber"
                                    placeholder="263773123123" required type="tel">
                             <span class="invalid-feedback">Please enter a valid mobile number.</span>
@@ -181,7 +181,7 @@
                             <label class="form-label" for="username">Username</label>
                             <input type="text" class="form-control form-control-light" name="username"
                                    id="username"
-                                   placeholder="jPhiri.InnBucks" aria-label="Phiri" required>
+                                   placeholder="jPhiri.InnBucks" required>
                             <span class="invalid-feedback">Please enter a valid username.</span>
                         </div>
                         <div class="mb-4">
@@ -212,12 +212,14 @@
             </div>
         </div>
     </div>
+
+    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
 </div>
 
 <section layout:fragment="optional">
-    <script src="/vendor/tom-select/dist/js/tom-select.complete.min.js"></script>
-    <script src="/vendor/daterangepicker/moment.min.js"></script>
-    <script src="/vendor/datatables/media/js/jquery.dataTables.min.js"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
 
     <script>
         (function () {

@@ -60,17 +60,26 @@ const setup = {
     onClickEvents: () => {
         $(document).on('click', '.initiatePasswordReset', function () {
             const itemId = $(this).attr('data-item-id');
-            events.initiatePasswordReset(itemId)
+            confirmationPrompt(
+                () => events.initiatePasswordReset(itemId),
+                'Reset password',
+                'Send this user a password reset link? Their current password keeps working until they complete the reset.');
         });
 
         $(document).on('click', '.activateUser', function () {
             const itemId = $(this).attr('data-item-id');
-            events.updateUserStatus(itemId, 'ACTIVE');
+            confirmationPrompt(
+                () => events.updateUserStatus(itemId, 'ACTIVE'),
+                'Activate user',
+                'They will be able to sign in again. Continue?');
         });
 
         $(document).on('click', '.deActivateUser', function () {
             const itemId = $(this).attr('data-item-id');
-            events.updateUserStatus(itemId, 'INACTIVE');
+            confirmationPrompt(
+                () => events.updateUserStatus(itemId, 'INACTIVE'),
+                'Deactivate user',
+                'They will be signed out and blocked from signing in until you reactivate them. Continue?');
         });
     }
 }

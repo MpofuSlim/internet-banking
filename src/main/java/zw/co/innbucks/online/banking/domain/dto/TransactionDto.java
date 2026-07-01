@@ -53,6 +53,7 @@ public class TransactionDto extends BaseDto {
 	private String        sourceAccountBranch;
 	private String        sourceAccountId;
 	private String        beneficiaryAccount;
+	private String        beneficiaryAccountBranch;
 	private String        beneficiaryName;
 	private String        beneficiaryMsisdn;
 	private String        beneficiaryBankName;

@@ -26,9 +26,11 @@ import zw.co.innbucks.online.banking.domain.model.Beneficiary;
 import zw.co.innbucks.online.banking.domain.model.StandingOrder;
 import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
+import zw.co.innbucks.online.banking.domain.model.ServiceRequestBatch;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.domain.model.User;
 
+import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -285,6 +287,103 @@ public class ServiceUtils {
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>";
+	}
+
+	public static String getServiceRequestBatchApprovalRequiredEmailNotification(ServiceRequestBatch batch,
+	                                                                             BigDecimal total, int count,
+	                                                                             String clientName) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>Good day,<br/><br/>" +
+				"A batch of cash instructions has been initiated and requires your approval. Please review the " +
+				"details below:");
+
+		emailBuilder.append(String.format("<h4>Reference: %s</h4>", batch.getReference()));
+		emailBuilder.append(String.format("<h4>Total Amount: %s</h4>",
+				WebUtil.formatAmount(total, String.valueOf(batch.getCurrency()))));
+		emailBuilder.append(String.format("<h4>Number of Instructions: %s</h4>", count));
+		emailBuilder.append(String.format("<h4>Initiated By: %s</h4>", batch.getInitiatorName()));
+
+		emailBuilder.append(String.format("<p>To verify and approve this batch of cash instructions, please login to " +
+				"your Online Banking (%s) profile.<br/><br/>", clientName));
+		emailBuilder.append("For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>");
+
+		return emailBuilder.toString();
+	}
+
+	/**
+	 * Consolidated approval notification — mirrors the single {@code getServiceRequestApprovedEmailNotification}
+	 * style (short body + a few at-a-glance fields). The per-instruction detail rides in the attached
+	 * combined PDF, exactly as the single cash-instruction email relies on its PDF. One email, one PDF —
+	 * replacing the N separate emails the Cash Management team used to receive (and miss).
+	 */
+	public static String getServiceRequestBatchApprovedEmailNotification(ServiceRequestBatch batch,
+	                                                                     List<ServiceRequest> instructions) {
+
+		// Count only the APPROVED instructions — any an approver rejected during review are excluded from
+		// the figures Cash Management acts on (rejected entries are not actioned, matching batch payments).
+		var approved = instructions.stream()
+				.filter(instruction -> instruction.getStatus() == TranStatus.COMPLETED).toList();
+		long rejectedCount = instructions.stream()
+				.filter(instruction -> instruction.getStatus() == TranStatus.REJECTED).count();
+
+		BigDecimal total = BigDecimal.ZERO;
+		for (var instruction : approved) {
+			if (instruction.getAmount() != null) total = total.add(instruction.getAmount());
+		}
+		var currency = String.valueOf(batch.getCurrency());
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>Good day,<br/><br/>" +
+				"<p>Please be advised that a batch of cash instructions has been approved and is ready for " +
+				"processing.</p>");
+
+		emailBuilder.append(String.format("<h4>Reference: %s</h4>", batch.getReference()));
+		emailBuilder.append(String.format("<h4>Total Amount: %s</h4>", WebUtil.formatAmount(total, currency)));
+		emailBuilder.append(String.format("<h4>Number of Instructions: %s</h4>", approved.size()));
+		if (rejectedCount > 0) {
+			emailBuilder.append(String.format("<h4>Excluded (rejected during review): %s</h4>", rejectedCount));
+		}
+
+		emailBuilder.append("<p>Confirmation details are attached.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>");
+
+		return emailBuilder.toString();
+	}
+
+	public static String getServiceRequestBatchRejectedEmailNotification(ServiceRequestBatch batch) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				String.format("Hi %s,<br/><br/>", batch.getInitiatorName()) +
+				"We regret to inform you that the following batch of cash instructions you initiated has been rejected:");
+
+		emailBuilder.append(String.format("<h4>Reference: %s</h4>", batch.getReference()));
+
+		if (!CollectionUtils.isEmpty(batch.getRejectedBy())) {
+			emailBuilder.append(String.format("<h4>Rejected By: %s</h4>", batch.getRejectedBy().get(0)));
+		}
+
+		if (StringUtils.isNotBlank(batch.getRejectedReason())) {
+			emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>", batch.getRejectedReason()));
+		}
+
+		emailBuilder.append("<br/><p>For your security, do not share your login credentials or any verification codes " +
+				"with anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>");
+
+		return emailBuilder.toString();
 	}
 
 	public static String getUsernameChangeEmailNotification(String firstName, String newUsername) {

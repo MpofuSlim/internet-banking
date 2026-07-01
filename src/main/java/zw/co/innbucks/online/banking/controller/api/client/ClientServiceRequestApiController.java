@@ -90,6 +90,9 @@ public class ClientServiceRequestApiController {
 
 		var approvalRequest = ActionApprovalRequest.builder()
 				.resourceId(request.getRequestId())
+				// non-null only when rejecting a single instruction inside a Batch Cash Requests upload —
+				// then requestId is the parent batch and this is the child instruction (resource entry)
+				.resourceEntryId(request.getRequestEntryId())
 				.message(request.getMessage())
 				.status(ApprovalStatus.REJECTED)
 				.build();
