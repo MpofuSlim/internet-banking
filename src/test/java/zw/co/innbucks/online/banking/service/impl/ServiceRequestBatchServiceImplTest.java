@@ -277,6 +277,8 @@ class ServiceRequestBatchServiceImplTest {
 			QueuedAction qa = action();
 
 			when(actionService.get(qa.getId())).thenReturn(Optional.of(qa));
+			when(repository.findFirstByIdAndClientId("batch-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
 			when(repository.findById("batch-1")).thenReturn(Optional.of(b));
 			when(repository.saveAndFlush(any(ServiceRequestBatch.class))).thenAnswer(i -> i.getArgument(0));
 			when(authorizationService.authorizeAction(any(), any()))
@@ -309,6 +311,8 @@ class ServiceRequestBatchServiceImplTest {
 			QueuedAction qa = action();
 
 			when(actionService.get(qa.getId())).thenReturn(Optional.of(qa));
+			when(repository.findFirstByIdAndClientId("batch-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
 			when(repository.findById("batch-1")).thenReturn(Optional.of(b));
 			when(repository.saveAndFlush(any(ServiceRequestBatch.class))).thenAnswer(i -> i.getArgument(0));
 			when(authorizationService.authorizeAction(any(), any()))
@@ -340,6 +344,8 @@ class ServiceRequestBatchServiceImplTest {
 			QueuedAction qa = action();
 
 			when(actionService.get(qa.getId())).thenReturn(Optional.of(qa));
+			when(repository.findFirstByIdAndClientId("batch-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
 			when(repository.findById("batch-1")).thenReturn(Optional.of(b));
 			when(repository.saveAndFlush(any(ServiceRequestBatch.class))).thenAnswer(i -> i.getArgument(0));
 			when(authorizationService.authorizeAction(any(), any()))
@@ -361,6 +367,8 @@ class ServiceRequestBatchServiceImplTest {
 
 			when(actionService.getActionByResource("batch-1", TestFixtures.PARTICIPANT_ID))
 					.thenReturn(Optional.of(qa));
+			when(repository.findFirstByIdAndClientId("batch-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
 			when(repository.findById("batch-1")).thenReturn(Optional.of(b));
 			when(repository.saveAndFlush(any(ServiceRequestBatch.class))).thenAnswer(i -> i.getArgument(0));
 			when(authorizationService.authorizeAction(any(), any()))
@@ -388,6 +396,8 @@ class ServiceRequestBatchServiceImplTest {
 			QueuedAction qa = TestFixtures.queuedAction(Action.SERVICE_REQUEST_BATCH, AuthType.BASIC, "user-2");
 			qa.setResourceId("batch-1");
 
+			when(repository.findFirstByIdAndClientId("batch-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(b));
 			when(repository.findFirstByIdAndClientId("batch-1", TestFixtures.PARTICIPANT_ID))
 					.thenReturn(Optional.of(b));
 			when(repository.findById("batch-1")).thenReturn(Optional.of(b));
