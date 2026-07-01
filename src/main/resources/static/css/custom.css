@@ -550,6 +550,9 @@ html.dash-theme-dark .dash-num-attention {
     }
     .modal-content > .modal-body {
         overflow-y: auto;
+        /* reserve the scrollbar track so a tall, internally-scrolling modal shows
+           a visible scroll cue rather than silently cutting content at the fold */
+        scrollbar-gutter: stable;
     }
     /* The shared confirm dialog's 15rem illustration is purely decorative and
        makes the dialog too tall to fit on short screens, pushing the No/Yes
@@ -688,5 +691,28 @@ html.dash-theme-dark .dash-num-attention {
     }
     table.mobile-cards td.dataTables_empty::before {
         display: none;
+    }
+}
+
+/* --- Auth-modal status/error text. The shared auth panels render their status
+   ("Processing Request") and, in several flows, verbose core-banking error
+   messages into an <h3 id="…SpinnerText"> / <h4 id="…InputText"> — display-scale
+   type that reads oversized and shouty on a phone. Cap these to a readable body
+   size below sm across every auth flow (client + back-office). Suffix selectors
+   cover the standard and divergent ids (authSpinnerText, soAuthSpinnerText,
+   authInputText, createAuthInputText, …). */
+@media (max-width: 575.98px) {
+    [id$="SpinnerText"],
+    [id$="InputText"] {
+        font-size: 1.1rem;
+        line-height: 1.35;
+    }
+    /* Comfortable tap height for the in-cell View/action buttons that survive
+       inside a scrollable table on phones (list tables card-reflow, but detail
+       sub-tables may still be a .table-responsive). */
+    .table-responsive .btn-sm {
+        min-height: 38px;
+        display: inline-flex;
+        align-items: center;
     }
 }
