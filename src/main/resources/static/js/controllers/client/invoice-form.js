@@ -162,7 +162,7 @@ const setup = {
                 }
             },
             error: function (xhr) {
-                displayToaster('Error', getSafeErrorMessage(xhr, 'Failed to load debtors'), 'error');
+                displayToaster('Request failed', getSafeErrorMessage(xhr, 'Failed to load debtors'), 'error');
             }
         });
     },
@@ -357,11 +357,11 @@ const events = {
                     deliveryChannelSpan.text(response.deliveryChannel || 'email');
                     displayToaster('Code Sent', 'A new verification code has been sent', 'success');
                 } else {
-                    displayToaster('Error', response.responseDescription || 'Failed to resend code', 'error');
+                    displayToaster('Request failed', response.responseDescription || 'Failed to resend code', 'error');
                 }
             },
             error: function (xhr) {
-                displayToaster('Error', getSafeErrorMessage(xhr, 'Failed to resend code'), 'error');
+                displayToaster('Request failed', getSafeErrorMessage(xhr, 'Failed to resend code'), 'error');
             }
         });
     }

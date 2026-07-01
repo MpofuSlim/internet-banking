@@ -181,11 +181,11 @@ const events = {
                     displayToaster('Invoice Rejected', 'Invoice has been rejected', 'success');
                     reloadPage();
                 } else {
-                    displayToaster('Error', response.responseDescription || 'Failed to reject invoice', 'error');
+                    displayToaster('Request failed', response.responseDescription || 'Failed to reject invoice', 'error');
                 }
             },
             error: function (xhr) {
-                displayToaster('Error', getSafeErrorMessage(xhr, 'Failed to reject invoice'), 'error');
+                displayToaster('Request failed', getSafeErrorMessage(xhr, 'Failed to reject invoice'), 'error');
             },
             complete: function () {
                 disableFormSubmit(false, rejectSubmitBtn);
@@ -205,11 +205,11 @@ const events = {
                     displayToaster('Invoice Cancelled', 'Invoice has been cancelled', 'success');
                     reloadPage();
                 } else {
-                    displayToaster('Error', response.responseDescription || 'Failed to cancel invoice', 'error');
+                    displayToaster('Request failed', response.responseDescription || 'Failed to cancel invoice', 'error');
                 }
             },
             error: function (xhr) {
-                displayToaster('Error', getSafeErrorMessage(xhr, 'Failed to cancel invoice'), 'error');
+                displayToaster('Request failed', getSafeErrorMessage(xhr, 'Failed to cancel invoice'), 'error');
             }
         });
     },
@@ -234,11 +234,11 @@ const events = {
                     deliveryChannelSpan.text(response.deliveryChannel || 'email');
                     displayToaster('Code Sent', 'A new verification code has been sent', 'success');
                 } else {
-                    displayToaster('Error', response.responseDescription || 'Failed to resend code', 'error');
+                    displayToaster('Request failed', response.responseDescription || 'Failed to resend code', 'error');
                 }
             },
             error: function (xhr) {
-                displayToaster('Error', getSafeErrorMessage(xhr, 'Failed to resend code'), 'error');
+                displayToaster('Request failed', getSafeErrorMessage(xhr, 'Failed to resend code'), 'error');
             }
         });
     }
@@ -302,7 +302,7 @@ const helper = {
                 helper.renderAttachments(response || []);
             },
             error: function (xhr) {
-                displayToaster('Error',
+                displayToaster('Request failed',
                     getSafeErrorMessage(xhr, 'Failed to load supporting documents'), 'error');
             }
         });

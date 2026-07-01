@@ -253,7 +253,7 @@ const helper = {
                 helper.renderAttachments(response || []);
             },
             error: function (xhr) {
-                displayToaster('Error',
+                displayToaster('Request failed',
                     getSafeErrorMessage(xhr, 'Failed to load supporting documents'), 'error');
             }
         });

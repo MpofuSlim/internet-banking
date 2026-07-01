@@ -78,7 +78,7 @@ const events = {
                 if (message.toLowerCase().includes('no changes')) {
                     displayToaster('No Changes', 'No changes were made', 'warning');
                 } else {
-                    displayToaster('Error', message, 'error');
+                    displayToaster('Request failed', message, 'error');
                 }
             },
             complete: function () {

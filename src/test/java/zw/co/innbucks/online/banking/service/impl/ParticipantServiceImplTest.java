@@ -12,6 +12,7 @@ import zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateClientDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateInvoiceDiscountingDto;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
@@ -286,6 +287,150 @@ class ParticipantServiceImplTest {
 
 			assertThat(result.getAuthType()).isEqualTo(AuthType.EXTENDED);
 			verify(approvalTierRepository, never()).existsByParticipantId(anyString());
+		}
+	}
+
+	@Nested
+	@DisplayName("Read-only and status queries")
+	class ReadOnlyQueries {
+
+		@Test
+		void changeActiveStatusPersistsFlag() {
+			Participant participant = supplier();
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			Participant result = service.changeActiveStatus("client-1", false);
+
+			assertThat(result.isActive()).isFalse();
+			verify(repository).saveAndFlush(participant);
+		}
+
+		@Test
+		void countParticipantsByTypeDelegatesToRepository() {
+			when(repository.countAllByParticipantType(ParticipantType.CORPORATE)).thenReturn(7L);
+			assertThat(service.countParticipantsByType(ParticipantType.CORPORATE)).isEqualTo(7L);
+		}
+
+		@Test
+		void getParticipantsReturnsAll() {
+			var all = java.util.List.of(supplier());
+			when(repository.findAll()).thenReturn(all);
+			assertThat(service.getParticipants()).isEqualTo(all);
+		}
+
+		@Test
+		void getParticipantsByTypeDelegates() {
+			var corporates = java.util.List.of(supplier());
+			when(repository.findAllByParticipantType(ParticipantType.CORPORATE)).thenReturn(corporates);
+			assertThat(service.getParticipantsByType(ParticipantType.CORPORATE)).isEqualTo(corporates);
+		}
+
+		@Test
+		void getEnabledDebtorsAndSuppliersDelegate() {
+			var debtors = java.util.List.of(supplier());
+			var suppliers = java.util.List.of(supplier());
+			when(repository.findAllByInvoiceDiscountingDebtorEnabledTrueOrderByNameAsc()).thenReturn(debtors);
+			when(repository.findAllByInvoiceDiscountingSupplierEnabledTrueOrderByNameAsc()).thenReturn(suppliers);
+
+			assertThat(service.getEnabledDebtors()).isEqualTo(debtors);
+			assertThat(service.getEnabledSuppliers()).isEqualTo(suppliers);
+		}
+
+		@Test
+		void getEnabledDebtorsForClientExcludesSelf() {
+			var debtors = java.util.List.of(supplier());
+			when(repository.findAllByInvoiceDiscountingDebtorEnabledTrueAndIdNotOrderByNameAsc("client-1"))
+					.thenReturn(debtors);
+			assertThat(service.getEnabledDebtorsForClient("client-1")).isEqualTo(debtors);
+		}
+
+		@Test
+		void enabledSuppliersPageUsesSearchWhenTextPresent() {
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			org.springframework.data.domain.Page<Participant> page =
+					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
+			when(repository.searchSuppliers(anyString(), any())).thenReturn(page);
+
+			assertThat(service.getEnabledSuppliers("abc", pageable)).isEqualTo(page);
+			verify(repository).searchSuppliers(anyString(), any());
+		}
+
+		@Test
+		void enabledSuppliersPageListsAllWhenSearchBlank() {
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			org.springframework.data.domain.Page<Participant> page =
+					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
+			when(repository.findAllByInvoiceDiscountingSupplierEnabledTrue(any())).thenReturn(page);
+
+			assertThat(service.getEnabledSuppliers("  ", pageable)).isEqualTo(page);
+			verify(repository).findAllByInvoiceDiscountingSupplierEnabledTrue(any());
+		}
+
+		@Test
+		void enabledDebtorsPageUsesSearchWhenTextPresent() {
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			org.springframework.data.domain.Page<Participant> page =
+					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
+			when(repository.searchDebtors(anyString(), any())).thenReturn(page);
+
+			assertThat(service.getEnabledDebtors("xyz", pageable)).isEqualTo(page);
+			verify(repository).searchDebtors(anyString(), any());
+		}
+
+		@Test
+		void enabledDebtorsPageListsAllWhenSearchBlank() {
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			org.springframework.data.domain.Page<Participant> page =
+					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
+			when(repository.findAllByInvoiceDiscountingDebtorEnabledTrue(any())).thenReturn(page);
+
+			assertThat(service.getEnabledDebtors("", pageable)).isEqualTo(page);
+			verify(repository).findAllByInvoiceDiscountingDebtorEnabledTrue(any());
+		}
+
+		@Test
+		void getParticipantsByTypePagedDelegates() {
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			org.springframework.data.domain.Page<Participant> page =
+					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
+			when(repository.findAllByParticipantType(ParticipantType.CORPORATE, pageable)).thenReturn(page);
+			assertThat(service.getParticipantsByType(ParticipantType.CORPORATE, pageable)).isEqualTo(page);
+		}
+
+		@Test
+		void getParticipantsByTypeAndNameDelegates() {
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			org.springframework.data.domain.Page<Participant> page =
+					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
+			when(repository.findAllByParticipantTypeAndNameContainingIgnoreCase(ParticipantType.CORPORATE, "abc", pageable))
+					.thenReturn(page);
+			assertThat(service.getParticipantsByTypeAndName(ParticipantType.CORPORATE, "abc", pageable)).isEqualTo(page);
+		}
+
+		@Test
+		void findByIdAndValidateReturnsActiveParticipant() throws ValidationException {
+			Participant participant = supplier();
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			assertThat(service.findByIdAndValidate("client-1")).isSameAs(participant);
+		}
+
+		@Test
+		void findByIdAndValidateUnknownIdThrows() {
+			when(repository.findById("nope")).thenReturn(Optional.empty());
+			assertThatThrownBy(() -> service.findByIdAndValidate("nope"))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Unknown participant id");
+		}
+
+		@Test
+		void findByIdAndValidateInactiveParticipantThrows() {
+			Participant participant = supplier();
+			participant.setActive(false);
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			assertThatThrownBy(() -> service.findByIdAndValidate("client-1"))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("not active");
 		}
 	}
 }
