@@ -383,74 +383,7 @@
                                 <div class="row col text-center d-none" id="authInputTextDiv">
                                     <h4 id="authInputText" class="text-danger"></h4>
                                 </div>
-                                <div class="row gx-2 gx-sm-3 otp-row" id="otp-input">
-                                    <div class="col">
-                                        <div class="mb-4">
-                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
-                                                   class="form-control code-input form-control-single-number js-input-mask"
-                                                   name="code1" id="twoStepCodeInput1" required
-                                                   inputmode="numeric"
-                                                   placeholder="" aria-label="Verification code digit 1"
-                                                   autocomplete="one-time-code" autocapitalize="off"
-                                                   spellcheck="false" autofocus>
-                                        </div>
-                                    </div>
-                                    <div class="col">
-                                        <div class="mb-4">
-                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
-                                                   class="form-control code-input form-control-single-number js-input-mask"
-                                                   name="code2" id="twoStepCodeInput2" required
-                                                   inputmode="numeric"
-                                                   placeholder="" aria-label="Verification code digit 2"
-                                                   autocomplete="off" autocapitalize="off"
-                                                   spellcheck="false">
-                                        </div>
-                                    </div>
-                                    <div class="col">
-                                        <div class="mb-4">
-                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
-                                                   class="form-control code-input form-control-single-number js-input-mask"
-                                                   name="code3" id="twoStepCodeInput3" required
-                                                   inputmode="numeric"
-                                                   placeholder="" aria-label="Verification code digit 3"
-                                                   autocomplete="off" autocapitalize="off"
-                                                   spellcheck="false">
-                                        </div>
-                                    </div>
-                                    <div class="col">
-                                        <div class="mb-4">
-                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
-                                                   class="form-control code-input form-control-single-number js-input-mask"
-                                                   name="code4" id="twoStepCodeInput4" required
-                                                   inputmode="numeric"
-                                                   placeholder="" aria-label="Verification code digit 4"
-                                                   autocomplete="off" autocapitalize="off"
-                                                   spellcheck="false">
-                                        </div>
-                                    </div>
-                                    <div class="col">
-                                        <div class="mb-4">
-                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
-                                                   class="form-control code-input form-control-single-number js-input-mask"
-                                                   name="code5" id="twoStepCodeInput5" required
-                                                   inputmode="numeric"
-                                                   placeholder="" aria-label="Verification code digit 5"
-                                                   autocomplete="off" autocapitalize="off"
-                                                   spellcheck="false">
-                                        </div>
-                                    </div>
-                                    <div class="col">
-                                        <div class="mb-4">
-                                            <input type="number" step="1" min="0" max="9" pattern="\d*"
-                                                   class="form-control code-input form-control-single-number js-input-mask"
-                                                   name="code6" id="twoStepCodeInput6" required
-                                                   inputmode="numeric"
-                                                   placeholder="" aria-label="Verification code digit 6"
-                                                   autocomplete="off" autocapitalize="off"
-                                                   spellcheck="false">
-                                        </div>
-                                    </div>
-                                </div>
+                                <div th:replace="~{fragments/otp-input :: otpRow}"></div>
                                 <input type="hidden" name="authCodeInput" id="authCodeInput">
                                 <div class="text-center">
                                     <h5>Haven't received it?</h5>

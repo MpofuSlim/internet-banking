@@ -348,20 +348,7 @@
                                                 </div>
                                             </div>
                                             <div class="d-none" id="authInputDisplayDiv">
-                                                <div class="row gx-2 gx-sm-3 otp-row" id="otp-input">
-                                                    <div class="col" th:each="i : ${#numbers.sequence(1, 6)}">
-                                                        <div class="mb-4">
-                                                            <input th:attr="aria-label='Verification code digit ' + ${i}, autocomplete=(${i} == 1) ? 'one-time-code' : 'off'" autocapitalize="off"
-                                                                   class="form-control code-input form-control-single-number js-input-mask"
-                                                                   th:id="'twoStepCodeInput' + ${i}"
-                                                                   inputmode="numeric"
-                                                                   max="9" min="0" th:name="'code' + ${i}"
-                                                                   pattern="\d*" placeholder=""
-                                                                   required spellcheck="false"
-                                                                   step="1" type="number">
-                                                        </div>
-                                                    </div>
-                                                </div>
+                                                <div th:replace="~{fragments/otp-input :: otpRow}"></div>
                                                 <input id="authCodeInput" name="authCodeInput" type="hidden">
                                                 <div class="text-center">
                                                     <h5>Haven't received it?</h5>

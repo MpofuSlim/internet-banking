@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  Shared 6-digit OTP / verification-code entry row. Include where the six code
+  boxes go:
+    <div th:replace="~{fragments/otp-input :: otpRow}"></div>
+
+  Standard ids (only one OTP block renders per page, so fixed ids are safe):
+    container  #otp-input
+    inputs     #twoStepCodeInput1 .. #twoStepCodeInput6  (name code1..code6)
+  The page keeps its own hidden auth-code input and surrounding panel (illustration,
+  "code sent to…", resend links) and wires the boxes up with helper.js:
+    initializeOtpEvents(containerSelector, hiddenInputSelector, helperTextId)
+  Defaults: container '#otp-input', hidden 'input[name=authCodeInput]', helper 'authInputText'.
+
+  The .otp-row class keeps all six boxes on one line on phones (custom.css); box 1
+  gets autofocus + autocomplete=one-time-code for OS SMS/email autofill; inputmode
+  numeric shows the number keypad.
+-->
+<div th:fragment="otpRow" class="row gx-2 gx-sm-3 otp-row" id="otp-input">
+    <div class="col" th:each="i : ${#numbers.sequence(1, 6)}">
+        <div class="mb-4">
+            <input class="form-control code-input form-control-single-number js-input-mask"
+                   th:id="'twoStepCodeInput' + ${i}"
+                   th:name="'code' + ${i}"
+                   th:aria-label="'Verification code digit ' + ${i}"
+                   th:autofocus="${i == 1}"
+                   th:autocomplete="${i == 1} ? 'one-time-code' : 'off'"
+                   type="number" inputmode="numeric" pattern="\d*"
+                   min="0" max="9" step="1"
+                   required spellcheck="false" autocapitalize="off" placeholder="">
+        </div>
+    </div>
+</div>
+</body>
+</html>
