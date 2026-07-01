@@ -442,11 +442,23 @@ html.dash-theme-dark .dash-num-attention {
 }
 
 @media (max-width: 575.98px) {
+    /* On phones the 141px banner (a desktop constant) eats a big slice of the
+       viewport for a decorative image + one heading, and top-anchors the title
+       leaving dead space below. Shrink it and vertically centre the title to
+       reclaim fold space so the first card shows sooner. */
+    .page-header[class*="-background"] {
+        height: 96px !important;
+        display: flex;
+        align-items: center;
+        padding-bottom: 0 !important;
+    }
     /* Cap the title size on phones so long dynamic headings (e.g. "Account
-       Details as at 01 Jul 2026 14:30 CAT") don't wrap out of the fixed band. */
+       Details as at 01 Jul 2026 14:30 CAT") don't wrap out of the band, and use
+       horizontal margin only (the flex parent centres it vertically). */
     .page-header[class*="-background"] .page-header-title {
         font-size: 1.25rem;
         line-height: 1.3;
+        margin: 0 1.25rem !important;
     }
 }
 
