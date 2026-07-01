@@ -477,9 +477,9 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 				return Optional.of(unknownBranchResponse(sourceBranch, "source", multiEntry.getSourceAccount()));
 			}
 
-			var destinationBranch = multiEntry.getDestinationAccountBranch();
-			if (StringUtils.hasText(destinationBranch) && !knownBranchCodes.contains(destinationBranch)) {
-				return Optional.of(unknownBranchResponse(destinationBranch, "destination", multiEntry.getBeneficiaryAccount()));
+			var beneficiaryBranch = multiEntry.getBeneficiaryAccountBranch();
+			if (StringUtils.hasText(beneficiaryBranch) && !knownBranchCodes.contains(beneficiaryBranch)) {
+				return Optional.of(unknownBranchResponse(beneficiaryBranch, "beneficiary", multiEntry.getBeneficiaryAccount()));
 			}
 		}
 

@@ -552,7 +552,7 @@ class TransactionServiceImplTest {
 			Transaction tx = TestFixtures.transferTransaction();   // INTERNAL, INDIVIDUAL
 			tx.setBatchId("batch-1");                              // suppress the per-transaction notification
 			tx.setSourceAccountBranch("BR01");
-			tx.setDestinationAccountBranch("BR02");
+			tx.setBeneficiaryAccountBranch("BR02");
 			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
 			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 			when(bankClient.postTransaction(any(TransactionDto.class)))

@@ -389,7 +389,7 @@ class BatchServiceImplTest {
 			// Columns are bound by header NAME (Util.readCsvByHeader): branches appear in an arbitrary
 			// order, and the account/amount columns still land correctly.
 			MockMultipartFile csv = csvFile(
-					"beneficiary_account,amount,source_account,narration,source_account_branch,destination_account_branch\n"
+					"beneficiary_account,amount,source_account,narration,source_account_branch,beneficiary_account_branch\n"
 							+ "110464,100.00,117006,salary,BR01,BR02\n");
 			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
 			when(systemSettingService.getAccountBranches()).thenReturn(List.of(
@@ -409,7 +409,7 @@ class BatchServiceImplTest {
 			assertThat(entry.getSourceAccount()).isEqualTo("117006");
 			assertThat(entry.getBeneficiaryAccount()).isEqualTo("110464");
 			assertThat(entry.getSourceAccountBranch()).isEqualTo("BR01");
-			assertThat(entry.getDestinationAccountBranch()).isEqualTo("BR02");
+			assertThat(entry.getBeneficiaryAccountBranch()).isEqualTo("BR02");
 		}
 
 		@Test

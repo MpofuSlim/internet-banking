@@ -79,14 +79,12 @@
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Source Account</span>
-                                                    <span th:text="${transaction.sourceAccount}"></span>
-                                                </div>
-                                            </li>
-                                            <li class="list-group-item text-dark"
-                                                th:if="${transaction.sourceAccountBranch != null and !transaction.sourceAccountBranch.isEmpty()}">
-                                                <div class="d-flex justify-content-between align-items-center">
-                                                    <span>Source Account Branch</span>
-                                                    <span th:text="${transaction.sourceAccountBranch}"></span>
+                                                    <span>
+                                                        <span th:text="${transaction.sourceAccount}"></span>
+                                                        <span class="text-muted ms-1"
+                                                              th:if="${transaction.sourceAccountBranch != null and !transaction.sourceAccountBranch.isEmpty()}"
+                                                              th:text="'· Branch ' + ${transaction.sourceAccountBranch}"></span>
+                                                    </span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
@@ -125,7 +123,12 @@
                                                           th:text="'Beneficiary Mobile Number'"></span>
                                                     <span th:if="${transaction.type.name() != 'UTILITY'}"
                                                           th:text="'Beneficiary Account'"></span>
-                                                    <span th:text="${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"></span>
+                                                    <span>
+                                                        <span th:text="${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"></span>
+                                                        <span class="text-muted ms-1"
+                                                              th:if="${transaction.beneficiaryAccountBranch != null and !transaction.beneficiaryAccountBranch.isEmpty()}"
+                                                              th:text="'· Branch ' + ${transaction.beneficiaryAccountBranch}"></span>
+                                                    </span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark">
@@ -459,7 +462,12 @@
                         <li class="list-group-item text-dark">
                             <div class="d-flex justify-content-between align-items-center">
                                 <span>Source Account</span>
-                                <span th:text="${transaction.sourceAccount}"></span>
+                                <span>
+                                    <span th:text="${transaction.sourceAccount}"></span>
+                                    <span class="text-muted ms-1"
+                                          th:if="${transaction.sourceAccountBranch != null and !transaction.sourceAccountBranch.isEmpty()}"
+                                          th:text="'· Branch ' + ${transaction.sourceAccountBranch}"></span>
+                                </span>
                             </div>
                         </li>
                         <li class="list-group-item text-dark"
@@ -484,7 +492,12 @@
                                       th:text="'Beneficiary Mobile Number'"></span>
                                 <span th:if="${transaction.type.name() != 'UTILITY'}"
                                       th:text="'Beneficiary Account'"></span>
-                                <span th:text="${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"></span>
+                                <span>
+                                    <span th:text="${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"></span>
+                                    <span class="text-muted ms-1"
+                                          th:if="${transaction.beneficiaryAccountBranch != null and !transaction.beneficiaryAccountBranch.isEmpty()}"
+                                          th:text="'· Branch ' + ${transaction.beneficiaryAccountBranch}"></span>
+                                </span>
                             </div>
                         </li>
                         <li class="list-group-item text-dark"

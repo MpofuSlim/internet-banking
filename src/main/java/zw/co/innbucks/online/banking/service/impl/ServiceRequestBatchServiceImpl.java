@@ -312,7 +312,11 @@ public class ServiceRequestBatchServiceImpl extends AbstractJpaCrudService<Servi
 
 		@Override
 		public Optional<ServiceRequestBatch> loadResource(QueuedAction action, ActionApprovalRequest request) {
-			return get(action.getResourceId());
+			// Re-scope the load by the action's own clientId (not just the id) so a batch can only ever be
+			// resolved for its own client's action. The action is already clientId-scoped at resolution,
+			// but this defensively refuses a mismatched action↔batch pairing from any data-integrity slip,
+			// matching TransactionServiceImpl's approval load.
+			return repository.findFirstByIdAndClientId(action.getResourceId(), action.getClientId());
 		}
 
 		@Override

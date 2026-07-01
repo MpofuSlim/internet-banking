@@ -45,8 +45,8 @@
                                 <i class="bi bi-clipboard-plus me-2"></i>New Request
                             </a>
                             <span th:if="${requestAccounts.isEmpty()}"
-                                  class="btn btn-sm btn-soft-secondary disabled"
-                                  data-bs-toggle="tooltip"
+                                  class="btn btn-sm btn-soft-secondary" style="opacity: .65; cursor: not-allowed;"
+                                  aria-disabled="true" data-bs-toggle="tooltip"
                                   title="Profile not eligible for service requests at the moment">
                                 <i class="bi bi-clipboard-plus me-2"></i>New Request
                             </span>

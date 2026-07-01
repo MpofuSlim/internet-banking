@@ -122,6 +122,28 @@ class AuthorizationServiceImplTest {
 			assertThat(result.getResponseCode()).isEqualTo("03");
 			verify(actionService, never()).post(any());
 		}
+
+		@Test
+		void serviceRequestBatchActionRequiresInitiatorPermission() {
+			MockSecurityContext.setUserWithPermissions(); // empty authorities — CLIENT role without initiate
+
+			ActionResponseDto result = service.initiateAction(
+					TestFixtures.queuedAction(Action.SERVICE_REQUEST_BATCH, null, TestFixtures.USER_ID));
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			verify(actionService, never()).post(any());
+		}
+
+		@Test
+		void serviceRequestActionRequiresInitiatorPermission() {
+			MockSecurityContext.setUserWithPermissions(); // empty authorities — CLIENT role without initiate
+
+			ActionResponseDto result = service.initiateAction(
+					TestFixtures.queuedAction(Action.SERVICE_REQUEST, null, TestFixtures.USER_ID));
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+			verify(actionService, never()).post(any());
+		}
 	}
 
 	@Nested
