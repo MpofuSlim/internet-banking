@@ -666,9 +666,9 @@ function getDefaultDatatableOptions() {
         entries: "#datatableEntries",
         language: {
             zeroRecords: `<div class="text-center p-4">
-                <img class="mb-3" src="/svg/illustrations/oc-error.svg" alt="Image Description" style="width: 10rem;" data-hs-theme-appearance="default">
-                <img class="mb-3" src="/svg/illustrations-light/oc-error.svg" alt="Image Description" style="width: 10rem;" data-hs-theme-appearance="dark">
-                <p class="mb-0">No data to show</p>
+                <img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">
+                <img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">
+                <p class="mb-0">No matches found</p>
             </div>`,
             loadingRecords: `
                 <div class="spinner-grow" style="width: 6rem; height: 6rem;" role="status">
@@ -964,9 +964,9 @@ function initServerSideDataTable(selector, url, columns, options = {}) {
         searchDelay: 400,
         language: {
             zeroRecords: '<div class="text-center p-4">' +
-                '<img class="mb-3" src="/svg/illustrations/oc-error.svg" alt="No data" style="width: 10rem;" data-hs-theme-appearance="default">' +
-                '<img class="mb-3" src="/svg/illustrations-light/oc-error.svg" alt="No data" style="width: 10rem;" data-hs-theme-appearance="dark">' +
-                '<p class="mb-0">No data to show</p></div>',
+                '<img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">' +
+                '<img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">' +
+                '<p class="mb-0">No matches found</p></div>',
             emptyTable: '<div class="text-center p-4">' +
                 '<img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">' +
                 '<img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">' +

@@ -489,6 +489,19 @@ html.dash-theme-dark .dash-num-attention {
         left: 0.75rem !important;
         width: auto !important;
     }
+    /* Enlarge the toast close hit area on phones without changing the icon. */
+    #appToast .btn-close {
+        padding: 0.75rem;
+        margin: -0.375rem -0.375rem -0.375rem auto;
+    }
+    /* The in-cell "View"/action buttons are the payoff at the far right of a
+       sideways-scrolled list table — give them a comfortable minimum tap size
+       (scoped to scrolled tables so btn-sm elsewhere is untouched). */
+    .table-responsive .btn-sm {
+        min-height: 38px;
+        display: inline-flex;
+        align-items: center;
+    }
 }
 
 /* --- Session-expiry modal. The countdown number and the word "seconds" both
@@ -573,23 +586,24 @@ html.dash-theme-dark .dash-num-attention {
     }
 }
 
-/* --- OTP entry (#otp-input, the 6 single-digit code boxes shown on the auth
-   step of every wizard and on detail-page approvals). The boxes sit in a 6-column
-   row inside a spacious card; on phones the fixed box width + card padding push
-   the 6th box onto a second row (5 + 1). Force the columns equal-width and
+/* --- OTP entry (.otp-row, the 6 single-digit code boxes shown on the auth step
+   of every wizard and on detail-page approvals). The boxes sit in a 6-column row
+   inside a spacious card; on phones the fixed box width + card padding push the
+   6th box onto a second row (5 + 1). Force the columns equal-width and
    non-wrapping and let the inputs shrink so all six stay on one line at any phone
-   width, regardless of the enclosing card's padding. */
+   width, regardless of the enclosing card's padding. (.otp-row is a shared class
+   on every OTP wrapper so all entry points are covered uniformly.) */
 @media (max-width: 575.98px) {
-    #otp-input {
+    .otp-row {
         flex-wrap: nowrap;
     }
-    #otp-input > .col {
+    .otp-row > .col {
         flex: 1 1 0;
         min-width: 0;
         padding-left: 0.25rem;
         padding-right: 0.25rem;
     }
-    #otp-input .form-control-single-number {
+    .otp-row .form-control-single-number {
         width: 100%;
         min-width: 0;
         padding-left: 0.25rem;

@@ -69,7 +69,7 @@
                                                 <!-- Balances: label→value rows stacked on phones (scannable),
                                                      centred side-by-side from md up (original desktop look). -->
                                                 <div class="d-flex flex-column flex-md-row justify-content-md-around gap-2 gap-md-0">
-                                                    <div class="d-flex justify-content-between align-items-center d-md-block text-md-center">
+                                                    <div class="d-flex justify-content-between align-items-baseline d-md-block text-md-center">
                                                         <span class="card-subtitle">Ledger Balance</span>
                                                         <div class="d-flex justify-content-center d-none"
                                                              th:id="${account.id} + '-ledger-balance-spinner'">
@@ -84,7 +84,7 @@
                                                             - - -
                                                         </h6>
                                                     </div>
-                                                    <div class="d-flex justify-content-between align-items-center d-md-block text-md-center">
+                                                    <div class="d-flex justify-content-between align-items-baseline d-md-block text-md-center">
                                                         <span class="card-subtitle">Available Balance</span>
                                                         <div class="d-flex justify-content-center d-none"
                                                              th:id="${account.id} + '-available-balance-spinner'">
