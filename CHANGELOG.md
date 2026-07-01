@@ -11,6 +11,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 
+## [1.1.3] - 2026-07-01
+
+### Added
+- Download a batch's entries before approving it, to check the account details
+  - For internal batch payments uploaded with account verification, the batch details page now offers a "Download Entries (CSV)" option once the accounts have been checked
+  - Each row shows the beneficiary account, the confirmed account-holder name, narration and amount, so you can validate who is being paid before you approve
+  - Entries whose account could not be verified are listed too and clearly marked (e.g. "Not verified - account not found"), so you can see exactly which payments will and won't go through
+  - Available to both clients and back office
+- Submit many cash instructions at once as a batch
+  - Upload a CSV of cash instructions (amount, narration, details) against one custodial account and one fee account, instead of capturing them one at a time
+  - The whole batch goes through your usual approval set-up in a single approval — the same way Batch Payments work
+  - An approver can reject individual instructions in a batch and still approve the rest — only the rejected ones are left out
+  - Once approved, the Cash Management team receives a single consolidated email listing every instruction, plus one combined PDF confirmation — so nothing gets missed in a flurry of separate emails
+  - Each instruction in a batch is still individually viewable, with its own reference and confirmation
+  - Batch Payments and the new Batch Cash Requests now live together under a new "Batch Processing" menu
+- Back office can now record branch codes for general-ledger accounts in multi-source internal batches
+  - The multi-source internal transfer template has two new optional columns, source_account_branch and beneficiary_account_branch
+  - Fill them in only when a row pays from or to a general-ledger account, which has no branch in its account number; leave them blank for ordinary accounts and the branch is worked out automatically
+  - You can place these columns in any order in the file, and older files without them still upload as before
+  - An upload is rejected up front, naming the row, if a branch code isn't one of the recognised branches
+
+### Changed
+- A more consistent, easier-to-use experience across detail and approval screens
+  - Dates now read the same way everywhere (for example "23 Jun 2026 14:30"), including on transaction, transfer and RTGS detail pages and on user profiles
+  - The verification code boxes now describe themselves to screen readers ("Verification code digit 1" and so on), making two-step verification easier to complete with assistive technology
+  - Buttons now switch off while a request is being submitted, so a quick double-click can't send the same thing twice
+  - Action buttons across the app now use the same consistent styling
+- Clearer empty screens when there's nothing to show yet
+  - If no accounts are available, the Accounts, Transfer and Airtime pages now show a short explanation instead of a blank list or an unusable form
+- Sensitive staff actions now ask you to confirm first
+  - Deactivating, activating or unlocking a user, sending a password-reset link, or unlinking an account from a client now shows a confirmation prompt — so a mis-click from the menu can't trigger them by accident
+  - Applies to both the admin user pages and the back-office client-user and account pages
+- Cash requests are protected by the same permission as payments
+  - Starting a single cash request, or a batch of cash requests, now needs the same permission as making a payment, so only people who are allowed to start one can
+
+### Fixed
+- General-ledger batch payments no longer fail at the core banking system for a missing branch
+  - Internal transfers to or from a general-ledger account were being declined with "Source and destination account branches are required" because the branch couldn't be supplied
+  - Back office can now provide the branch for each side, so these settlements go through
+- Downloaded CSV reports now open safely in spreadsheet apps
+  - Text you enter — narrations, beneficiary names, references — that happens to look like a spreadsheet formula is now kept as plain text, so it can't run when a report is opened in Excel or Google Sheets
+  - Applies everywhere reports are downloaded, including account statements and batch payment exports
+  - Genuine amounts are unaffected and still display exactly as before
+- Buying airtime that needs two-step verification now works
+  - The code you enter is now picked up correctly, so airtime purchases that require a verification code no longer fail to go through
+- Mistyping a verification code no longer makes you start over
+  - If you enter the wrong code when approving something, the screen now stays where it is and shows the error so you can simply re-enter the code, instead of resetting
+- Names and references are shown safely in more places
+  - Beneficiary names, account numbers and narrations that appear in account statements, beneficiary lists, back-office transaction history and service requests are now always displayed as plain text
+- The back office "Individual Clients" page now opens properly instead of showing a blank screen
+- Clearer messages when a request can't be completed
+  - More screens now show a helpful explanation when something fails, instead of a blank or technical message
+- Approving, rejecting or cancelling a service request is easier to retry
+  - If one of these actions doesn't go through, the buttons stay available so you can try again rather than being left with nothing to click
+- Account balances now show a single, correct currency
+  - Balances and account details no longer show a mixed symbol like "$1,234.56 ZWG" — they now read as, for example, "ZWG 1,234.56"
+- The "Email Us" link on the Get In Touch page now opens the correct support address
+- Polish across the app
+  - The "Download Reports" button on batch details opens its menu when you click the label, not just the small arrow
+  - Pop-up-blocked downloads now show an in-app message instead of a plain browser pop-up
+  - Empty lists show a friendly "Nothing to show yet" message
+  - Smaller tidy-ups: correct menu highlighting for Users and Roles, search boxes that fit on small screens, clearer wording, and consistent icons and button styles
+
+
 ## [1.1.2] - 2026-06-22
 
 ### Added
@@ -132,7 +196,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A payment being sent to the bank now shows a "Processing" badge, and it can't be approved or cancelled again while in flight
   - If the system is interrupted mid-payment, the payment stays visible as "Processing" for back office to review instead of disappearing
 - Upgrades that introduce new permissions, approval levels, payment types or statuses now take effect on their own when the system starts
-  - The system keeps its own list of allowed values in step as it starts up, so the deployment team no longer has to run a manual database step for each new value
+  - The system keeps its own list of allowed values in step as it starts up, so the team no longer has to run a manual setup step during upgrades for each new value
   - Removes a class of upgrade problems where a missed or out-of-order manual step could stop the system from starting or reject a valid new value
 
 ### Fixed
@@ -224,7 +288,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The person who initiated the payment receives the confirmation with proof of payment attached
   - Approvers are copied on the email so they have a record too
   - Previously only the final approver received the confirmation
-- Improved system stability with cache configuration updates
+- The app runs more reliably
 
 
 ## [1.0.6] - 2026-02-23
@@ -492,7 +556,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/innbucks/online-banking/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/innbucks/online-banking/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/innbucks/online-banking/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/innbucks/online-banking/compare/v1.0.9...v1.1.0

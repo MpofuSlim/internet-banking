@@ -153,7 +153,7 @@ const events = {
                 }
             },
             error: function (xhr) {
-                displayToaster('Request failed', (xhr.responseJSON?.message || "Upload failed"), 'error');
+                displayToaster('Request failed', getSafeErrorMessage(xhr, 'Upload failed'), 'error');
             },
             complete: function (data) {
                 disableFormSubmit(false, formSubmitBtn);

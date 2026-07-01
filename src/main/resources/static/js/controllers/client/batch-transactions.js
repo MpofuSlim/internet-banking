@@ -63,6 +63,10 @@ const setup = {
         $(document).on('click', '.downloadDetailedReportBtn', function () {
             events.downloadDetailedReport();
         });
+
+        $(document).on('click', '.downloadBatchEntriesBtn', function () {
+            events.downloadBatchEntries();
+        });
     },
     onFormSubmit: () => {
         approveBatchForm.submit(function (ev) {
@@ -170,7 +174,8 @@ const events = {
                             {
                                 "data": "narration",
                                 fnCreatedCell: function (nTd, sData, oData) {
-                                    $(nTd).html(escapeHtml(truncateString(oData.narration, 8)));
+                                    $(nTd).html(escapeHtml(truncateString(oData.narration, 20)))
+                                        .attr('title', oData.narration || '');
                                 }
                             },
                             {
@@ -318,24 +323,29 @@ const events = {
                     toggleProperty('authorizeBatchBtn', 'disabled', 'disabled', true);
                 },
                 success: function (response) {
-                    toggleElementVisibility('authorizeBatchBtn');
-
                     if (isSuccessfulResponse(response)) {
+                        toggleElementVisibility('authorizeBatchBtn');
                         tranResponseMessageHeader.text("Your batch is approved and now scheduled for processing!")
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
+                        reloadPage();
                     } else if (isResponseCode(response, '01')) {
+                        toggleElementVisibility('authorizeBatchBtn');
                         tranResponseMessageHeader.text("Your batch is partially approved")
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
+                        reloadPage();
                     } else {
-                        //if invalid token, stay on page and update error message
-                        tranResponseMessageHeader.text(`Request failed: ${response.responseDescription}`)
-                        toggleElementVisibility('tranResponseDisplayDiv', true);
-                        toggleElementVisibility('tranProcessingDisplayDiv');
+                        // Business failure (e.g. invalid token): keep the user on the verification
+                        // screen with an inline error so they can re-enter the code. No reloadPage()
+                        // here — reloading would discard the message. Mirrors the network-error path below.
+                        helper.resetAuthInputTextBox();
+                        authInputText.text(`Request failed: ${response.responseDescription}`);
+                        manageElementClass(authInputText, 'text-danger', true);
+                        toggleProperty('authorizeBatchBtn', 'disabled');
+                        toggleElementVisibility('authProcessingDisplayDiv');
+                        toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
                     }
-
-                    reloadPage();
                 },
                 error: function (xhr) {
                     helper.resetAuthInputTextBox();
@@ -391,7 +401,7 @@ const events = {
                 contentType: "application/json; charset=utf-8",
                 data: JSON.stringify(rejectBatchRequest),
                 beforeSend: function () {
-                    $('#rejectTranModal').modal('hide');
+                    $('#rejectBatchModal').modal('hide');
                 },
                 success: function (response) {
                     if (isResponseCode(response, '02')) {
@@ -430,6 +440,15 @@ const events = {
     },
     downloadDetailedReport: () => {
         let url = `/api/client/batch/${batchId}/report/detailed`;
+        const win = window.open(url, '_blank');
+        if (win) {
+            win.focus();
+        } else {
+            alert('Please allow popups for this website');
+        }
+    },
+    downloadBatchEntries: () => {
+        let url = `/api/client/batch/${batchId}/report/entries`;
         const win = window.open(url, '_blank');
         if (win) {
             win.focus();

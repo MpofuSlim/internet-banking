@@ -71,7 +71,12 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	private ActionResponseDto initiateActionInternal(QueuedAction actionRequest,
 	                                                 BigDecimal amount, Currency currency) {
 
-		if (Action.TRANSACTION == actionRequest.getAction() || Action.BATCH_PAYMENT == actionRequest.getAction()) {
+		// Client-initiated actions must carry the client initiate permission (the UI hides these, but the
+		// server must enforce it too — a direct POST would otherwise queue the action unauthorized).
+		if (Action.TRANSACTION == actionRequest.getAction()
+				|| Action.BATCH_PAYMENT == actionRequest.getAction()
+				|| Action.SERVICE_REQUEST == actionRequest.getAction()
+				|| Action.SERVICE_REQUEST_BATCH == actionRequest.getAction()) {
 
 			boolean isClientInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
 					&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));
@@ -259,13 +264,17 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		// re-read wouldn't carry it, so preserve it on the instance we now work with.
 		queuedAction.setResourceEntry(passedAction.isResourceEntry());
 
-		//validate if queued action is still valid. Resource-entry actions are only approvable
-		// while PENDING; everything else is approvable in any non-terminal state (PENDING or
-		// PARTIALLY_APPROVED — a TIERED quorum mid-fill rests in the latter).
+		//validate if queued action is still valid. Resource-entry (per-instruction) actions and
+		// everything else are approvable in any non-terminal state (PENDING or PARTIALLY_APPROVED —
+		// a TIERED quorum mid-fill, or an EXTENDED batch awaiting its second approver, rests in the
+		// latter). Gating resource entries to PENDING-only silently broke the FINALIZING EXTENDED
+		// approver: after the first approval the parent batch action rests at PARTIALLY_APPROVED while
+		// the child instructions stay INITIATED, so the per-instruction "Reject Instruction" button
+		// (gated on the child status) rendered but the reject POST failed. Resource-entry actions are
+		// rejection-only (the approve endpoints never set a resourceEntryId), persist no event and never
+		// mutate the parent state, so admitting them at PARTIALLY_APPROVED cannot advance the quorum.
 		boolean resourceEntry = Objects.nonNull(request.getResourceEntryId());
-		boolean approvable = resourceEntry
-				? queuedAction.getStatus() == ActionStatus.PENDING
-				: isApprovableStatus(queuedAction.getStatus());
+		boolean approvable = isApprovableStatus(queuedAction.getStatus());
 		if (!approvable) {
 			return ActionResponseDto.builder()
 					.responseCode(ResponseCodes.INVALID_REQUEST)
@@ -283,7 +292,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case AUTH -> {
 				// all users should be able to process auth action
 			}
-			case TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_BENEFICIARY, STANDING_ORDER -> {
+			case TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, SERVICE_REQUEST_BATCH, ADD_BENEFICIARY, STANDING_ORDER -> {
 				if (!isClientApprover && !isBackOfficeApprover) {
 					return ActionResponseDto.builder()
 							.responseCode(ResponseCodes.FORBIDDEN)

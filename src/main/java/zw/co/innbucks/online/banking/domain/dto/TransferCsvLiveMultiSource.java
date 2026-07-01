@@ -9,8 +9,18 @@ import org.apache.commons.lang3.StringUtils;
 @Data
 @EqualsAndHashCode(callSuper = true)
 @JsonIgnoreProperties(ignoreUnknown = true)
-@JsonPropertyOrder({"sourceAccount", "beneficiaryAccount", "narration", "amount"})
+// @JsonPropertyOrder documents the canonical template column order. Parsing is by header NAME
+// (Util.readCsvByHeader), so this order is not load-bearing for reading — columns may be reordered,
+// and the optional branch columns may be omitted, without shifting the account/amount values.
+@JsonPropertyOrder({"sourceAccount", "sourceAccountBranch", "beneficiaryAccount",
+		"beneficiaryAccountBranch", "narration", "amount"})
 public class TransferCsvLiveMultiSource extends TransferCsvLive {
+
+	// Optional per-row branch codes for GL-to-GL internal transfers, where BankersRealm cannot derive
+	// the branch from the account number. Left blank for ordinary accounts (BR derives the branch);
+	// populated only for GL rows. Header columns: source_account_branch, beneficiary_account_branch.
+	private String sourceAccountBranch;
+	private String beneficiaryAccountBranch;
 
 	@Override
 	public boolean isValidRequest() {

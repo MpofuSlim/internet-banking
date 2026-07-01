@@ -23,12 +23,14 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.dto.profile.StatementDto;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.ReportType;
+import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.CacheService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ServiceRequestBatchService;
 import zw.co.innbucks.online.banking.service.ServiceRequestService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
@@ -37,6 +39,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintWriter;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -50,6 +53,7 @@ import static zw.co.innbucks.online.banking.util.FileUtils.addBatchDetails;
 import static zw.co.innbucks.online.banking.util.FileUtils.addBatchReportFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addDocTitle;
 import static zw.co.innbucks.online.banking.util.FileUtils.addLogo;
+import static zw.co.innbucks.online.banking.util.FileUtils.addServiceRequestBatchDetails;
 import static zw.co.innbucks.online.banking.util.FileUtils.addServiceRequestDetails;
 import static zw.co.innbucks.online.banking.util.FileUtils.addServiceRequestFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.addStatementFooter;
@@ -57,6 +61,7 @@ import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionDetails
 import static zw.co.innbucks.online.banking.util.FileUtils.addTransactionFooter;
 import static zw.co.innbucks.online.banking.util.FileUtils.createTable;
 import static zw.co.innbucks.online.banking.util.FileUtils.getFile;
+import static zw.co.innbucks.online.banking.util.FileUtils.sanitizeCsvValue;
 import static zw.co.innbucks.online.banking.util.WebUtil.formatStatementAmount;
 import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 
@@ -64,17 +69,19 @@ import static zw.co.innbucks.online.banking.util.WebUtil.getDisplayText;
 @Service
 public class FileExportServiceImpl implements FileExportService {
 
-	final CacheService          cacheService;
-	final BatchService          batchService;
-	final TransactionService    transactionService;
-	final ParticipantService    participantService;
-	final ServiceRequestService serviceRequestService;
+	final CacheService               cacheService;
+	final BatchService               batchService;
+	final TransactionService         transactionService;
+	final ParticipantService         participantService;
+	final ServiceRequestService      serviceRequestService;
+	final ServiceRequestBatchService serviceRequestBatchService;
 	final zw.co.innbucks.online.banking.service.ApprovalTierService approvalTierService;
 
 	public FileExportServiceImpl(CacheService cacheService, @Lazy BatchService batchService,
 	                             @Lazy TransactionService transactionService,
 	                             ParticipantService participantService,
 	                             @Lazy ServiceRequestService serviceRequestService,
+	                             @Lazy ServiceRequestBatchService serviceRequestBatchService,
 	                             zw.co.innbucks.online.banking.service.ApprovalTierService approvalTierService) {
 
 		this.cacheService = cacheService;
@@ -82,6 +89,7 @@ public class FileExportServiceImpl implements FileExportService {
 		this.transactionService = transactionService;
 		this.participantService = participantService;
 		this.serviceRequestService = serviceRequestService;
+		this.serviceRequestBatchService = serviceRequestBatchService;
 		this.approvalTierService = approvalTierService;
 	}
 
@@ -219,12 +227,85 @@ public class FileExportServiceImpl implements FileExportService {
 				var row = buildBaseRow(transaction, isMultiSource, isRtgs);
 				row.addAll(Arrays.asList(StringUtils.defaultString(transaction.getReference()),
 						StringUtils.defaultString(transaction.getResponseDescription()), processedDate));
-				csvPrinter.printRecord(row);
+				printSafeRecord(csvPrinter, row);
 			}
 
 			csvPrinter.flush();
 			return new ByteArrayInputStream(out.toByteArray());
 		}
+	}
+
+	/**
+	 * Reconstructs the validated batch entries so an approver can download and eyeball the resolved
+	 * account details BEFORE approving. Internal-transfer only: PRE_APPROVAL is the one mode where
+	 * beneficiary accounts are looked up and names resolved before the approval stage (see
+	 * TransactionProcessor#isBeneficiaryAccountValid), and only internal accounts can be looked up.
+	 * The view gates the download on PRE_APPROVAL + verification-complete.
+	 * <p>
+	 * Unlike the post-processing detailed report this carries no reference/processed_on (nothing has
+	 * processed yet) — but it DOES surface the verification outcome: each row shows the resolved name
+	 * and a status that distinguishes verified entries from those whose account lookup failed (those
+	 * are stamped with a responseDescription and parked at COMPLETED, never reaching INITIATED).
+	 */
+	@Override
+	@SneakyThrows
+	public ByteArrayInputStream generateBatchEntriesReport(String clientId, String batchId) {
+
+		var batch = getBatchAndValidate(clientId, batchId);
+		var transactions = transactionService.getClientBatchTransactions(clientId, batchId);
+
+		boolean isMultiSource = batch.isMultiSourceAccount();
+
+		var headers = new ArrayList<String>();
+		if (isMultiSource) headers.add("source_account");
+		headers.addAll(List.of("beneficiary_account", "beneficiary_name", "narration", "amount",
+				"verification_status"));
+
+		var csvFormat = buildCsvFormat(headers);
+
+		try (var out = new ByteArrayOutputStream();
+		     var csvPrinter = new CSVPrinter(new PrintWriter(out), csvFormat)) {
+
+			for (var transaction : transactions) {
+				var row = new ArrayList<>();
+				if (isMultiSource) {
+					row.add(StringUtils.defaultString(transaction.getSourceAccount()));
+				}
+				row.add(StringUtils.isNotBlank(transaction.getBeneficiaryMsisdn())
+						? transaction.getBeneficiaryMsisdn()
+						: StringUtils.defaultString(transaction.getBeneficiaryAccount()));
+				row.addAll(Arrays.asList(StringUtils.defaultString(transaction.getBeneficiaryName()),
+						StringUtils.defaultString(transaction.getNarration()), transaction.getAmount(),
+						verificationStatus(transaction)));
+				printSafeRecord(csvPrinter, row);
+			}
+
+			csvPrinter.flush();
+			return new ByteArrayInputStream(out.toByteArray());
+		}
+	}
+
+	/**
+	 * An entry that passed account verification advances to INITIATED and joins the approval; entries
+	 * whose lookup failed are parked (COMPLETED/ERROR) carrying the failure reason. Key off STATUS,
+	 * not the presence of a responseDescription: a verified entry can still carry a non-fatal
+	 * description (e.g. a transient downstream error during a verification retry) and must not be
+	 * mislabelled "Not verified". The redundant "Beneficiary account:" prefix the verifier prepends is
+	 * dropped so the reason reads cleanly as "Not verified - account not found".
+	 */
+	private String verificationStatus(Transaction transaction) {
+		if (TranStatus.INITIATED == transaction.getStatus()) {
+			return "Verified";
+		}
+		var description = transaction.getResponseDescription();
+		if (StringUtils.isBlank(description)) {
+			return "Not verified";
+		}
+		var reason = description.replaceFirst("(?i)^beneficiary account:\\s*", "").trim();
+		if (!reason.isEmpty()) {
+			reason = Character.toLowerCase(reason.charAt(0)) + reason.substring(1);
+		}
+		return "Not verified - " + reason;
 	}
 
 	@Override
@@ -244,7 +325,7 @@ public class FileExportServiceImpl implements FileExportService {
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out), csvFormat)) {
 
 			for (var transaction : failedTransactions) {
-				csvPrinter.printRecord(buildBaseRow(transaction, isMultiSource, isRtgs));
+				printSafeRecord(csvPrinter, buildBaseRow(transaction, isMultiSource, isRtgs));
 			}
 
 			csvPrinter.flush();
@@ -271,6 +352,18 @@ public class FileExportServiceImpl implements FileExportService {
 		}
 		headers.addAll(List.of("narration", "amount"));
 		return headers;
+	}
+
+	// Every CSV cell is routed through these so no export can forget the formula-injection guard.
+	// sanitizeCsvValue only rewrites unsafe free-text strings; numeric/enum/date cells pass through.
+	@SneakyThrows
+	private static void printSafeRecord(CSVPrinter printer, Object... values) {
+		printer.printRecord(Arrays.stream(values).map(v -> sanitizeCsvValue(v)).toArray());
+	}
+
+	@SneakyThrows
+	private static void printSafeRecord(CSVPrinter printer, List<?> values) {
+		printer.printRecord(values.stream().map(v -> sanitizeCsvValue(v)).toList());
 	}
 
 	private CSVFormat buildCsvFormat(List<String> headers) {
@@ -344,6 +437,91 @@ public class FileExportServiceImpl implements FileExportService {
 		}
 	}
 
+	@Override
+	@SneakyThrows
+	public ByteArrayInputStream generateServiceRequestBatchConfirmation(String clientId, String batchId) {
+
+		//getClientBatch enforces ownership via findFirstByIdAndClientId
+		var batchOptional = serviceRequestBatchService.getClientBatch(clientId, batchId);
+
+		if (batchOptional.isEmpty()) {
+			log.warn("Failed to locate cash requests batch with id: {} for client: {}", batchId, clientId);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested batch");
+		}
+
+		var batch = batchOptional.get();
+		// The confirmation lists only the APPROVED instructions — any rejected during review are not being
+		// processed, so they don't belong on the proof Cash Management acts from.
+		var instructions = serviceRequestBatchService.listBatchInstructions(batchId).stream()
+				.filter(instruction -> instruction.getStatus() == TranStatus.COMPLETED)
+				.toList();
+		var clientName = participantService.get(clientId).map(p -> p.getName()).orElse("Unknown Client");
+
+		ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+		Document document = new Document();
+		Float[] logoImageScale = new Float[]{22.5F, 22.5F};
+
+		try {
+			PdfWriter.getInstance(document, outputStream);
+			document.open();
+			addLogo(document, getFile("static/img/bank-logo.jpeg"), logoImageScale);
+			addServiceRequestBatchDetails(document, batch, clientName, instructions);
+			addServiceRequestFooter(document);
+			document.close();
+
+			return new ByteArrayInputStream(outputStream.toByteArray());
+
+		} catch (DocumentException e) {
+			log.error("Error generating cash requests batch confirmation pdf", e);
+			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Service currently not available, " +
+					"please try again later");
+		}
+	}
+
+	@Override
+	@SneakyThrows
+	public ByteArrayInputStream generateServiceRequestBatchDetailedReport(String clientId, String batchId) {
+
+		//getClientBatch enforces ownership via findFirstByIdAndClientId
+		var batchOptional = serviceRequestBatchService.getClientBatch(clientId, batchId);
+
+		if (batchOptional.isEmpty()) {
+			log.warn("Failed to locate cash requests batch with id: {} for client: {}", batchId, clientId);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Failed to locate requested batch");
+		}
+
+		var batch = batchOptional.get();
+		var instructions = serviceRequestBatchService.listBatchInstructions(batchId);
+		var currency = String.valueOf(batch.getCurrency());
+		var metaDateFormatter = DateTimeFormatter.ofPattern("dd MMMM yyyy HH:mm:ss");
+
+		try (var out = new ByteArrayOutputStream();
+		     var csvPrinter = new CSVPrinter(new PrintWriter(out), CSVFormat.DEFAULT)) {
+
+			// Metadata header — mirrors generateCsvReport's layout
+			printSafeRecord(csvPrinter, "Batch Reference:", batch.getReference());
+			printSafeRecord(csvPrinter, "Source Account:", batch.getSourceAccount());
+			printSafeRecord(csvPrinter, "Fee Account:", batch.getFeeAccount());
+			csvPrinter.printRecord("Number of Instructions:", instructions.size());
+			csvPrinter.printRecord("Generated:", LocalDateTime.now().format(metaDateFormatter));
+			csvPrinter.println();
+
+			csvPrinter.printRecord("Reference", "Amount", "Currency", "Narration", "Details", "Status");
+			for (var instruction : instructions) {
+				printSafeRecord(csvPrinter,
+						StringUtils.defaultString(instruction.getReference()),
+						instruction.getAmount(),
+						currency,
+						StringUtils.defaultString(instruction.getNarration()),
+						StringUtils.defaultString(instruction.getDetails()),
+						instruction.getStatus() == null ? "" : instruction.getStatus().name());
+			}
+
+			csvPrinter.flush();
+			return new ByteArrayInputStream(out.toByteArray());
+		}
+	}
+
 	@SneakyThrows
 	public ByteArrayInputStream generatePdfReport(StatementDto statementDto) {
 
@@ -390,10 +568,10 @@ public class FileExportServiceImpl implements FileExportService {
 		     var csvPrinter = new CSVPrinter(new PrintWriter(out), CSVFormat.DEFAULT)) {
 
 			// Metadata Header
-			csvPrinter.printRecord("Customer: ", String.format("%s %s",
+			printSafeRecord(csvPrinter, "Customer: ", String.format("%s %s",
 					WordUtils.capitalizeFully(accountDetails.getFirstName()),
 					WordUtils.capitalizeFully(accountDetails.getLastName())));
-			csvPrinter.printRecord("Account Number: ", accountNumber);
+			printSafeRecord(csvPrinter, "Account Number: ", accountNumber);
 			csvPrinter.printRecord("Account Currency: ", accountDetails.getCurrency());
 			csvPrinter.printRecord("Statement Start Date:", statementDto.getStartDate().format(metaDateFormatter));
 			csvPrinter.printRecord("Statement End Date:", statementDto.getEndDate().format(metaDateFormatter));
@@ -403,7 +581,7 @@ public class FileExportServiceImpl implements FileExportService {
 			csvPrinter.printRecord("Date", "Description", "Reference", "Debit", "Credit", "Balance");
 
 			for (var tran : statementDto.getTransactions()) {
-				csvPrinter.printRecord(
+				printSafeRecord(csvPrinter,
 						formatter.format(tran.getTransactionDate()),
 						getDisplayText(tran.getNarration()),
 						getDisplayText(tran.getReference()),

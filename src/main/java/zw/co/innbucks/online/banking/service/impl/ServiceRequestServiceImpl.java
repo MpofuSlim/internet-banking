@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
@@ -267,9 +268,22 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 			return approvalDelegator.resolveParticipantScopedAction(request);
 		}
 
+		// A batch-ENTRY rejection carries both the parent batch id (resourceId) and the child instruction
+		// id (resourceEntryId); the queued action resolves to the parent batch's SERVICE_REQUEST_BATCH
+		// action, but the resource we act on is the single child instruction.
+		private boolean isBatchEntry(ActionApprovalRequest request) {
+			return StringUtils.hasText(request.getResourceId())
+					&& StringUtils.hasText(request.getResourceEntryId());
+		}
+
 		@Override
 		public Optional<ServiceRequest> loadResource(QueuedAction action, ActionApprovalRequest request) {
-			return get(action.getResourceId());
+			var batchEntry = isBatchEntry(request);
+			action.setResourceEntry(batchEntry);
+			return batchEntry
+					? repository.findFirstByIdAndBatchIdAndClientId(request.getResourceEntryId(),
+							action.getResourceId(), action.getClientId())
+					: get(action.getResourceId());
 		}
 
 		@Override
@@ -338,7 +352,10 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 
 			var initiatorOptional = userService.get(serviceRequest.getInitiatedBy());
 
-			if (initiatorOptional.isPresent() && initiatorOptional.get().getEmail() != null) {
+			// Batch-entry rejections stay quiet — the batch-level outcome notifies the initiator once,
+			// so we don't spam them with a separate email per rejected instruction.
+			if (initiatorOptional.isPresent() && initiatorOptional.get().getEmail() != null
+					&& !isBatchEntry(request)) {
 				var notificationContent = getServiceRequestRejectedEmailNotification(serviceRequest);
 				var subject = String.format("Your Service Request Has Been Rejected on Online Banking | %s [%s]",
 						WebUtil.getParticipantName(), serviceRequest.getReference());
@@ -362,14 +379,15 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 	@Override
 	public Page<ServiceRequest> getClientServiceRequests(String clientId, Pageable pageable) {
 
-		return repository.findAllByClientId(clientId, pageable);
+		// batchId IS NULL — exclude instructions that belong to a Batch Cash Requests upload
+		return repository.findAllByClientIdAndBatchIdIsNull(clientId, pageable);
 	}
 
 	@Override
 	public Page<ServiceRequest> searchClientServiceRequests(String clientId, String search, Pageable pageable) {
 
 		search = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
-		return repository.searchByClientId(clientId, search, pageable);
+		return repository.searchByClientIdAndBatchIdIsNull(clientId, search, pageable);
 	}
 
 	@SneakyThrows

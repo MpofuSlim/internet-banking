@@ -32,7 +32,7 @@ A **standing order** is a client-configured monthly schedule that spawns a real 
 
 **Key traits:**
 
-- Multi-step approval at schedule-creation time (SIMPLE / BASIC / EXTENDED — same engine as one-off transfers).
+- Multi-step approval at schedule-creation time (SIMPLE / BASIC / EXTENDED / TIERED — same engine as one-off transfers; TIERED routes by the order's per-run amount).
 - Optional per-execution approval — each monthly run can ALSO require a fresh OTP/maker-checker.
 - Two-tier retry: 2 retries within an occurrence, then auto-pause after 3 consecutive failed occurrences.
 - Hard caps: 12 occurrences and 12 months, day-of-month capped at 28 to dodge Feb / short-month surprises.
@@ -504,5 +504,5 @@ QA scaffolds (kept on, gated by config):
 - [`docs/plans/add-standing-orders.md`](../plans/add-standing-orders.md) — implementation plan + history
 - [`docs/plans/qa-standing-orders-checklist.md`](../plans/qa-standing-orders-checklist.md) — QA test items
 - [`docs/flows/transaction-flow.md`](transaction-flow.md) — Transaction lifecycle (the spawned per-execution Transaction follows this flow)
-- [`docs/flows/approval-workflow.md`](approval-workflow.md) — SIMPLE / BASIC / EXTENDED maker-checker
+- [`docs/flows/approval-workflow.md`](approval-workflow.md) — SIMPLE / BASIC / EXTENDED / TIERED maker-checker
 - [`docs/guides/scheduled-jobs.md`](../guides/scheduled-jobs.md) — `StandingOrderProcessor` registration + cadence

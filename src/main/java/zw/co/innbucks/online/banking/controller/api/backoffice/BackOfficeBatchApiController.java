@@ -217,6 +217,20 @@ public class BackOfficeBatchApiController {
 				.body(file);
 	}
 
+	@GetMapping("{batchId}/report/entries")
+	public ResponseEntity<Resource> downloadBatchEntries(@PathVariable String batchId) {
+
+		assertDepartmentAccess(batchId);
+		var stream = fileExportService.generateBatchEntriesReport(WebUtil.getParticipantId(), batchId);
+		var file = new InputStreamResource(stream);
+		var filename = String.format("Batch-Payment-Entries-%s.csv", LocalDateTime.now());
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.parseMediaType("application/csv"))
+				.body(file);
+	}
+
 	@GetMapping("{batchId}/report/failed")
 	public ResponseEntity<Resource> downloadFailedPaymentsReport(@PathVariable String batchId) {
 

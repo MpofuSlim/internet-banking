@@ -68,6 +68,10 @@ const setup = {
         $(document).on('click', '.downloadDetailedReportBtn', function () {
             events.downloadDetailedReport();
         });
+
+        $(document).on('click', '.downloadBatchEntriesBtn', function () {
+            events.downloadBatchEntries();
+        });
     },
     onFormSubmit: () => {
         approveBatchForm.submit(function (ev) {
@@ -102,6 +106,7 @@ const setup = {
     },
     modalEvents: () => {
         batchAuthorizationModal.on('hidden.bs.modal', function (e) {
+            authHeader.text("Processing Request");
             authInputText.text("");
             $('.code-input').val('');
             toggleElementVisibility('authInputTextDiv');
@@ -155,7 +160,12 @@ const events = {
                                 if (!isNullOrUndefined(oData.sourceAccountName)) {
                                     display += ` - ${truncateString(oData.sourceAccountName, 10)}`;
                                 }
-                                $(nTd).html(escapeHtml(display));
+                                let html = escapeHtml(display);
+                                // GL rows carry an explicit branch code; ordinary accounts leave it blank
+                                if (!isNullOrUndefined(oData.sourceAccountBranch) && oData.sourceAccountBranch !== '') {
+                                    html += `<small class="d-block text-muted">Branch ${escapeHtml(oData.sourceAccountBranch)}</small>`;
+                                }
+                                $(nTd).html(html);
                             }
                         });
                     }
@@ -165,11 +175,14 @@ const events = {
                             "data": "beneficiaryAccount",
                             fnCreatedCell: function (nTd, sData, oData) {
                                 let displayAccount = !isNullOrUndefined(oData.beneficiaryMsisdn) ? oData.beneficiaryMsisdn : oData.beneficiaryAccount
-                                if (!isNullOrUndefined(oData.beneficiaryName)) {
-                                    $(nTd).html(`${escapeHtml(displayAccount)} - ${escapeHtml(truncateString(oData.beneficiaryName, 10))}`);
-                                } else {
-                                    $(nTd).html(escapeHtml(displayAccount));
+                                let html = !isNullOrUndefined(oData.beneficiaryName)
+                                    ? `${escapeHtml(displayAccount)} - ${escapeHtml(truncateString(oData.beneficiaryName, 10))}`
+                                    : escapeHtml(displayAccount);
+                                // GL rows carry an explicit branch code; ordinary accounts leave it blank
+                                if (!isNullOrUndefined(oData.beneficiaryAccountBranch) && oData.beneficiaryAccountBranch !== '') {
+                                    html += `<small class="d-block text-muted">Branch ${escapeHtml(oData.beneficiaryAccountBranch)}</small>`;
                                 }
+                                $(nTd).html(html);
                             }
                         },
                         {
@@ -259,6 +272,7 @@ const events = {
                             toggleElementsVisibility(['noAuthDisplayDiv'], true);
                         }
                     } else {
+                        authHeader.text("Failed to initiate request");
                         toggleElementVisibility('authSpinnerDiv');
                         manageElementClass(authSpinnerText, 'text-primary');
                         manageElementClass(authSpinnerText, 'text-danger', true);
@@ -266,6 +280,7 @@ const events = {
                     }
                 },
                 error: function (xhr) {
+                    authHeader.text("Failed to initiate request");
                     toggleElementVisibility('authSpinnerDiv');
                     manageElementClass(authSpinnerText, 'text-primary');
                     manageElementClass(authSpinnerText, 'text-danger', true);
@@ -341,24 +356,29 @@ const events = {
                     toggleProperty('authorizeBatchBtn', 'disabled', 'disabled', true);
                 },
                 success: function (response) {
-                    toggleElementVisibility('authorizeBatchBtn');
-
                     if (isSuccessfulResponse(response)) {
+                        toggleElementVisibility('authorizeBatchBtn');
                         tranResponseMessageHeader.text("Your batch is approved and now scheduled for processing!")
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
+                        reloadPage();
                     } else if (isResponseCode(response, '01')) {
+                        toggleElementVisibility('authorizeBatchBtn');
                         tranResponseMessageHeader.text("Your batch is partially approved")
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
+                        reloadPage();
                     } else {
-                        //if invalid token, stay on page and update error message
-                        tranResponseMessageHeader.text(`Request failed: ${response.responseDescription}`)
-                        toggleElementVisibility('tranResponseDisplayDiv', true);
-                        toggleElementVisibility('tranProcessingDisplayDiv');
+                        // Business failure (e.g. invalid token): keep the user on the verification
+                        // screen with an inline error so they can re-enter the code. No reloadPage()
+                        // here — reloading would discard the message. Mirrors the network-error path below.
+                        helper.resetAuthInputTextBox();
+                        authInputText.text(`Request failed: ${response.responseDescription}`);
+                        manageElementClass(authInputText, 'text-danger', true);
+                        toggleProperty('authorizeBatchBtn', 'disabled');
+                        toggleElementVisibility('authProcessingDisplayDiv');
+                        toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
                     }
-
-                    reloadPage();
                 },
                 error: function (xhr) {
                     helper.resetAuthInputTextBox();
@@ -449,6 +469,15 @@ const events = {
     },
     downloadDetailedReport: () => {
         let url = `/api/back-office/batch/${batchId}/report/detailed`;
+        const win = window.open(url, '_blank');
+        if (win) {
+            win.focus();
+        } else {
+            alert('Please allow popups for this website');
+        }
+    },
+    downloadBatchEntries: () => {
+        let url = `/api/back-office/batch/${batchId}/report/entries`;
         const win = window.open(url, '_blank');
         if (win) {
             win.focus();

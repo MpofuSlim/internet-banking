@@ -38,14 +38,14 @@
                     </li>
                     <li class="list-inline-item">
                         <i class="bi-building-add me-1"></i>
-                        <span th:text="${'Joined: ' + #temporals.format(user.created, 'dd MMM YYYY HH:mm')}">
+                        <span th:text="${'Joined: ' + #temporals.format(user.created, 'dd MMM yyyy HH:mm')}">
                             Joined March 2024
                         </span>
                     </li>
                     <li class="list-inline-item" th:if="${user.credential != null && user.credential.lastLogin != null}">
                         <i class="bi-box-arrow-in-right me-1"></i>
                         <span
-                                th:text="${'Last Login: ' + #temporals.format(user.credential.lastLogin, 'dd MMM YYYY HH:mm')}">
+                                th:text="${'Last Login: ' + #temporals.format(user.credential.lastLogin, 'dd MMM yyyy HH:mm')}">
                             Last Login March 2024
                         </span>
                     </li>
@@ -277,6 +277,9 @@
             </div>
         </div>
     </div>
+
+    <!-- Shared confirmation dialog (driven by confirmationPrompt) -->
+    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
 </div>
 
 <section layout:fragment="optional">

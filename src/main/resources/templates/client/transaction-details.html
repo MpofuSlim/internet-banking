@@ -31,6 +31,10 @@
                                       th:if="${transaction.status.name() eq 'INITIATED'}">
                             <span class="legend-indicator bg-primary"></span>AUTH APPROVAL PENDING
                         </span>
+                        <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'PARTIALLY_APPROVED'}">
+                            <span class="legend-indicator bg-primary"></span>PARTIALLY APPROVED
+                        </span>
                         <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
                                       th:if="${transaction.status.name() eq 'COMPLETED'
                                       and transaction.approvedBy != null and !transaction.approvedBy.isEmpty()}">
@@ -51,11 +55,11 @@
                                 <span class="ms-2 ms-sm-3">
                             <i class="bi-calendar-week"></i>
                             <span th:if="${transaction.processed != null}"
-                                  th:text="${#temporals.format(transaction.processed, 'MMM dd, yyyy, HH:mm')}">
+                                  th:text="${#temporals.format(transaction.processed, 'dd MMM yyyy HH:mm')}">
                                May 03, 2024, 5:48
                             </span>
                             <span th:if="${transaction.processed == null}"
-                                  th:text="${#temporals.format(transaction.updated, 'MMM dd, yyyy, HH:mm')}">
+                                  th:text="${#temporals.format(transaction.updated, 'dd MMM yyyy HH:mm')}">
                                 May 03, 2024, 5:48
                             </span>
                         </span>
@@ -346,34 +350,7 @@
             </div>
         </div>
 
-    <div class="modal fade" id="confirmationDialog" tabindex="-1" role="dialog"
-         aria-labelledby="confirmationDialogLabel" aria-hidden="true">
-        <div class="modal-dialog" role="document">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body text-center">
-                    <img class="img-fluid mb-3" src="/svg/illustrations/oc-looking-for-answers.svg"
-                         alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
-                    <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-looking-for-answers.svg"
-                         alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
-                    <div class="mb-4">
-                        <h2 id="confirmationTitle">ABC Request</h2>
-                        <p id="confirmMessage">Are you sure you want to proceed?</p>
-                    </div>
-                    <div class="d-flex justify-content-center gap-3">
-                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">
-                            <i class="bi-chevron-left"></i> No
-                        </button>
-                        <button type="submit" class="btn btn-primary" id="confirmBtn">
-                            <i class="bi-check2-square"></i> Yes
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
+    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
 
     <!-- Reject Transaction Modal -->
     <div class="modal fade" id="rejectTranModal" tabindex="-1" role="dialog"
@@ -392,7 +369,7 @@
                         <img class="img-fluid mb-3" src="/svg/illustrations-light/oc-thinking.svg"
                              alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
                         <div class="mb-4">
-                            <h2>Reject Transaction</h2>
+                            <h2 id="rejectTranModalLabel">Reject Transaction</h2>
                             <div class="mb-3 js-form-message">
                                 <textarea id="rejectionMessageInput" class="form-control" required
                                           placeholder="Enter a reason why you are rejecting this transaction" rows="3"
@@ -473,7 +450,7 @@
                         <div class="col-md-6 mb-3 mb-md-0">
                             <small class="text-cap text-secondary mb-0">Processed On:</small>
                             <span class="text-dark"
-                                  th:text="${#temporals.format(transaction.updated, 'HH:mm, MMM dd, yyyy')}">
+                                  th:text="${#temporals.format(transaction.updated, 'dd MMM yyyy HH:mm')}">
                                 May 03, 2024
                             </span>
                         </div>
@@ -622,7 +599,7 @@
                                             <input type="number" step="1" min="0" max="9" pattern="\d*"
                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                    name="code1" id="twoStepCodeInput1" required
-                                                   placeholder="" aria-label=""
+                                                   placeholder="" aria-label="Verification code digit 1"
                                                    autocomplete="off" autocapitalize="off"
                                                    spellcheck="false" autofocus>
                                         </div>
@@ -635,7 +612,7 @@
                                             <input type="number" step="1" min="0" max="9" pattern="\d*"
                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                    name="code2" id="twoStepCodeInput2" required
-                                                   placeholder="" aria-label="" 
+                                                   placeholder="" aria-label="Verification code digit 2" 
                                                    autocomplete="off" autocapitalize="off"
                                                    spellcheck="false">
                                         </div>
@@ -648,7 +625,7 @@
                                             <input type="number" step="1" min="0" max="9" pattern="\d*"
                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                    name="code3" id="twoStepCodeInput3" required
-                                                   placeholder="" aria-label="" 
+                                                   placeholder="" aria-label="Verification code digit 3" 
                                                    autocomplete="off" autocapitalize="off"
                                                    spellcheck="false">
                                         </div>
@@ -661,7 +638,7 @@
                                             <input type="number" step="1" min="0" max="9" pattern="\d*"
                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                    name="code4" id="twoStepCodeInput4" required
-                                                   placeholder="" aria-label="" 
+                                                   placeholder="" aria-label="Verification code digit 4" 
                                                    autocomplete="off" autocapitalize="off"
                                                    spellcheck="false">
                                         </div>
@@ -674,7 +651,7 @@
                                             <input type="number" step="1" min="0" max="9" pattern="\d*"
                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                    name="code5" id="twoStepCodeInput5" required
-                                                   placeholder="" aria-label="" 
+                                                   placeholder="" aria-label="Verification code digit 5" 
                                                    autocomplete="off" autocapitalize="off"
                                                    spellcheck="false">
                                         </div>
@@ -687,7 +664,7 @@
                                             <input type="number" step="1" min="0" max="9" pattern="\d*"
                                                    class="form-control code-input form-control-single-number js-input-mask"
                                                    name="code6" id="twoStepCodeInput6" required
-                                                   placeholder="" aria-label="" 
+                                                   placeholder="" aria-label="Verification code digit 6" 
                                                    autocomplete="off" autocapitalize="off"
                                                    spellcheck="false">
                                         </div>
