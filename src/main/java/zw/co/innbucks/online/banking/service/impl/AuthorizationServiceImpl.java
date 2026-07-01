@@ -71,6 +71,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	private ActionResponseDto initiateActionInternal(QueuedAction actionRequest,
 	                                                 BigDecimal amount, Currency currency) {
 
+		// Client-initiated actions must carry the client initiate permission (the UI hides these, but the
+		// server must enforce it too — a direct POST would otherwise queue the action unauthorized).
 		if (Action.TRANSACTION == actionRequest.getAction()
 				|| Action.BATCH_PAYMENT == actionRequest.getAction()
 				|| Action.SERVICE_REQUEST == actionRequest.getAction()
