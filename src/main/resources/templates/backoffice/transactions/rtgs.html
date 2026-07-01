@@ -4,7 +4,7 @@
       layout:decorate="~{layouts/layout}">
 <head>
     <title>RTGS Review</title>
-    <link rel="stylesheet" href="/vendor/daterangepicker/daterangepicker.css">
+    <link rel="stylesheet" th:href="@{/vendor/daterangepicker/daterangepicker.css}">
 </head>
 <body>
 <div layout:fragment="content">
@@ -131,10 +131,10 @@
 </div>
 
 <section layout:fragment="optional">
-    <script src="/vendor/tom-select/dist/js/tom-select.complete.min.js"></script>
-    <script src="/vendor/daterangepicker/moment.min.js"></script>
-    <script src="/vendor/daterangepicker/daterangepicker.js"></script>
-    <script src="/vendor/datatables/media/js/jquery.dataTables.min.js"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/daterangepicker.js}"></script>
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
     <script>
         (function () {
             HSCore.components.HSTomSelect.init('.js-select')

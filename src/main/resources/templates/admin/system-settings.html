@@ -213,9 +213,9 @@
 </div>
 
 <section layout:fragment="optional">
-    <script src="/vendor/tom-select/dist/js/tom-select.complete.min.js"></script>
-    <script src="/vendor/datatables/media/js/jquery.dataTables.min.js"></script>
-    <script src="/js/hs.datatables.js"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+    <script th:src="@{/js/hs.datatables.js}"></script>
     <script>
         (function () {
             HSCore.components.HSTomSelect.init('.js-select')
