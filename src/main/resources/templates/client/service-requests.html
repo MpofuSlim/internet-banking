@@ -45,11 +45,15 @@
                                 <i class="bi bi-clipboard-plus me-2"></i>New Request
                             </a>
                             <span th:if="${requestAccounts.isEmpty()}"
-                                  class="btn btn-sm btn-soft-secondary disabled"
-                                  data-bs-toggle="tooltip"
+                                  class="btn btn-sm btn-soft-secondary" style="opacity: .65; cursor: not-allowed;"
+                                  aria-disabled="true" data-bs-toggle="tooltip"
                                   title="Profile not eligible for service requests at the moment">
                                 <i class="bi bi-clipboard-plus me-2"></i>New Request
                             </span>
+                            <!-- Touch devices have no hover tooltip, so state the reason inline too. -->
+                            <small th:if="${requestAccounts.isEmpty()}" class="text-muted w-100 mt-1">
+                                Profile not eligible for service requests at the moment
+                            </small>
                         </div>
                     </div>
                     <!-- End Header -->
@@ -62,7 +66,7 @@
                             <tr>
                                 <th class="table-column-pe-0">Date</th>
                                 <th>Type</th>
-                                <th>Source Acc</th>
+                                <th>Source Account</th>
                                 <th>Narration</th>
                                 <th>Status</th>
                                 <th>Actions</th>

@@ -48,12 +48,12 @@ const setup = {
     onClickEvents: () => {
         activateUserBtn.on('click', function () {
             confirmationPrompt(() => events.updateUserStatus('ACTIVE'),
-                'Activate user', 'Activate this user so they can sign in again?');
+                'Activate user', 'They will be able to sign in again. Continue?');
         });
 
         deactivateUserBtn.on('click', function () {
             confirmationPrompt(() => events.updateUserStatus('INACTIVE'),
-                'Deactivate user', 'Deactivate this user? They will be signed out and blocked from signing in until reactivated.');
+                'Deactivate user', 'They will be signed out and blocked from signing in until you reactivate them. Continue?');
         });
 
         resetPasswordBtn.on('click', function () {

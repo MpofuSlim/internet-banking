@@ -1,6 +1,5 @@
 let authorizationModal, rejectRequestModal;
 let approveRequestForm, rejectRequestForm;
-let initiateAuthorizationBtn, rejectSubmitBtn, authorizeBtn;
 let rejectionMessageInput;
 let actionIdHiddenInput, tokenReferenceHiddenInput, authCodeInput;
 let authSpinnerDiv, authSpinnerText, authReferenceDisplayDiv, authInputDisplayDiv, authProcessingDisplayDiv;
@@ -14,9 +13,6 @@ const setup = {
         rejectRequestModal = $('#rejectRequestModal');
         approveRequestForm = $('#approveRequestForm');
         rejectRequestForm = $('#rejectRequestForm');
-        initiateAuthorizationBtn = $('#initiateAuthorizationBtn');
-        rejectSubmitBtn = $('#rejectSubmitBtn');
-        authorizeBtn = $('#authorizeBtn');
         rejectionMessageInput = $('#rejectionMessageInput');
         actionIdHiddenInput = $('#actionIdHiddenInput');
         tokenReferenceHiddenInput = $('#tokenReferenceHiddenInput');
@@ -264,7 +260,7 @@ const events = {
                 contentType: 'application/json; charset=utf-8',
                 data: JSON.stringify(rejectData),
                 beforeSend: function () {
-                    rejectSubmitBtn.prop('disabled', true);
+                    toggleProperty('rejectSubmitBtn', 'disabled', 'disabled', true);
                     $('#rejectRequestModal').modal('hide');
                     toggleElementVisibility('requestProcessingDiv', true);
                     toggleElementVisibility('requestOptionsDiv');
@@ -276,7 +272,7 @@ const events = {
                     } else {
                         displayToaster('Request failed', response.responseDescription, 'error');
                         // Restore the action buttons hidden in beforeSend so the user can retry.
-                        rejectSubmitBtn.prop('disabled', false);
+                        toggleProperty('rejectSubmitBtn', 'disabled');
                         toggleElementVisibility('requestOptionsDiv', true);
                     }
                 },
@@ -284,7 +280,7 @@ const events = {
                     const message = getSafeErrorMessage(xhr, 'Failed to reject request.');
                     displayToaster('Request failed', message, 'error');
                     // Restore the action buttons hidden in beforeSend so the user can retry.
-                    rejectSubmitBtn.prop('disabled', false);
+                    toggleProperty('rejectSubmitBtn', 'disabled');
                     toggleElementVisibility('requestOptionsDiv', true);
                 },
                 complete: function () {
@@ -394,7 +390,7 @@ const helper = {
         authCodeInput.val(code);
 
         if (code.length === 6) {
-            authorizeBtn.prop('disabled', false);
+            toggleProperty('authorizeBtn', 'disabled');
         }
     }
 };

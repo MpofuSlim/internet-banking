@@ -10,6 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The whole app is now built for phones and small screens
+  - Lists — transactions, beneficiaries, standing orders, batches, service requests and more — now show each entry as a tidy, labelled card on a phone, instead of a wide table you had to scroll sideways to read
+  - Account cards, the transfer and payment steps, and the verification-code screen are laid out to fit a narrow screen, with comfortably sized buttons
+  - Confirmation and approval pop-ups now sit centred and fully on-screen, so their buttons are always reachable — including in landscape
+  - Page banners are shorter on phones so the content you came for shows sooner
+  - Success and error messages stay fully visible on a phone and now appear above any open pop-up
+  - Entering a verification code on a phone brings up the number keypad and can auto-fill the code sent to you
+  - Account and list pages read more clearly, with account number and type on one line, a labelled "As at" time, and a clear "Unavailable" note when a balance can't be fetched
+- Design and feature updates now reach you straight away
+  - After a new release, the app shows the latest styling and scripts immediately instead of a version your browser had cached
+
+
+## [1.1.3] - 2026-07-01
+
 ### Added
 - Telegraphic Transfer — send money abroad online instead of filling in the paper form at a branch
   - A guided 3-step form captures everything the paper application asks for: who you're paying, their bank and account abroad, the amount and currency, and why you're sending it
@@ -34,7 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Each instruction in a batch is still individually viewable, with its own reference and confirmation
   - Batch Payments and the new Batch Cash Requests now live together under a new "Batch Processing" menu
 - Back office can now record branch codes for general-ledger accounts in multi-source internal batches
-  - The multi-source internal transfer template has two new optional columns, source_account_branch and destination_account_branch
+  - The multi-source internal transfer template has two new optional columns, source_account_branch and beneficiary_account_branch
   - Fill them in only when a row pays from or to a general-ledger account, which has no branch in its account number; leave them blank for ordinary accounts and the branch is worked out automatically
   - You can place these columns in any order in the file, and older files without them still upload as before
   - An upload is rejected up front, naming the row, if a branch code isn't one of the recognised branches
@@ -50,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sensitive staff actions now ask you to confirm first
   - Deactivating, activating or unlocking a user, sending a password-reset link, or unlinking an account from a client now shows a confirmation prompt — so a mis-click from the menu can't trigger them by accident
   - Applies to both the admin user pages and the back-office client-user and account pages
+- Cash requests are protected by the same permission as payments
+  - Starting a single cash request, or a batch of cash requests, now needs the same permission as making a payment, so only people who are allowed to start one can
 
 ### Fixed
 - General-ledger batch payments no longer fail at the core banking system for a missing branch
@@ -200,7 +217,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A payment being sent to the bank now shows a "Processing" badge, and it can't be approved or cancelled again while in flight
   - If the system is interrupted mid-payment, the payment stays visible as "Processing" for back office to review instead of disappearing
 - Upgrades that introduce new permissions, approval levels, payment types or statuses now take effect on their own when the system starts
-  - The system keeps its own list of allowed values in step as it starts up, so the deployment team no longer has to run a manual database step for each new value
+  - The system keeps its own list of allowed values in step as it starts up, so the team no longer has to run a manual setup step during upgrades for each new value
   - Removes a class of upgrade problems where a missed or out-of-order manual step could stop the system from starting or reject a valid new value
 
 ### Fixed
@@ -292,7 +309,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The person who initiated the payment receives the confirmation with proof of payment attached
   - Approvers are copied on the email so they have a record too
   - Previously only the final approver received the confirmation
-- Improved system stability with cache configuration updates
+- The app runs more reliably
 
 
 ## [1.0.6] - 2026-02-23
@@ -560,7 +577,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/innbucks/online-banking/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/innbucks/online-banking/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/innbucks/online-banking/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/innbucks/online-banking/compare/v1.0.9...v1.1.0

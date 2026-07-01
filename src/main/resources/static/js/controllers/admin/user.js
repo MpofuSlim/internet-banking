@@ -82,7 +82,7 @@ const setup = {
             confirmationPrompt(
                 () => events.updateUserStatus(itemId, 'ACTIVE'),
                 'Activate user',
-                'Activate this user so they can sign in again?');
+                'They will be able to sign in again. Continue?');
         });
 
         $(document).on('click', '.deactivateUser', function () {
@@ -90,7 +90,7 @@ const setup = {
             confirmationPrompt(
                 () => events.updateUserStatus(itemId, 'INACTIVE'),
                 'Deactivate user',
-                'Deactivate this user? They will be signed out and blocked from signing in until reactivated.');
+                'They will be signed out and blocked from signing in until you reactivate them. Continue?');
         });
 
         $(document).on('click', '.unlockUser', function () {
@@ -98,7 +98,7 @@ const setup = {
             confirmationPrompt(
                 () => events.updateUserStatus(itemId, 'ACTIVE'),
                 'Unlock user',
-                'Unlock this user so they can sign in again?');
+                'This clears the account lock so they can sign in again. Continue?');
         });
     }
 };
