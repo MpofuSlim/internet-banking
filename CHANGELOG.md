@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Success and error messages stay fully visible on a phone and now appear above any open pop-up
   - Entering a verification code on a phone brings up the number keypad and can auto-fill the code sent to you
   - Account and list pages read more clearly, with account number and type on one line, a labelled "As at" time, and a clear "Unavailable" note when a balance can't be fetched
+  - Long details like reference numbers, bank names and narrations now wrap tidily on a phone instead of overlapping their labels on detail screens
+  - Back office works on a phone too — the dashboard, approval levels and client screens fit a narrow screen without sideways scrolling
 - Design and feature updates now reach you straight away
   - After a new release, the app shows the latest styling and scripts immediately instead of a version your browser had cached
 
