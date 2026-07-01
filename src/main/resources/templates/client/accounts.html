@@ -48,26 +48,28 @@
                                 </div>
                                 <!-- Media -->
                                 <div class="d-flex">
-                                    <div class="flex-shrink-0">
+                                    <div class="flex-shrink-0 d-none d-sm-block">
                                         <span class="icon icon-lg icon-soft-primary">
                                           <i class="bi-credit-card-2-front fs-1"></i>
                                         </span>
                                     </div>
                                     <div class="flex-grow-1 ms-3">
                                         <div class="row">
-                                            <div class="col-sm-2">
+                                            <div class="col-12 col-md-2">
                                                 <span class="d-block text-dark" th:text="${account.mask}"></span>
                                                 <small class="d-block text-muted"
                                                        th:text="${account.accountType}"></small>
-                                                <small class="d-block text-muted"
-                                                       th:id="${account.id} + '-balance-date-text'"
-                                                       th:text="${#dates.format(#dates.createNow(), 'dd MMM yyyy HH:mm')}">
+                                                <small class="d-block text-muted">As at
+                                                    <span th:id="${account.id} + '-balance-date-text'"
+                                                          th:text="${#dates.format(#dates.createNow(), 'dd MMM yyyy HH:mm')}"></span>
                                                 </small>
                                             </div>
                                             <!-- End Col -->
-                                            <div class="col-sm-5 mx-auto">
-                                                <div class="d-flex">
-                                                    <div class="mx-auto">
+                                            <div class="col-12 col-md-5 mx-auto account-balances">
+                                                <!-- Balances: label→value rows stacked on phones (scannable),
+                                                     centred side-by-side from md up (original desktop look). -->
+                                                <div class="d-flex flex-column flex-md-row justify-content-md-around gap-2 gap-md-0">
+                                                    <div class="d-flex justify-content-between align-items-center d-md-block text-md-center">
                                                         <span class="card-subtitle">Ledger Balance</span>
                                                         <div class="d-flex justify-content-center d-none"
                                                              th:id="${account.id} + '-ledger-balance-spinner'">
@@ -77,12 +79,12 @@
                                                                 <span class="visually-hidden">Loading...</span>
                                                             </div>
                                                         </div>
-                                                        <h6 class="text-primary text-center"
+                                                        <h6 class="text-primary mb-0 text-md-center"
                                                             th:id="${account.id} + '-ledger-balance-display'">
                                                             - - -
                                                         </h6>
                                                     </div>
-                                                    <div class="mx-auto">
+                                                    <div class="d-flex justify-content-between align-items-center d-md-block text-md-center">
                                                         <span class="card-subtitle">Available Balance</span>
                                                         <div class="d-flex justify-content-center d-none"
                                                              th:id="${account.id} + '-available-balance-spinner'">
@@ -92,15 +94,15 @@
                                                                 <span class="visually-hidden">Loading...</span>
                                                             </div>
                                                         </div>
-                                                        <h6 class="text-primary text-center"
+                                                        <h6 class="text-primary mb-0 text-md-center"
                                                             th:id="${account.id} + '-available-balance-display'">
                                                             - - -
                                                         </h6>
                                                     </div>
                                                 </div>
                                             </div>
-                                            <div class="col-sm-auto">
-                                                <div class="d-flex gap-1">
+                                            <div class="col-12 col-md-auto">
+                                                <div class="d-flex gap-2 flex-wrap account-actions">
                                                     <button class="btn btn-soft-primary btn-sm refresh-balance"
                                                             th:id="${account.id} + '-refresh-balance'">
                                                         <i class="bi-bootstrap-reboot me-1"></i> Refresh
