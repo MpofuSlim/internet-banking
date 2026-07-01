@@ -268,6 +268,17 @@ disableFormSubmit(true, cancelBtn);
 disableFormSubmit(false, submitBtn);
 disableFormSubmit(false, cancelBtn);
 ```
+
+#### Mobile-First & Responsive (Paved Path)
+
+The app is **mobile-first**: every screen MUST work at 375px (and landscape) with **no horizontal scroll** and comfortable (~44px) touch targets. A shared mobile layer — almost entirely in `static/css/custom.css`, breakpoint-scoped so **desktop is byte-for-byte unchanged** — already delivers this. Build ON it; do NOT reinvent responsiveness per page.
+
+- **List tables → cards, automatically.** Any server-side list table built with `initServerSideDataTable()` (helper.js) reflows into stacked **label→value cards** below `md`: a `drawCallback` (`applyMobileCardLabels`) stamps each `<td>` with its column header as `data-label` and marks the table `.mobile-cards`; custom.css does the rest and re-applies on every page/search/sort. **NEVER hand-roll a responsive table or a sideways-scroll wrapper for a list** — just use `initServerSideDataTable` and give columns **humanised headers** (they become the card line labels — no abbreviations like "Source Acc").
+- **OTP entry → shared fragment.** The six code boxes come from `fragments/otp-input.html` — include with `<div th:replace="~{fragments/otp-input :: otpRow}"></div>`. Standard ids `#otp-input` / `twoStepCodeInput1-6` / names `code1-6`; wire with helper.js `initializeOtpEvents(container, hiddenInput, helperTextId)` and keep your page's own hidden `authCodeInput`. **NEVER inline a new 6-box OTP row** — reuse the fragment.
+- **Assets MUST use Thymeleaf `@{}`.** The app content-hash-versions `/**` with a **365-day** cache, so a plain `href`/`src` to any local `/css`, `/js`, `/vendor`, `/img`, `/svg` is **frozen for a year** after it changes. Always `th:href="@{/css/…}"` / `th:src="@{/js/…}"` — never a plain local URL. (External URLs like Google Fonts stay plain.)
+- **Reuse the shared responsive rules** already in custom.css (don't duplicate): search boxes use `max-width` (never `min-width`); page banners shrink + vertically-centre the title on phones; the global toast pins on-screen and above modals (`z-index:1090`); modals are centred + capped + internally-scrollable below sm and in landscape; pagination wraps; `.account-actions`/`.confirm-actions` stretch to 44px targets.
+- **Design lens = house style wins.** Use the `frontend-design` skill as the quality/legibility lens (hierarchy, spacing, alignment, tap targets, humanised labels, empty/error/loading states) — NOT a licence for a new aesthetic. Model from the closest canonical page.
+- **Breakpoints:** phone rules `@media (max-width: 575.98px)`; card-view `max-width: 767.98px`; the modal rule adds `,(max-height: 600px)` to catch landscape. **Verify every UI change at 375px, 414px, and landscape.**
 </paved_path>
 
 <patterns>
@@ -444,7 +455,7 @@ if (transaction == null) {
 6. Document in `docs/flows/service-request-flow.md`
 
 ### Adding Any Feature with UI (Checklist)
-Every feature that touches templates or JS MUST pass this before QA handoff:
+Every feature that touches templates or JS MUST pass this — it is **part of the Definition of Done**. A UI change is NOT "done" until it also passes on mobile; **mobile usability is a release gate, guard against regressions.**
 
 | Check | Rule |
 |-------|------|
@@ -457,6 +468,11 @@ Every feature that touches templates or JS MUST pass this before QA handoff:
 | **XSS escaping** | All user-entered data interpolated into HTML strings passes through `escapeHtml()` (helper.js) |
 | **Form submit** | Both submit and cancel buttons disabled during AJAX via `disableFormSubmit()` |
 | **Reference file** | New JS was modeled from an existing canonical file (e.g. `transaction-details.js`), not written from scratch |
+| **Mobile — no scroll** | Zero horizontal scroll at **375px and landscape**; wide/list data uses the auto card-view (`initServerSideDataTable`), never a sideways-scroll table |
+| **Mobile — tap targets** | Primary controls are ~44px on touch; multi-button rows wrap/stack (don't clip); columns humanised (card line labels read cleanly) |
+| **Mobile — OTP** | Any 2FA code entry uses the shared `~{fragments/otp-input :: otpRow}` fragment, not an inline 6-box row |
+| **Assets versioned** | Every local css/js/img/vendor reference uses Thymeleaf `@{}` (never plain `href`/`src`) so updates bust the 365-day cache |
+| **Verified on device width** | Change eyeballed at **375px + landscape** with the `frontend-design` lens; house style preserved (no new aesthetic) |
 </workflow>
 
 ## DOCUMENTATION
