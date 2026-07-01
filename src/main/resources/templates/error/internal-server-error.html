@@ -6,7 +6,7 @@
 
   <title>Service Unavailable | Online Banking - InnBucks MicroBank</title>
 
-  <link href="/img/favicon.ico" rel="shortcut icon">
+  <link th:href="@{/img/favicon.ico}" rel="shortcut icon">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
   <link th:href="@{/css/theme.min.css}" rel="stylesheet">
   <link th:href="@{/vendor/bootstrap-icons/font/bootstrap-icons.css}" rel="stylesheet">
@@ -157,7 +157,7 @@
       <div class="row justify-content-center align-items-sm-center w-100">
         <div class="col-9 col-sm-6 col-lg-4">
           <div class="text-center text-sm-end me-sm-4 mb-5 mb-sm-0">
-            <img alt="Server error illustration" class="img-fluid" src="/svg/illustrations/oc-thinking.svg">
+            <img alt="Server error illustration" class="img-fluid" th:src="@{/svg/illustrations/oc-thinking.svg}">
           </div>
         </div>
         <!-- End Col -->

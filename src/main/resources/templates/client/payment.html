@@ -22,9 +22,9 @@
             <!-- No accounts empty state -->
             <div th:if="${#lists.isEmpty(accounts)}" class="card">
                 <div class="card-body text-center py-5">
-                    <img class="avatar avatar-xl mb-3" src="/svg/illustrations/oc-browse.svg"
+                    <img class="avatar avatar-xl mb-3" th:src="@{/svg/illustrations/oc-browse.svg}"
                          data-hs-theme-appearance="default" alt="">
-                    <img class="avatar avatar-xl mb-3" src="/svg/illustrations-light/oc-browse.svg"
+                    <img class="avatar avatar-xl mb-3" th:src="@{/svg/illustrations-light/oc-browse.svg}"
                          data-hs-theme-appearance="dark" alt="">
                     <p class="mb-1">No eligible accounts available</p>
                     <p class="text-muted small">Contact the bank to register accounts before buying airtime</p>
@@ -311,19 +311,19 @@
                                                 <img alt=""
                                                      class="avatar avatar-xxl avatar-4x3"
                                                      data-hs-theme-appearance="default"
-                                                     src="/svg/illustrations/oc-unlock.svg">
+                                                     th:src="@{/svg/illustrations/oc-unlock.svg}">
                                                 <img alt=""
                                                      class="avatar avatar-xxl avatar-4x3"
-                                                     data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-unlock.svg">
+                                                     data-hs-theme-appearance="dark" th:src="@{/svg/illustrations-light/oc-unlock.svg}">
                                             </div>
                                             <div class="mb-4 d-none" id="paymentInitiatedImageDiv">
                                                 <img alt=""
                                                      class="avatar avatar-xxl avatar-4x3"
                                                      data-hs-theme-appearance="default"
-                                                     src="/svg/illustrations/oc-hi-five.svg">
+                                                     th:src="@{/svg/illustrations/oc-hi-five.svg}">
                                                 <img alt=""
                                                      class="avatar avatar-xxl avatar-4x3"
-                                                     data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-hi-five.svg">
+                                                     data-hs-theme-appearance="dark" th:src="@{/svg/illustrations-light/oc-hi-five.svg}">
                                             </div>
                                             <div class="mb-5">
                                                 <h1 class="display-5" id="authHeader">Processing Request</h1>
@@ -486,19 +486,19 @@
                                     <img alt=""
                                          class="img-fluid mb-3 svg-illustrator"
                                          data-hs-theme-appearance="default"
-                                         src="/svg/illustrations/oc-hi-five.svg">
+                                         th:src="@{/svg/illustrations/oc-hi-five.svg}">
                                     <img alt=""
                                          class="img-fluid mb-3 svg-illustrator"
-                                         data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-hi-five.svg">
+                                         data-hs-theme-appearance="dark" th:src="@{/svg/illustrations-light/oc-hi-five.svg}">
                                 </div>
                                 <div id="paymentErrorImageDiv">
                                     <img alt=""
                                          class="img-fluid mb-3 svg-illustrator"
                                          data-hs-theme-appearance="default"
-                                         src="/svg/illustrations/oc-error.svg">
+                                         th:src="@{/svg/illustrations/oc-error.svg}">
                                     <img alt=""
                                          class="img-fluid mb-3 svg-illustrator"
-                                         data-hs-theme-appearance="dark" src="/svg/illustrations-light/oc-error.svg">
+                                         data-hs-theme-appearance="dark" th:src="@{/svg/illustrations-light/oc-error.svg}">
                                 </div>
                                 <h3 id="paymentResponseMessageHeader"></h3>
                                 <h3 class="d-none" id="paymentReferenceHeader"></h3>
