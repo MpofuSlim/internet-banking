@@ -15,7 +15,9 @@ public class FeignClientConfig {
 	@Bean
 	Logger.Level feignLoggerLevel() {
 
-		return Logger.Level.FULL;
+		// BASIC (method, status, timing) not FULL — FULL logs request/response BODIES, i.e. banking PII,
+		// whenever the Feign logger is at DEBUG. BASIC is the safe default for a financial service.
+		return Logger.Level.BASIC;
 	}
 
 }

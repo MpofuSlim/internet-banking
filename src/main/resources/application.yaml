@@ -18,5 +18,8 @@ spring:
           default:
             connect-timeout: 10000
             read-timeout: 60000
-  profiles:
-    active: staging
+  # No hardcoded active profile: it MUST be supplied per environment via SPRING_PROFILES_ACTIVE (or
+  # -Dspring-boot.run.profiles). A hardcoded 'staging' here silently ran staging config in any
+  # environment that forgot to override it (incl. production). DEPLOY DEP: confirm every target —
+  # dev/staging/prod and local IDE run configs — sets SPRING_PROFILES_ACTIVE, or the app starts with
+  # no profile and its profile-specific config-server properties won't load.

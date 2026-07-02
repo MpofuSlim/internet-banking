@@ -2,7 +2,7 @@ package zw.co.innbucks.online.banking.config;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.util.StringUtils;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.domain.EntityScan;
 import org.springframework.cloud.client.discovery.EnableDiscoveryClient;
@@ -49,8 +49,9 @@ public class AppConfig implements AsyncConfigurer {
 	protected final RoleService           roleService;
 	protected final ParticipantService    participantService;
 	protected final BCryptPasswordEncoder bCryptPasswordEncoder;
-	@Value("${app.secuirity.defaultAdminPassword:admin16208P@sswOrD}")
-	private         String                defaultPassword;
+	// Default-admin password now lives on ServiceConfig (service-config.defaultAdminPassword) — no
+	// in-source default, so a missing value fails loud at seed time instead of using a public one.
+	protected final ServiceConfig         serviceConfig;
 
 	/**
 	 * Default executor for every {@code @Async} method. Boot's auto-configured executor has an
@@ -133,6 +134,17 @@ public class AppConfig implements AsyncConfigurer {
 		long countParticipantsByType = participantService.countParticipantsByType(ParticipantType.BACK_OFFICE);
 
 		if (countParticipantsByType <= 0) {
+			// Gate the whole one-time first-startup seed on the admin password being configured — the
+			// property has no in-source default (see ServiceConfig.defaultAdminPassword). Check BEFORE
+			// creating the participant: otherwise the participant would exist, this count would be > 0
+			// on the next boot, and the admin (created only inside this block) would never be seeded.
+			// Skipping both here means a restart with the key set re-runs the full seed.
+			if (!StringUtils.hasText(serviceConfig.getDefaultAdminPassword())) {
+				log.warn("service-config.defaultAdminPassword is not set — skipping initial back office "
+						+ "participant + admin seeding. Set the key and restart to create them.");
+				return;
+			}
+
 			log.info("Creating initial back office participant");
 
 			Participant participant = Participant.builder()
@@ -162,7 +174,9 @@ public class AppConfig implements AsyncConfigurer {
 			HashSet<Permission> permissions = new HashSet<>();
 			permissions.add(adminRole);
 
-			String encodedPassword = bCryptPasswordEncoder.encode(defaultPassword);
+			// Password presence is already guaranteed by the guard in setUpInitialParticipant (this is
+			// only reached during the gated first-startup seed).
+			String encodedPassword = bCryptPasswordEncoder.encode(serviceConfig.getDefaultAdminPassword());
 
 			Credential credential = Credential.builder()
 					.username("admin.OnlineBanking")
@@ -181,8 +195,8 @@ public class AppConfig implements AsyncConfigurer {
 					.credential(credential)
 					.build();
 
-			log.info(String.format("Creating default admin with details: username: %s and password:%s",
-					credential.getUsername(), defaultPassword));
+			// NEVER log the password — this is always-on INFO logging (unrelated to logClearToken).
+			log.info("Creating default admin with username [{}]", credential.getUsername());
 
 			userService.post(user);
 		}
