@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Design and feature updates now reach you straight away
   - After a new release, the app shows the latest styling and scripts immediately instead of a version your browser had cached
 
+### Fixed
+- Opening a transaction, batch or request that isn't yours now takes you back to your own list with a clear "not found" message, instead of a broken page
+- The six verification-code boxes on airtime and bill payments now fill correctly when you paste or auto-fill the code from a text message, instead of putting every digit in the first box
+- Verification codes for standing orders and for adding or removing an account are now sent to you by email or text
+- Standing orders that need approval on each run now go through as expected
+- Batch payments now charge only the entries that were approved — rejected entries are no longer included in the amount taken
+
 
 ## [1.1.3] - 2026-07-01
 
