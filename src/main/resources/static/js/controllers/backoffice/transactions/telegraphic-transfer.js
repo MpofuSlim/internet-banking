@@ -33,19 +33,20 @@ const events = {
             {
                 data: "reference",
                 render: function (data) {
-                    return data || '<span class="text-muted">-</span>';
+                    return data ? escapeHtml(data) : '<span class="text-muted">-</span>';
                 }
             },
             {
                 data: "participantName",
                 render: function (data) {
-                    return data || '<span class="text-muted">-</span>';
+                    // Client-derived text rendered to back-office staff — always escape.
+                    return data ? escapeHtml(data) : '<span class="text-muted">-</span>';
                 }
             },
             {
                 data: "status",
                 render: function (data) {
-                    return getTranDisplayBadge(data.replaceAll('_', ' '), data, '');
+                    return getBackOfficeReviewStatusBadge(data);
                 }
             },
             {

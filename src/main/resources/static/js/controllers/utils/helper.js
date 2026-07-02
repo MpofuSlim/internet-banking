@@ -268,6 +268,20 @@ function getStandingOrderStatusBadge(status) {
     return getStatusBadge(standingOrderStatusMap, status);
 }
 
+// Back-office review workflow statuses (telegraphic transfers) — one map so the
+// list and details pages colour the same status identically.
+const backOfficeReviewStatusMap = {
+    'PENDING_PROCESSING':    'bg-soft-warning text-warning',
+    'PENDING_APPROVAL':      'bg-soft-info text-info',
+    'PENDING_CLIENT_ACTION': 'bg-soft-warning text-warning',
+    'APPROVED':              'bg-soft-success text-success',
+    'REJECTED':              'bg-soft-danger text-danger'
+};
+
+function getBackOfficeReviewStatusBadge(status) {
+    return getStatusBadge(backOfficeReviewStatusMap, status);
+}
+
 function getDisplayText(text) {
 
     return !isNullOrUndefined(text) ? text.replace(/_/g, ' ') : '- - -';

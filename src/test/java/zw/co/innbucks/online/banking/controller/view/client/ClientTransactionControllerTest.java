@@ -59,6 +59,8 @@ class ClientTransactionControllerTest {
 			dto.setReference("REF-1");
 
 			when(service.get(tx.getId())).thenReturn(Optional.of(tx));
+			// pass-through: the on-demand TT details attach is a no-op for non-TT transactions
+			when(service.withTelegraphicTransferDetails(tx)).thenReturn(tx);
 			when(mapper.mapFromDomain(tx)).thenReturn(dto);
 
 			mockMvc.perform(get("/transactions/" + tx.getId()))

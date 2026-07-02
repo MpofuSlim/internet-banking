@@ -373,6 +373,22 @@ class StandingOrderServiceImplTest {
 					.isInstanceOf(ValidationException.class)
 					.hasMessageContaining("Beneficiary bank");
 		}
+
+		@Test
+		void unsupportedExtendedTypeThrows() {
+			// The form only offers INTERNAL and RTGS — a crafted request must not schedule a
+			// type the emitted transactions can't carry (e.g. TELEGRAPHIC without its form data).
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
+			stubAccountLookup();
+
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.INITIATED);
+			order.setExtendedType(ExtendedType.TELEGRAPHIC);
+
+			assertThatThrownBy(() -> service.initiate(order))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("internal and RTGS");
+		}
 	}
 
 	@Nested

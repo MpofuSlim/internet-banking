@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Telegraphic Transfer — send money abroad online instead of filling in the paper form at a branch
+  - A guided step-by-step form captures everything the paper application asks for: who you're paying, their bank and account abroad, the amount and currency, and why you're sending it
+  - Pick the beneficiary's bank from a searchable international bank directory — search by bank name, SWIFT/BIC code or country, and the SWIFT code fills in for you
+  - Add an intermediary (correspondent) bank when your payment needs one, with a simple tick-box
+  - Attach your supporting documents (invoice, bill of entry and the like) right on the form — at least one is required, and the system checks each file is a genuine PDF or image
+  - Your usual approval steps apply before it's sent — single, dual or tiered approval depending on how your company is set up, each confirmed with a one-time code
+  - Track progress in plain language on the transaction details page — "Submitted for Processing", "Action Required" (when the bank needs more from you), "Bank Approved", or "Rejected" with the reason — and read any messages the International Banking team leaves for you
+  - International Banking team get a dedicated back office area to work the requests: review the form and documents, process for a supervisor's approval, ask the client for more information, approve or reject with a reason, leave internal or client-visible notes, and download a date-range report
+  - Two different people are always required to release a payment — whoever processes a request can never be the one who approves it
+  - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
+
 ### Changed
 - The whole app is now built for phones and small screens
   - Lists — transactions, beneficiaries, standing orders, batches, service requests and more — now show each entry as a tidy, labelled card on a phone, instead of a wide table you had to scroll sideways to read
@@ -22,20 +34,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Design and feature updates now reach you straight away
   - After a new release, the app shows the latest styling and scripts immediately instead of a version your browser had cached
 
+### Fixed
+- When two approvers action the same request at the same moment, the second person now sees a clear "this request was just actioned by someone else — refresh the page" message instead of a generic error
+
 
 ## [1.1.3] - 2026-07-01
 
 ### Added
-- Telegraphic Transfer — send money abroad online instead of filling in the paper form at a branch
-  - A guided 3-step form captures everything the paper application asks for: who you're paying, their bank and account abroad, the amount and currency, and why you're sending it
-  - Pick the beneficiary's bank from a searchable international bank directory — search by bank name, SWIFT/BIC code or country, and the SWIFT code fills in for you
-  - Add an intermediary (correspondent) bank when your payment needs one, with a simple tick-box
-  - Attach your supporting documents (invoice, bill of entry and the like) right on the form — at least one is required, and the system checks each file is a genuine PDF or image
-  - Your usual approval steps apply before it's sent — single, dual or tiered approval depending on how your company is set up, each confirmed with a one-time code
-  - Track progress in plain language on the transaction details page — "Submitted for Processing", "Action Required" (when the bank needs more from you), "Bank Approved", or "Rejected" with the reason — and read any messages the International Banking team leaves for you
-  - International Banking team get a dedicated back office area to work the requests: review the form and documents, process for a supervisor's approval, ask the client for more information, approve or reject with a reason, leave internal or client-visible notes, and download a date-range report
-  - Two different people are always required to release a payment — whoever processes a request can never be the one who approves it
-  - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
 - Download a batch's entries before approving it, to check the account details
   - For internal batch payments uploaded with account verification, the batch details page now offers a "Download Entries (CSV)" option once the accounts have been checked
   - Each row shows the beneficiary account, the confirmed account-holder name, narration and amount, so you can validate who is being paid before you approve

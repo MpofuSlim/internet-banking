@@ -499,6 +499,13 @@ function loadTtReview() {
             if (!review || !review.status) return;
             renderTtReview(review);
             toggleElementVisibility('telegraphicTransferReviewWrapper', true);
+        },
+        error: function (xhr) {
+            // 404 is the expected not-yet-in-review case; anything else deserves a toast
+            // instead of a silently missing Processing Status panel.
+            if (xhr.status === 404) return;
+            displayToaster('Request failed',
+                getSafeErrorMessage(xhr, 'Failed to load the processing status'), 'error');
         }
     });
 }
@@ -567,7 +574,7 @@ function bindTtRespond() {
 
         var message = ($('#telegraphicTransferRespondMessage').val() || '').trim();
         if (!message) {
-            displayToaster('Response required', 'Please enter a response message', 'error');
+            displayToaster('Request failed', 'Please enter a response message', 'error');
             return;
         }
 
@@ -595,7 +602,7 @@ function bindTtRespond() {
                 });
             });
         }).done(function () {
-            displayToaster('Response sent', 'Your response has been submitted to International Banking', 'success');
+            displayToaster('Request processed', 'Your response has been submitted to International Banking', 'success');
             reloadPage();
         }).fail(function (xhr) {
             disableFormSubmit(false, $btn);

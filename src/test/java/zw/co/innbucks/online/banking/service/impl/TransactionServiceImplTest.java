@@ -836,6 +836,25 @@ class TransactionServiceImplTest {
 			}
 
 			@Test
+			void approvedTtEmailsOnlyAfterTheReviewIsQueued() {
+				// The status write + review-open are one atomic unit; a review-open failure must
+				// bubble up with NO back-office email claiming a request that was never queued.
+				var tx = newTelegraphicTransaction();
+				tx.setId("tx-telegraphic-11");
+				when(repository.findById("tx-telegraphic-11")).thenReturn(Optional.of(tx));
+				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+				when(participantService.get("participant-1"))
+						.thenReturn(Optional.of(simpleAuthParticipant()));
+				org.mockito.Mockito.doThrow(new RuntimeException("review subsystem down"))
+						.when(reviewService).openReview(any(), any(), any(), any(), any());
+
+				assertThatThrownBy(() -> service.processApprovedTransaction(tx))
+						.isInstanceOf(RuntimeException.class);
+
+				verifyNoInteractions(notificationService);
+			}
+
+			@Test
 			void approvedTtSkipsEmailWhenNotificationsDisabled() {
 				var tx = newTelegraphicTransaction();
 				tx.setId("tx-telegraphic-10");

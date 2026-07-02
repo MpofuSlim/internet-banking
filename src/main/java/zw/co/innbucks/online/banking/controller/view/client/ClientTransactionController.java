@@ -38,7 +38,10 @@ public class ClientTransactionController {
 		}
 
 		var modelView = new ModelAndView("client/transaction-details");
-		modelView.addObject("transaction", mapper.mapFromDomain(tranOptional.get()));
+		// TELEGRAPHIC: the TT form data the template renders is loaded on demand, not as
+		// a JPA association — no-op for every other transfer type.
+		modelView.addObject("transaction",
+				mapper.mapFromDomain(service.withTelegraphicTransferDetails(tranOptional.get())));
 
 		return modelView;
 	}

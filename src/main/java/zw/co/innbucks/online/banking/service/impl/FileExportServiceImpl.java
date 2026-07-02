@@ -172,6 +172,9 @@ public class FileExportServiceImpl implements FileExportService {
 	@Override
 	public ByteArrayInputStream generateTelegraphicTransferApplication(Transaction transaction) {
 
+		// The TT form data is loaded on demand, not as a JPA association.
+		transactionService.withTelegraphicTransferDetails(transaction);
+
 		ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
 		Document document = new Document();
 		Float[] logoImageScale = new Float[]{22.5F, 22.5F};
@@ -196,6 +199,9 @@ public class FileExportServiceImpl implements FileExportService {
 	@SneakyThrows
 	@Override
 	public ByteArrayInputStream generateTelegraphicTransferAdvice(Transaction transaction) {
+
+		// The TT form data is loaded on demand, not as a JPA association.
+		transactionService.withTelegraphicTransferDetails(transaction);
 
 		ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
 		Document document = new Document();

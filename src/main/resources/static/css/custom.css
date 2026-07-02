@@ -692,6 +692,14 @@ html.dash-theme-dark .dash-num-attention {
     table.mobile-cards td.dataTables_empty::before {
         display: none;
     }
+
+    /* Status filter tab strips above back-office lists (telegraphic transfers,
+       invoices — shared #statusTabs idiom). The theme forces .nav-tabs to
+       flex-wrap: nowrap, so six tabs push the whole page into horizontal scroll
+       on a phone — let the strip wrap instead. */
+    #statusTabs {
+        flex-wrap: wrap;
+    }
 }
 
 /* --- Auth-modal status/error text. The shared auth panels render their status

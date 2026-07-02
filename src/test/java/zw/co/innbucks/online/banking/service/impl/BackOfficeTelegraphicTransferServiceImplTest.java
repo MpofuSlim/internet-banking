@@ -22,6 +22,7 @@ import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.domain.model.TelegraphicTransferRequest;
 import zw.co.innbucks.online.banking.domain.model.User;
+import zw.co.innbucks.online.banking.repository.TelegraphicTransferRequestRepository;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.service.AttachmentService;
@@ -53,6 +54,7 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 	@Mock private BackOfficeReviewService reviewService;
 	@Mock private TransactionService transactionService;
 	@Mock private TransactionRepository transactionRepository;
+	@Mock private TelegraphicTransferRequestRepository telegraphicTransferRequestRepository;
 	@Mock private NotificationService notificationService;
 	@Mock private UserService userService;
 	@Mock private AttachmentService attachmentService;
@@ -66,7 +68,7 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 	@BeforeEach
 	void setUp() {
 		service = new BackOfficeTelegraphicTransferServiceImpl(reviewService, transactionService, transactionRepository,
-				notificationService, userService, attachmentService, serviceConfig);
+				telegraphicTransferRequestRepository, notificationService, userService, attachmentService, serviceConfig);
 		MockSecurityContext.setDefaultUser();
 
 		review = BackOfficeReview.builder()
@@ -102,6 +104,9 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 		lenient().when(reviewService.findByResource(ReviewResourceType.TELEGRAPHIC_TRANSFER, "tx-1"))
 				.thenReturn(Optional.of(review));
 		lenient().when(transactionService.get("tx-1")).thenReturn(Optional.of(transaction));
+		// The TT form data attach is a pass-through in these tests — the fixture already carries it.
+		lenient().when(transactionService.withTelegraphicTransferDetails(any(Transaction.class)))
+				.thenAnswer(invocation -> invocation.getArgument(0));
 		lenient().when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(true);
 		lenient().when(userService.get("user-1")).thenReturn(Optional.of(
 				User.builder().email("initiator@acme.co.zw").build()));

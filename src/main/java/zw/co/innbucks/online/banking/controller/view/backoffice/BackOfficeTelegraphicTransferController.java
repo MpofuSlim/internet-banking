@@ -34,7 +34,9 @@ public class BackOfficeTelegraphicTransferController {
 		}
 
 		var modelView = new ModelAndView("backoffice/telegraphic-transfer/details");
-		modelView.addObject("transaction", transactionOptional.get());
+		// The TT form data the template renders is loaded on demand, not as a JPA association.
+		modelView.addObject("transaction",
+				transactionService.withTelegraphicTransferDetails(transactionOptional.get()));
 		return modelView;
 	}
 }

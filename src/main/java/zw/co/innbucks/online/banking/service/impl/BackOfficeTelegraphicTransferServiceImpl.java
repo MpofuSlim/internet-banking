@@ -22,6 +22,7 @@ import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TelegraphicTransferReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.repository.TelegraphicTransferRequestRepository;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
@@ -62,6 +63,7 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 	private final BackOfficeReviewService reviewService;
 	private final TransactionService      transactionService;
 	private final TransactionRepository   transactionRepository;
+	private final TelegraphicTransferRequestRepository telegraphicTransferRequestRepository;
 	private final NotificationService     notificationService;
 	private final UserService             userService;
 	private final AttachmentService       attachmentService;
@@ -97,7 +99,7 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 		transaction.setStatus(TranStatus.COMPLETED);
 		transaction.setProcessed(LocalDateTime.now());
 		// responseCode stays "003" deliberately — "000" means core-banking success, and the
-		// client badge reads COMPLETED + non-000 TELEGRAPHIC as "TRANSFER PROCESSED".
+		// client badge reads COMPLETED + non-000 TELEGRAPHIC as "BANK APPROVED".
 		transaction.setResponseDescription("Telegraphic transfer processed by International Banking");
 		transactionService.put(transaction);
 
@@ -180,6 +182,16 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 				.stream()
 				.collect(Collectors.toMap(Transaction::getId, Function.identity()));
 
+		// The TT form data is not a JPA association — bulk-attach it for the report cells
+		// (destination currency, purpose, charge/payment type) in a single query.
+		telegraphicTransferRequestRepository.findByTransactionIdIn(transactionsById.keySet())
+				.forEach(request -> {
+					var transaction = transactionsById.get(request.getTransactionId());
+					if (transaction != null) {
+						transaction.setTelegraphicTransferRequest(request);
+					}
+				});
+
 		var csvOut = new ByteArrayOutputStream();
 		try (var csvPrinter = new CSVPrinter(new PrintWriter(csvOut),
 				CSVFormat.DEFAULT.builder().setHeader(TelegraphicTransferReportCsvHeader.class).build())) {
@@ -224,8 +236,9 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 
 	@SneakyThrows
 	private Transaction transaction(String transactionId) {
-		return transactionService.get(transactionId)
-				.orElseThrow(() -> new ResourceNotFoundException("Failed to locate linked transaction"));
+		// TT details attached for the notification builders (destination currency in emails).
+		return transactionService.withTelegraphicTransferDetails(transactionService.get(transactionId)
+				.orElseThrow(() -> new ResourceNotFoundException("Failed to locate linked transaction")));
 	}
 
 	private void notifyClient(Transaction transaction, String subject, String content) {

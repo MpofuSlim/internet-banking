@@ -295,12 +295,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		var stagedTelegraphicTransferRequest = transaction.getTelegraphicTransferRequest();
 		var stagedTtSessionIds = transaction.getAttachmentSessionIds();
 
-		// Detach the staged (still transient) TelegraphicTransferRequest before the parent is flushed. The
-		// read-only @OneToOne (insertable/updatable=false) never WRITES through this field,
-		// but Hibernate still runs a flush-time transient check on the EAGER association and
-		// would throw TransientPropertyValueException. Re-attached, now persistent, below.
-		transaction.setTelegraphicTransferRequest(null);
-
 		if (!StringUtils.hasText(transaction.getId())) {
 			// Stamp the initiator's department so back office transaction lists and detail/cancel/
 			// report guards can scope by department. Null for client initiators and back office
@@ -763,10 +757,17 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var subject = String.format("New Telegraphic Transfer Request - %s", transaction.getReference());
 		var content = getTelegraphicTransferRequestSubmittedEmailNotification(transaction, participantName);
-		notificationService.sendEmail(
-				serviceConfig.getTelegraphicTransferNotificationRecipients().toArray(String[]::new),
-				serviceConfig.getTelegraphicTransferNotificationCcRecipients().toArray(String[]::new),
-				subject, content, true);
+		try {
+			notificationService.sendEmail(
+					serviceConfig.getTelegraphicTransferNotificationRecipients().toArray(String[]::new),
+					serviceConfig.getTelegraphicTransferNotificationCcRecipients().toArray(String[]::new),
+					subject, content, true);
+		} catch (Exception e) {
+			// The review is already committed and queued — a mail outage must not surface as a
+			// failed approval to the client. Back office still sees the request in their list.
+			log.error("Failed to email back office about telegraphic transfer {}: {}",
+					transaction.getId(), e.getMessage());
+		}
 	}
 
 	@SneakyThrows
@@ -1365,6 +1366,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
+	public Transaction withTelegraphicTransferDetails(Transaction transaction) {
+
+		if (transaction != null && TELEGRAPHIC == transaction.getExtendedType()
+				&& transaction.getTelegraphicTransferRequest() == null) {
+			telegraphicTransferRequestRepository.findFirstByTransactionId(transaction.getId())
+					.ifPresent(transaction::setTelegraphicTransferRequest);
+		}
+		return transaction;
+	}
+
+	@Override
 	public int claimForProcessing(String transactionId) {
 
 		// Single atomic UPDATE — the DB row's own lock is the arbiter, so only one cluster node can
@@ -1382,17 +1395,28 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setStatus(AUTH_APPROVED);
 			transaction.setProcessed(LocalDateTime.now());
 			transaction.setReference(getReference(transaction));
-			transaction.setResponseCode("003");
+			transaction.setResponseCode(ResponseCodes.TRAN_PENDING_BACK_OFFICE_PROCESSING);
 			transaction.setResponseDescription("Request approved and submitted for processing");
-			put(transaction);
 
 			var participantName = participantService.get(transaction.getClientId())
 					.map(participant -> participant.getName())
 					.orElse(transaction.getSourceAccountName());
-			reviewService.openReview(ReviewResourceType.TELEGRAPHIC_TRANSFER, transaction.getId(),
-					transaction.getClientId(), participantName, transaction.getReference());
 
-			notifyBackOfficeOfTelegraphicTransfer(transaction, participantName);
+			// One atomic unit: the approval path (processApproval) runs with NO wrapping
+			// transaction, so without this the AUTH_APPROVED write and the review-open commit
+			// separately — a crash between them leaves a wire the client believes is submitted
+			// but that never reaches the International Banking queue, and nothing reconciles
+			// it. The parked-row rationale behind the split (see processApproval) does not
+			// apply here: there is no external call whose outcome must survive a rollback.
+			final var approvedTelegraphicTransfer = transaction;
+			transactionTemplate.executeWithoutResult(status -> {
+				put(approvedTelegraphicTransfer);
+				reviewService.openReview(ReviewResourceType.TELEGRAPHIC_TRANSFER, approvedTelegraphicTransfer.getId(),
+						approvedTelegraphicTransfer.getClientId(), participantName, approvedTelegraphicTransfer.getReference());
+			});
+
+			// After the commit — an email failure must never roll back the queued review.
+			notifyBackOfficeOfTelegraphicTransfer(withTelegraphicTransferDetails(transaction), participantName);
 			return transaction;
 		}
 

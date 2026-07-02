@@ -161,16 +161,8 @@ const events = {
 
 const helper = {
     renderStatusBadge: (status) => {
-        var badgeMap = {
-            PENDING_PROCESSING: 'bg-soft-warning text-warning',
-            PENDING_APPROVAL: 'bg-soft-info text-info',
-            PENDING_CLIENT_ACTION: 'bg-soft-warning text-warning',
-            APPROVED: 'bg-soft-success text-success',
-            REJECTED: 'bg-soft-danger text-danger'
-        };
-        $('#telegraphicTransferReviewStatusBadge').empty().append(
-            $('<span/>').addClass('badge ' + (badgeMap[status] || 'bg-soft-secondary text-secondary'))
-                .text(status.replaceAll('_', ' ')));
+        // Shared map (helper.js) so the badge colours match the list page exactly.
+        $('#telegraphicTransferReviewStatusBadge').html(getBackOfficeReviewStatusBadge(status));
     },
 
     toggleActions: (status) => {

@@ -149,6 +149,12 @@ const setup = {
         // Currency prefix on amount, derived from selected source account
         const tranAmountCurrencyAddon = $('#tranAmountCurrencyAddon');
         const updateAmountCurrency = function () {
+            // Telegraphic wires are denominated in the DESTINATION currency — that handler
+            // owns the addon; re-deriving from the source account here would silently flip
+            // the label back when the user changes source after picking the wire currency.
+            if (transferType === 'Telegraphic') {
+                return;
+            }
             const account = helper.getSelectedAccount(sourceAccountInput.val());
             tranAmountCurrencyAddon.text(account && account.currency ? account.currency : '—');
         };

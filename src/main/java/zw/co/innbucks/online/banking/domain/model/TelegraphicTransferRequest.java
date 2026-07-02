@@ -4,10 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.FetchType;
 import jakarta.persistence.Index;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -44,15 +41,11 @@ import zw.co.innbucks.online.banking.domain.enums.PaymentType;
 @Where(clause = "deleted is null")
 public class TelegraphicTransferRequest extends AbstractEntity {
 
+	// Soft FK to the TELEGRAPHIC Transaction — deliberately not a JPA association (see the
+	// telegraphicTransferRequest note on Transaction); Transaction carries the inverse as a
+	// @Transient loaded on demand.
 	@Column(name = "transaction_id", nullable = false, unique = true, length = 36)
 	private String transactionId;
-
-	// Owning side of the Transaction <-> request one-to-one, joined on the Transaction PK
-	// (order-safe). Read-only: the transaction_id column is written via the transactionId field
-	// above; this exists so Transaction can map the inverse with mappedBy.
-	@OneToOne(fetch = FetchType.LAZY)
-	@JoinColumn(name = "transaction_id", referencedColumnName = "id", insertable = false, updatable = false)
-	private Transaction transaction;
 
 	// Beneficiary structured address
 	@Column(name = "beneficiary_country", nullable = false, length = 2)

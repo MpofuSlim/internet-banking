@@ -34,6 +34,7 @@ import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.online.banking.domain.dto.TelegraphicTransferRespondRequest;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.service.BackOfficeTelegraphicTransferService;
@@ -94,6 +95,10 @@ public class ClientTransactionApiController {
 
 		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
 				.orElseThrow(() -> new ResourceNotFoundException("Failed to locate linked transaction"));
+		// Type guard — without it any owned transaction could mint a bank-branded TT document.
+		if (ExtendedType.TELEGRAPHIC != transaction.getExtendedType()) {
+			throw new ValidationException("This document is only available for telegraphic transfers");
+		}
 
 		var file = new InputStreamResource(fileExportService.generateTelegraphicTransferApplication(transaction));
 		var filename = String.format("Telegraphic-Transfer-Application-%s.pdf",
@@ -113,6 +118,11 @@ public class ClientTransactionApiController {
 
 		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
 				.orElseThrow(() -> new ResourceNotFoundException("Failed to locate linked transaction"));
+		// Type guard — without it any owned COMPLETED transaction could mint a bank-branded
+		// "approved by International Banking" advice.
+		if (ExtendedType.TELEGRAPHIC != transaction.getExtendedType()) {
+			throw new ValidationException("This document is only available for telegraphic transfers");
+		}
 		if (transaction.getStatus() != TranStatus.COMPLETED) {
 			throw new ValidationException("The transfer advice is available once the transfer is approved");
 		}

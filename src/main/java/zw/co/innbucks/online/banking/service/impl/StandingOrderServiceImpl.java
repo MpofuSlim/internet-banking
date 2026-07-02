@@ -548,6 +548,13 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 		order.setSourceAccountName(account.getName());
 		order.setCurrency(account.getCurrency());
 
+		// Server-side whitelist mirroring the form's options. Without it a crafted request could
+		// schedule a type the emitted transactions can't carry — e.g. TELEGRAPHIC, whose occurrences
+		// would persist without the mandatory TT form data and fail at every execution.
+		if (order.getExtendedType() != ExtendedType.INTERNAL && order.getExtendedType() != ExtendedType.RTGS) {
+			throw new ValidationException("Standing orders support internal and RTGS transfers only");
+		}
+
 		if (order.getExtendedType() == ExtendedType.RTGS) {
 			if (order.getBeneficiaryBankId() == null || order.getBeneficiaryBankId().isBlank()) {
 				throw new ValidationException("Beneficiary bank is required for RTGS standing orders");

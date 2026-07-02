@@ -45,6 +45,8 @@ import java.util.List;
 		indexes = {
 				@Index(name = "idx_bo_review_type_status", columnList = "resource_type, status"),
 				@Index(name = "idx_bo_review_participant", columnList = "participant_id"),
+				// The BO list sorts by created and the date-range filter/CSV export scan it.
+				@Index(name = "idx_bo_review_created", columnList = "created"),
 				@Index(name = "idx_bo_review_deleted", columnList = "deleted")
 		})
 @Where(clause = "deleted is null")

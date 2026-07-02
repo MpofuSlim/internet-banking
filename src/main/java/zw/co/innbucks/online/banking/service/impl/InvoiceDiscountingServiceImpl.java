@@ -36,6 +36,7 @@ import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -309,7 +310,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		}
 
 		// set response details
-		invoice.setResponseCode("003");
+		invoice.setResponseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION);
 		invoice.setResponseDescription("Invoice submitted and is now pending authorization");
 		put(invoice);
 

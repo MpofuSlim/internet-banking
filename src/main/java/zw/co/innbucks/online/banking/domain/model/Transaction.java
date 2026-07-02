@@ -8,9 +8,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Index;
-import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
-import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import jakarta.persistence.Version;
@@ -152,13 +150,12 @@ public class Transaction extends AbstractEntity {
 	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<SafTransaction> safTransactions;
 
-	// TELEGRAPHIC only. Read side: the one-to-one TT form data. The owning side lives on
-	// TelegraphicTransferRequest (its transaction_id -> this PK), so this is the inverse via
-	// mappedBy — which resolves against the target PK and is therefore independent of entity
-	// processing order (a referencedColumnName to a non-PK column is order-sensitive at metadata
-	// build time). TelegraphicTransferRequest is still saved via its own repository at initiation;
-	// the mapper sets the in-memory reference from the DTO so the initiate path can persist it.
-	@OneToOne(mappedBy = "transaction", fetch = FetchType.EAGER)
+	// TELEGRAPHIC only: the one-to-one TT form data, saved via its own repository at initiation
+	// and loaded on demand through TransactionService.withTelegraphicTransferDetails on detail
+	// paths (details views, PDFs, emails, CSV report). Deliberately NOT a JPA association: an
+	// optional inverse one-to-one cannot be lazy, so mapping it cost an extra query per row on
+	// every transaction list for the overwhelming majority of rows that are not TT.
+	@Transient
 	private TelegraphicTransferRequest            telegraphicTransferRequest;
 
 	// TELEGRAPHIC only: upload-first attachment sessions the initiate path binds to this
