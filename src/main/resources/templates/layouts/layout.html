@@ -218,6 +218,18 @@
 
 <script th:replace="~{fragments/scripts}"></script>
 
+<!-- Flash message → toast bridge. Any controller that redirects with a "flashError" / "flashSuccess"
+     RedirectAttribute surfaces it as the shared app toast on the next page load, instead of a bare
+     error page or a silently-dropped flash. Runs after the scripts fragment so displayToaster exists. -->
+<script th:if="${flashError != null or flashSuccess != null}" th:inline="javascript">
+    document.addEventListener('DOMContentLoaded', function () {
+        var flashError = /*[[${flashError}]]*/ null;
+        var flashSuccess = /*[[${flashSuccess}]]*/ null;
+        if (flashError) { displayToaster('Notice', flashError, 'error'); }
+        if (flashSuccess) { displayToaster('Success', flashSuccess, 'success'); }
+    });
+</script>
+
 <!-- Page level script -->
 <script layout:fragment="optional"></script>
 
