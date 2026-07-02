@@ -5,6 +5,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.env.Environment;
@@ -124,6 +126,25 @@ class TokenServiceImplTest {
 
 			verify(messengerClient, times(1)).sendNotification(any());
 			verifyNoInteractions(notificationService);
+		}
+
+		// P1-4: these actions previously had NO delivery arm — a 2FA-enabled participant got a
+		// bcrypt-saved token that was never emailed/SMSed, leaving the order/request unapprovable.
+		// Each must now deliver over its channel like TRANSACTION does.
+		@ParameterizedTest
+		@EnumSource(value = Action.class,
+				names = {"STANDING_ORDER", "ADD_CLIENT_ACCOUNT", "REMOVE_CLIENT_ACCOUNT"})
+		void newlyWiredActionsDeliverOverEmail(Action action) {
+			QueuedAction qa = queuedAction(action, true);
+			when(serviceConfig.getDefaultTokenExpiry()).thenReturn(10L);
+			when(environment.getActiveProfiles()).thenReturn(new String[]{"test"});
+			when(passwordEncoder.encode(anyString())).thenReturn("hashed");
+			when(tokenRepository.saveAndFlush(any(AuthToken.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.generateAndSaveToken(qa, TokenDeliveryChannel.EMAIL, 0);
+
+			verify(notificationService, times(1))
+					.sendEmail(any(String[].class), anyString(), anyString(), any(Boolean.class));
 		}
 	}
 

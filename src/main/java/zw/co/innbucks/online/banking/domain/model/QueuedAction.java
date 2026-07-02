@@ -68,6 +68,12 @@ public class QueuedAction extends AbstractEntity {
 	private String                  resourceId;
 	@Transient
 	private boolean                 isResourceEntry;
+	// Set by scheduled/system callers (e.g. standing-order per-execution emission) that run on a
+	// job thread with no SecurityContext. Lets initiateAction skip the interactive initiator-permission
+	// gate for these, which would otherwise always FORBID a due execution (no authenticated user).
+	// Transient: a per-call hint, never persisted — request-thread callers leave it false.
+	@Transient
+	private boolean                 systemInitiated;
 	@Enumerated(EnumType.STRING)
 	private AuthType                authType;
 	@Builder.Default

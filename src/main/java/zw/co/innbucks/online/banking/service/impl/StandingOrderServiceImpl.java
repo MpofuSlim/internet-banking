@@ -390,6 +390,9 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 						.resourceId(transaction.getId())
 						.clientId(order.getClientId())
 						.createdBy(order.getInitiatedBy())
+						// Runs on the scheduler thread with no SecurityContext — flag it so initiateAction
+						// skips the interactive initiator-permission gate (which would always FORBID here).
+						.systemInitiated(true)
 						.build();
 				// Per-execution tier is determined by the actual execution amount + currency,
 				// not the standing order's setup-time tier. A $15k monthly rent payment routes
