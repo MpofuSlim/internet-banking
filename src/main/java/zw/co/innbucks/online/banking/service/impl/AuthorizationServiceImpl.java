@@ -73,10 +73,14 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 		// Client-initiated actions must carry the client initiate permission (the UI hides these, but the
 		// server must enforce it too — a direct POST would otherwise queue the action unauthorized).
-		if (Action.TRANSACTION == actionRequest.getAction()
+		// Scheduled/system callers (standing-order per-execution emission) run on a job thread with no
+		// SecurityContext, so the permission check can never pass — they set systemInitiated to skip it.
+		// The flag is only ever set in-process by trusted schedulers, never bound from a request body.
+		if (!actionRequest.isSystemInitiated()
+				&& (Action.TRANSACTION == actionRequest.getAction()
 				|| Action.BATCH_PAYMENT == actionRequest.getAction()
 				|| Action.SERVICE_REQUEST == actionRequest.getAction()
-				|| Action.SERVICE_REQUEST_BATCH == actionRequest.getAction()) {
+				|| Action.SERVICE_REQUEST_BATCH == actionRequest.getAction())) {
 
 			boolean isClientInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
 					&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));
@@ -280,6 +284,20 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 					.responseCode(ResponseCodes.INVALID_REQUEST)
 					.responseDescription(String.format("Operation not allowed, requested is already: %s",
 							queuedAction.getStatus()))
+					.build();
+		}
+
+		// Entry-level (resourceEntryId) decisions are REJECTION-ONLY for EVERY auth type. A resource-entry
+		// approval deliberately persists no event (entries must not mutate parent action state), but the
+		// approve branch below would still flip the parent action APPROVED and dispatch that one child —
+		// orphaning the rest and leaving the batch permanently unapprovable. Only TIERED refused this
+		// before; refuse it centrally, up front, for BASIC/EXTENDED/SIMPLE too, before any state mutation.
+		// (Per-entry REJECT stays valid for non-TIERED; TIERED refuses entry reject too, in its block below.)
+		if (resourceEntry && ApprovalStatus.APPROVED == request.getStatus()) {
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.INVALID_REQUEST)
+					.responseDescription("Individual entries can only be rejected, not approved — "
+							+ "approve the whole batch")
 					.build();
 		}
 

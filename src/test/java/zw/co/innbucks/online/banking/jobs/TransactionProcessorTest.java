@@ -5,10 +5,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import com.hazelcast.core.HazelcastInstance;
+import zw.co.innbucks.core.dto.TransactionDto;
+import zw.co.innbucks.core.util.TransactionUtil;
 import com.hazelcast.cp.CPSubsystem;
 import com.hazelcast.cp.lock.FencedLock;
 import zw.co.innbucks.core.dto.profile.BankDto;
@@ -42,6 +46,7 @@ import java.util.concurrent.Executors;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -262,7 +267,86 @@ class TransactionProcessorTest {
 
 		private BatchTransactionSummary emptySummary() {
 			return new BatchTransactionSummary(0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO,
-					0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO, 0L);
+					0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO, 0L, BigDecimal.ZERO);
+		}
+	}
+
+	@Nested
+	@DisplayName("processPendingBulkDebitBatches()")
+	class PendingBulkDebit {
+
+		// P1-2: the bulk debit must charge only the fundable (PENDING_BULK_DEBIT) sum, never the full
+		// original total — otherwise per-entry rejected/failed children are debited but not disbursed,
+		// stranding the surplus in bulk suspense (reversals disabled).
+		@Test
+		void debitAmountExcludesRejectedAndFailedChildren() {
+			Batch batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.PENDING_BULK_DEBIT);
+			when(batchService.geBatchesByStatuses(List.of(TranStatus.PENDING_BULK_DEBIT)))
+					.thenReturn(List.of(batch));
+			when(batchService.claimForBulkDebit(batch.getId(), TranStatus.PENDING_BULK_DEBIT,
+					TranStatus.PROCESSING_BULK_DEBIT)).thenReturn(1);   // this node won the claim
+
+			// 10 × $100 batch with 2 entries rejected: total $1000, fundable $800.
+			BigDecimal total = BigDecimal.valueOf(1000);
+			BigDecimal fundable = BigDecimal.valueOf(800);
+			BatchTransactionSummary summary = new BatchTransactionSummary(10L, total, 2L, BigDecimal.valueOf(200),
+					0L, BigDecimal.ZERO, 8L, fundable, 0L, fundable);
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(summary);
+			when(transactionService.processRequest(any(), any()))
+					.thenReturn(TransactionDto.builder().responseCode("000").build());
+
+			processor.processPendingBulkDebitBatches();
+
+			ArgumentCaptor<TransactionDto> captor = ArgumentCaptor.forClass(TransactionDto.class);
+			verify(transactionService).processRequest(captor.capture(), any());
+			assertThat(captor.getValue().getAmount())
+					.as("debit must be the fundable $800, not the full $1000")
+					.isEqualTo(TransactionUtil.getAmountInMinorCurrency(fundable))
+					.isNotEqualTo(TransactionUtil.getAmountInMinorCurrency(total));
+		}
+
+		// P1-3: on a multi-node cluster a batch already claimed by another worker (claim returns 0)
+		// must NOT be debited again — the whole dispatch is skipped, no money moves.
+		@Test
+		void skipsDebitWhenClaimIsLost() {
+			Batch batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.PENDING_BULK_DEBIT);
+			when(batchService.geBatchesByStatuses(List.of(TranStatus.PENDING_BULK_DEBIT)))
+					.thenReturn(List.of(batch));
+			when(batchService.claimForBulkDebit(batch.getId(), TranStatus.PENDING_BULK_DEBIT,
+					TranStatus.PROCESSING_BULK_DEBIT)).thenReturn(0);   // another node already owns it
+
+			processor.processPendingBulkDebitBatches();
+
+			verify(transactionService, never()).processRequest(any(), any());
+			verify(transactionService, never()).getBatchTransactionSummary(any(), any());
+		}
+
+		// P2-D: children stranded in INITIATED (a lost approval-time async sync) must be healed into
+		// PENDING_BULK_DEBIT BEFORE the fundable amount is computed — so they are both debited and later
+		// dispatched, never disbursed unfunded. The heal must run before getBatchTransactionSummary.
+		@Test
+		void healsStrandedInitiatedChildrenBeforeComputingDebit() {
+			Batch batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.PENDING_BULK_DEBIT);
+			when(batchService.geBatchesByStatuses(List.of(TranStatus.PENDING_BULK_DEBIT)))
+					.thenReturn(List.of(batch));
+			when(batchService.claimForBulkDebit(batch.getId(), TranStatus.PENDING_BULK_DEBIT,
+					TranStatus.PROCESSING_BULK_DEBIT)).thenReturn(1);
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(new BatchTransactionSummary(1L, BigDecimal.TEN, 0L, BigDecimal.ZERO,
+							0L, BigDecimal.ZERO, 1L, BigDecimal.TEN, 0L, BigDecimal.TEN));
+			when(transactionService.processRequest(any(), any()))
+					.thenReturn(TransactionDto.builder().responseCode("000").build());
+
+			processor.processPendingBulkDebitBatches();
+
+			InOrder inOrder = inOrder(transactionService);
+			inOrder.verify(transactionService)
+					.syncInitiatedChildrenToPendingBulkDebit(batch.getId(), batch.getApprovedBy());
+			inOrder.verify(transactionService).getBatchTransactionSummary(batch.getClientId(), batch.getId());
 		}
 	}
 

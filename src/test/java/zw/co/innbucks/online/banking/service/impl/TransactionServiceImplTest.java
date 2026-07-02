@@ -24,10 +24,15 @@ import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.model.ClientAccount;
+import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
@@ -477,6 +482,98 @@ class TransactionServiceImplTest {
 			assertThat(result.getResponseCode()).isEqualTo("06");
 			assertThat(result.getResponseDescription()).contains("no longer eligible");
 			verify(authorizationService, never()).authorizeAction(any(), any());
+		}
+	}
+
+	/**
+	 * P1-1: initiate() with an id re-initiates an EXISTING transaction. The id path must be
+	 * scoped to the signed-in client AND gated to a re-initiable (PENDING draft) status —
+	 * otherwise an initiator could POST the id of a settled/terminal transaction (or another
+	 * client's) and have it reset to INITIATED and re-queued for a second money movement.
+	 */
+	@Nested
+	@DisplayName("initiate() — id re-initiation guard")
+	class InitiateReplay {
+
+		/** Builds a client-initiated transfer carrying an id (the row to be re-initiated). RTGS so
+		 *  the INTERNAL-only mapTransferType path is skipped; sourceAccountId drives the account load. */
+		private Transaction replayRequest() {
+			Transaction request = TestFixtures.transferTransaction();
+			request.setClientId(TestFixtures.PARTICIPANT_ID);   // matches the signed-in user's participant
+			request.setExtendedType(ExtendedType.RTGS);
+			request.setSourceAccountId("acct-1");
+			return request;                                     // id already stamped by the fixture
+		}
+
+		private void stubClientAndAccount() {
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "acct-1"))
+					.thenReturn(Optional.of(TestFixtures.clientAccount("1000000001", Currency.ZWG)));
+		}
+
+		@Test
+		void completedTransactionCannotBeReInitiated() {
+			Transaction request = replayRequest();
+			stubClientAndAccount();
+
+			Transaction settled = TestFixtures.transferTransaction();
+			settled.setStatus(TranStatus.COMPLETED);
+			when(repository.findFirstByIdAndClientId(request.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(settled));
+			// The old unscoped get() (repository.findById) WOULD have loaded and re-initiated this
+			// settled row — stub it so the guard is proven; lenient because the fix never calls it.
+			org.mockito.Mockito.lenient().when(repository.findById(request.getId()))
+					.thenReturn(Optional.of(settled));
+
+			ActionResponseDto response = service.initiate(request);
+
+			assertThat(response.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(settled.getStatus())
+					.as("a settled transaction must not be reset to INITIATED")
+					.isEqualTo(TranStatus.COMPLETED);
+			verify(authorizationService, never()).initiateAction(any(), any(), any());
+		}
+
+		@Test
+		void foreignTransactionIdIsNotFound() {
+			Transaction request = replayRequest();
+			stubClientAndAccount();
+
+			// Scoped lookup for another client's id returns empty — no mutation, no re-queue.
+			when(repository.findFirstByIdAndClientId(request.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.empty());
+			// The old unscoped get() WOULD have resolved (and re-initiated) the foreign row — stub it
+			// so the cross-client guard is proven; lenient because the fix never calls findById.
+			Transaction foreign = TestFixtures.transferTransaction();
+			foreign.setStatus(TranStatus.PENDING);
+			org.mockito.Mockito.lenient().when(repository.findById(request.getId()))
+					.thenReturn(Optional.of(foreign));
+
+			ActionResponseDto response = service.initiate(request);
+
+			assertThat(response.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			verify(authorizationService, never()).initiateAction(any(), any(), any());
+		}
+
+		@Test
+		void pendingDraftStillInitiates() {
+			Transaction request = replayRequest();
+			stubClientAndAccount();
+
+			Transaction draft = TestFixtures.transferTransaction();
+			draft.setStatus(TranStatus.PENDING);
+			when(repository.findFirstByIdAndClientId(request.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(draft));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(authorizationService.initiateActionApproval(any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.initiate(request);
+
+			// The PENDING draft passed the gate and was queued for authorization.
+			verify(authorizationService).initiateAction(any(), any(), any());
 		}
 	}
 
