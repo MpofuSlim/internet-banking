@@ -104,16 +104,9 @@ const setup = {
             }
         });
 
-        // OTP code input auto-advance
-        $('.code-input').on('input', function () {
-            authCodeInput.val('');
-            if (this.value.length === this.maxLength || this.value > 9) {
-                $(this).parent().parent().next().find('.code-input').focus();
-            }
-            var fullCode = '';
-            $('.code-input').each(function () { fullCode += $(this).val(); });
-            authCodeInput.val(fullCode);
-        });
+        // OTP box wiring is handled by the shared initializeOtpEvents() (see $(document).ready).
+        // The old bespoke handler here dumped an SMS-autofilled 6-digit code into box 1 on mobile
+        // (no multi-char split); the shared helper splits a pasted/autofilled code across all boxes.
 
         // Resend token buttons
         $('.resentTokenBtn').on('click', function () { events.resendAuthToken(false); });
@@ -433,5 +426,8 @@ const helper = {
 $(document).ready(function () {
     setup.bindUI();
     initializeCsrf();
+    // Shared OTP handling: fills all six boxes from an SMS autofill/paste and keeps the hidden
+    // #authCodeInput in sync (standard fragment ids). Replaces the removed bespoke .code-input handler.
+    initializeOtpEvents('#otp-input', '#authCodeInput', 'authSpinnerText');
     setup.initializeComponents();
 });
