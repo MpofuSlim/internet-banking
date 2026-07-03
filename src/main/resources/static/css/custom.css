@@ -123,8 +123,11 @@
 }
 
 .auth-bg {
-    width: 100vw;
-    height: 100vh;
+    width: 100%;
+    /* min-height (not fixed height) so the background covers the full scrollable
+       area when a form is taller than the viewport (e.g. the 6-input MFA / change
+       -password pages on phones); 100vw would also add a horizontal scrollbar. */
+    min-height: 100vh;
     background: url('/img/bg/auth-bg.png');
     background-size: cover;
 }
@@ -415,4 +418,335 @@ html.dash-theme-dark .dash-attention-chip.is-warning:hover {
 }
 html.dash-theme-dark .dash-num-attention {
     color: #f0b357 !important;
+}
+
+/* --- Page-header banner titles. The theme applies `m-lg-8` (3rem margin) to
+   .page-header-title, so the heading only gets breathing room from lg (992px)
+   up. Below lg it has zero margin and sits flush in the banner's rounded
+   top-left corner, reading as clipped/cramped on phones and tablets. Restore
+   proportional spacing on smaller screens without disturbing the lg+ layout the
+   theme ships. Scoped to the image banners (.page-header + *-background) so
+   plain page headers are untouched. */
+/* The banner titles are white over a photographic cover image whose crop shifts
+   with viewport width, so contrast against light regions is left to chance. A
+   soft shadow guarantees legibility across all 33 banners without an overlay or
+   any colour-system change. */
+.page-header[class*="-background"] .page-header-title {
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+@media (max-width: 991.98px) {
+    .page-header[class*="-background"] .page-header-title {
+        margin: 1.25rem 1.5rem !important;
+    }
+}
+
+@media (max-width: 575.98px) {
+    /* On phones the 141px banner (a desktop constant) eats a big slice of the
+       viewport for a decorative image + one heading, and top-anchors the title
+       leaving dead space below. Shrink it and vertically centre the title to
+       reclaim fold space so the first card shows sooner. */
+    .page-header[class*="-background"] {
+        height: 96px !important;
+        display: flex;
+        align-items: center;
+        padding-bottom: 0 !important;
+    }
+    /* Cap the title size on phones so long dynamic headings (e.g. "Account
+       Details as at 01 Jul 2026 14:30 CAT") don't wrap out of the band, and use
+       horizontal margin only (the flex parent centres it vertically). */
+    .page-header[class*="-background"] .page-header-title {
+        font-size: 1.25rem;
+        line-height: 1.3;
+        margin: 0 1.25rem !important;
+    }
+}
+
+/* --- DataTables pagination on phones. The pagination row doesn't wrap, so on
+   narrow viewports it runs a few pixels past the edge and introduces a
+   horizontal page scroll. Let it wrap and centre below sm. */
+@media (max-width: 575.98px) {
+    .datatable-custom-pagination {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+    /* Comfortable tap height for the page links — the primary way users move
+       through long lists on a phone. */
+    .datatable-custom-pagination .page-link {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        padding-top: 0;
+        padding-bottom: 0;
+    }
+}
+
+/* --- Global app toast layering. The layout pins #appToast with an inline
+   z-index:1000, which sits BELOW Bootstrap's modal-backdrop (1050) and modal
+   (1055) — so a success/error toast fired while an auth/OTP or confirm modal is
+   open is hidden behind the backdrop. Lift it to the toast layer at all widths. */
+#appToast {
+    z-index: 1090 !important;
+}
+
+/* --- Global app toast (#appToast in the main layout). Its inline style anchors
+   it top-right at a fixed ~350px width; on phones that width pushes the toast's
+   left edge off-screen, clipping the title and close button. Below sm, pin it to
+   both edges with a small inset so it stays fully on-screen. !important overrides
+   the element's inline top/right/width. */
+@media (max-width: 575.98px) {
+    #appToast {
+        top: 1rem !important;
+        right: 0.75rem !important;
+        left: 0.75rem !important;
+        width: auto !important;
+    }
+    /* Enlarge the toast close hit area on phones without changing the icon. */
+    #appToast .btn-close {
+        padding: 0.75rem;
+        margin: -0.375rem -0.375rem -0.375rem auto;
+    }
+    /* The in-cell "View"/action buttons are the payoff at the far right of a
+       sideways-scrolled list table — give them a comfortable minimum tap size
+       (scoped to scrolled tables so btn-sm elsewhere is untouched). */
+    .table-responsive .btn-sm {
+        min-height: 38px;
+        display: inline-flex;
+        align-items: center;
+    }
+}
+
+/* --- Session-expiry modal. The countdown number and the word "seconds" both
+   render at display-3 (~4.5rem); at phone width "60 seconds" overflows one line
+   and wraps awkwardly. Scale the type down below sm so it reads on one line. */
+@media (max-width: 575.98px) {
+    #sessionTimeoutModal .display-3 { font-size: 2.5rem; }
+    #sessionTimeoutModal .display-5 { font-size: 1.25rem; }
+}
+
+/* --- Modals on phones. Client modals are top-anchored (plain .modal-dialog, not
+   centered) and not scrollable, so on short viewports (landscape) or with tall
+   content (the auth/OTP modal, or the confirm dialog's 15rem illustration) the
+   action buttons fall below the page fold and the user must scroll the whole page
+   to reach them. Below sm: centre every modal and cap it to the viewport height
+   with an internally-scrollable body, so the dialog always sits fully on-screen
+   and its actions stay reachable without scrolling the page. Mirrors Bootstrap's
+   own modal-dialog-centered + modal-dialog-scrollable, applied on phones. The
+   height condition also catches landscape phones (wide but short), where the
+   scroll-below-the-fold problem is worst; desktop/laptop (wide AND tall) is
+   untouched. */
+@media (max-width: 575.98px), (max-height: 600px) {
+    .modal-dialog {
+        display: flex;
+        align-items: center;
+        /* definite height (not min/max) so .modal-content max-height:100% resolves
+           and the body can scroll internally */
+        height: calc(100% - 1rem);
+        margin: 0.5rem auto;
+    }
+    .modal-dialog > .modal-content {
+        max-height: 100%;
+        overflow: hidden;
+    }
+    .modal-content > .modal-body {
+        overflow-y: auto;
+        /* reserve the scrollbar track so a tall, internally-scrolling modal shows
+           a visible scroll cue rather than silently cutting content at the fold */
+        scrollbar-gutter: stable;
+    }
+    /* The shared confirm dialog's 15rem illustration is purely decorative and
+       makes the dialog too tall to fit on short screens, pushing the No/Yes
+       buttons out of view. Hide it on phones/short viewports so the heading,
+       message and buttons all stay on-screen without any scroll. */
+    #confirmationDialog .modal-body img {
+        display: none;
+    }
+    /* Stretch the confirm No/Yes buttons to share the row for bigger, balanced
+       tap targets on phones (mirrors the .account-actions treatment). */
+    .confirm-actions {
+        width: 100%;
+    }
+    .confirm-actions .btn {
+        flex: 1 1 0;
+    }
+}
+
+/* --- Account action buttons (Refresh / Details / Statement) on the accounts
+   page. On phones, drop the icons and let each button size to its own label with
+   the theme's standard padding, then centre the group — so all three read as one
+   consistent set on a single row (equal-width stretching made the longest label,
+   "Statement", look cramped next to the others). Icons + natural row on md+. */
+@media (max-width: 575.98px) {
+    /* Separate the identity block (number / type / date) from the balances on
+       phones, where they otherwise stack into one undifferentiated block. Theme
+       border colour + spacing scale; desktop side-by-side layout unaffected. */
+    .account-balances {
+        border-top: 1px solid var(--bs-border-color, #e7eaf3);
+        margin-top: 0.5rem;
+        padding-top: 0.75rem;
+    }
+    .account-actions {
+        justify-content: center;
+    }
+    /* Lift the btn-sm actions to a comfortable ~44px touch target on phones
+       (they are the card's primary controls) without touching desktop. */
+    .account-actions .btn {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .account-actions .btn i {
+        display: none;
+    }
+}
+
+/* --- OTP entry (.otp-row, the 6 single-digit code boxes shown on the auth step
+   of every wizard and on detail-page approvals). The boxes sit in a 6-column row
+   inside a spacious card; on phones the fixed box width + card padding push the
+   6th box onto a second row (5 + 1). Force the columns equal-width and
+   non-wrapping and let the inputs shrink so all six stay on one line at any phone
+   width, regardless of the enclosing card's padding. (.otp-row is a shared class
+   on every OTP wrapper so all entry points are covered uniformly.) */
+@media (max-width: 575.98px) {
+    .otp-row {
+        flex-wrap: nowrap;
+    }
+    .otp-row > .col {
+        flex: 1 1 0;
+        min-width: 0;
+        padding-left: 0.25rem;
+        padding-right: 0.25rem;
+    }
+    .otp-row .form-control-single-number {
+        width: 100%;
+        min-width: 0;
+        padding-left: 0.25rem;
+        padding-right: 0.25rem;
+    }
+}
+
+/* --- List tables as cards on phones/small tablets. Server-side list tables are
+   marked `.mobile-cards` by helper.js, which also stamps each body cell with its
+   column header in data-label. Below md we reflow the wide, sideways-scrolling
+   table into a stack of cards — one card per row, each cell a label→value line —
+   so nothing needs horizontal scrolling and the key columns lead. The table
+   layout is untouched from md up. */
+@media (max-width: 767.98px) {
+    /* Header row is only needed as the data-label source (already read by JS),
+       so hide it visually while keeping it in the DOM. */
+    table.mobile-cards thead {
+        display: none;
+    }
+    table.mobile-cards,
+    table.mobile-cards tbody,
+    table.mobile-cards tr,
+    table.mobile-cards td {
+        display: block;
+        width: 100% !important;
+    }
+    table.mobile-cards tr {
+        border: 1px solid var(--bs-border-color, #e7eaf3);
+        border-radius: 0.5rem;
+        margin-bottom: 0.75rem;
+        padding: 0.25rem 0.9rem;
+        background: var(--bs-card-bg, #fff);
+    }
+    /* Each cell becomes a label(left)→value(right) line. The theme centres list
+       cells (.card-table text-center); override to the label/value split. */
+    table.mobile-cards td {
+        display: flex !important;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        text-align: right;
+        border: 0;
+        border-bottom: 1px solid var(--bs-border-color, #f1f3f9);
+        padding: 0.55rem 0;
+        white-space: normal;
+        /* let long unbreakable values (account numbers, references, pasted
+           strings) wrap so a card never forces a horizontal scroll */
+        overflow-wrap: anywhere;
+    }
+    table.mobile-cards td > * {
+        min-width: 0;
+    }
+    table.mobile-cards tr td:last-child {
+        border-bottom: 0;
+    }
+    table.mobile-cards td::before {
+        content: attr(data-label);
+        font-weight: 600;
+        color: var(--bs-secondary, #71869d);
+        text-align: left;
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+    /* Empty / loading state renders as one spanning cell — keep it centred, no
+       label, no card split. */
+    table.mobile-cards td.dataTables_empty {
+        display: block !important;
+        text-align: center;
+        border-bottom: 0;
+    }
+    table.mobile-cards td.dataTables_empty::before {
+        display: none;
+    }
+}
+
+/* --- Auth-modal status/error text. The shared auth panels render their status
+   ("Processing Request") and, in several flows, verbose core-banking error
+   messages into an <h3 id="…SpinnerText"> / <h4 id="…InputText"> — display-scale
+   type that reads oversized and shouty on a phone. Cap these to a readable body
+   size below sm across every auth flow (client + back-office). Suffix selectors
+   cover the standard and divergent ids (authSpinnerText, soAuthSpinnerText,
+   authInputText, createAuthInputText, …). */
+@media (max-width: 575.98px) {
+    [id$="SpinnerText"],
+    [id$="InputText"] {
+        font-size: 1.1rem;
+        line-height: 1.35;
+    }
+}
+
+/* --- Detail label→value rows. The shared detail-page pattern
+   `<li class="list-group-item"><div class="d-flex justify-content-between">
+   <span>Label</span><span>Value</span>` has no column gap, so long values
+   (references, beneficiary bank names, narrations) touch or overrun the label on
+   phones. Add a gap, and let the value wrap + stay right-aligned instead of
+   colliding. Platform-wide: ~224 rows across 17 client + back-office templates;
+   scoped to <li> detail rows only, below sm, so desktop is unchanged. */
+@media (max-width: 575.98px) {
+    .list-group-item > .d-flex.justify-content-between {
+        column-gap: 1rem;
+    }
+    .list-group-item > .d-flex.justify-content-between > :last-child:not(:first-child) {
+        min-width: 0;
+        text-align: right;
+        overflow-wrap: anywhere;
+    }
+}
+
+/* --- BO dashboard exchange-rates widget. The hand-built 4-column table (Currency +
+   Buy/Mid/Sell at 4 decimals) isn't a card-reflow list and overruns a phone card by
+   ~23px. Tighten cell padding + type below sm so it fits without a horizontal scroll;
+   desktop unchanged. */
+@media (max-width: 575.98px) {
+    .dash-rates-table th,
+    .dash-rates-table td {
+        padding: 0.35rem 0.25rem;
+        font-size: 0.8125rem;
+    }
+}
+
+/* --- Card-header action groups. The `card-header-content-md-between` header stacks
+   its title above its action row below md, but the action row itself
+   (`<div class="d-flex align-items-center gap-2">` of badges + buttons) keeps
+   flex-wrap:nowrap, so a multi-button toolbar (e.g. approval-levels "Save
+   Configuration") overruns the phone width. Let those action rows wrap; the gap
+   utility already supplies the row gap. Shared across back-office card headers. */
+@media (max-width: 575.98px) {
+    .card-header-content-md-between > .d-flex {
+        flex-wrap: wrap;
+    }
 }

@@ -47,7 +47,10 @@ public class SecurityConfig {
 		// domain's _VIEW permission; mutations map to the matching act permission. Rule order
 		// matters: specific paths MUST precede their catch-alls.
 			http.authorizeHttpRequests(authorizeRequests -> authorizeRequests
-						.requestMatchers("/auth/**",  "/api/auth/**", "/actuator/**","/css/**", "/js/**",
+						// NOTE: /actuator/** is deliberately NOT permitAll — if the actuator starter is ever
+						// added, env/heapdump/loggers must not be world-readable. Permit only health/info
+						// here (and authenticate the rest) if probes are needed later.
+						.requestMatchers("/auth/**",  "/api/auth/**", "/css/**", "/js/**",
 								"/img/**","/svg/**", "/vendor/**")
 							.permitAll()
 

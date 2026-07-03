@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ServiceRequestMapper;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
@@ -37,25 +38,21 @@ public class ClientServiceRequestController {
 	}
 
 	@GetMapping("/{requestId}")
-	public ModelAndView viewRequest(@PathVariable String requestId) {
+	public ModelAndView viewRequest(@PathVariable String requestId, RedirectAttributes redirectAttributes) {
 
-		var modelView = new ModelAndView("client/service-request-detail");
 		var requestOptional = serviceRequestService.get(requestId);
 
-		if (requestOptional.isEmpty()) {
-			modelView.setViewName("error/404");
-			return modelView;
+		// Not found OR not owned → back to the list with a toast (via the layout flash bridge). Treating
+		// both as "not found" avoids leaking that the id exists for another client, and replaces the old
+		// error/404 + error/403 view names, which have no matching templates.
+		if (requestOptional.isEmpty()
+				|| !requestOptional.get().getClientId().equals(WebUtil.getParticipantId())) {
+			redirectAttributes.addFlashAttribute("flashError", "Service request not found");
+			return new ModelAndView("redirect:/service-requests");
 		}
 
-		var serviceRequest = requestOptional.get();
-
-		//verify request belongs to current client
-		if (!serviceRequest.getClientId().equals(WebUtil.getParticipantId())) {
-			modelView.setViewName("error/403");
-			return modelView;
-		}
-
-		modelView.addObject("request", serviceRequestMapper.mapFromDomain(serviceRequest));
+		var modelView = new ModelAndView("client/service-request-detail");
+		modelView.addObject("request", serviceRequestMapper.mapFromDomain(requestOptional.get()));
 		return modelView;
 	}
 

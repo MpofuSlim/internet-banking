@@ -10,6 +10,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-07-03
+
+### Changed
+- The whole app is now built for phones and small screens
+  - Lists — transactions, beneficiaries, standing orders, batches, service requests and more — now show each entry as a tidy, labelled card on a phone, instead of a wide table you had to scroll sideways to read
+  - Account cards, the transfer and payment steps, and the verification-code screen are laid out to fit a narrow screen, with comfortably sized buttons
+  - Confirmation and approval pop-ups now sit centred and fully on-screen, so their buttons are always reachable — including in landscape
+  - Page banners are shorter on phones so the content you came for shows sooner
+  - Success and error messages stay fully visible on a phone and now appear above any open pop-up
+  - Entering a verification code on a phone brings up the number keypad and can auto-fill the code sent to you
+  - Account and list pages read more clearly, with account number and type on one line, a labelled "As at" time, and a clear "Unavailable" note when a balance can't be fetched
+  - Long details like reference numbers, bank names and narrations now wrap tidily on a phone instead of overlapping their labels on detail screens
+  - Status and error messages on the verification and approval screens now read at a comfortable size on a phone, instead of appearing oversized
+  - Back office works on a phone too — the dashboard, approval levels and client screens fit a narrow screen without sideways scrolling
+- Design and feature updates now reach you straight away
+  - After a new release, the app shows the latest styling and scripts immediately instead of a version your browser had cached
+- Searching your transactions stays fast on large histories
+  - Finding a transaction by reference, narration, beneficiary name, bank or account number keeps up even on accounts with tens of thousands of transactions
+
+### Fixed
+- Opening a transaction, batch or request that isn't yours now takes you back to your own list with a clear "not found" message, instead of a broken page
+- The six verification-code boxes on airtime and bill payments now fill correctly when you paste or auto-fill the code from a text message, instead of putting every digit in the first box
+- Verification codes for standing orders are now sent to you by email or text
+- Standing orders that need approval on each run now go through as expected
+- Batch payments now charge only the entries that were approved — rejected entries are no longer included in the amount taken
+- Payments can no longer be taken twice when the system is busy
+  - On a busy system where the same approved payment or batch could be picked up by more than one server at the same time, it is now processed exactly once, so the money is only ever taken once
+- Money is reliably returned when a transfer can't be completed
+  - When the amount has already left the source account but the deposit to the recipient doesn't go through — including when it doesn't complete at all — it is now automatically reversed back to the source account
+
 
 ## [1.1.3] - 2026-07-01
 
@@ -556,7 +586,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.3...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.4...HEAD
+[1.1.4]: https://github.com/innbucks/online-banking/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/innbucks/online-banking/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/innbucks/online-banking/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/innbucks/online-banking/compare/v1.1.0...v1.1.1

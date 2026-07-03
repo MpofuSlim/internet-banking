@@ -47,7 +47,9 @@ public class ClientBatchPaymentController {
 		var batchOptional = batchService.getClientBatch(WebUtil.getParticipantId(), batchId);
 
 		if (batchOptional.isEmpty()) {
-			redirectAttributes.addFlashAttribute("error", "Batch not found");
+			// "flashError" is the key the layout flash→toast bridge reads; the old "error" key was
+			// never rendered, so the redirect landed silently.
+			redirectAttributes.addFlashAttribute("flashError", "Batch not found");
 			return new ModelAndView("redirect:/batch-payments");
 		}
 

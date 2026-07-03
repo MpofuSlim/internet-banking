@@ -51,6 +51,11 @@ public interface BatchService extends JpaCrudService<Batch> {
 
 	List<Batch> geBatchesByStatuses(List<TranStatus> statuses);
 
+	/** Atomically claims a batch for bulk debit ({@code from} → {@code to}); returns 1 if this
+	 *  node won the row, 0 if another node/cycle already claimed it. See
+	 *  {@link zw.co.innbucks.online.banking.repository.BatchRepository#claimForBulkDebit}. */
+	int claimForBulkDebit(String batchId, TranStatus from, TranStatus to);
+
 	Optional<Batch> getClientBatch(String clientId, String batchId);
 
 	List<Transaction> getClientBatchTransactions(String clientId, String batchId);

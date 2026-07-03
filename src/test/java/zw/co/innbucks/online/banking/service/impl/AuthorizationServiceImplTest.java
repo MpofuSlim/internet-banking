@@ -5,6 +5,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.core.exception.ValidationException;
@@ -84,6 +86,44 @@ class AuthorizationServiceImplTest {
 
 			assertThat(result.getResponseCode()).isEqualTo("00");
 			assertThat(input.getAuthType()).isEqualTo(AuthType.BASIC);
+		}
+
+		// P1-5: a standing-order per-execution emission runs on the scheduler thread with no
+		// SecurityContext. With systemInitiated set it must SKIP the interactive initiator-permission
+		// gate and proceed — otherwise every due per-execution-auth order is FORBIDDEN and auto-pauses.
+		@Test
+		void systemInitiatedTransactionBypassesInitiatorGateWithNoUser() {
+			MockSecurityContext.clear();   // simulate the scheduler thread — no authenticated user
+			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);
+			when(actionService.getQueuedActionsByStatus(anyString(), any(), any())).thenReturn(List.of());
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(java.util.Optional.of(TestFixtures.participant(AuthType.BASIC)));
+			when(actionService.post(any(QueuedAction.class))).thenAnswer(i -> {
+				QueuedAction qa = i.getArgument(0);
+				qa.setId("persisted-action");
+				return qa;
+			});
+
+			QueuedAction input = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, TestFixtures.USER_ID);
+			input.setSystemInitiated(true);
+
+			ActionResponseDto result = service.initiateAction(input);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		// Control: the same TRANSACTION on a request thread with no initiator permission is still
+		// FORBIDDEN — the systemInitiated bypass must not weaken the interactive gate.
+		@Test
+		void interactiveTransactionWithoutInitiatorPermissionIsForbidden() {
+			MockSecurityContext.clear();   // no authenticated user, and systemInitiated left false
+
+			QueuedAction input = TestFixtures.queuedAction(Action.TRANSACTION, AuthType.BASIC, TestFixtures.USER_ID);
+
+			ActionResponseDto result = service.initiateAction(input);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");   // ResponseCodes.FORBIDDEN
+			verify(actionService, never()).post(any());
 		}
 
 		@Test
@@ -541,24 +581,28 @@ class AuthorizationServiceImplTest {
 			assertThat(qa.getStatus()).isEqualTo(ActionStatus.APPROVED);
 		}
 
-		@Test
-		void resourceEntryStillVerifiesTwoFactorBeforeDispatch() {
-			// Batch-entry (resource-entry) approvals persist no event, but must still verify 2FA. The
-			// unified pre-persist gate runs for them too — it sits before the persist-skip.
-			QueuedAction qa = TestFixtures.queuedAction(Action.BATCH_PAYMENT, AuthType.EXTENDED, "initiator-user");
+		// P2-B: a per-entry (resourceEntryId) APPROVAL is refused for EVERY auth type. It used to skip the
+		// event persist yet still fall through to the approve branch, dispatching the one child and flipping
+		// the parent APPROVED — orphaning the rest and bricking the batch (only TIERED refused it before).
+		// The refusal fires before any 2FA, event persist, or parent mutation. Per-entry REJECT stays valid.
+		@ParameterizedTest
+		@EnumSource(value = AuthType.class, names = {"SIMPLE", "BASIC", "EXTENDED"})
+		void resourceEntryApprovalIsRefusedForAllAuthTypes(AuthType authType) {
+			QueuedAction qa = TestFixtures.queuedAction(Action.BATCH_PAYMENT, authType, "initiator-user");
 			qa.setResourceEntry(true);
 			MockSecurityContext.setUserWithIdAndPermissions("approver-1",
 					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
 
-			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
-
 			ActionApprovalRequest req = TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED);
 			req.setResourceEntryId("entry-1");
 
-			service.authorizeAction(req, qa);
+			ActionResponseDto result = service.authorizeAction(req, qa);
 
-			verify(tokenService).verifyAndValidateActionToken(req);
-			verify(actionService, never()).persistEvent(any());   // entry approvals persist no event
+			assertThat(result.getResponseCode()).isEqualTo("06");   // INVALID_REQUEST — entries are reject-only
+			assertThat(qa.getStatus()).isNotEqualTo(ActionStatus.APPROVED);
+			verify(tokenService, never()).verifyAndValidateActionToken(any());
+			verify(actionService, never()).persistEvent(any());
+			verify(actionService, never()).put(any());
 		}
 
 		@Test

@@ -104,7 +104,10 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 			"   THEN 1 ELSE 0 END), 0), " +
 			"COALESCE(SUM(CASE WHEN t.status = 'AUTH_APPROVED' or t.status = 'BULK_DEBIT_APPROVED' or t.status = 'PENDING_BULK_DEBIT' or t.status = 'INITIATED' " +
 			"   THEN t.amount ELSE 0 END), 0), " +
-			"COALESCE(SUM(CASE WHEN t.status = 'INITIATED' THEN 1 ELSE 0 END), 0)) " +
+			"COALESCE(SUM(CASE WHEN t.status = 'INITIATED' THEN 1 ELSE 0 END), 0), " +
+			// bulkDebitAmount — fundable sum: ONLY children still in PENDING_BULK_DEBIT (what the bulk-debit
+			// job disburses). Excludes rejected/failed entries so the debit matches the actual payout.
+			"COALESCE(SUM(CASE WHEN t.status = 'PENDING_BULK_DEBIT' THEN t.amount ELSE 0 END), 0)) " +
 			"FROM Transaction t WHERE t.batchId = :batchId and t.clientId = :clientId")
 	BatchTransactionSummary getBatchTransactionSummary(@Param("clientId") String clientId,
 	                                                   @Param("batchId") String batchId);
@@ -198,12 +201,18 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	// predicate on t does not remove t rows, it only affects matching — so t.deleted IS NULL there let
 	// soft-deleted transactions through. st.deleted stays in ON so a soft-deleted SAF row still counts
 	// as "no match" for the st.id IS NULL anti-join below.
+	// Reversal candidates: the debit leg succeeded but the credit leg did NOT. A credit that CRASHED
+	// leaves credit_response_code NULL (never set), and in SQL `NULL != '000'` is NULL (not true), so
+	// crashed credits were silently excluded and their debited money stranded — hence the explicit
+	// IS NULL. Processing is synchronous and persists once, so a NULL credit code here means "crashed",
+	// not "in flight". Scoped to BANK_TO_WALLET because the reversal executor only reverses that leg
+	// today; WALLET_TO_BANK credit-failures need a wallet-side reversal branch (see P2-E follow-up).
 	@Query(value = "select t.* from transactions as t" +
 			" left join saf_transactions as st on t.id = st.original_transaction_id" +
 			" and st.deleted is null" +
 			" where t.deleted is null" +
 			" and t.debit_response_code = '000'" +
-			" and t.credit_response_code != '000'" +
+			" and (t.credit_response_code is null or t.credit_response_code != '000')" +
 			" and t.type = 'TRANSFER'" +
 			" and t.extended_type = 'BANK_TO_WALLET'" +
 			" and t.created >= to_timestamp(:createdAfter, 'YYYY-MM-DD HH24:MI') and st.id is null",
