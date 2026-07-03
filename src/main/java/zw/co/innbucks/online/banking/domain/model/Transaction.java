@@ -59,13 +59,14 @@ import java.util.List;
 				@Index(name = "transaction_updated_index", columnList = "updated"),
 				@Index(name = "transaction_processed_index", columnList = "processed"),
 				@Index(name = "transaction_debit_mode_index", columnList = "debitMode"),
-				@Index(name = "transaction_beneficiary_account_index", columnList = "beneficiaryAccount"),
 				@Index(name = "transaction_source_account_index", columnList = "sourceAccount"),
-				@Index(name = "transaction_imtt_waiver_reason_index", columnList = "imttWaiverReason"),
-				@Index(name = "transaction_reference_index", columnList = "reference"),
-				@Index(name = "transaction_narration_index", columnList = "narration"),
-				@Index(name = "transaction_beneficiary_name_index", columnList = "beneficiaryName"),
-				@Index(name = "transaction_beneficiary_bank_name_index", columnList = "beneficiaryBankName")
+				@Index(name = "transaction_imtt_waiver_reason_index", columnList = "imttWaiverReason")
+				// The transaction-search columns (reference, narration, beneficiaryAccount, beneficiaryName,
+				// beneficiaryBankName) are deliberately NOT btree-indexed. Search is LOWER(col) LIKE '%term%'
+				// (leading wildcard) across all five in one OR'd box; a btree cannot serve a leading wildcard,
+				// so those default btrees were pure write-amplification. They are replaced by pg_trgm GIN
+				// indexes on LOWER(col) — a functional/opclass index JPA can't express — which DO serve the
+				// LIKE and turn the whole OR into a BitmapOr of index scans. See docs/db/transaction-search-trgm.sql.
 		})
 @Where(clause = "deleted is null")
 public class Transaction extends AbstractEntity {
