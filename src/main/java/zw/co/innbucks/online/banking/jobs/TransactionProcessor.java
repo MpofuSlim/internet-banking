@@ -470,6 +470,16 @@ public class TransactionProcessor {
 		}
 
 		safTransactions.forEach(safTransaction -> {
+			// Atomically claim before posting any reversal — on a multi-node cluster only the node that
+			// flips PENDING → PROCESSING proceeds; losers skip, so an upstream reversal is posted at most
+			// once per cycle (mirrors the per-transaction and bulk-debit claims). Every normal path below
+			// resolves the row back to a terminal status or to PENDING (retry) via the DURABLE put() in
+			// the finally, so it never stays PROCESSING; a crash after the claim parks it in PROCESSING
+			// for reconciliation.
+			if (safTransactionService.claimForReversal(safTransaction.getId(),
+					TranStatus.PENDING, TranStatus.PROCESSING) == 0) {
+				return;   // another node/cycle owns this row
+			}
 			var originalTran = safTransaction.getTransaction();
 			try {
 				if (serviceConfig.getMaxReversalAttempts() > safTransaction.getAttempts()) {
@@ -505,7 +515,10 @@ public class TransactionProcessor {
 				log.error("Error processing saf transaction with reference {}",
 						safTransaction.getTransaction().getReference(), e);
 			} finally {
-				safTransactionService.updateAsync(safTransaction);
+				// Durable write (not the lossy updateAsync): a lost async write would leave a claimed
+				// row stuck in PROCESSING and never re-polled. put() persists the resolved status —
+				// terminal (COMPLETED/ABORTED) or back to PENDING to retry next cycle.
+				safTransactionService.put(safTransaction);
 				transactionService.updateTransactionAsync(originalTran);
 			}
 		});

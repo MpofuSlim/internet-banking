@@ -48,6 +48,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -201,13 +202,60 @@ class TransactionProcessorTest {
 					.attempts(0)
 					.transaction(TestFixtures.transferTransaction())
 					.build();
+			saf.setId("saf-bulk");
 			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
 			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
 			when(safTransactionService.getTransactions(eq(TranStatus.PENDING), anyInt())).thenReturn(List.of(saf));
+			when(safTransactionService.claimForReversal("saf-bulk", TranStatus.PENDING, TranStatus.PROCESSING))
+					.thenReturn(1);   // this node won the claim
 
 			processor.processPendingReversals();
 
 			assertThat(saf.getAttempts()).isEqualTo(1);
+		}
+
+		// P1-3: on a multi-node cluster a SAF already claimed by another worker (claim returns 0) must not
+		// be reversed again — the row is skipped entirely: no upstream post, no attempt increment, no write.
+		@Test
+		void skipsReversalWhenClaimIsLost() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			SafTransaction saf = SafTransaction.builder()
+					.type(SafType.DEBIT_REVERSAL).attempts(0).transaction(tx).build();
+			saf.setId("saf-lost");
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(safTransactionService.getTransactions(eq(TranStatus.PENDING), anyInt())).thenReturn(List.of(saf));
+			when(safTransactionService.claimForReversal("saf-lost", TranStatus.PENDING, TranStatus.PROCESSING))
+					.thenReturn(0);   // another node already owns it
+
+			processor.processPendingReversals();
+
+			verify(bankersRealmClient, never()).postTransaction(any());
+			verify(safTransactionService, never()).put(any());
+			assertThat(saf.getAttempts()).isZero();
+		}
+
+		// P1-3: the claim winner posts the reversal exactly once and writes the row durably via put()
+		// (not the lossy updateAsync), so a claimed row can't strand in PROCESSING.
+		@Test
+		void postsReversalOnceWhenClaimWon() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			SafTransaction saf = SafTransaction.builder()
+					.type(SafType.DEBIT_REVERSAL).attempts(0).transaction(tx).build();
+			saf.setId("saf-won");
+			when(serviceConfig.getMaxReversalAttempts()).thenReturn(3);
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(safTransactionService.getTransactions(eq(TranStatus.PENDING), anyInt())).thenReturn(List.of(saf));
+			when(safTransactionService.claimForReversal("saf-won", TranStatus.PENDING, TranStatus.PROCESSING))
+					.thenReturn(1);
+			when(bankersRealmClient.postTransaction(any()))
+					.thenReturn(zw.co.innbucks.core.dto.TransactionDto.builder().responseCode("000").build());
+
+			processor.processPendingReversals();
+
+			verify(bankersRealmClient, times(1)).postTransaction(any());
+			verify(safTransactionService, times(1)).put(saf);
 		}
 	}
 

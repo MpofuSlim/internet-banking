@@ -38,6 +38,12 @@ public class SafTransactionServiceImpl extends AbstractJpaCrudService<SafTransac
 	}
 
 	@Override
+	public int claimForReversal(String id, TranStatus from, TranStatus to) {
+
+		return repository.claimForReversal(id, from, to);
+	}
+
+	@Override
 	public void updateAsync(SafTransaction safTransaction) {
 
 		put(safTransaction);
