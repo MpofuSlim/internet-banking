@@ -30,9 +30,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Opening a transaction, batch or request that isn't yours now takes you back to your own list with a clear "not found" message, instead of a broken page
 - The six verification-code boxes on airtime and bill payments now fill correctly when you paste or auto-fill the code from a text message, instead of putting every digit in the first box
-- Verification codes for standing orders and for adding or removing an account are now sent to you by email or text
+- Verification codes for standing orders are now sent to you by email or text
 - Standing orders that need approval on each run now go through as expected
 - Batch payments now charge only the entries that were approved — rejected entries are no longer included in the amount taken
+- Payments can no longer be taken twice when the system is busy
+  - On a busy system where the same approved payment or batch could be picked up by more than one server at the same time, it is now processed exactly once, so the money is only ever taken once
+- Money is reliably returned when a transfer can't be completed
+  - When the amount has already left the source account but the deposit to the recipient doesn't go through — including when it doesn't complete at all — it is now automatically reversed back to the source account
 
 
 ## [1.1.3] - 2026-07-01
