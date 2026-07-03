@@ -34,9 +34,17 @@ config or can't seed a fresh admin.
 
 ---
 
-## 1. Deploy SQL — **none required**
+## 1. Deploy SQL
 
-No manual SQL. This release adds one new enum value, `TranStatus.PROCESSING_BULK_DEBIT`, on the
+**`docs/db/transaction-search-trgm.sql` — required for P2-J (transaction search perf).** Enables `pg_trgm`,
+adds trigram GIN indexes on `LOWER(col)` for the five transaction-search columns, and drops the five redundant
+default btrees (which never served the leading-wildcard search). Read the header — `CREATE EXTENSION` needs
+`rds_superuser`/superuser, and `CREATE/DROP INDEX CONCURRENTLY` must run outside a transaction block. Hand to
+the DBA to run before/with the deploy. **Confirm with the reporting owner that no external BI/DBA query relies
+on the old btrees before they're dropped.** The build removes the matching `@Index` annotations, so a fresh DB
+needs this script to gain the trigram indexes.
+
+**No enum SQL.** This release adds one new enum value, `TranStatus.PROCESSING_BULK_DEBIT`, on the
 `@Enumerated(STRING)` `batches.status` and `transactions.status` columns. The `EnumCheckConstraintReconciler`
 (config/) rebuilds every such CHECK from the enum on **every boot** (widen-only, `NOT VALID`, atomic), so the
 constraint is widened automatically on first start of the new build.
@@ -66,6 +74,9 @@ enum-CHECK reconciler widens `batches_status_check` / `transactions_status_check
 - [ ] **Batch payment funding** — approve a batch that has some per-entry rejected/failed children; confirm the
       bulk debit charges only the **approved** entries (not the full original total), and no child is left
       stranded `INITIATED`.
+- [ ] **Transaction search (P2-J)** — the transaction list search still returns the right rows, including a
+      **surname** (mid-string) and an account's **last 4 digits** (suffix). In staging, confirm the query plan is
+      a bitmap index scan, not a seq scan (EXPLAIN at the bottom of `docs/db/transaction-search-trgm.sql`).
 - [ ] **Boot log** — confirm the enum-CHECK reconciler logged its rebuild and there is **no** cleartext admin
       password in the startup logs (P2-A redaction).
 
@@ -76,15 +87,13 @@ enum-CHECK reconciler widens `batches_status_check` / `transactions_status_check
 Tracked in `docs/plans/p1-p2-remediation-followups.md` (local planning doc). None block this release; all are
 hardening/perf.
 
-- **P1-3 (reversals):** the multi-node atomic **claim** was added for the bulk-debit **batch** job, but **not**
-  for `processPendingReversals` (SAF). Latent only while the scheduler runs on a single node (current prod).
-  Deferred because a naive claim risks parking non-applicable reversal types in a stuck state.
 - **P2-E (wallet-to-bank reversal):** only the safe half shipped — `getFailedTransactions` now also catches
   **NULL** `credit_response_code` (crashed credits) for `BANK_TO_WALLET`, whose reversal path already works.
   `WALLET_TO_BANK` credit-failures are **still not auto-reversed** — they need a wallet-side reversal branch
   (`walletClient` + `walletToBankParticipantId`) that doesn't exist yet. Reconciliation-only until then.
-- **P2-J (search perf):** back-office transaction search is still a 5-column leading-wildcard `LIKE`
-  (unindexable). No functional impact; a perf follow-up (pg_trgm GIN or column/length restriction).
+
+*(P2-J search perf is no longer deferred — it ships in this release via the trigram indexes in §1. Validate the
+search uses a bitmap index scan (not a seq scan) with the EXPLAIN at the bottom of that SQL file, in staging.)*
 
 ---
 
