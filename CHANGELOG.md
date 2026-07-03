@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Back office works on a phone too — the dashboard, approval levels and client screens fit a narrow screen without sideways scrolling
 - Design and feature updates now reach you straight away
   - After a new release, the app shows the latest styling and scripts immediately instead of a version your browser had cached
+- Searching your transactions stays fast on large histories
+  - Finding a transaction by reference, narration, beneficiary name, bank or account number keeps up even on accounts with tens of thousands of transactions
 
 ### Fixed
 - Opening a transaction, batch or request that isn't yours now takes you back to your own list with a clear "not found" message, instead of a broken page
