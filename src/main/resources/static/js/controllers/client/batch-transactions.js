@@ -131,6 +131,12 @@ const events = {
                     const customOptions = {
                         data: response,
                         pagination: "datatablePagination",
+                        // Client-side table (not initServerSideDataTable), so reflow into
+                        // mobile cards ourselves on each draw — otherwise the 7-column table
+                        // forces horizontal scroll on phones.
+                        drawCallback: function () {
+                            applyMobileCardLabels('#clientTransactionDataTable');
+                        },
                         "columnDefs": [{
                             "targets": [6],
                             "orderable": false

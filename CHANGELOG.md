@@ -10,6 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Lists across the app look clearer and easier to tap on a phone
+  - Each entry now sits in its own rounded, lightly raised card with a coloured edge, so one entry is easy to tell from the next
+  - The main action on each card — like "View" — is now a full-width, easy-to-tap button that stands out
+  - Column names read in full on the cards (for example "Source Account" instead of "Source Acc")
+  - Works in both light and dark mode
+
+### Fixed
+- Your account statement now reads cleanly on a phone
+  - Each entry shows as a tidy card — description and amount on top, the date and running balance below, and the reference underneath — instead of a wide table you had to scroll sideways to read
+  - Money out and money in are clearly marked with a "DR" or "CR" tag and a coloured edge on each card, so you can tell them apart at a glance without relying on colour alone
+  - The transactions inside a batch payment now show as the same tidy cards on a phone
+
 ## [1.1.4] - 2026-07-03
 
 ### Changed
