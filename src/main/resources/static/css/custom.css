@@ -719,6 +719,12 @@ html.dash-theme-dark .dash-num-attention {
     table.mobile-cards td:last-child:has(> .btn) > .btn {
         flex: 1 1 auto;
         padding: 0.5rem;
+        /* theme .btn is display:flex with justify-content:normal (left); centre the
+           icon+label now that the button spans the card width, and add a gap since
+           flex collapses the whitespace between the icon and the label */
+        justify-content: center;
+        align-items: center;
+        gap: 0.4rem;
     }
     /* Promote the neutral "View" button (btn-white) to a soft-primary CTA so the
        card's main action stands out; theme's btn-soft-* actions keep their colour. */

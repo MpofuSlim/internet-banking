@@ -263,6 +263,20 @@ function toTitleCase(text) {
     }).join(' ');
 }
 
+// Acronyms that toTitleCase would wrongly render as words (e.g. "RTGS" -> "Rtgs").
+const TRANSACTION_TYPE_ACRONYMS = ['RTGS'];
+
+// Build a display label for a transaction type ("<extendedType> <type>") — underscores
+// humanised and title-cased for readability (OWN_ACCOUNT -> "Own Account"), but with
+// known acronyms kept uppercase so RTGS stays "RTGS Transfer".
+function formatTransactionType(extendedType, type) {
+    let label = toTitleCase(`${extendedType || ''} ${type || ''}`.replaceAll('_', ' ').trim());
+    TRANSACTION_TYPE_ACRONYMS.forEach(acronym => {
+        label = label.replace(new RegExp(`\\b${acronym}\\b`, 'gi'), acronym);
+    });
+    return label;
+}
+
 function getStatementAmountDisplay(amount, type) {
     const formattedAmount = formatAmount(amount);
     if (formattedAmount === '---') {
