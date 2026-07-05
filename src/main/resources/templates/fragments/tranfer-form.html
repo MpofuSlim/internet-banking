@@ -335,8 +335,8 @@
       Street <span class="text-muted fw-normal">(optional)</span>
     </label>
     <div class="col-sm-6">
-      <input type="text" class="form-control js-count-characters" id="telegraphicTransferStreet" maxlength="70"
-             data-hs-count-characters-options='{"output": "#telegraphicTransferStreetCounter"}'
+      <input type="text" class="form-control" id="telegraphicTransferStreet" maxlength="70"
+             data-char-counter="#telegraphicTransferStreetCounter"
              placeholder="e.g. 10 Downing Street" aria-label="Beneficiary street">
       <span id="telegraphicTransferStreetCounter" class="form-text small text-muted d-block"></span>
     </div>
@@ -346,8 +346,8 @@
       Suburb / area <span class="text-muted fw-normal">(optional)</span>
     </label>
     <div class="col-sm-6">
-      <input type="text" class="form-control js-count-characters" id="telegraphicTransferSuburb" maxlength="35"
-             data-hs-count-characters-options='{"output": "#telegraphicTransferSuburbCounter"}'
+      <input type="text" class="form-control" id="telegraphicTransferSuburb" maxlength="35"
+             data-char-counter="#telegraphicTransferSuburbCounter"
              placeholder="e.g. Westminster" aria-label="Beneficiary suburb or area">
       <span id="telegraphicTransferSuburbCounter" class="form-text small text-muted d-block"></span>
     </div>
@@ -358,8 +358,8 @@
     </label>
     <div class="col-sm-6">
       <div class="js-form-message">
-        <input type="text" class="form-control js-count-characters" id="telegraphicTransferBeneficiaryTown" maxlength="35"
-               data-hs-count-characters-options='{"output": "#telegraphicTransferTownCounter"}'
+        <input type="text" class="form-control" id="telegraphicTransferBeneficiaryTown" maxlength="35"
+               data-char-counter="#telegraphicTransferTownCounter"
                placeholder="e.g. London" required aria-label="Beneficiary town or city">
         <span class="invalid-feedback">Please enter the beneficiary town or city</span>
         <span id="telegraphicTransferTownCounter" class="form-text small text-muted d-block"></span>
@@ -460,8 +460,8 @@
     </label>
     <div class="col-sm-6">
       <div class="js-form-message">
-        <textarea class="form-control js-count-characters" id="telegraphicTransferPurposeInput" rows="4" maxlength="500"
-                  data-hs-count-characters-options='{"output": "#telegraphicTransferPurposeCounter"}'
+        <textarea class="form-control" id="telegraphicTransferPurposeInput" rows="4" maxlength="500"
+                  data-char-counter="#telegraphicTransferPurposeCounter"
                   placeholder="e.g. Payment for imported machinery per invoice 123"
                   required aria-label="Purpose of payment"></textarea>
         <span class="invalid-feedback">Please describe the purpose of this payment</span>

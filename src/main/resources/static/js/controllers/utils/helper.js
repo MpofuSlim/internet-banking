@@ -1283,3 +1283,23 @@ function cancelAttachmentUpload(sessionId, fingerprint, basePath) {
         }
     });
 }
+
+/**
+ * Live "N characters remaining" counter — clearer for customers than a raw current/max ratio.
+ * Add `data-char-counter="#outputId"` (pointing at a text element) plus a `maxlength` to any
+ * input/textarea, then call this once after the fields are in the DOM. Reusable across the app.
+ */
+function initCharacterCounters(root) {
+    (root || document).querySelectorAll('[data-char-counter]').forEach(function (el) {
+        var max = parseInt(el.getAttribute('maxlength'), 10);
+        var out = document.querySelector(el.getAttribute('data-char-counter'));
+        if (!max || !out || el.dataset.counterBound) return;
+        el.dataset.counterBound = '1';
+        var update = function () {
+            var left = max - (el.value ? el.value.length : 0);
+            out.textContent = left + ' character' + (left === 1 ? '' : 's') + ' remaining';
+        };
+        el.addEventListener('input', update);
+        update();
+    });
+}

@@ -171,7 +171,7 @@ const setup = {
 
         if (transferType === 'Telegraphic') {
             telegraphicTransfer.init();
-            new HSCountCharacters('.js-count-characters');   // theme plugin: live char count on maxlength fields
+            initCharacterCounters();   // "N characters remaining" hints on maxlength fields (helper.js)
         }
 
         if (saveAsBeneficiarySwitch.length) {
