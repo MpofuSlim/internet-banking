@@ -684,11 +684,16 @@ function getDefaultDatatableOptions() {
                 <img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">
                 <p class="mb-0">No matches found</p>
             </div>`,
-            loadingRecords: `
+            emptyTable: `<div class="text-center p-4">
+                <img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">
+                <img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">
+                <p class="mb-0">Nothing to show yet</p>
+            </div>`,
+            loadingRecords: `<div class="text-center p-4">
                 <div class="spinner-grow" style="width: 6rem; height: 6rem;" role="status">
                   <span class="visually-hidden">Loading...</span>
                 </div>
-            `
+            </div>`
         },
         destroy: true
     };
