@@ -16,6 +16,12 @@
 -- Drop the old table (ddl-auto recreates it as telegraphic_transfer_requests, empty).
 DROP TABLE IF EXISTS tt_requests;
 
+-- The beneficiary address columns were also restructured: beneficiary_address_line1 -> beneficiary_street
+-- and beneficiary_address_line2 -> beneficiary_suburb. ddl-auto=update does NOT rename columns (it would
+-- add the new ones and orphan the old), so drop the (dev-only, unshipped) table too and let ddl-auto
+-- recreate it with the new columns. Clean-slate — the feature holds no real data anywhere yet.
+DROP TABLE IF EXISTS telegraphic_transfer_requests;
+
 -- The attachment category enum was also de-abbreviated: TT_SUPPORTING -> TELEGRAPHIC_TRANSFER_SUPPORTING
 -- and TT_RESPONSE -> TELEGRAPHIC_TRANSFER_RESPONSE. These are @Enumerated(STRING) values persisted on
 -- attachments.category. The old values only ever tagged throwaway dev/QA telegraphic uploads (whose

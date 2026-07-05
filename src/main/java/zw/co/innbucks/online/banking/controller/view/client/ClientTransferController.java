@@ -87,6 +87,13 @@ public class ClientTransferController {
 		modelView.addObject("clientId", participant.getId());
 		modelView.addObject("authType", participant.getAuthType());
 		var accounts = accountService.getClientAccounts(participant.getId(), true);
+		// RTGS and telegraphic transfers settle bank-to-bank, so they must debit a bank account —
+		// exclude wallet accounts as a source for now.
+		if ("Telegraphic".equals(transferType) || "RTGS".equals(transferType)) {
+			accounts = accounts.stream()
+					.filter(a -> !"WALLET".equalsIgnoreCase(a.getAccountType()))
+					.toList();
+		}
 		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
 
 		// Load saved beneficiaries for INTERNAL and RTGS transfers

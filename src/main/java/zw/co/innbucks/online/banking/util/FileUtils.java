@@ -341,14 +341,15 @@ public class FileUtils {
 		addLabelledRow(paragraph, "Name", transaction.getBeneficiaryName());
 		addLabelledRow(paragraph, "Account / IBAN", transaction.getBeneficiaryAccount());
 		if (telegraphicTransfer != null) {
-			addLabelledRow(paragraph, "Country", telegraphicTransfer.getBeneficiaryCountry());
-			addLabelledRow(paragraph, "Town / City", telegraphicTransfer.getBeneficiaryTown());
-			if (StringUtils.hasText(telegraphicTransfer.getBeneficiaryAddressLine1())) {
-				addLabelledRow(paragraph, "Address", telegraphicTransfer.getBeneficiaryAddressLine1());
+			// Postal order: street, suburb, city, country
+			if (StringUtils.hasText(telegraphicTransfer.getBeneficiaryStreet())) {
+				addLabelledRow(paragraph, "Street", telegraphicTransfer.getBeneficiaryStreet());
 			}
-			if (StringUtils.hasText(telegraphicTransfer.getBeneficiaryAddressLine2())) {
-				addLabelledRow(paragraph, "", telegraphicTransfer.getBeneficiaryAddressLine2());
+			if (StringUtils.hasText(telegraphicTransfer.getBeneficiarySuburb())) {
+				addLabelledRow(paragraph, "Suburb", telegraphicTransfer.getBeneficiarySuburb());
 			}
+			addLabelledRow(paragraph, "City", telegraphicTransfer.getBeneficiaryTown());
+			addLabelledRow(paragraph, "Country", telegraphicTransfer.getBeneficiaryCountryName());
 		}
 		paragraph.add(Chunk.NEWLINE);
 

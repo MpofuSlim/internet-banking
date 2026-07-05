@@ -23,9 +23,9 @@ import zw.co.innbucks.online.banking.domain.enums.PaymentType;
  * Transaction already has (amount, beneficiary name/account, bank name/SWIFT — TT reuses
  * those columns exactly as RTGS does).
  *
- * The beneficiary address is STRUCTURED (country + town mandatory, two optional 70-char
- * lines) — ISO 20022/CBPR+ rejects unstructured addresses from Nov 2026; never collapse
- * these into one free-text column.
+ * The beneficiary address is STRUCTURED (country + town mandatory, optional street + suburb) —
+ * ISO 20022/CBPR+ rejects unstructured addresses from Nov 2026; never collapse these into one
+ * free-text column.
  */
 @Getter
 @Setter
@@ -48,14 +48,21 @@ public class TelegraphicTransferRequest extends AbstractEntity {
 	private String transactionId;
 
 	// Beneficiary structured address
+	// ISO 20022 / SWIFT CBPR+ structured-address component limits, so the data is ready to push to
+	// SWIFT directly in a later release with no truncation: country 2, town 35, street 70, sub-division 35.
 	@Column(name = "beneficiary_country", nullable = false, length = 2)
 	private String beneficiaryCountry;
-	@Column(name = "beneficiary_town", nullable = false, length = 100)
+	@Column(name = "beneficiary_town", nullable = false, length = 35)
 	private String beneficiaryTown;
-	@Column(name = "beneficiary_address_line1", length = 70)
-	private String beneficiaryAddressLine1;
-	@Column(name = "beneficiary_address_line2", length = 70)
-	private String beneficiaryAddressLine2;
+	@Column(name = "beneficiary_street", length = 70)
+	private String beneficiaryStreet;
+	@Column(name = "beneficiary_suburb", length = 35)
+	private String beneficiarySuburb;
+
+	/** Human-readable country for display (derived from the stored ISO code; not persisted). */
+	public String getBeneficiaryCountryName() {
+		return zw.co.innbucks.online.banking.util.CountryUtils.displayName(beneficiaryCountry);
+	}
 	@Column(name = "branch_code", length = 50)
 	private String branchCode;
 	@Column(name = "sort_code", length = 50)

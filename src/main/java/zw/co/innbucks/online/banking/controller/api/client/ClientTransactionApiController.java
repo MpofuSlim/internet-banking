@@ -80,9 +80,15 @@ public class ClientTransactionApiController {
 
 		var transaction = transactionService.getClientTransaction(WebUtil.getParticipantId(), transactionId)
 				.orElseThrow(() -> new ResourceNotFoundException("Failed to locate linked transaction"));
-		var review = reviewService.findByResource(ReviewResourceType.TELEGRAPHIC_TRANSFER, transaction.getId())
-				.orElseThrow(() -> new ResourceNotFoundException("No processing record for this transaction yet"));
+		var reviewOptional = reviewService.findByResource(ReviewResourceType.TELEGRAPHIC_TRANSFER, transaction.getId());
+		if (reviewOptional.isEmpty()) {
+			// No back-office review yet (e.g. the transfer is still awaiting client approval). This is a
+			// normal state, not an error — return 204 so the Processing Status panel just stays hidden
+			// (a 4xx here logs a misleading console error on the details page).
+			return ResponseEntity.noContent().build();
+		}
 
+		var review = reviewOptional.get();
 		var dto = reviewMapper.mapFromDomain(review);
 		dto.setReviewEvents(reviewMapper.mapEvents(reviewService.timeline(review.getId(), false)));
 		return ok(dto);

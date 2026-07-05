@@ -26,12 +26,17 @@ public class TelegraphicTransferRequestDto extends BaseDto {
 
 	@Size(max = 2, message = "Beneficiary country must be a 2-letter ISO code")
 	private String      beneficiaryCountry;
-	@Size(max = 100)
+	@Size(max = 35)
 	private String      beneficiaryTown;
 	@Size(max = 70)
-	private String      beneficiaryAddressLine1;
-	@Size(max = 70)
-	private String      beneficiaryAddressLine2;
+	private String      beneficiaryStreet;
+	@Size(max = 35)
+	private String      beneficiarySuburb;
+
+	/** Human-readable country for display (derived from the ISO code; not persisted/sent). */
+	public String getBeneficiaryCountryName() {
+		return zw.co.innbucks.online.banking.util.CountryUtils.displayName(beneficiaryCountry);
+	}
 	@Size(max = 50)
 	private String      branchCode;
 	@Size(max = 50)
