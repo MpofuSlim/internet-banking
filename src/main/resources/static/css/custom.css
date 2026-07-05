@@ -646,11 +646,26 @@ html.dash-theme-dark .dash-num-attention {
         width: 100% !important;
     }
     table.mobile-cards tr {
-        border: 1px solid var(--bs-border-color, #e7eaf3);
-        border-radius: 0.5rem;
+        border: 1px solid var(--bs-card-border-color, rgba(231, 234, 243, 0.7));
+        /* left edge carries an accent bar (alternated per row below) so adjacent
+           cards separate at a glance; surface/radius/shadow reuse the Front card
+           tokens so light and dark themes adapt automatically. */
+        border-left: 3px solid var(--bs-primary, #377dff);
+        border-radius: var(--bs-card-border-radius, 0.75rem);
         margin-bottom: 0.75rem;
-        padding: 0.25rem 0.9rem;
+        padding: 0.35rem 1rem;
         background: var(--bs-card-bg, #fff);
+        box-shadow: var(--bs-card-box-shadow, 0 0.375rem 0.75rem rgba(140, 152, 164, 0.075));
+    }
+    /* Alternating non-semantic accent (brand blue / cyan). Deliberately NOT red/
+       green — those carry danger/success meaning elsewhere and would misread as a
+       status on a plain list. The statement card overrides this with its own
+       semantic debit/credit accent (higher specificity via #statementDataTable). */
+    table.mobile-cards tbody tr:nth-child(odd) {
+        border-left-color: var(--bs-primary, #377dff);
+    }
+    table.mobile-cards tbody tr:nth-child(even) {
+        border-left-color: var(--bs-info, #00c9db);
     }
     /* Each cell becomes a label(left)→value(right) line. The theme centres list
        cells (.card-table text-center); override to the label/value split. */
@@ -667,6 +682,10 @@ html.dash-theme-dark .dash-num-attention {
         /* let long unbreakable values (account numbers, references, pasted
            strings) wrap so a card never forces a horizontal scroll */
         overflow-wrap: anywhere;
+        /* Kill the .table-striped zebra inside cards — its 9999px inset shadow tints
+           whole cards (notably in dark mode). The card border + elevation + accent
+           edge already separate rows, so the stripe just muddies the surface. */
+        box-shadow: none !important;
     }
     table.mobile-cards td > * {
         min-width: 0;
@@ -682,6 +701,43 @@ html.dash-theme-dark .dash-num-attention {
         white-space: nowrap;
         flex-shrink: 0;
     }
+    /* Action cell — ONLY when the last cell directly holds button(s)/link(s). The
+       :has(> .btn) guard self-scopes the rule two ways: tables whose last column is
+       a Status badge or running Balance (no button) keep their label untouched; and
+       a kebab dropdown (its .btn toggle is nested in .hs-unfold, not a direct child)
+       is left in the default label→value form rather than a lone, unlabelled ⋮.
+       Drop the "Actions" label, let the control(s) fill the card width as a proper
+       44px tap target, and stack a button group (Edit/Delete) neatly. */
+    table.mobile-cards td:last-child:has(> .btn) {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        padding-top: 0.7rem;
+    }
+    table.mobile-cards td:last-child:has(> .btn)::before {
+        display: none;
+    }
+    table.mobile-cards td:last-child:has(> .btn) > .btn {
+        flex: 1 1 auto;
+        padding: 0.5rem;
+        /* theme .btn is display:flex with justify-content:normal (left); centre the
+           icon+label now that the button spans the card width, and add a gap since
+           flex collapses the whitespace between the icon and the label */
+        justify-content: center;
+        align-items: center;
+        gap: 0.4rem;
+    }
+    /* Promote the neutral "View" button (btn-white) to a soft-primary CTA so the
+       card's main action stands out; theme's btn-soft-* actions keep their colour. */
+    table.mobile-cards td:last-child:has(> .btn) > .btn-white {
+        background: rgba(55, 125, 255, 0.1);
+        border-color: transparent;
+        color: var(--bs-primary, #377dff);
+        font-weight: 600;
+    }
+    table.mobile-cards td:last-child:has(> .btn) > .btn-white:active {
+        background: var(--bs-primary, #377dff);
+        color: #fff;
+    }
     /* Empty / loading state renders as one spanning cell — keep it centred, no
        label, no card split. */
     table.mobile-cards td.dataTables_empty {
@@ -691,6 +747,179 @@ html.dash-theme-dark .dash-num-attention {
     }
     table.mobile-cards td.dataTables_empty::before {
         display: none;
+    }
+}
+/* Hover affordances only where a real pointer exists (tablets in card range);
+   phones and reduced-motion users are unaffected. */
+@media (max-width: 767.98px) and (hover: hover) and (prefers-reduced-motion: no-preference) {
+    table.mobile-cards tr {
+        transition: box-shadow 0.2s ease, transform 0.2s ease;
+    }
+    table.mobile-cards tr:hover {
+        box-shadow: 0 0.75rem 1.5rem -0.5rem rgba(33, 50, 91, 0.2);
+        transform: translateY(-1px);
+    }
+    table.mobile-cards td:last-child:has(> .btn) > .btn-white {
+        transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    table.mobile-cards td:last-child:has(> .btn) > .btn-white:hover {
+        background: var(--bs-primary, #377dff);
+        color: #fff;
+    }
+}
+
+/* --- Statement card = ledger row, not a generic 6-field card. A statement is
+   read as a running ledger (amount out/in + balance carried down), so the plain
+   label→value stack buries the balance and prints a dead "Debit/Credit: - - -"
+   line on every entry. Below md we reshape the same six cells into a compact
+   2-column ledger row. Cells map by column position:
+   1 Date · 2 Description · 3 Reference · 4 Debit · 5 Credit · 6 Balance.
+       Description ........................ 50.00 USD DR
+       04 Jul 2026 14:30 ............. Bal 1,250.00 USD
+       Ref A1B2C3
+   Debit vs credit is triple-coded — the DR/CR tag (colour-independent, keyed on
+   the Debit/Credit column position), the amount colour, and the left accent bar —
+   so it never depends on colour alone. Card surface/border/shadow reuse the Front
+   card tokens (--bs-card-*), so light and dark themes adapt automatically.
+   Layers on top of .mobile-cards (both classes are set by the draw callback). */
+@media (max-width: 767.98px) {
+    table#statementDataTable.statement-cards tbody tr {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        column-gap: 1rem;
+        row-gap: 0.1rem;
+        align-items: baseline;
+        padding: 0.85rem 1rem;
+        margin-bottom: 0.65rem;
+        border: 1px solid var(--bs-card-border-color, rgba(231, 234, 243, 0.7));
+        /* left edge carries the direction accent (set per row below) */
+        border-left: 3px solid var(--bs-card-border-color, rgba(231, 234, 243, 0.7));
+        border-radius: var(--bs-card-border-radius, 0.75rem);
+        background: var(--bs-card-bg, #fff);
+        box-shadow: var(--bs-card-box-shadow, 0 0.375rem 0.75rem rgba(140, 152, 164, 0.075));
+    }
+    /* Direction accent bar: money out (debit) danger, money in (credit) success.
+       Keys on whichever side is the REAL movement — i.e. the debit/credit cell that
+       is NOT tagged .stmt-zero-amount (the API sends 0.00 on the other side). A row
+       with both zero (Opening Balance) keeps the neutral default edge. */
+    table#statementDataTable.statement-cards tbody tr:has(td:nth-child(4):not(.stmt-zero-amount)) {
+        border-left-color: var(--bs-danger, #ed4c78);
+    }
+    table#statementDataTable.statement-cards tbody tr:has(td:nth-child(5):not(.stmt-zero-amount)) {
+        border-left-color: var(--bs-success, #00c9a7);
+    }
+    /* Reset the generic label→value flex line; each cell is placed by the grid. */
+    table#statementDataTable.statement-cards td {
+        display: block !important;
+        width: auto !important;
+        border-bottom: 0;
+        padding: 0.1rem 0;
+        text-align: left;
+    }
+    table#statementDataTable.statement-cards td::before {
+        display: none;   /* fields are self-evident; custom prefixes re-added below */
+    }
+    /* Line 1: Description (lead) | amount (right — colour comes from the span). */
+    table#statementDataTable.statement-cards td:nth-child(2) {
+        grid-column: 1;
+        grid-row: 1;
+        font-weight: 600;
+        line-height: 1.35;
+    }
+    table#statementDataTable.statement-cards td:nth-child(4),
+    table#statementDataTable.statement-cards td:nth-child(5) {
+        grid-column: 2;
+        grid-row: 1;
+        text-align: right;
+        font-weight: 700;
+        font-size: 0.95rem;
+        white-space: nowrap;
+        letter-spacing: -0.01em;
+    }
+    /* The API sends 0.00 (not null) on the side that doesn't apply, so BOTH debit
+       and credit render a value — the JS reads each entry's `type` and tags the
+       non-applicable side .stmt-zero-amount. Hide it so only the real movement shows
+       on line 1 (no overlap, no "$0.00" noise). Balance lines (type "", e.g. Opening
+       Balance) tag both sides and lead with the running balance. */
+    table#statementDataTable.statement-cards td.stmt-zero-amount {
+        display: none !important;
+    }
+    /* Colour-independent DR/CR tag by column position (empty side already hidden),
+       so debit vs credit reads without relying on the red/green amount colour. */
+    table#statementDataTable.statement-cards td:nth-child(4)::after,
+    table#statementDataTable.statement-cards td:nth-child(5)::after {
+        font-size: 0.7rem;
+        font-weight: 600;
+        margin-left: 0.3rem;
+        color: var(--bs-secondary, #71869d);
+        vertical-align: 0.05em;
+    }
+    table#statementDataTable.statement-cards td:nth-child(4)::after { content: "DR"; }
+    table#statementDataTable.statement-cards td:nth-child(5)::after { content: "CR"; }
+    /* Line 2: Date (muted) | running balance (right, "Bal" prefix). */
+    table#statementDataTable.statement-cards td:nth-child(1) {
+        grid-column: 1;
+        grid-row: 2;
+        color: var(--bs-secondary, #71869d);
+        font-size: 0.8125rem;
+    }
+    table#statementDataTable.statement-cards td:nth-child(6) {
+        grid-column: 2;
+        grid-row: 2;
+        text-align: right;
+        white-space: nowrap;
+        font-size: 0.8125rem;
+        color: var(--bs-secondary, #71869d);
+    }
+    /* Balance is a running total, not a debit/credit — mute the theme's green span
+       so the eye reads amount (coloured) first, balance (secondary) second. */
+    table#statementDataTable.statement-cards td:nth-child(6) span {
+        color: inherit !important;
+        font-weight: 600 !important;
+    }
+    table#statementDataTable.statement-cards td:nth-child(6)::before {
+        content: "Bal ";
+        display: inline;
+        color: var(--bs-secondary, #71869d);
+        font-weight: 400;
+    }
+    /* Line 3: Reference, full width, muted, "Ref" prefix. */
+    table#statementDataTable.statement-cards td:nth-child(3) {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        margin-top: 0.15rem;
+        color: var(--bs-secondary, #71869d);
+        font-size: 0.78rem;
+        overflow-wrap: anywhere;
+    }
+    table#statementDataTable.statement-cards td:nth-child(3)::before {
+        content: "Ref ";
+        display: inline;
+        font-weight: 600;
+        opacity: 0.75;
+    }
+    /* Balance lines have no reference — the JS tags the blank cell so we drop the
+       whole "Ref" line rather than printing "Ref -". */
+    table#statementDataTable.statement-cards td:nth-child(3).stmt-blank-ref {
+        display: none !important;
+    }
+    /* Empty / loading state is one spanning cell — keep it block, not gridded, and
+       drop the accent/shadow so it doesn't look like a real entry. */
+    table#statementDataTable.statement-cards tbody tr:has(td.dataTables_empty) {
+        display: block;
+        border-left-width: 1px;
+        box-shadow: none;
+    }
+}
+/* Hover lift only where a real pointer exists (tablets in card range); phones and
+   reduced-motion users are unaffected. */
+@media (max-width: 767.98px) and (hover: hover) and (prefers-reduced-motion: no-preference) {
+    table#statementDataTable.statement-cards tbody tr {
+        transition: box-shadow 0.2s ease, transform 0.2s ease;
+    }
+    table#statementDataTable.statement-cards tbody tr:hover {
+        box-shadow: 0 0.75rem 1.5rem -0.5rem rgba(33, 50, 91, 0.25);
+        transform: translateY(-1px);
     }
 }
 

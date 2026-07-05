@@ -10,6 +10,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.5] - 2026-07-05
+
+### Changed
+- Lists across the app look clearer and easier to tap on a phone
+  - Each entry now sits in its own rounded, lightly raised card with a coloured edge, so one entry is easy to tell from the next
+  - The main action on each card — like "View" — is now a full-width, easy-to-tap button that stands out
+  - Column names read in full on the cards (for example "Source Account" instead of "Source Acc")
+  - Works in both light and dark mode
+- The side menu is tidier when a section only leads to one place
+  - "Batch Payments" now shows as a single link, unless you also use cash requests — then it stays a menu with both
+  - "Buy Airtime" now shows as a single link instead of a menu with just that one item
+
+### Fixed
+- Your account statement now reads cleanly on a phone
+  - Each entry shows as a tidy card — description and amount on top, the date and running balance below, and the reference underneath — instead of a wide table you had to scroll sideways to read
+  - Money out and money in are clearly marked with a "DR" or "CR" tag and a coloured edge on each card, so you can tell them apart at a glance without relying on colour alone
+  - The transactions inside a batch payment now show as the same tidy cards on a phone
+- The sign-in screen starts clean when you refresh it — a message like "please sign in" no longer sticks around after you refresh the page
+- Empty lists and statements now show a friendly "Nothing to show yet" message with a matching picture, and the loading spinner sits centred while data is fetched
+
 ## [1.1.4] - 2026-07-03
 
 ### Changed
@@ -586,7 +606,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.4...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.5...HEAD
+[1.1.5]: https://github.com/innbucks/online-banking/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/innbucks/online-banking/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/innbucks/online-banking/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/innbucks/online-banking/compare/v1.1.1...v1.1.2

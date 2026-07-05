@@ -263,6 +263,20 @@ function toTitleCase(text) {
     }).join(' ');
 }
 
+// Acronyms that toTitleCase would wrongly render as words (e.g. "RTGS" -> "Rtgs").
+const TRANSACTION_TYPE_ACRONYMS = ['RTGS'];
+
+// Build a display label for a transaction type ("<extendedType> <type>") — underscores
+// humanised and title-cased for readability (OWN_ACCOUNT -> "Own Account"), but with
+// known acronyms kept uppercase so RTGS stays "RTGS Transfer".
+function formatTransactionType(extendedType, type) {
+    let label = toTitleCase(`${extendedType || ''} ${type || ''}`.replaceAll('_', ' ').trim());
+    TRANSACTION_TYPE_ACRONYMS.forEach(acronym => {
+        label = label.replace(new RegExp(`\\b${acronym}\\b`, 'gi'), acronym);
+    });
+    return label;
+}
+
 function getStatementAmountDisplay(amount, type) {
     const formattedAmount = formatAmount(amount);
     if (formattedAmount === '---') {
@@ -670,11 +684,16 @@ function getDefaultDatatableOptions() {
                 <img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">
                 <p class="mb-0">No matches found</p>
             </div>`,
-            loadingRecords: `
+            emptyTable: `<div class="text-center p-4">
+                <img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">
+                <img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">
+                <p class="mb-0">Nothing to show yet</p>
+            </div>`,
+            loadingRecords: `<div class="text-center p-4">
                 <div class="spinner-grow" style="width: 6rem; height: 6rem;" role="status">
                   <span class="visually-hidden">Loading...</span>
                 </div>
-            `
+            </div>`
         },
         destroy: true
     };

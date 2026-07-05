@@ -147,7 +147,7 @@ const events = {
                         {
                             "data": "type",
                             fnCreatedCell: function (nTd, sData, oData) {
-                                $(nTd).html(toTitleCase(`${oData.extendedType} ${oData.type}`));
+                                $(nTd).html(formatTransactionType(oData.extendedType, oData.type));
                             }
                         }
                     ];
