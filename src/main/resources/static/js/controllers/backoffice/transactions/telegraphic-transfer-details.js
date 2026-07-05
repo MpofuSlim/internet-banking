@@ -249,7 +249,7 @@ const helper = {
             var icon = a.contentType === 'application/pdf'
                 ? 'bi-file-earmark-pdf-fill text-danger'
                 : 'bi-file-earmark-image text-primary';
-            var name = $('<p class="mt-2 mb-1 fw-semi-bold text-dark"></p>').text(a.originalFileName);
+            var name = $('<p class="mt-2 mb-1 fw-semi-bold text-dark text-break"></p>').text(a.originalFileName);
             var meta = $('<p class="text-muted small mb-3"></p>')
                 .text(humaniseContentType(a.contentType) + ' — ' + formatBytes(a.sizeBytes));
             var actions = $(

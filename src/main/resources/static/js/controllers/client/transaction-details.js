@@ -625,18 +625,25 @@ function loadTtDocuments() {
                 return;
             }
             attachments.forEach(function (doc) {
-                var $item = $('<li class="list-group-item d-flex align-items-center px-0"/>');
-                $item.append($('<i class="bi-file-earmark-text fs-3 me-3 text-primary"/>'));
-                $item.append($('<div class="flex-grow-1"/>')
-                    .append($('<span class="d-block text-dark"/>').text(doc.originalFileName))
-                    .append($('<small class="text-muted"/>').text(
-                        formatBytes(doc.sizeBytes) + ' · ' + (doc.created ? formatDate(doc.created) : ''))));
-                $item.append($('<a class="btn btn-white btn-sm me-2" target="_blank"/>')
-                    .attr('href', '/api/client/attachments/' + doc.id + '/download?preview=true')
-                    .append($('<i class="bi-eye me-1"/>')).append(document.createTextNode('View')));
-                $item.append($('<a class="btn btn-white btn-sm"/>')
-                    .attr('href', '/api/client/attachments/' + doc.id + '/download')
-                    .append($('<i class="bi-download me-1"/>')).append(document.createTextNode('Download')));
+                // Block on phones, flex row on sm+ : the filename gets full width to wrap on mobile
+                // and the buttons drop to a row beneath it, instead of squeezing name + 2 buttons
+                // onto one narrow line.
+                var $item = $('<li class="list-group-item px-0 d-sm-flex align-items-center"/>');
+                var $info = $('<div class="d-flex align-items-center flex-grow-1" style="min-width:0;"/>')
+                    .append($('<i class="bi-file-earmark-text fs-3 me-3 text-primary flex-shrink-0"/>'))
+                    .append($('<div class="text-break" style="min-width:0;"/>')
+                        .append($('<span class="d-block text-dark"/>').text(doc.originalFileName))
+                        .append($('<small class="text-muted"/>').text(
+                            formatBytes(doc.sizeBytes) + ' · ' + (doc.created ? formatDate(doc.created) : ''))));
+                // Soft action buttons (house style) — matches the back-office document actions
+                var $actions = $('<div class="d-flex gap-2 mt-2 mt-sm-0 ms-sm-3 flex-shrink-0"/>')
+                    .append($('<a class="btn btn-soft-info btn-sm" target="_blank"/>')
+                        .attr('href', '/api/client/attachments/' + doc.id + '/download?preview=true')
+                        .append($('<i class="bi-eye me-1"/>')).append(document.createTextNode('View')))
+                    .append($('<a class="btn btn-soft-success btn-sm"/>')
+                        .attr('href', '/api/client/attachments/' + doc.id + '/download')
+                        .append($('<i class="bi-download me-1"/>')).append(document.createTextNode('Download')));
+                $item.append($info).append($actions);
                 $list.append($item);
             });
         },

@@ -37,8 +37,9 @@
                       "endSelector": "#transferAuthorizeBtn",
                       "isValidate": true
                     }' id="transferForm">
-                <!-- Telegraphic uses 5 steps, so it needs the full width (and stacked labels below);
-                     the 3-step flows keep the narrower centred 75% width with inline labels. -->
+                <!-- Telegraphic uses 5 steps, so it takes the full container width (and stacks labels
+                     below each icon — inline labels clip 5-across at this width); the 3-step flows keep
+                     the narrower centred 75% width with inline labels. -->
                 <div th:class="${transferType eq 'Telegraphic'} ? 'mx-md-auto' : 'w-md-75 mx-md-auto'">
                     <!-- Step -->
                     <!-- Standard 3-step progress (RTGS / Internal / ZIPIT / Own) -->
@@ -75,8 +76,11 @@
                         </li>
                     </ul>
                     <!-- Telegraphic 5-step progress (details split into 3 to keep each step short).
-                         No step-inline: labels stack below the icon so all 5 titles fit without clipping. -->
-                    <ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-item-between text-center mb-3 mb-sm-7"
+                         No step-inline: labels stack centred below the icon so all 5 titles wrap without
+                         clipping. The .step-stacked class re-anchors the theme's icon connector to span
+                         the full gap between icons (see custom.css) — the inline connector is calibrated
+                         for the narrower 3-step layout and otherwise floats mid-gap. -->
+                    <ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-item-between text-center step-stacked mb-3 mb-sm-7"
                         id="transferStepFormProgress" th:if="${transferType eq 'Telegraphic'}">
                         <li class="step-item">
                             <a class="step-content-wrapper" data-hs-step-form-next-options='{
@@ -340,7 +344,8 @@
                                                             <span id="telegraphicTransferDocsSummarySpan"></span>
                                                         </div>
                                                     </li>
-                                                    <li class="list-group-item text-dark">
+                                                    <li class="list-group-item text-dark"
+                                                        th:unless="${transferType eq 'Telegraphic'}">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Narration</span>
                                                             <span id="narrationSpan"></span>
@@ -608,6 +613,7 @@
 
     <script th:src="@{/vendor/hs-step-form/dist/hs-step-form.min.js}"></script>
     <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/hs-count-characters/dist/js/hs-count-characters.js}"></script>
     <script th:src="@{/js/controllers/client/transfers.js}"></script>
 </section>
 </body>
