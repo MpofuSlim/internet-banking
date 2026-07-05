@@ -23,6 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
 
 ### Changed
+- Lists across the app look clearer and easier to tap on a phone
+  - Each entry now sits in its own rounded, lightly raised card with a coloured edge, so one entry is easy to tell from the next
+  - The main action on each card — like "View" — is now a full-width, easy-to-tap button that stands out
+  - Column names read in full on the cards (for example "Source Account" instead of "Source Acc")
+  - Works in both light and dark mode
+
+### Fixed
+- Your account statement now reads cleanly on a phone
+  - Each entry shows as a tidy card — description and amount on top, the date and running balance below, and the reference underneath — instead of a wide table you had to scroll sideways to read
+  - Money out and money in are clearly marked with a "DR" or "CR" tag and a coloured edge on each card, so you can tell them apart at a glance without relying on colour alone
+  - The transactions inside a batch payment now show as the same tidy cards on a phone
+
+## [1.1.4] - 2026-07-03
+
+### Changed
 - The whole app is now built for phones and small screens
   - Lists — transactions, beneficiaries, standing orders, batches, service requests and more — now show each entry as a tidy, labelled card on a phone, instead of a wide table you had to scroll sideways to read
   - Account cards, the transfer and payment steps, and the verification-code screen are laid out to fit a narrow screen, with comfortably sized buttons
@@ -31,8 +46,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Success and error messages stay fully visible on a phone and now appear above any open pop-up
   - Entering a verification code on a phone brings up the number keypad and can auto-fill the code sent to you
   - Account and list pages read more clearly, with account number and type on one line, a labelled "As at" time, and a clear "Unavailable" note when a balance can't be fetched
+  - Long details like reference numbers, bank names and narrations now wrap tidily on a phone instead of overlapping their labels on detail screens
+  - Status and error messages on the verification and approval screens now read at a comfortable size on a phone, instead of appearing oversized
+  - Back office works on a phone too — the dashboard, approval levels and client screens fit a narrow screen without sideways scrolling
 - Design and feature updates now reach you straight away
   - After a new release, the app shows the latest styling and scripts immediately instead of a version your browser had cached
+- Searching your transactions stays fast on large histories
+  - Finding a transaction by reference, narration, beneficiary name, bank or account number keeps up even on accounts with tens of thousands of transactions
+
+### Fixed
+- Opening a transaction, batch or request that isn't yours now takes you back to your own list with a clear "not found" message, instead of a broken page
+- The six verification-code boxes on airtime and bill payments now fill correctly when you paste or auto-fill the code from a text message, instead of putting every digit in the first box
+- Verification codes for standing orders are now sent to you by email or text
+- Standing orders that need approval on each run now go through as expected
+- Batch payments now charge only the entries that were approved — rejected entries are no longer included in the amount taken
+- Payments can no longer be taken twice when the system is busy
+  - On a busy system where the same approved payment or batch could be picked up by more than one server at the same time, it is now processed exactly once, so the money is only ever taken once
+- Money is reliably returned when a transfer can't be completed
+  - When the amount has already left the source account but the deposit to the recipient doesn't go through — including when it doesn't complete at all — it is now automatically reversed back to the source account
 
 ### Fixed
 - When two approvers action the same request at the same moment, the second person now sees a clear "this request was just actioned by someone else — refresh the page" message instead of a generic error
@@ -582,7 +613,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.3...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.4...HEAD
+[1.1.4]: https://github.com/innbucks/online-banking/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/innbucks/online-banking/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/innbucks/online-banking/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/innbucks/online-banking/compare/v1.1.0...v1.1.1

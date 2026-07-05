@@ -27,6 +27,11 @@ public class ServiceConfig {
 	private int          batchProcessorThreads              = 10;
 	private int          partitionSize                      = 50;
 	private boolean      logClearToken                      = false; // SECURITY: Never enable in production
+	// Password for the seeded default admin. NO in-source default on purpose: a missing value must fail
+	// loud at seed time rather than silently create the admin with a public, source-controlled password.
+	// Must be supplied via config-server (service-config.defaultAdminPassword). Only read when seeding a
+	// fresh DB (no existing admin); harmless/null on already-provisioned environments.
+	private String       defaultAdminPassword;
 	// QA/ops back-door: enables POST /api/back-office/utility/standing-orders/run-now, which executes
 	// the standing-order processor for an arbitrary (incl. back-dated) date and can DOUBLE-EXECUTE
 	// orders. Default OFF; never enable in production.

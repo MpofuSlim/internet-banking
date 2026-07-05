@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ServiceRequestBatchMapper;
@@ -40,15 +41,17 @@ public class ClientServiceRequestBatchController {
 	}
 
 	@GetMapping("/{batchId}")
-	public ModelAndView batchDetails(@PathVariable String batchId) {
+	public ModelAndView batchDetails(@PathVariable String batchId, RedirectAttributes redirectAttributes) {
 
 		var modelView = new ModelAndView("client/service-request-batch-details");
 		var batchOptional = batchService.getClientBatch(WebUtil.getParticipantId(), batchId);
 
-		//getClientBatch already scopes to the current client; empty means not found or not owned
+		//getClientBatch already scopes to the current client; empty means not found or not owned. Send the
+		//user back to their list with a toast (via the layout flash bridge) — the old "error/404" view name
+		//has no template, so it fell through to a generic error.
 		if (batchOptional.isEmpty()) {
-			modelView.setViewName("error/404");
-			return modelView;
+			redirectAttributes.addFlashAttribute("flashError", "Batch not found");
+			return new ModelAndView("redirect:/service-request-batches");
 		}
 
 		var batchDto = batchMapper.mapFromDomain(batchOptional.get());

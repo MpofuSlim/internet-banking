@@ -144,6 +144,26 @@ class TransactionRepositoryTest {
 			assertThat(page.getContent()).extracting(Transaction::getId).doesNotContain(a.getId());
 		}
 
+		// Locks the "full substring" contract that the pg_trgm indexes exist to keep fast: search must
+		// match MID-STRING (surname) and by account SUFFIX (last 4 digits) — the two most common real
+		// searches. If anyone ever anchors the query to LIKE 'term%' (to lean on a plain btree), these
+		// break, which is the intended signal. See docs/db/transaction-search-trgm.sql.
+		@Test
+		void searchMatchesMidStringNameAndAccountSuffix() {
+			Transaction tx = saveTx(TranStatus.COMPLETED);
+			tx.setBeneficiaryName("John Smith");
+			tx.setBeneficiaryAccount("0153301501");
+			em.persistAndFlush(tx);
+
+			var bySurname = repository.searchClientTransactions(CLIENT_ID, "smith",
+					org.springframework.data.domain.PageRequest.of(0, 10));
+			assertThat(bySurname.getContent()).extracting(Transaction::getId).contains(tx.getId());
+
+			var byLast4 = repository.searchClientTransactions(CLIENT_ID, "1501",
+					org.springframework.data.domain.PageRequest.of(0, 10));
+			assertThat(byLast4.getContent()).extracting(Transaction::getId).contains(tx.getId());
+		}
+
 		@Test
 		void findFirstByIdAndClientIdScopesToClient() {
 			Transaction a = saveTx(TranStatus.INITIATED);

@@ -84,6 +84,11 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	List<OnlineBankingActivity> getOnlineBankingActivity(String accountType);
 
+	/** Heals children stranded in INITIATED (a lost approval-time async sync) into PENDING_BULK_DEBIT so
+	 *  they are funded by the same bulk debit and later dispatched — never disbursed unfunded. Idempotent:
+	 *  status-guarded UPDATE, a no-op when every child already advanced. Returns rows healed. */
+	int syncInitiatedChildrenToPendingBulkDebit(String batchId, List<String> approvedBy);
+
 	List<Transaction> getClientBatchTransactions(String clientId, String batchId);
 
 	List<Transaction> getClientFailedBatchTransactions(String clientId, String batchId);

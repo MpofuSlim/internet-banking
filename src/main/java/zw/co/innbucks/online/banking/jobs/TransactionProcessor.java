@@ -328,11 +328,30 @@ public class TransactionProcessor {
 
 		//process bulk debit
 		var futures = pendingBatches.stream().map(batch -> CompletableFuture.runAsync(() -> {
+			// Atomically claim the row before posting any debit. On a multi-node cluster only the worker
+			// whose UPDATE matches the still-PENDING_BULK_DEBIT row wins (returns 1) and proceeds; every
+			// other node sees 0 and skips, so the basket is debited exactly once. A crash after the claim
+			// parks the batch in PROCESSING_BULK_DEBIT for back-office reconciliation (no auto-retry) —
+			// same contract as the per-transaction claimForProcessing.
+			if (batchService.claimForBulkDebit(batch.getId(), TranStatus.PENDING_BULK_DEBIT,
+					TranStatus.PROCESSING_BULK_DEBIT) == 0) {
+				log.info("Bulk debit batch {} already claimed by another worker — skipping", batch.getReference());
+				return;
+			}
+			batch.setStatus(TranStatus.PROCESSING_BULK_DEBIT);   // keep the in-memory row in step with the DB claim
 			try {
+				// Heal any children stranded in INITIATED (a lost approval-time async sync) into
+				// PENDING_BULK_DEBIT BEFORE computing the fundable amount, so they are BOTH debited (the
+				// summary sums PENDING_BULK_DEBIT only — see P1-2) AND later dispatched. Doing this after the
+				// debit instead would disburse them unfunded. Idempotent: no-op when nothing is stranded.
+				transactionService.syncInitiatedChildrenToPendingBulkDebit(batch.getId(), batch.getApprovedBy());
+
 				var batchSummary = transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId());
 				var tranRequest = TransactionDto.builder()
 						.currency(batch.getCurrency())
-						.amount(TransactionUtil.getAmountInMinorCurrency(batchSummary.getTotalAmount()))
+						// Debit only the fundable (PENDING_BULK_DEBIT) sum, not the full original total —
+						// per-entry rejected/failed children must not be charged (see P1-2 / DTO comment).
+						.amount(TransactionUtil.getAmountInMinorCurrency(batchSummary.getBulkDebitAmount()))
 						.sourceAccount(batch.getSourceAccount())
 						.sourceAccountBranch(batch.getSourceAccountBranch())
 						.messageType(MessageType.REQUEST)
@@ -451,6 +470,16 @@ public class TransactionProcessor {
 		}
 
 		safTransactions.forEach(safTransaction -> {
+			// Atomically claim before posting any reversal — on a multi-node cluster only the node that
+			// flips PENDING → PROCESSING proceeds; losers skip, so an upstream reversal is posted at most
+			// once per cycle (mirrors the per-transaction and bulk-debit claims). Every normal path below
+			// resolves the row back to a terminal status or to PENDING (retry) via the DURABLE put() in
+			// the finally, so it never stays PROCESSING; a crash after the claim parks it in PROCESSING
+			// for reconciliation.
+			if (safTransactionService.claimForReversal(safTransaction.getId(),
+					TranStatus.PENDING, TranStatus.PROCESSING) == 0) {
+				return;   // another node/cycle owns this row
+			}
 			var originalTran = safTransaction.getTransaction();
 			try {
 				if (serviceConfig.getMaxReversalAttempts() > safTransaction.getAttempts()) {
@@ -486,7 +515,10 @@ public class TransactionProcessor {
 				log.error("Error processing saf transaction with reference {}",
 						safTransaction.getTransaction().getReference(), e);
 			} finally {
-				safTransactionService.updateAsync(safTransaction);
+				// Durable write (not the lossy updateAsync): a lost async write would leave a claimed
+				// row stuck in PROCESSING and never re-polled. put() persists the resolved status —
+				// terminal (COMPLETED/ABORTED) or back to PENDING to retry next cycle.
+				safTransactionService.put(safTransaction);
 				transactionService.updateTransactionAsync(originalTran);
 			}
 		});

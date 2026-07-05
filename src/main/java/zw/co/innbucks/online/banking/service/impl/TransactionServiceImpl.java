@@ -222,6 +222,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	public int syncInitiatedChildrenToPendingBulkDebit(String batchId, List<String> approvedBy) {
+
+		// Reuses the INITIATED-guarded approve UPDATE to advance stranded children to PENDING_BULK_DEBIT.
+		return repository.approveBatchTransactions(batchId, approvedBy, PENDING_BULK_DEBIT);
+	}
+
+	@Override
 	public ActionResponseDto initiate(Transaction transaction) {
 
 		var participantOptional = participantService.get(transaction.getClientId());
@@ -302,16 +309,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setGroupId(WebUtil.getGroupId());
 			transaction = post(transaction);
 		} else {
-			var tranOptional = get(transaction.getId());
+			// Re-initiating an existing (draft) transaction by id. Scope the lookup to the signed-in
+			// client AND gate on status: an unscoped, ungated reload let an initiator POST the id of a
+			// settled/terminal transaction (or another client's) and have it reset to INITIATED and
+			// re-queued for a second money movement (replay / double-spend). Only a PENDING draft — the
+			// state the mapper stamps on a not-yet-initiated transaction — may be re-initiated.
+			var tranOptional = repository.findFirstByIdAndClientId(transaction.getId(), WebUtil.getParticipantId());
 
-			if (tranOptional.isEmpty()) {
+			if (tranOptional.isEmpty() || TranStatus.PENDING != tranOptional.get().getStatus()) {
 				return ActionResponseDto.builder()
 						.responseCode(ResponseCodes.INVALID_REQUEST)
-						.responseDescription("Failed to locate linked transaction")
+						.responseDescription("Transaction cannot be re-initiated")
 						.build();
-			} else {
-				transaction = tranOptional.get();
 			}
+
+			transaction = tranOptional.get();
 		}
 
 		// TELEGRAPHIC: persist the one-to-one form data and bind the uploaded documents in
@@ -1385,7 +1397,16 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		return repository.claimForProcessing(transactionId);
 	}
 
+	// NOT_SUPPORTED — the job and standing-order dispatch paths call this cross-bean (through the
+	// proxy), so without this they inherit the class-level @Transactional and hold a pooled DB
+	// connection across the core-banking Feign call (read-timeout 60s) — a large batch or slow
+	// upstream then pins the Hikari pool and times out the whole site. Suspending the transaction
+	// releases the connection for the round trip; the put()s below commit in their own short
+	// repository transactions, so the PROCESSING claim/record ordering still holds. Matches the
+	// interactive processApproval fix. (The interactive path reaches this via self-invocation, so
+	// the annotation is a no-op there — it already runs in processApproval's no-transaction scope.)
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public Transaction processApprovedTransaction(Transaction transaction) {
 
 		// TELEGRAPHIC never reaches core banking from here — the wire is executed manually

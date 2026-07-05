@@ -8,6 +8,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -53,6 +54,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -684,6 +686,37 @@ class StandingOrderServiceImplTest {
 			assertThat(order.getCurrentRetryCount()).isZero();
 			assertThat(order.getNextMonthlyDate()).isEqualTo(originalMonthly.plusMonths(1));
 			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.ACTIVE);
+		}
+
+		@Test
+		void directExecutionPersistsTransactionBeforeDispatch_SO02_regression() {
+			// Regression guard for the 1.1.4 blocker: processApprovedTransaction runs with the DB
+			// connection released (@Transactional NOT_SUPPORTED) and re-reads the row via findById, so the
+			// direct-execution transaction MUST be committed before dispatch or it fails with NOT_FOUND and
+			// the order silently auto-pauses. This locks in persist-before-dispatch and that the SAVED row
+			// (not a pre-persist copy) is dispatched. NOTE: the commit-visibility guarantee itself needs a
+			// real transaction manager — mocks can't suspend a transaction — so it is proven by live QA.
+			stubLockAcquired();
+			StandingOrder order = TestFixtures.standingOrder(StandingOrderStatus.ACTIVE);
+			assertThat(order.isRequireAuthPerExecution()).isFalse();   // direct-execution path
+
+			Transaction saved = TestFixtures.transferTransaction();
+			when(repository.findById(order.getId())).thenReturn(Optional.of(order));
+			when(transactionRepository.save(any(Transaction.class))).thenReturn(saved);
+			Transaction processed = TestFixtures.transferTransaction();
+			processed.setResponseCode("000");
+			processed.setStatus(TranStatus.COMPLETED);
+			when(transactionService.processApprovedTransaction(any())).thenReturn(processed);
+			when(repository.saveAndFlush(any(StandingOrder.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.executeOrder(order);
+
+			// The transaction is persisted first, and it is that persisted instance that is dispatched.
+			InOrder ordered = inOrder(transactionRepository, transactionService);
+			ordered.verify(transactionRepository).save(any(Transaction.class));
+			ordered.verify(transactionService).processApprovedTransaction(saved);
+			assertThat(order.getStatus()).isEqualTo(StandingOrderStatus.ACTIVE);
+			assertThat(order.getCompletedOccurrences()).isEqualTo(1);
 		}
 
 		@Test
