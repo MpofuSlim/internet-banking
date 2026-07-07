@@ -4,6 +4,11 @@ What each back-office role can see and reach. Use this as the single reference w
 
 **Last verified:** 2026-06-24 (Telegraphic Transfer / International Banking roles added after the develop merge)
 
+> **Note (2026-07-07):** the Invoice Discounting rows and the Credit Officer (C) / Credit
+> Supervisor (CS) columns describe `feature/invoice-discounting`, which ships separately — those
+> roles, permissions and pages are NOT in this build (the develop merge stripped the IDC
+> carry-over). They are kept here so the matrix doesn't need re-deriving when IDC lands.
+
 ---
 
 ## Sources of truth

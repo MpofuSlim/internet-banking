@@ -1,7 +1,8 @@
 # Telegraphic Transfer — UAT Deploy Runbook
 
 Deploy steps for standing up the Telegraphic Transfer (international SWIFT wire) feature on a
-**separate UAT server**. Branch `feature/telegraphic-transfer` (now merged up to develop / 1.1.4).
+**separate UAT server**. Deployed from the `merge/telegraphic-transfer` develop merge (1.1.5
+baseline; invoice discounting carry-over stripped — it ships separately).
 
 > **What TT does (and does NOT do):** the portal digitises the paper TT application and the
 > back-office review/approval workflow. It **never moves funds** — `processApprovedTransaction`
@@ -13,12 +14,14 @@ Deploy steps for standing up the Telegraphic Transfer (international SWIFT wire)
 
 ## 0. Prerequisites / assumptions
 
-- The UAT DB is already at the **1.1.4** baseline (this build merges develop up to 1.1.4). If the
-  UAT DB is on an older release, run the deltas in `docs/deploy/release-1.1.4-runbook.md` **first** —
-  they are not repeated here.
-- This build also carries **Invoice Discounting** code (TT branched off it). IDC is per-client
-  gated by `invoiceDiscountingEnabled`; the granular IDC permissions are seeded/rebuilt by the same
-  constraint script below. No extra IDC deploy action is required for TT UAT.
+- The UAT DB is already at the **1.1.4** baseline (1.1.5 added no DB deltas). If the UAT DB is on
+  an older release, run the deltas in `docs/deploy/release-1.1.4-runbook.md` **first** — they are
+  not repeated here.
+- This build does **NOT** carry Invoice Discounting — the IDC carry-over from the shared branch
+  history was stripped in the develop merge; IDC ships separately from `feature/invoice-discounting`.
+  The constraint script below still pre-admits the `INVOICE_DISCOUNTING_*` values in the
+  `permissions.name` CHECK (harmless — no rows use them until IDC lands) and still purges retired
+  `CREDIT_*` rows if an old feature build left any.
 - PostgreSQL, Hibernate `ddl-auto=update` (no Flyway/Liquibase) — new tables self-create on boot;
   enum CHECK constraints self-heal via `EnumCheckConstraintReconciler` at startup.
 - You can run SQL against the UAT DB (via the DB console — **not** from this repo/agent). The
