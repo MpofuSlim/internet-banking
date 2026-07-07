@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - When two approvers action the same request at the same moment, the second person now sees a clear "this request was just actioned by someone else — refresh the page" message instead of a generic error
+- Amounts shown next to a currency no longer carry a stray dollar sign — a transfer in pounds now reads "GBP 150.00" instead of "GBP $150.00", on the transfer summary, transaction details and back office screens alike
 
 ## [1.1.5] - 2026-07-05
 

@@ -384,8 +384,8 @@ public class WebUtil {
             }
 
             if (StringUtils.hasText(currency)) {
-                return isAmountNegative ? String.format("(-%s%s)", currency, sb) :
-                        String.format("%s%s", currency, sb);
+                return isAmountNegative ? String.format("(-%s %s)", currency, sb) :
+                        String.format("%s %s", currency, sb);
             }
 
             return isAmountNegative ? String.format("(-$%s)", sb) :

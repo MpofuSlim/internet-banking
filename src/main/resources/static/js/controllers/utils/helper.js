@@ -62,8 +62,13 @@ function formatAmount(amount, currency, decimalPlaces) {
         amount = isAmountNegative ? Math.abs(amount) : amount;
         amount = amount.toFixed(decimalPlaces).replace(/\d(?=(\d{3})+\.)/g, '$&,');
 
-        if (!isNullOrUndefined(currency)) {
-            return isAmountNegative ? `(${currency + amount})` : currency + amount;
+        // '' is a deliberate "no symbol" (the caller renders the currency code itself);
+        // only a missing currency falls back to the legacy "$" prefix. Trimming keeps a
+        // single space whether callers pass 'USD' or 'USD '.
+        if (currency !== null && currency !== undefined) {
+            const code = String(currency).trim();
+            const prefix = code === '' ? '' : code + ' ';
+            return isAmountNegative ? `(${prefix + amount})` : prefix + amount;
         }
 
         return isAmountNegative ? `($${amount})` : '$' + amount;

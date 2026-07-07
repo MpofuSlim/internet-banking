@@ -459,7 +459,8 @@ const helper = {
         destinationAccountSpan.text(destinationAccountInput.val());
         narrationSpan.text(tranNarrationInput.val());
         currencySpan.text(selectedAccount.currency);
-        amountSpan.text(formatAmount(tranAmountInput.val()));
+        // currencySpan already shows the code — bare number avoids "GBP $150.00"
+        amountSpan.text(formatAmount(tranAmountInput.val(), ''));
 
         // The wire amount is in the destination currency, not the source account's
         if (transferType === 'Telegraphic') {
