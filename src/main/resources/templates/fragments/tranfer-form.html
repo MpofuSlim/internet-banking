@@ -1,23 +1,122 @@
-<div class="card-body" th:fragment="tranferForm(transferType, accounts, savedBeneficiaries)">
-  <div class="row mb-4">
-    <label for="tranSourceAccount"
-           class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Source Account
-    </label>
-    <div class="col-sm-6 tom-select-custom">
-      <div class="js-form-message">
-        <select class="js-select form-select" id="tranSourceAccount" required
-                data-hs-tom-select-options='{"placeholder": "Select an account..."}'>
-          <option value="">Select an account...</option>
-          <option th:each="account : ${accounts}"
-                  th:value="${account.id}"
-                  th:text="${account.mask} + ' - ' + ${account.currency}">
-          </option>
-        </select>
-        <span class="invalid-feedback">Please select an account</span>
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- ============================================================= -->
+<!-- Shared rows — single source of truth, reused by the generic    -->
+<!-- transfer form and the Telegraphic Transfer step fragments.     -->
+<!-- ============================================================= -->
+
+<div th:fragment="sourceAccountRow(accounts)" class="row mb-4">
+  <label for="tranSourceAccount"
+         class="col-sm-3 offset-sm-1 col-form-label form-label">
+    Source Account
+  </label>
+  <div class="col-sm-6 tom-select-custom">
+    <div class="js-form-message">
+      <select class="js-select form-select" id="tranSourceAccount" required
+              data-hs-tom-select-options='{"placeholder": "Select an account..."}'>
+        <option value="">Select an account...</option>
+        <option th:each="account : ${accounts}"
+                th:value="${account.id}"
+                th:text="${account.mask} + ' - ' + ${account.currency}">
+        </option>
+      </select>
+      <span class="invalid-feedback">Please select an account</span>
+    </div>
+  </div>
+</div>
+
+<div th:fragment="amountRow" class="row mb-4">
+  <label for="tranAmount"
+         class="col-sm-3 offset-sm-1 col-form-label form-label">
+    Amount
+  </label>
+  <div class="col-sm-6">
+    <div class="js-form-message">
+      <div class="input-group">
+        <span class="input-group-text" id="tranAmountCurrencyAddon">—</span>
+        <input type="text" class="form-control" name="tranAmount"
+               id="tranAmount" placeholder="Amount to transfer (e.g 123.45)"
+               pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$"
+               required aria-label="Amount to transfer">
+        <span class="invalid-feedback">Please enter a valid amount greater than 0 (for example 123.45)</span>
       </div>
     </div>
   </div>
+</div>
+
+<div th:fragment="narrationRow" class="row mb-4">
+  <label for="tranNarration"
+         class="col-sm-3 offset-sm-1 col-form-label form-label">
+    Narration
+  </label>
+  <div class="col-sm-6">
+    <div class="js-form-message">
+      <input type="text" class="form-control" name="tranNarration"
+             id="tranNarration" required data-msg="Please enter a narration"
+             placeholder="Narration of the transfer"
+             aria-label="Narration of the transfer">
+      <span class="invalid-feedback">Please enter a narration</span>
+    </div>
+  </div>
+</div>
+
+<th:block th:fragment="imttWaiverRows">
+  <div class="row mb-4 form-check form-switch">
+    <label for="transferImttWaiverSwitch"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      IMT Tax Waiver <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+                        title="If you provide false or inaccurate information regarding the IMT Tax waiver,
+                        you will be held fully liable for any penalties, fines or legal actions imposed by ZIMRA as a result of such falsification."></i>
+    </label>
+    <div class="col-sm-6">
+      <input class="form-check-input is-valid" id="transferImttWaiverSwitch" type="checkbox">
+    </div>
+  </div>
+  <div class="row mb-4 d-none" id="imttWaiverReasonDiv">
+    <label for="transferImttWaiverReason"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      IMT Tax Waiver Reason
+    </label>
+    <div class="col-sm-6 tom-select-custom">
+      <div class="js-form-message">
+        <select class="js-select form-select" id="transferImttWaiverReason"
+                data-hs-tom-select-options='{"placeholder": "Select IMTT waiver reason..."}'>
+          <option value="Foreign Currency Payment">Foreign Currency Payment</option>
+          <option value="Government Payment">Government Payment</option>
+          <option value="Intermediary Account Transfer">Intermediary Account Transfer</option>
+          <option value="Money Market Instruments">Money Market Instruments</option>
+          <option selected value="Own Account Transfer">Own Account Transfer</option>
+          <option value="Pension Funds">Pension Funds</option>
+          <option value="Salaries Payment">Salaries Payment</option>
+          <option value="Tax Payment">Tax Payment</option>
+          <option value="Trading Stocks or Investments">Trading Stocks or Investments</option>
+          <option value="Trust Account Transfer">Trust Account Transfer</option>
+        </select>
+        <span class="invalid-feedback">Please select IMTT waiver reason</span>
+      </div>
+    </div>
+  </div>
+</th:block>
+
+<div th:fragment="includeOnStatementRow" class="row mb-4 form-check form-switch">
+  <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="includeBeneficiaryDetailsSwitch">
+      Include beneficiary details on statement
+      <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
+       title="If selected, beneficiary details will appear on your account statement for this transaction"></i>
+  </label>
+  <div class="col-sm-6">
+      <input class="form-check-input is-valid" id="includeBeneficiaryDetailsSwitch" type="checkbox">
+  </div>
+</div>
+
+<!-- ============================================================= -->
+<!-- Generic transfer form (RTGS / Internal / ZIPIT / Own).         -->
+<!-- Single step-1 body. Telegraphic uses the step fragments below. -->
+<!-- ============================================================= -->
+<div class="card-body" th:fragment="tranferForm(transferType, accounts, savedBeneficiaries)">
+  <div th:replace="~{fragments/tranfer-form ::sourceAccountRow(${accounts})}"></div>
   <!-- Beneficiary Search Panel -->
   <div th:if="${savedBeneficiaries != null and !savedBeneficiaries.isEmpty()}">
     <!-- Search State (hidden by default — user clicks "Use a saved beneficiary" to reveal) -->
@@ -137,82 +236,338 @@
       </div>
     </div>
   </div>
+  <div th:replace="~{fragments/tranfer-form ::amountRow}"></div>
+  <div th:replace="~{fragments/tranfer-form ::narrationRow}"></div>
+  <th:block th:replace="~{fragments/tranfer-form ::imttWaiverRows}"></th:block>
+  <div th:replace="~{fragments/tranfer-form ::includeOnStatementRow}"></div>
+</div>
+
+<!-- ============================================================= -->
+<!-- Telegraphic Transfer — step 1 of 3: Transfer details           -->
+<!-- ============================================================= -->
+<div class="card-body" th:fragment="telegraphicDetails(accounts)">
+  <div th:replace="~{fragments/tranfer-form ::sourceAccountRow(${accounts})}"></div>
   <div class="row mb-4">
-    <label for="tranAmount"
+    <label for="telegraphicTransferDestinationCurrency"
            class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Amount
-    </label>
-    <div class="col-sm-6">
-      <div class="js-form-message">
-        <div class="input-group">
-          <span class="input-group-text" id="tranAmountCurrencyAddon">—</span>
-          <input type="text" class="form-control" name="tranAmount"
-                 id="tranAmount" placeholder="Amount to transfer (e.g 123.45)"
-                 pattern="^(?!0+(\.0{1,2})?$)\d+(\.\d{1,2})?$"
-                 required aria-label="Amount to transfer">
-          <span class="invalid-feedback">Please enter a valid amount greater than 0 (for example 123.45)</span>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div class="row mb-4">
-    <label for="tranNarration"
-           class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Narration
-    </label>
-    <div class="col-sm-6">
-      <div class="js-form-message">
-        <input type="text" class="form-control" name="tranNarration"
-               id="tranNarration" required data-msg="Please enter a narration"
-               placeholder="Narration of the transfer"
-               aria-label="Narration of the transfer">
-        <span class="invalid-feedback">Please enter a narration</span>
-      </div>
-    </div>
-  </div>
-  <div class="row mb-4 form-check form-switch">
-    <label for="transferImttWaiverSwitch"
-           class="col-sm-3 offset-sm-1 col-form-label form-label">
-      IMT Tax Waiver <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
-                        title="If you provide false or inaccurate information regarding the IMT Tax waiver,
-                        you will be held fully liable for any penalties, fines or legal actions imposed by ZIMRA as a result of such falsification."></i>
-    </label>
-    <div class="col-sm-6">
-      <input class="form-check-input is-valid" id="transferImttWaiverSwitch" type="checkbox">
-    </div>
-  </div>
-  <div class="row mb-4 d-none" id="imttWaiverReasonDiv">
-    <label for="transferImttWaiverReason"
-           class="col-sm-3 offset-sm-1 col-form-label form-label">
-      IMT Tax Waiver Reason
+      Transfer Currency
     </label>
     <div class="col-sm-6 tom-select-custom">
       <div class="js-form-message">
-        <select class="js-select form-select" id="transferImttWaiverReason"
-                data-hs-tom-select-options='{"placeholder": "Select IMTT waiver reason..."}'>
-          <option value="Foreign Currency Payment">Foreign Currency Payment</option>
-          <option value="Government Payment">Government Payment</option>
-          <option value="Intermediary Account Transfer">Intermediary Account Transfer</option>
-          <option value="Money Market Instruments">Money Market Instruments</option>
-          <option selected value="Own Account Transfer">Own Account Transfer</option>
-          <option value="Pension Funds">Pension Funds</option>
-          <option value="Salaries Payment">Salaries Payment</option>
-          <option value="Tax Payment">Tax Payment</option>
-          <option value="Trading Stocks or Investments">Trading Stocks or Investments</option>
-          <option value="Trust Account Transfer">Trust Account Transfer</option>
+        <select class="js-select form-select" id="telegraphicTransferDestinationCurrency" required
+                data-hs-tom-select-options='{"placeholder": "Select transfer currency..."}'>
+          <option value="">Select transfer currency...</option>
+          <option th:each="ccy : ${telegraphicTransferSupportedCurrencies}" th:value="${ccy}" th:text="${ccy}"></option>
         </select>
-        <span class="invalid-feedback">Please select IMTT waiver reason</span>
+        <span class="invalid-feedback">Please select the transfer currency</span>
+        <span class="form-text small text-muted">
+          The currency the beneficiary receives. If it differs from your source account's currency,
+          an exchange rate is applied at processing.
+        </span>
+      </div>
+    </div>
+  </div>
+  <div th:replace="~{fragments/tranfer-form ::amountRow}"></div>
+  <!-- No narration for TT: Purpose of Payment (step 3) + Invoice/Bill-of-Entry No. cover the reference.
+       IMTT waiver sits here in step 1, right after the amount it applies to. -->
+  <th:block th:replace="~{fragments/tranfer-form ::imttWaiverRows}"></th:block>
+</div>
+
+<!-- ============================================================= -->
+<!-- Telegraphic Transfer — step 2 of 3: Beneficiary                -->
+<!-- ============================================================= -->
+<div class="card-body" th:fragment="telegraphicBeneficiary">
+  <!-- Order: the beneficiary's bank-routing coordinates first (bank + SWIFT, account, branch/sort),
+       then their identity (name), then location (country/city, address), then the optional
+       intermediary. The bank leads so selecting it prefills Country & City from the SWIFT country. -->
+  <!-- SWIFT/BIC is derived from the chosen bank, so it's shown as read-only helper text below the
+       picker (a bare readonly box read poorly) and kept in a hidden input for submission. -->
+  <div class="row mb-4">
+    <label for="telegraphicTransferBeneficiaryBankSelect"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Beneficiary Bank
+    </label>
+    <div class="col-sm-6 tom-select-custom">
+      <div class="js-form-message">
+        <select id="telegraphicTransferBeneficiaryBankSelect" class="form-select" required></select>
+        <span class="invalid-feedback">Please select the beneficiary bank</span>
+      </div>
+      <input type="hidden" id="telegraphicTransferSwiftCodeInput">
+      <span class="form-text small text-muted d-none" id="telegraphicTransferSwiftDisplay">
+        SWIFT / BIC: <span class="fw-semibold text-body" id="telegraphicTransferSwiftDisplayValue"></span>
+      </span>
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label for="tranDestinationAccount"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Account Number / IBAN
+    </label>
+    <div class="col-sm-6">
+      <div class="js-form-message">
+        <input type="text" class="form-control" name="transferDestinationAccount"
+               id="tranDestinationAccount" placeholder="Beneficiary account number or IBAN"
+               required aria-label="Beneficiary account number or IBAN">
+        <span class="invalid-feedback">Please enter the beneficiary account or IBAN</span>
+      </div>
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label for="transferBeneficiaryName"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Beneficiary Name
+    </label>
+    <div class="col-sm-6">
+      <div class="js-form-message">
+        <input type="text" class="form-control" name="transferBeneficiaryName"
+               id="transferBeneficiaryName" placeholder="Beneficiary name"
+               aria-label="Beneficiary name" required>
+        <span class="invalid-feedback">Please enter the beneficiary name</span>
+      </div>
+    </div>
+  </div>
+  <!-- Structured beneficiary postal address in ISO 20022 order: street, suburb, then city + country.
+       Street -> beneficiary_street, Suburb -> beneficiary_suburb (both optional); City (town) +
+       Country stay mandatory — the ISO 20022 / CBPR+ minimum from Nov 2026.
+       Full-width label-left rows (house style) so a 70-char street is fully visible. -->
+  <div class="row mb-4">
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferStreet">
+      Street <span class="text-muted fw-normal">(optional)</span>
+    </label>
+    <div class="col-sm-6">
+      <input type="text" class="form-control" id="telegraphicTransferStreet" maxlength="70"
+             data-char-counter="#telegraphicTransferStreetCounter"
+             placeholder="e.g. 10 Downing Street" aria-label="Beneficiary street">
+      <span id="telegraphicTransferStreetCounter" class="form-text small text-muted d-block"></span>
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferSuburb">
+      Suburb / area <span class="text-muted fw-normal">(optional)</span>
+    </label>
+    <div class="col-sm-6">
+      <input type="text" class="form-control" id="telegraphicTransferSuburb" maxlength="35"
+             data-char-counter="#telegraphicTransferSuburbCounter"
+             placeholder="e.g. Westminster" aria-label="Beneficiary suburb or area">
+      <span id="telegraphicTransferSuburbCounter" class="form-text small text-muted d-block"></span>
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferBeneficiaryTown">
+      City
+    </label>
+    <div class="col-sm-6">
+      <div class="js-form-message">
+        <input type="text" class="form-control" id="telegraphicTransferBeneficiaryTown" maxlength="35"
+               data-char-counter="#telegraphicTransferTownCounter"
+               placeholder="e.g. London" required aria-label="Beneficiary town or city">
+        <span class="invalid-feedback">Please enter the beneficiary town or city</span>
+        <span id="telegraphicTransferTownCounter" class="form-text small text-muted d-block"></span>
+      </div>
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferBeneficiaryCountry">
+      Country
+    </label>
+    <div class="col-sm-6 tom-select-custom">
+      <div class="js-form-message">
+        <!-- Searchable ISO-country dropdown (options populated + TomSelect wired in transfers.js).
+             Defaulted from the beneficiary bank's SWIFT country on bank select, but editable. -->
+        <select class="form-control" id="telegraphicTransferBeneficiaryCountry"
+                required aria-label="Beneficiary country">
+          <option value="">Select country...</option>
+        </select>
+        <span class="invalid-feedback">Please select the beneficiary country</span>
+      </div>
+    </div>
+  </div>
+  <!-- Branch / sort code — optional bank-routing detail, collapsed to keep the default form short. -->
+  <div class="row mb-4 form-check form-switch">
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferBankRoutingSwitch">
+      Add branch / sort code
+    </label>
+    <div class="col-sm-6">
+      <input class="form-check-input is-valid" id="telegraphicTransferBankRoutingSwitch" type="checkbox">
+    </div>
+  </div>
+  <div class="d-none" id="telegraphicTransferBankRoutingDiv">
+    <div class="row mb-4">
+      <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferBranchCode">
+        Branch code <span class="text-muted fw-normal">(optional)</span>
+      </label>
+      <div class="col-sm-6">
+        <input type="text" class="form-control" id="telegraphicTransferBranchCode" maxlength="50"
+               placeholder="e.g. 20-00-00" aria-label="Branch code">
+      </div>
+    </div>
+    <div class="row mb-4">
+      <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferSortCode">
+        Sort code <span class="text-muted fw-normal">(optional)</span>
+      </label>
+      <div class="col-sm-6">
+        <input type="text" class="form-control" id="telegraphicTransferSortCode" maxlength="50"
+               placeholder="e.g. 12-34-56" aria-label="Sort code">
       </div>
     </div>
   </div>
   <div class="row mb-4 form-check form-switch">
-    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="includeBeneficiaryDetailsSwitch">
-        Include beneficiary details on statement
-        <i class="bi-question-circle" data-bs-toggle="tooltip" data-bs-placement="top"
-         title="If selected, beneficiary details will appear on your account statement for this transaction"></i>
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferIntermediarySwitch">
+      Add Intermediary Bank
     </label>
     <div class="col-sm-6">
-        <input class="form-check-input is-valid" id="includeBeneficiaryDetailsSwitch" type="checkbox">
+      <input class="form-check-input is-valid" id="telegraphicTransferIntermediarySwitch" type="checkbox">
+    </div>
+  </div>
+  <div class="d-none" id="telegraphicTransferIntermediaryDiv">
+    <div class="row mb-4">
+      <label for="telegraphicTransferIntermediaryBankSelect"
+             class="col-sm-3 offset-sm-1 col-form-label form-label">
+        Intermediary Bank
+      </label>
+      <div class="col-sm-6 tom-select-custom">
+        <div class="js-form-message">
+          <select id="telegraphicTransferIntermediaryBankSelect" class="form-select"></select>
+          <span class="invalid-feedback">Please select the intermediary bank</span>
+        </div>
+        <input type="hidden" id="telegraphicTransferIntermediarySwiftInput">
+        <span class="form-text small text-muted d-none" id="telegraphicTransferIntermediarySwiftDisplay">
+          SWIFT / BIC: <span class="fw-semibold text-body" id="telegraphicTransferIntermediarySwiftDisplayValue"></span>
+        </span>
+      </div>
+    </div>
+    <div class="row mb-4">
+      <label for="telegraphicTransferIntermediaryIban"
+             class="col-sm-3 offset-sm-1 col-form-label form-label">
+        Intermediary IBAN <span class="text-muted fw-normal">(optional)</span>
+      </label>
+      <div class="col-sm-6">
+        <input type="text" class="form-control" id="telegraphicTransferIntermediaryIban" maxlength="50"
+               placeholder="Intermediary account / IBAN" aria-label="Intermediary IBAN">
+      </div>
     </div>
   </div>
 </div>
+
+<!-- ============================================================= -->
+<!-- Telegraphic Transfer — step 3 of 3: Payment & documents        -->
+<!-- ============================================================= -->
+<div class="card-body" th:fragment="telegraphicPayment">
+  <div class="row mb-4">
+    <label for="telegraphicTransferPurposeInput"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Purpose of Payment
+    </label>
+    <div class="col-sm-6">
+      <div class="js-form-message">
+        <textarea class="form-control" id="telegraphicTransferPurposeInput" rows="4" maxlength="500"
+                  data-char-counter="#telegraphicTransferPurposeCounter"
+                  placeholder="e.g. Payment for imported machinery per invoice 123"
+                  required aria-label="Purpose of payment"></textarea>
+        <span class="invalid-feedback">Please describe the purpose of this payment</span>
+        <span id="telegraphicTransferPurposeCounter" class="form-text small text-muted d-block"></span>
+      </div>
+    </div>
+  </div>
+  <div class="row mb-4" th:if="${telegraphicTransferPurposeCodes != null and !telegraphicTransferPurposeCodes.isEmpty()}">
+    <label for="telegraphicTransferPurposeCode"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Purpose Code <span class="text-muted fw-normal">(optional)</span>
+    </label>
+    <div class="col-sm-6 tom-select-custom">
+      <select class="js-select form-select" id="telegraphicTransferPurposeCode"
+              data-hs-tom-select-options='{"placeholder": "Select purpose code..."}'>
+        <option value="">Select purpose code...</option>
+        <option th:each="code : ${telegraphicTransferPurposeCodes}" th:value="${code}" th:text="${code}"></option>
+      </select>
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label">Charge Type</label>
+    <div class="col-sm-6">
+      <div class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="telegraphicTransferChargeType" id="telegraphicTransferChargeOur"
+               value="OUR" checked>
+        <label class="form-check-label" for="telegraphicTransferChargeOur">
+          OUR — sender pays all charges
+        </label>
+      </div>
+      <div class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="telegraphicTransferChargeType" id="telegraphicTransferChargeSha"
+               value="SHA">
+        <label class="form-check-label" for="telegraphicTransferChargeSha">
+          SHA — charges shared
+        </label>
+      </div>
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label">Payment Type</label>
+    <div class="col-sm-6">
+      <!-- Two mutually-exclusive options → radios (both visible, one click), consistent with Charge Type -->
+      <div class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="telegraphicTransferPaymentType"
+               id="telegraphicTransferPaymentFull" value="FULL" checked>
+        <label class="form-check-label" for="telegraphicTransferPaymentFull">Full payment</label>
+      </div>
+      <div class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="telegraphicTransferPaymentType"
+               id="telegraphicTransferPaymentPart" value="PART">
+        <label class="form-check-label" for="telegraphicTransferPaymentPart">Part payment</label>
+      </div>
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferInvoiceNo">
+      Invoice No. <span class="text-muted fw-normal">(optional)</span>
+    </label>
+    <div class="col-sm-6">
+      <input type="text" class="form-control" id="telegraphicTransferInvoiceNo" maxlength="100"
+             placeholder="e.g. INV-2026-001" aria-label="Invoice number">
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferBillOfEntryNo">
+      Bill of Entry No. <span class="text-muted fw-normal">(optional)</span>
+    </label>
+    <div class="col-sm-6">
+      <input type="text" class="form-control" id="telegraphicTransferBillOfEntryNo" maxlength="100"
+             placeholder="e.g. BOE-2026-001" aria-label="Bill of entry number">
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label for="telegraphicTransferDeliveryPeriod"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Delivery Period (days) <span class="text-muted fw-normal">(optional)</span>
+    </label>
+    <div class="col-sm-6">
+      <input type="number" class="form-control" id="telegraphicTransferDeliveryPeriod" min="1" max="999"
+             placeholder="e.g. 30" aria-label="Delivery period in days">
+    </div>
+  </div>
+
+  <hr class="my-4">
+  <h5 class="mb-1 offset-sm-1">Supporting documents</h5>
+  <p class="text-muted offset-sm-1 mb-4">
+    At least 1 document is required (invoices, bills of entry) — up to 10 files,
+    PDF/JPG/PNG, 50&nbsp;MB per file. Documents cannot be removed after submission.
+  </p>
+  <div class="row mb-4">
+    <label for="telegraphicTransferDocumentsInput"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Documents
+    </label>
+    <div class="col-sm-6">
+      <input type="file" class="form-control" id="telegraphicTransferDocumentsInput" multiple
+             accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+             aria-label="Supporting documents">
+      <span class="invalid-feedback d-block d-none" id="telegraphicTransferDocumentsError"></span>
+      <ul class="list-group list-group-flush mt-2" id="telegraphicTransferDocumentsList"></ul>
+    </div>
+  </div>
+
+
+</div>
+
+</body>
+</html>

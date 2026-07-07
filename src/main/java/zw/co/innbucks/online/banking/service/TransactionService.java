@@ -70,6 +70,11 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	Optional<Transaction> getClientTransaction(String clientId, String transactionId);
 
+	/** Loads the TT form data onto the transaction's transient telegraphicTransferRequest field
+	 *  (no-op for non-TELEGRAPHIC or already-attached). Call on detail paths — details views,
+	 *  PDFs, emails — the field is deliberately not a JPA association so lists never pay for it. */
+	Transaction withTelegraphicTransferDetails(Transaction transaction);
+
 	List<Transaction> getTransactions(TranType type, ExtendedType extendedType,
 	                                  LocalDateTime startDateTime, LocalDateTime endDateTime);
 

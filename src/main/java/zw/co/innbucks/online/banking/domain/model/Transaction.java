@@ -151,6 +151,19 @@ public class Transaction extends AbstractEntity {
 	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<SafTransaction> safTransactions;
 
+	// TELEGRAPHIC only: the one-to-one TT form data, saved via its own repository at initiation
+	// and loaded on demand through TransactionService.withTelegraphicTransferDetails on detail
+	// paths (details views, PDFs, emails, CSV report). Deliberately NOT a JPA association: an
+	// optional inverse one-to-one cannot be lazy, so mapping it cost an extra query per row on
+	// every transaction list for the overwhelming majority of rows that are not TT.
+	@Transient
+	private TelegraphicTransferRequest            telegraphicTransferRequest;
+
+	// TELEGRAPHIC only: upload-first attachment sessions the initiate path binds to this
+	// transaction atomically (same F1 pattern as invoice discounting).
+	@Transient
+	private List<String>         attachmentSessionIds;
+
 	// Optimistic locking — concurrent status writes (user cancel vs scheduled job, double
 	// submits) fail fast instead of silently last-write-winning. Mirrors QueuedAction.
 	// Pre-existing rows need the version backfill in docs/db/transaction-optimistic-lock.sql.

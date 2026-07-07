@@ -74,6 +74,8 @@ class ClientTransactionControllerTest {
 
 			// Lookup is scoped to the signed-in client's participant id (see MockSecurityContext).
 			when(service.getClientTransaction(TestFixtures.PARTICIPANT_ID, tx.getId())).thenReturn(Optional.of(tx));
+			// pass-through: the on-demand TT details attach is a no-op for non-TT transactions
+			when(service.withTelegraphicTransferDetails(tx)).thenReturn(tx);
 			when(mapper.mapFromDomain(tx)).thenReturn(dto);
 
 			mockMvc.perform(get("/transactions/" + tx.getId()))

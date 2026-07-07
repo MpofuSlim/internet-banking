@@ -16,10 +16,17 @@ import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
+import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
+import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
+import zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
+import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
+import zw.co.innbucks.online.banking.service.BackOfficeTelegraphicTransferService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
@@ -40,6 +47,9 @@ class ClientTransactionApiControllerTest {
 	@Mock private FileExportService fileExportService;
 	@Mock private TransactionService transactionService;
 	@Mock private AuthorizationService authorizationService;
+	@Mock private BackOfficeReviewService reviewService;
+	@Mock private BackOfficeReviewMapper reviewMapper;
+	@Mock private BackOfficeTelegraphicTransferService telegraphicTransferService;
 
 	private MockMvc mockMvc;
 	private final ObjectMapper objectMapper = new ObjectMapper();
@@ -47,7 +57,8 @@ class ClientTransactionApiControllerTest {
 	@BeforeEach
 	void setUp() {
 		ClientTransactionApiController controller = new ClientTransactionApiController(
-				mapper, fileExportService, transactionService, authorizationService);
+				mapper, fileExportService, transactionService, authorizationService,
+				reviewService, reviewMapper, telegraphicTransferService);
 		mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 		MockSecurityContext.setDefaultUser();
 	}
@@ -194,6 +205,150 @@ class ClientTransactionApiControllerTest {
 							.contentType(MediaType.APPLICATION_JSON)
 							.content(body))
 					.andExpect(status().isOk());
+		}
+	}
+
+	@Nested
+	@DisplayName("GET /{id}/review")
+	class TtReview {
+
+		@Test
+		void returnsClientVisibleTimelineForOwnedTransaction() throws Exception {
+			Transaction tx = TestFixtures.transferTransaction();
+			var review = BackOfficeReview.builder()
+					.resourceType(ReviewResourceType.TELEGRAPHIC_TRANSFER)
+					.resourceId(tx.getId())
+					.status(BackOfficeReviewStatus.PENDING_PROCESSING)
+					.build();
+			review.setId("review-1");
+
+			when(transactionService.getClientTransaction(TestFixtures.PARTICIPANT_ID, tx.getId()))
+					.thenReturn(java.util.Optional.of(tx));
+			when(reviewService.findByResource(ReviewResourceType.TELEGRAPHIC_TRANSFER, tx.getId()))
+					.thenReturn(java.util.Optional.of(review));
+			when(reviewMapper.mapFromDomain(review)).thenReturn(BackOfficeReviewDto.builder()
+					.status(BackOfficeReviewStatus.PENDING_PROCESSING).build());
+			when(reviewService.timeline("review-1", false)).thenReturn(java.util.List.of());
+			when(reviewMapper.mapEvents(java.util.List.of())).thenReturn(java.util.List.of());
+
+			mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+							.get("/api/client/transaction/" + tx.getId() + "/review"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.status").value("PENDING_PROCESSING"));
+
+			// internal events must never reach the client audience
+			verify(reviewService).timeline("review-1", false);
+		}
+
+		@Test
+		void foreignTransactionIsRefusedBeforeTheReviewIsTouched() {
+			when(transactionService.getClientTransaction(anyString(), anyString()))
+					.thenReturn(java.util.Optional.empty());
+
+			org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+							mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+									.get("/api/client/transaction/tx-foreign/review")))
+					.hasCauseInstanceOf(zw.co.innbucks.core.exception.ResourceNotFoundException.class);
+
+			org.mockito.Mockito.verifyNoInteractions(reviewService);
+		}
+	}
+
+	@Nested
+	@DisplayName("TT PDF type guards")
+	class TelegraphicTransferPdfGuards {
+
+		@Test
+		void applicationPdfIsRefusedForNonTelegraphicTransactions() {
+			// Without the guard any owned transaction could mint a bank-branded TT document.
+			Transaction tx = TestFixtures.transferTransaction(); // INTERNAL
+			when(transactionService.getClientTransaction(TestFixtures.PARTICIPANT_ID, tx.getId()))
+					.thenReturn(java.util.Optional.of(tx));
+
+			org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+							mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+									.get("/api/client/transaction/" + tx.getId() + "/telegraphic-transfer-application")))
+					.hasCauseInstanceOf(zw.co.innbucks.core.exception.ValidationException.class);
+
+			org.mockito.Mockito.verifyNoInteractions(fileExportService);
+		}
+
+		@Test
+		void advicePdfIsRefusedForNonTelegraphicTransactions() {
+			Transaction tx = TestFixtures.transferTransaction(); // INTERNAL
+			tx.setStatus(zw.co.innbucks.online.banking.domain.enums.TranStatus.COMPLETED);
+			when(transactionService.getClientTransaction(TestFixtures.PARTICIPANT_ID, tx.getId()))
+					.thenReturn(java.util.Optional.of(tx));
+
+			org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+							mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+									.get("/api/client/transaction/" + tx.getId() + "/telegraphic-transfer-advice")))
+					.hasCauseInstanceOf(zw.co.innbucks.core.exception.ValidationException.class);
+
+			org.mockito.Mockito.verifyNoInteractions(fileExportService);
+		}
+	}
+
+	@Nested
+	@DisplayName("POST /{id}/respond")
+	class TelegraphicTransferRespond {
+
+		@Test
+		void ownedTransactionAwaitingClientActionAcceptsTheResponse() throws Exception {
+			Transaction tx = TestFixtures.transferTransaction();
+			var review = BackOfficeReview.builder()
+					.resourceType(ReviewResourceType.TELEGRAPHIC_TRANSFER)
+					.resourceId(tx.getId())
+					.status(BackOfficeReviewStatus.PENDING_CLIENT_ACTION)
+					.build();
+			review.setId("review-1");
+
+			when(transactionService.getClientTransaction(TestFixtures.PARTICIPANT_ID, tx.getId()))
+					.thenReturn(java.util.Optional.of(tx));
+			when(reviewService.findByResource(ReviewResourceType.TELEGRAPHIC_TRANSFER, tx.getId()))
+					.thenReturn(java.util.Optional.of(review));
+
+			mockMvc.perform(post("/api/client/transaction/" + tx.getId() + "/respond")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{\"message\":\"here are the documents\",\"attachmentSessionIds\":[\"sess-1\"]}"))
+					.andExpect(status().isOk());
+
+			verify(telegraphicTransferService).respondToInfo(
+					tx.getId(), "here are the documents", java.util.List.of("sess-1"));
+		}
+
+		@Test
+		void reviewNotAwaitingTheClientIsRefused() {
+			Transaction tx = TestFixtures.transferTransaction();
+			var review = BackOfficeReview.builder()
+					.resourceType(ReviewResourceType.TELEGRAPHIC_TRANSFER)
+					.resourceId(tx.getId())
+					.status(BackOfficeReviewStatus.PENDING_PROCESSING)
+					.build();
+			review.setId("review-1");
+
+			when(transactionService.getClientTransaction(TestFixtures.PARTICIPANT_ID, tx.getId()))
+					.thenReturn(java.util.Optional.of(tx));
+			when(reviewService.findByResource(ReviewResourceType.TELEGRAPHIC_TRANSFER, tx.getId()))
+					.thenReturn(java.util.Optional.of(review));
+
+			org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+							mockMvc.perform(post("/api/client/transaction/" + tx.getId() + "/respond")
+									.contentType(MediaType.APPLICATION_JSON)
+									.content("{\"message\":\"too late?\"}")))
+					.hasCauseInstanceOf(zw.co.innbucks.core.exception.ValidationException.class);
+
+			org.mockito.Mockito.verifyNoInteractions(telegraphicTransferService);
+		}
+
+		@Test
+		void blankMessageFailsValidation() throws Exception {
+			mockMvc.perform(post("/api/client/transaction/tx-1/respond")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{\"message\":\"\"}"))
+					.andExpect(status().isBadRequest());
+
+			org.mockito.Mockito.verifyNoInteractions(telegraphicTransferService);
 		}
 	}
 }

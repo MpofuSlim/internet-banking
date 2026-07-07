@@ -9,10 +9,12 @@ import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.mapper.BaseMapper;
 import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
+import zw.co.innbucks.online.banking.domain.dto.TelegraphicTransferRequestDto;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.domain.model.TelegraphicTransferRequest;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -63,4 +65,10 @@ public abstract class TransactionMapper extends BaseMapper<TransactionDto, Trans
 		transactionDto.setSourceAccountId(null);
 
 	}
+
+	// Nested TT form data (TELEGRAPHIC only). Note: NO bank lookup for TELEGRAPHIC — the
+	// RTGS-only guard above means a TT keeps the SWIFT code supplied by the DTO.
+	public abstract TelegraphicTransferRequest mapTelegraphicTransferRequest(TelegraphicTransferRequestDto dto);
+
+	public abstract TelegraphicTransferRequestDto mapTelegraphicTransferRequest(TelegraphicTransferRequest telegraphicTransferRequest);
 }

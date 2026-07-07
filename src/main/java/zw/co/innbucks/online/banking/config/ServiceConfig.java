@@ -4,6 +4,7 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -110,6 +111,15 @@ public class ServiceConfig {
 	// Tiered approval — whether the initiator's transaction-detail page exposes the names of
 	// pending-tier approvers. Per-participant override may follow if a large corporate requires anonymity.
 	private boolean showApproverNamesToInitiator = true;
+
+	// Telegraphic transfers — recipient lists and form option lists come from config-server;
+	// defaults keep dev environments working without it.
+	private boolean      telegraphicTransferNotificationsEnabled    = true;
+	private List<String> telegraphicTransferNotificationRecipients  = List.of();
+	private List<String> telegraphicTransferNotificationCcRecipients = List.of();
+	private List<String> telegraphicTransferSupportedCurrencies     = List.of("USD", "GBP", "EUR", "ZAR");
+	// ISO 20022 / RBZ purpose codes; the form hides the purpose-code dropdown while empty.
+	private List<String> telegraphicTransferPurposeCodes            = List.of();
 
 	// Back office department segregation — when true, a back office approver may only approve work
 	// initiated within their own department (layered on top of the granular approve permission and

@@ -49,6 +49,11 @@ public enum SystemPermission {
 	RTGS_VIEW("View the RTGS review queue and reports", BACK_OFFICE, "RTGS review"),
 	RTGS_APPROVE("Approve or reject client-submitted RTGS transfers", BACK_OFFICE, "RTGS review"),
 
+	// ----- back office: telegraphic transfer review (client-submitted, international) -----
+	TELEGRAPHIC_TRANSFER_VIEW("View the telegraphic transfer queue and reports", BACK_OFFICE, "Telegraphic transfers"),
+	TELEGRAPHIC_TRANSFER_PROCESS("Process and request information on telegraphic transfers", BACK_OFFICE, "Telegraphic transfers"),
+	TELEGRAPHIC_TRANSFER_APPROVE("Approve or reject telegraphic transfers", BACK_OFFICE, "Telegraphic transfers"),
+
 	// ----- back office: batch payments -----
 	BATCH_VIEW("View batch payments", BACK_OFFICE, "Batch payments"),
 	BATCH_INITIATE("Upload batch payments", BACK_OFFICE, "Batch payments"),

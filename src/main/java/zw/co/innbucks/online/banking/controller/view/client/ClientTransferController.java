@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
 import zw.co.innbucks.core.model.BankTranType;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
 import zw.co.innbucks.online.banking.domain.mapper.BeneficiaryMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
@@ -33,6 +34,7 @@ public class ClientTransferController {
 	protected final AuthProfileService   authProfileService;
 	protected final BeneficiaryService   beneficiaryService;
 	protected final BeneficiaryMapper    beneficiaryMapper;
+	protected final ServiceConfig        serviceConfig;
 
 	@GetMapping(value = "internal")
 	public ModelAndView getInternalTransfer() {
@@ -64,7 +66,11 @@ public class ClientTransferController {
 	@GetMapping(value = "telegraphic")
 	public ModelAndView getTelegraphicTransfer() {
 
-		return getModelView("Telegraphic");
+		var modelView = getModelView("Telegraphic");
+		modelView.addObject("telegraphicTransferSupportedCurrencies", serviceConfig.getTelegraphicTransferSupportedCurrencies());
+		// Purpose-code dropdown renders only once the business supplies the list
+		modelView.addObject("telegraphicTransferPurposeCodes", serviceConfig.getTelegraphicTransferPurposeCodes());
+		return modelView;
 	}
 
 	private ModelAndView getModelView(String transferType) {
@@ -81,6 +87,13 @@ public class ClientTransferController {
 		modelView.addObject("clientId", participant.getId());
 		modelView.addObject("authType", participant.getAuthType());
 		var accounts = accountService.getClientAccounts(participant.getId(), true);
+		// RTGS and telegraphic transfers settle bank-to-bank, so they must debit a bank account —
+		// exclude wallet accounts as a source for now.
+		if ("Telegraphic".equals(transferType) || "RTGS".equals(transferType)) {
+			accounts = accounts.stream()
+					.filter(a -> !"WALLET".equalsIgnoreCase(a.getAccountType()))
+					.toList();
+		}
 		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
 
 		// Load saved beneficiaries for INTERNAL and RTGS transfers

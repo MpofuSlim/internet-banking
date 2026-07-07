@@ -241,4 +241,52 @@ class ServiceUtilsTest {
 					.hasMessageContaining("Too many");
 		}
 	}
+
+	@Nested
+	@DisplayName("telegraphic transfer email builders")
+	class TelegraphicTransferEmails {
+
+		private Transaction telegraphicTransaction() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.TELEGRAPHIC);
+			tx.setReference("OB1234567890");
+			tx.setInitiatorName("John Smith");
+			tx.setBeneficiaryName("Global Supplier Ltd");
+			tx.setBeneficiaryBankName("Barclays Bank");
+			tx.setBeneficiaryBankSwiftCode("BARCGB22");
+			return tx;
+		}
+
+		@Test
+		void clientResponseMessageIsHtmlEscaped() {
+			// The respond message is arbitrary client input rendered in International
+			// Banking mailboxes — markup must arrive inert.
+			String body = ServiceUtils.getTelegraphicTransferClientRespondedEmailNotification(
+					telegraphicTransaction(), "<script>alert(1)</script> & <img src=x>");
+
+			assertThat(body).doesNotContain("<script>").doesNotContain("<img src=x>");
+			assertThat(body).contains("&lt;script&gt;").contains("&amp;");
+		}
+
+		@Test
+		void submittedEmailEscapesClientAndBeneficiaryNames() {
+			Transaction tx = telegraphicTransaction();
+			tx.setBeneficiaryName("<b>Bold</b> Supplier");
+
+			String body = ServiceUtils.getTelegraphicTransferRequestSubmittedEmailNotification(
+					tx, "Acme <i>Ltd</i>");
+
+			assertThat(body).doesNotContain("<b>Bold</b>").doesNotContain("<i>Ltd</i>");
+			assertThat(body).contains("&lt;b&gt;Bold&lt;/b&gt;").contains("Acme &lt;i&gt;Ltd&lt;/i&gt;");
+		}
+
+		@Test
+		void rejectionReasonIsHtmlEscaped() {
+			String body = ServiceUtils.getTelegraphicTransferRejectedEmailNotification(
+					telegraphicTransaction(), "documents <script>bad()</script> incomplete");
+
+			assertThat(body).doesNotContain("<script>bad()</script>");
+			assertThat(body).contains("&lt;script&gt;bad()&lt;/script&gt;");
+		}
+	}
 }

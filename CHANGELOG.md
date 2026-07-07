@@ -10,6 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Telegraphic Transfer — send money abroad online instead of filling in the paper form at a branch
+  - A guided step-by-step form captures everything the paper application asks for: who you're paying, their bank and account abroad, the amount and currency, and why you're sending it
+  - Pick the beneficiary's bank from a searchable international bank directory — search by bank name, SWIFT/BIC code or country, and the SWIFT code fills in for you
+  - Add an intermediary (correspondent) bank when your payment needs one, with a simple tick-box
+  - Attach your supporting documents (invoice, bill of entry and the like) right on the form — at least one is required, and the system checks each file is a genuine PDF or image
+  - Your usual approval steps apply before it's sent — single, dual or tiered approval depending on how your company is set up, each confirmed with a one-time code
+  - Track progress in plain language on the transaction details page — "Submitted for Processing", "Action Required" (when the bank needs more from you), "Bank Approved", or "Rejected" with the reason — and read any messages the International Banking team leaves for you
+  - International Banking team get a dedicated back office area to work the requests: review the form and documents, process for a supervisor's approval, ask the client for more information, approve or reject with a reason, leave internal or client-visible notes, and download a date-range report
+  - Two different people are always required to release a payment — whoever processes a request can never be the one who approves it
+  - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
+
+### Fixed
+- When two approvers action the same request at the same moment, the second person now sees a clear "this request was just actioned by someone else — refresh the page" message instead of a generic error
+
 ## [1.1.5] - 2026-07-05
 
 ### Changed
@@ -60,7 +75,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Money is reliably returned when a transfer can't be completed
   - When the amount has already left the source account but the deposit to the recipient doesn't go through — including when it doesn't complete at all — it is now automatically reversed back to the source account
 
-
 ## [1.1.3] - 2026-07-01
 
 ### Added
@@ -102,7 +116,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Back office can now provide the branch for each side, so these settlements go through
 - Downloaded CSV reports now open safely in spreadsheet apps
   - Text you enter — narrations, beneficiary names, references — that happens to look like a spreadsheet formula is now kept as plain text, so it can't run when a report is opened in Excel or Google Sheets
-  - Applies everywhere reports are downloaded, including account statements and batch payment exports
+  - Applies everywhere reports are downloaded, including account statements, batch payment exports and telegraphic transfer reports
   - Genuine amounts are unaffected and still display exactly as before
 - Buying airtime that needs two-step verification now works
   - The code you enter is now picked up correctly, so airtime purchases that require a verification code no longer fail to go through
@@ -123,7 +137,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Pop-up-blocked downloads now show an in-app message instead of a plain browser pop-up
   - Empty lists show a friendly "Nothing to show yet" message
   - Smaller tidy-ups: correct menu highlighting for Users and Roles, search boxes that fit on small screens, clearer wording, and consistent icons and button styles
-
 
 ## [1.1.2] - 2026-06-22
 

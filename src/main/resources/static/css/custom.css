@@ -19,6 +19,27 @@
     pointer-events: none;
 }
 
+/* Telegraphic Transfer's 5-step wizard stacks labels centred below each icon (inline labels clip
+   5-across at this width). The theme draws the step connector as a fixed-width .step-icon::after
+   sized for the tighter inline 3-step layout, so across the wider 5-step row it floats mid-gap and
+   leaves a dangling stub after the last icon. Re-anchor it to the step item so it spans icon-to-icon,
+   and drop the trailing line. Keeps the theme's own state colouring (still the same ::after).
+   Scoped to sm+ only: below 576px the theme lays the steps out as a vertical timeline with its own
+   (correct) connector, so leave that untouched — the horizontal re-anchor would overflow it. */
+@media (min-width: 576px) {
+    /* Equal-width steps so every icon-to-icon gap is identical — otherwise the last step (a short
+       label like "Authorization") shrinks under space-between and its connector overshoots the circle. */
+    .step-stacked .step-item { position: relative; flex: 1 1 0; }
+    .step-stacked .step-icon { position: static; }          /* ::after now resolves against .step-item */
+    .step-stacked .step-item:not(:last-child) .step-icon::after {
+        top: 18px;                /* icon vertical centre (icon ≈ 39px tall) */
+        left: calc(50% + 22px);   /* start just past this icon */
+        width: calc(100% - 44px); /* reach just before the next icon */
+        right: auto;
+    }
+    .step-stacked .step-item:last-child .step-icon::after { display: none; }
+}
+
 .home-background {
     width: 100%;
     height: 141px;
@@ -747,6 +768,14 @@ html.dash-theme-dark .dash-num-attention {
     }
     table.mobile-cards td.dataTables_empty::before {
         display: none;
+    }
+
+    /* Status filter tab strips above back-office lists (telegraphic transfers,
+       invoices — shared #statusTabs idiom). The theme forces .nav-tabs to
+       flex-wrap: nowrap, so six tabs push the whole page into horizontal scroll
+       on a phone — let the strip wrap instead. */
+    #statusTabs {
+        flex-wrap: wrap;
     }
 }
 /* Hover affordances only where a real pointer exists (tablets in card range);

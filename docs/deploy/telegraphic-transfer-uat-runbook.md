@@ -1,0 +1,161 @@
+# Telegraphic Transfer — UAT Deploy Runbook
+
+Deploy steps for standing up the Telegraphic Transfer (international SWIFT wire) feature on a
+**separate UAT server**. Branch `feature/telegraphic-transfer` (now merged up to develop / 1.1.4).
+
+> **What TT does (and does NOT do):** the portal digitises the paper TT application and the
+> back-office review/approval workflow. It **never moves funds** — `processApprovedTransaction`
+> and `BackOfficeTelegraphicTransferService.approve` set status only (no core-banking debit, no
+> Veengu). Debit / FX / SWIFT settlement is done offline by International Banking / Treasury.
+> "Bank Approved" = authorised, **not settled**.
+
+---
+
+## 0. Prerequisites / assumptions
+
+- The UAT DB is already at the **1.1.4** baseline (this build merges develop up to 1.1.4). If the
+  UAT DB is on an older release, run the deltas in `docs/deploy/release-1.1.4-runbook.md` **first** —
+  they are not repeated here.
+- This build also carries **Invoice Discounting** code (TT branched off it). IDC is per-client
+  gated by `invoiceDiscountingEnabled`; the granular IDC permissions are seeded/rebuilt by the same
+  constraint script below. No extra IDC deploy action is required for TT UAT.
+- PostgreSQL, Hibernate `ddl-auto=update` (no Flyway/Liquibase) — new tables self-create on boot;
+  enum CHECK constraints self-heal via `EnumCheckConstraintReconciler` at startup.
+- You can run SQL against the UAT DB (via the DB console — **not** from this repo/agent). The
+  IntelliJ/pgAdmin console chokes on `DO $$ … $$` blocks in some setups; the constraint script uses
+  them deliberately. If the console refuses, run each statement via `psql`.
+
+---
+
+## 1. Pre-boot DB steps — run BEFORE the new build starts
+
+Run against the UAT DB **while the old build (or nothing) is running**, before booting the TT build.
+
+### 1a. Enum CHECK constraints — `docs/db/telegraphic-transfer-constraints.sql`
+Rebuilds `transactions.extended_type` (+`TELEGRAPHIC`) and `permissions.name` (+ the six granular
+`TELEGRAPHIC_TRANSFER_*` / `INVOICE_DISCOUNTING_*` values), and **purges retired permission rows**
+(`ROLE_BACK_OFFICE_TT_*` / `CREDIT_*`).
+- The reconciler now self-heals both CHECKs at boot, so STEP 1 / 2b are belt-and-suspenders — **but
+  STEP 2a (the row purge) is NOT covered by the reconciler and must run pre-boot.** Simplest: run
+  the whole script (idempotent, transactional, self-verifying).
+
+### 1b. Table rename clean-slate — `docs/db/telegraphic-transfer-rename.sql`
+TT has never shipped, so `tt_requests` only held throwaway data. This drops it (ddl-auto recreates
+`telegraphic_transfer_requests` empty) and clears the two renamed attachment-category rows
+(`TT_SUPPORTING` / `TT_RESPONSE`). Safe/idempotent. **On a fresh UAT DB that never ran a TT branch,
+this is a harmless no-op.**
+
+---
+
+## 2. Config-server keys
+
+The properties were de-abbreviated `tt-*` → `telegraphic-transfer-*`. Set these in the UAT
+config-server profile for `online-banking`:
+
+| Key | Default (in code) | UAT action |
+|-----|-------------------|------------|
+| `telegraphic-transfer-notifications-enabled` | `true` | leave `true` |
+| `telegraphic-transfer-notification-recipients` | *(empty)* | **MUST set** — International Banking mailbox(es). Empty = submission/respond emails silently skipped (WARN log only). |
+| `telegraphic-transfer-notification-cc-recipients` | *(empty)* | optional cc |
+| `telegraphic-transfer-supported-currencies` | `USD, GBP, EUR, ZAR` | set the currencies UAT should offer |
+| `telegraphic-transfer-purpose-codes` | *(empty)* | optional; populate if testing purpose-code dropdown |
+
+> Remove any old `tt-*` keys so they don't linger.
+
+⚠️ **TIERED clients:** every enabled currency a **TIERED**-auth client will transact in must have
+**approval tiers configured for that currency**, or client authorisation fails at the last step with
+`Approval tiers not configured for currency: <X>`. Either (a) configure tiers for each enabled
+currency, or (b) UAT-test TT with a SIMPLE/BASIC/EXTENDED client, or (c) restrict
+`telegraphic-transfer-supported-currencies` to currencies that have tiers.
+
+---
+
+## 3. Boot the TT build
+
+Start `online-banking` (with config-server + discovery up). On first boot:
+- ddl-auto creates `telegraphic_transfer_requests`, `international_banks`, `back_office_reviews`,
+  `back_office_review_events`.
+- `EnumCheckConstraintReconciler` rebuilds enum CHECKs (extended_type, permissions.name, attachment
+  category) from the code enums.
+- `AppConfig.setUpPermissions()` seeds the granular permissions; the **International Banking
+  Officer / Supervisor** seeded roles are composed from them.
+
+Confirm a clean boot (no `violates check constraint permissions_name_check`).
+
+---
+
+## 4. Post-boot DB steps — run AFTER first boot
+
+### 4a. Seed the bank directory — `.claude-qa/seed-international-banks.sql`
+`international_banks` is empty on create and there is **no admin upload endpoint** (`importCsv` has
+no controller). The beneficiary/intermediary bank pickers are remote-search-only, so **an empty
+table makes the wizard unusable.** Run the seed (idempotent, `ON CONFLICT` skips dupes).
+- The QA seed is a starter set (~16 major banks) suitable for UAT. For a production bank list,
+  supply the real directory as a CSV-derived `INSERT … ON CONFLICT` in the same shape.
+
+### 4b. Review optimistic-lock backfill — `docs/db/back-office-review-optimistic-lock.sql`
+**Only if `back_office_reviews` already had rows before this deploy** (a UAT DB that previously ran
+IDC or an old TT branch). ddl-auto ALTER-ADDs `version` as NULL on existing rows, which breaks every
+subsequent review write until backfilled to `0`. On a fresh table (version in the initial CREATE)
+this is a no-op — safe to run either way.
+
+---
+
+## 5. Roles & test users
+
+Assign via **Admin → Users** (or Roles admin UI):
+- **Two DISTINCT back-office users** for maker-checker:
+  - User A → **International Banking Officer** (VIEW + PROCESS)
+  - User B → **International Banking Supervisor** (VIEW + PROCESS + APPROVE)
+  - They must be different people — the same user cannot both process and approve one request.
+- At least one **client** user who can initiate transfers (note the TIERED-currency caveat in §2).
+- Optionally a back-office user WITHOUT any `TELEGRAPHIC_TRANSFER_*` authority to confirm the
+  feature is hidden / 403 for unauthorised roles.
+
+Route reference:
+- Client entry: sidebar **Transfers → Telegraphic Transfer** → `/transfer/telegraphic`
+- Back office queue: sidebar → `/back-office/transactions/telegraphic-transfer`
+
+---
+
+## 6. UAT smoke checklist
+
+1. **Client submit** — client opens Telegraphic Transfer, completes the 5-step wizard (source acct,
+   beneficiary + structured address, beneficiary bank search → SWIFT auto-fill, ≥1 supporting doc,
+   summary), authorises (2FA if applicable). Expect success "submitted for processing" and the tx in
+   the client list with badge **SUBMITTED FOR PROCESSING**.
+2. **Client detail** — TT rows render, docs card lists the upload, "Processing Status" timeline shows.
+3. **BO queue (Officer)** — request appears; open details, timeline + docs visible; **Process**.
+4. **Maker-checker negative** — as the SAME officer, attempt **Approve** → blocked ("You processed
+   this request and cannot also approve it").
+5. **BO approve (Supervisor)** — different user approves → status **APPROVED / Bank Approved**;
+   client list + detail both read **BANK APPROVED**.
+6. **Reject path** — second TT: Supervisor rejects with a mandatory reason; client sees rejected.
+7. **Request-info loop** — BO requests info → client responds (message + file) → back to processing;
+   BO sees the note + response doc.
+8. **PDFs** — client downloads **Application** PDF (any TT) and **Advice** PDF (COMPLETED only); both
+   return `application/pdf`. Non-TT tx must 400 on these endpoints.
+9. **CSV export** — BO date-range download returns the report; >92-day range is rejected.
+10. **RBAC** — the unauthorised back-office user gets no sidebar entry and 403 on the API/page.
+11. **Emails** — with recipients configured, confirm International Banking receives submit/approve/
+    reject/request-info notifications.
+
+---
+
+## 7. Rollback
+
+- The feature is **additive** — no existing columns/tables are dropped or altered destructively
+  (only new tables + widened enum CHECKs + retired-row purge). Rolling the app back to the prior
+  build leaves the new tables/columns unused and harmless.
+- The purged `ROLE_BACK_OFFICE_TT_*` / `CREDIT_*` permission rows (§1a STEP 2a) are dead in the
+  granular model and are re-seeded as roles on boot; no restore needed.
+- If a UAT user was sitting directly on a purged permission, re-assign the matching seeded role.
+
+---
+
+## 8. Known gaps carried into UAT (not blockers, flag to business)
+
+- No admin CSV upload for the bank directory yet — seeded via SQL (§4a).
+- No saved international beneficiary / repeat-wire; no client withdraw once approved; no balance/limit
+  check at initiate (TT bypasses core debit by design); TT not shown in core-sourced account
+  statements. See the feature sign-off / review notes for the full parity backlog.
