@@ -94,6 +94,10 @@ const setup = {
                     visibility: noteClientVisibleSwitch.is(':checked') ? 'CLIENT_VISIBLE' : 'INTERNAL'
                 }, 'Note added');
         });
+
+        $('#downloadApplicationBtn').on('click', function () {
+            events.downloadApplication();
+        });
     },
     initializeComponents: () => {
         HSBsValidation.init('.js-validate');
@@ -142,6 +146,17 @@ const events = {
                 toggleElementVisibility('telegraphicTransferTimelineEmptyDiv', true);
             }
         });
+    },
+
+    downloadApplication: () => {
+        // Streamed PDF — open in a new tab so the browser handles the download (same as the CSV export).
+        const url = '/api/back-office/transactions/telegraphic-transfer/' + transactionId + '/telegraphic-transfer-application';
+        const win = window.open(url, '_blank');
+        if (win) {
+            win.focus();
+        } else {
+            displayToaster('Request failed', 'Please allow popups for this website', 'error');
+        }
     },
 
     loadAttachments: () => {

@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Attach your supporting documents (invoice, bill of entry and the like) right on the form — at least one is required, and the system checks each file is a genuine PDF or image
   - Your usual approval steps apply before it's sent — single, dual or tiered approval depending on how your company is set up, each confirmed with a one-time code
   - Track progress in plain language on the transaction details page — "Submitted for Processing", "Action Required" (when the bank needs more from you), "Bank Approved", or "Rejected" with the reason — and read any messages the International Banking team leaves for you
-  - International Banking team get a dedicated back office area to work the requests: review the form and documents, process for a supervisor's approval, ask the client for more information, approve or reject with a reason, leave internal or client-visible notes, and download a date-range report
+  - International Banking team get a dedicated back office area to work the requests: review the form and documents, process for a supervisor's approval, ask the client for more information, approve or reject with a reason, leave internal or client-visible notes, download a printable copy of the application (PDF), and download a date-range report
+  - The back office queue now shows each request's amount and currency at a glance, so staff can prioritise without opening every one
   - Two different people are always required to release a payment — whoever processes a request can never be the one who approves it
   - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
 

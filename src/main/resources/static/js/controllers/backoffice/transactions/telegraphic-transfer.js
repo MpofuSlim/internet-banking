@@ -44,6 +44,13 @@ const events = {
                 }
             },
             {
+                data: "amount",
+                render: function (data, type, row) {
+                    // formatAmount renders the currency code prefix (destination currency); no stray "$".
+                    return isNullOrUndefined(data) ? '<span class="text-muted">-</span>' : formatAmount(data, row.currency);
+                }
+            },
+            {
                 data: "status",
                 render: function (data) {
                     return getBackOfficeReviewStatusBadge(data);

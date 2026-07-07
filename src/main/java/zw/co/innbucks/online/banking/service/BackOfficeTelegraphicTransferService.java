@@ -2,6 +2,7 @@ package zw.co.innbucks.online.banking.service;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
@@ -9,6 +10,7 @@ import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
 import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 
 /**
  * Thin orchestrator over BackOfficeReviewService for telegraphic transfers. Owns NO
@@ -22,6 +24,18 @@ public interface BackOfficeTelegraphicTransferService {
 			LocalDateTime from, LocalDateTime to, Pageable pageable);
 
 	BackOfficeReview reviewFor(String transactionId);
+
+	/**
+	 * Maps queue reviews to display rows, enriched with the linked transaction's amount and
+	 * destination currency (neither lives on the review) via a single batch fetch.
+	 */
+	List<BackOfficeReviewDto> toDisplayRows(List<BackOfficeReview> reviews);
+
+	/**
+	 * Printable copy of the telegraphic transfer application (PDF) for back-office review —
+	 * the same bank-branded form the client can download. Type-guarded to telegraphic transfers.
+	 */
+	InputStream generateApplicationPdf(String transactionId);
 
 	/** Officer advances the review; the transaction stays AUTH_APPROVED. */
 	void process(String transactionId, String comment);

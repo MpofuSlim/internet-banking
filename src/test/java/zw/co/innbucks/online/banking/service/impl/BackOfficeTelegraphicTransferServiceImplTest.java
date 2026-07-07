@@ -9,7 +9,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
@@ -27,10 +29,12 @@ import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
+import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -58,6 +62,7 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 	@Mock private NotificationService notificationService;
 	@Mock private UserService userService;
 	@Mock private AttachmentService attachmentService;
+	@Mock private FileExportService fileExportService;
 	@Mock private ServiceConfig serviceConfig;
 
 	private BackOfficeTelegraphicTransferServiceImpl service;
@@ -68,7 +73,8 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 	@BeforeEach
 	void setUp() {
 		service = new BackOfficeTelegraphicTransferServiceImpl(reviewService, transactionService, transactionRepository,
-				telegraphicTransferRequestRepository, notificationService, userService, attachmentService, serviceConfig);
+				telegraphicTransferRequestRepository, notificationService, userService, attachmentService,
+				fileExportService, serviceConfig);
 		MockSecurityContext.setDefaultUser();
 
 		review = BackOfficeReview.builder()
@@ -207,6 +213,68 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 
 		assertThatThrownBy(() -> service.process("missing", "x"))
 				.isInstanceOf(ResourceNotFoundException.class);
+	}
+
+	@Nested
+	class DisplayRows {
+
+		@Test
+		void enrichesRowsWithAmountAndDestinationCurrency() {
+			when(transactionRepository.findAllById(List.of("tx-1"))).thenReturn(List.of(transaction));
+			when(telegraphicTransferRequestRepository.findByTransactionIdIn(any())).thenReturn(List.of());
+
+			List<BackOfficeReviewDto> rows = service.toDisplayRows(List.of(review));
+
+			assertThat(rows).hasSize(1);
+			var row = rows.get(0);
+			assertThat(row.getAmount()).isEqualByComparingTo("1500");
+			// destination currency, not the funding-account currency — drives the list's "USD 1,500.00"
+			assertThat(row.getCurrency()).isEqualTo("USD");
+			assertThat(row.getReference()).isEqualTo("TT-0001");
+			assertThat(row.getStatus()).isEqualTo(BackOfficeReviewStatus.PENDING_PROCESSING);
+			assertThat(row.getId()).isEqualTo("review-1");
+		}
+
+		@Test
+		void leavesAmountNullWhenTheTransactionCannotBeResolved() {
+			// A review whose transaction has been purged still renders (amount blank) rather than failing the list.
+			when(transactionRepository.findAllById(List.of("tx-1"))).thenReturn(List.of());
+			when(telegraphicTransferRequestRepository.findByTransactionIdIn(any())).thenReturn(List.of());
+
+			List<BackOfficeReviewDto> rows = service.toDisplayRows(List.of(review));
+
+			assertThat(rows).hasSize(1);
+			assertThat(rows.get(0).getAmount()).isNull();
+			assertThat(rows.get(0).getCurrency()).isNull();
+		}
+
+		@Test
+		void shortCircuitsOnAnEmptyPageWithoutQuerying() {
+			assertThat(service.toDisplayRows(List.of())).isEmpty();
+			verifyNoInteractions(transactionRepository, telegraphicTransferRequestRepository);
+		}
+	}
+
+	@Nested
+	class ApplicationPdf {
+
+		@Test
+		void generatesTheApplicationForATelegraphicTransfer() {
+			var pdf = new ByteArrayInputStream("PDF".getBytes(StandardCharsets.UTF_8));
+			when(fileExportService.generateTelegraphicTransferApplication(transaction)).thenReturn(pdf);
+
+			assertThat(service.generateApplicationPdf("tx-1")).isSameAs(pdf);
+			verify(fileExportService).generateTelegraphicTransferApplication(transaction);
+		}
+
+		@Test
+		void refusesToMintTheDocumentForANonTelegraphicTransaction() {
+			transaction.setExtendedType(ExtendedType.RTGS);
+
+			assertThatThrownBy(() -> service.generateApplicationPdf("tx-1"))
+					.isInstanceOf(ValidationException.class);
+			verifyNoInteractions(fileExportService);
+		}
 	}
 
 	@Test

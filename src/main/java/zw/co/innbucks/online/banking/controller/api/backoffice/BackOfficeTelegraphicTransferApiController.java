@@ -25,7 +25,6 @@ import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper;
-import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
 import zw.co.innbucks.online.banking.service.BackOfficeTelegraphicTransferService;
 
 import java.time.LocalDate;
@@ -73,9 +72,9 @@ public class BackOfficeTelegraphicTransferApiController {
 					toDate != null ? toDate.atTime(LocalTime.MAX) : null, pageable);
 		}
 
-		// Rows are built by hand: the list query doesn't fetch the LAZY event trail, and
-		// the list doesn't need it.
-		var rows = page.getContent().stream().map(this::toRow).toList();
+		// Rows are enriched with amount + destination currency via a single batch fetch; the list
+		// query itself doesn't fetch the LAZY event trail (the list doesn't need it).
+		var rows = service.toDisplayRows(page.getContent());
 
 		return ok(DataTableDto.<BackOfficeReviewDto>builder()
 				.draw(draw)
@@ -158,18 +157,22 @@ public class BackOfficeTelegraphicTransferApiController {
 				.body(new InputStreamResource(stream));
 	}
 
-	private BackOfficeReviewDto toRow(BackOfficeReview review) {
-		var row = BackOfficeReviewDto.builder()
-				.resourceType(review.getResourceType())
-				.resourceId(review.getResourceId())
-				.participantId(review.getParticipantId())
-				.participantName(review.getParticipantName())
-				.reference(review.getReference())
-				.status(review.getStatus())
-				.build();
-		row.setId(review.getId());
-		row.setCreated(review.getCreated());
-		return row;
+	/** Printable copy of the telegraphic transfer application (PDF) for the reviewer. */
+	@SneakyThrows
+	@GetMapping("/{transactionId}/telegraphic-transfer-application")
+	ResponseEntity<Resource> downloadApplication(@PathVariable String transactionId) {
+
+		// reviewFor also asserts this transaction actually has a TT review (404 otherwise) and
+		// gives us the reference for a friendly filename without exposing the transaction here.
+		var reference = service.reviewFor(transactionId).getReference();
+		var file = new InputStreamResource(service.generateApplicationPdf(transactionId));
+		var filename = String.format("Telegraphic-Transfer-Application-%s.pdf",
+				reference != null ? reference : transactionId);
+
+		return ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+				.contentType(MediaType.APPLICATION_PDF)
+				.body(file);
 	}
 
 	private EnumSet<BackOfficeReviewStatus> parseStatus(String status) {
