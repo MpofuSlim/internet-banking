@@ -18,12 +18,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Attach your supporting documents (invoice, bill of entry and the like) right on the form — at least one is required, and the system checks each file is a genuine PDF or image
   - Your usual approval steps apply before it's sent — single, dual or tiered approval depending on how your company is set up, each confirmed with a one-time code
   - Track progress in plain language on the transaction details page — "Submitted for Processing", "Action Required" (when the bank needs more from you), "Bank Approved", or "Rejected" with the reason — and read any messages the International Banking team leaves for you
-  - International Banking team get a dedicated back office area to work the requests: review the form and documents, process for a supervisor's approval, ask the client for more information, approve or reject with a reason, leave internal or client-visible notes, download a printable copy of the application (PDF), and download a date-range report
-  - The back office queue now shows each request's amount and currency at a glance, so staff can prioritise without opening every one
+  - International Banking team get a dedicated back office area to work the requests: review the form and documents, process for a supervisor's approval, ask the client for more information (including asking them to send extra documents), approve or reject with a reason, leave internal or client-visible notes, download a printable copy of the application (PDF), and download a date-range report
+  - The back office queue shows each request's amount, currency and how long it has been waiting at a glance, and can be filtered by status and by date range — the same date range also scopes the downloadable report — so staff can prioritise without opening every one
+  - A request opens as a key-facts summary (amount, beneficiary, how long it has been waiting) above the full detail, which is now grouped into clear sections — Request, Beneficiary, Payment, References & compliance
+  - On a request, the review actions stay in view while staff scroll through the details, supporting documents are listed compactly for quick scanning, and the SWIFT code, account/IBAN and reference (including the intermediary bank and source account) each have a one-tap copy button to avoid re-keying mistakes
   - Two different people are always required to release a payment — whoever processes a request can never be the one who approves it
   - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
 
+- Copy buttons on details — a one-tap copy control next to the values you most often need to reuse, so you don't have to retype them
+  - Account numbers (account details), beneficiary account numbers (beneficiary details), and the reference, source account and beneficiary account on a transaction's details page
+  - The telegraphic transfer review page (back office) adds copy for the SWIFT code, IBAN and intermediary bank details
+
+### Changed
+- Pop-up notifications have a cleaner, easier-to-read look — a coloured icon alongside a clear title and message, replacing the old solid colour block
+- Every details page now has a clear "Back to …" link to return to its list (transactions, accounts, beneficiaries, service requests, batch payments, standing orders), so you're never stuck using the browser back button
+- Action buttons that used to be plain white (Back, Download, Add Note) now carry colour so they stand out instead of blending into the page
+
 ### Fixed
+- Attention labels and buttons are now clearly legible — the old pale-amber "warning" style was hard to read on a light background; it now uses a clear orange (readable in both light and dark) everywhere it appears, including pending status badges (like "Pending Processing"), "Request Info"-style buttons and warning pop-ups
 - When two approvers action the same request at the same moment, the second person now sees a clear "this request was just actioned by someone else — refresh the page" message instead of a generic error
 - Amounts shown next to a currency no longer carry a stray dollar sign — a transfer in pounds now reads "GBP 150.00" instead of "GBP $150.00", on the transfer summary, transaction details and back office screens alike
 

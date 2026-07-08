@@ -1008,3 +1008,133 @@ html.dash-theme-dark .dash-num-attention {
         flex-wrap: wrap;
     }
 }
+
+/* --- "Warning / attention" colour convention.
+   The theme's stock warning is a pale peach (#f5ca99): unreadable as text on a light soft
+   background and washed-out as a button/badge fill next to the saturated soft-success/-danger.
+   Rather than keep patching opacity, adopt the theme's OWN orange (--bs-orange #fd7e14) as the
+   warning tone wherever it renders "soft" — a legible burnt-orange on a clearly visible
+   soft-orange fill, exactly the weight the teal/pink softs carry. This is the house convention:
+   any `text-warning` / `bg-soft-warning` / `btn-soft-warning` now reads as orange, light + dark.
+   `theme-dark` is mirrored onto <html> by helper.js.
+     Light: text #b5480a on rgba(253,126,20,.12)   Dark: text #fdba74 on rgba(253,126,20,.20)  */
+
+/* Status pills — badges carry `text-warning` (!important utility), so the pill needs
+   !important + extra specificity to win both the colour and the fill. */
+.badge.bg-soft-warning {
+    color: #b5480a !important;
+    background-color: rgba(253, 126, 20, 0.12) !important;
+}
+html.theme-dark .badge.bg-soft-warning {
+    color: #fdba74 !important;
+    background-color: rgba(253, 126, 20, 0.20) !important;
+}
+
+/* Soft-warning buttons — resting + hover both redefined so the orange is consistent through
+   the interaction (the theme's default hover flips to solid pale peach, which we replace).
+   !important is required: the theme stylesheet loads AFTER custom.css, so a plain override at
+   equal specificity loses (same reason the dashboard's attention colour uses !important). */
+.btn-soft-warning {
+    color: #b5480a !important;
+    background-color: rgba(253, 126, 20, 0.12) !important;
+    border-color: transparent !important;
+}
+html.theme-dark .btn-soft-warning {
+    color: #fdba74 !important;
+    background-color: rgba(253, 126, 20, 0.20) !important;
+}
+.btn-soft-warning:hover,
+.btn-soft-warning:focus,
+.btn-soft-warning:active {
+    color: #fff !important;
+    background-color: #fd7e14 !important;
+    border-color: transparent !important;
+}
+
+/* Plain `text-warning` outside a badge (icons, inline labels) — keep it legible too. */
+.text-warning {
+    color: #b5480a !important;
+}
+html.theme-dark .text-warning {
+    color: #fdba74 !important;
+}
+
+/* --- App toast (#appToast) — icon-forward soft style. Replaces the old solid colour slab:
+   a tinted background (bg-soft-* set per type by displayToaster) with a coloured leading icon,
+   bold title and muted message. Icon colours use the theme's own accent values so they read on
+   both light and dark; the warning icon uses the legible amber (and its lighter dark variant),
+   matching the badge/button fix above. */
+/* BOLD, opaque, colour-filled toast with a bit of delight. The app's page is white, so a
+   subtle outline gets missed — this keeps the old solid-colour attention but lifts it with a
+   white circular icon badge, a slide-in, and a slim auto-dismiss progress bar. Own app-toast-*
+   type classes carry a solid theme colour; text/close are white and the icon glyph takes the
+   type colour inside its white badge. Solid colours read the same in light + dark.
+   !important beats the theme's translucent .toast / bg-* backgrounds (theme loads after us). */
+.app-toast {
+    border: none !important;
+    border-radius: 0.625rem;
+    box-shadow: 0 0.75rem 2rem rgba(0, 0, 0, 0.25);
+    color: #fff !important;
+    overflow: hidden;                 /* clip the progress bar to the rounded corners */
+}
+.app-toast .toast-body {
+    align-items: center;
+    padding: 0.9rem 1rem;
+}
+.app-toast .toast-title {
+    color: #fff;
+    font-weight: 600;
+}
+.app-toast .toast-message {
+    color: rgba(255, 255, 255, 0.92) !important;
+}
+.app-toast .btn-close {
+    filter: invert(1) grayscale(100%) brightness(200%);
+}
+/* Big white type icon on the solid colour — bold and unmistakable. */
+.app-toast .app-toast-icon {
+    font-size: 1.75rem;
+    line-height: 1;
+    color: #fff;
+    flex-shrink: 0;
+}
+.app-toast-success {
+    background-color: #00c9a7 !important;
+}
+.app-toast-info {
+    background-color: #377dff !important;
+}
+.app-toast-warning {
+    background-color: #fd7e14 !important;
+}
+.app-toast-danger {
+    background-color: #ed4c78 !important;
+}
+/* Slide-in + auto-dismiss progress bar. Gated on .app-toast-animate, which displayToaster
+   removes and re-adds (with a reflow) each time so the animation restarts on every toast. */
+.app-toast-animate {
+    animation: appToastIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.app-toast-animate::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    width: 100%;
+    background: rgba(255, 255, 255, 0.55);
+    transform-origin: left;
+    animation: appToastProgress 5s linear forwards;
+}
+@keyframes appToastIn {
+    from { opacity: 0; transform: translateX(1.5rem); }
+    to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes appToastProgress {
+    from { transform: scaleX(1); }
+    to   { transform: scaleX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .app-toast-animate,
+    .app-toast-animate::after { animation: none; }
+}

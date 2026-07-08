@@ -128,8 +128,11 @@ Route reference:
    summary), authorises (2FA if applicable). Expect success "submitted for processing" and the tx in
    the client list with badge **SUBMITTED FOR PROCESSING**.
 2. **Client detail** — TT rows render, docs card lists the upload, "Processing Status" timeline shows.
-3. **BO queue (Officer)** — request appears with its **amount + destination currency** in the list;
-   open details, timeline + docs visible; **Download Application (PDF)** returns `application/pdf`; **Process**.
+3. **BO queue (Officer)** — request appears with its **amount + destination currency + age** in the
+   list; the **status dropdown + date-range** filter the list (same range scopes the CSV);
+   open details — timeline + docs visible, **actions stay in view while scrolling**, and the
+   **copy buttons** on SWIFT / IBAN / reference work; **Download Application (PDF)** returns
+   `application/pdf`; **Process**.
 4. **Maker-checker negative** — as the SAME officer, attempt **Approve** → blocked ("You processed
    this request and cannot also approve it").
 5. **BO approve (Supervisor)** — different user approves → status **APPROVED / Bank Approved**;
