@@ -23,6 +23,7 @@ import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Role;
 import zw.co.innbucks.online.banking.domain.model.User;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
 import zw.co.innbucks.online.banking.service.RoleService;
@@ -48,6 +49,7 @@ public class AppConfig implements AsyncConfigurer {
 	protected final PermissionService     permissionService;
 	protected final RoleService           roleService;
 	protected final ParticipantService    participantService;
+	protected final ClientFeatureService  clientFeatureService;
 	protected final BCryptPasswordEncoder bCryptPasswordEncoder;
 	// Default-admin password now lives on ServiceConfig (service-config.defaultAdminPassword) — no
 	// in-source default, so a missing value fails loud at seed time instead of using a public one.
@@ -81,6 +83,10 @@ public class AppConfig implements AsyncConfigurer {
 			setUpRoles();
 			setUpInitialParticipant();
 			migrateLegacyBackOfficeUsers();
+			// A feature with no row resolves to OFF, so this must run on every boot: it is what keeps a
+			// newly-added feature (or a fresh database) from silently withdrawing a live corporate
+			// capability. Existing cells are never overwritten — a back office toggle always wins.
+			clientFeatureService.seedMissingCells();
 		};
 	}
 

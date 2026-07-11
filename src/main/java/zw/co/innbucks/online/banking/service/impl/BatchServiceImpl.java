@@ -39,6 +39,9 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
@@ -71,6 +74,7 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	protected final UserService            userService;
 	protected final NotificationService    notificationService;
 	protected final ServiceConfig          serviceConfig;
+	protected final ClientFeatureService   clientFeatureService;
 
 	@Override
 	public JpaCrudRepository<Batch> getRepository() {
@@ -252,6 +256,17 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	                                            String addBeneficiaryDetailsOnStatement,
 	                                            Optional<Currency> currency,
 	                                            boolean multiSourceAccount) {
+
+		// Server-side half of the client feature matrix — hiding the nav is not security, since every
+		// client user holds the same ROLE_CLIENT authorities whatever their type.
+		if (!clientFeatureService.isEnabled(ClientFeature.BATCH_PAYMENTS, WebUtil.getParticipantId())) {
+			log.warn("Batch upload blocked — batch payments not enabled for clientId: {}, requestedBy: {}",
+					WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.INVALID_REQUEST)
+					.responseDescription("Batch payments are not available on this profile")
+					.build();
+		}
 
 		if (batchFile.isEmpty()) {
 			return ActionResponseDto.builder()

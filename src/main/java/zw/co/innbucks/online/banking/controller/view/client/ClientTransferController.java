@@ -1,6 +1,8 @@
 package zw.co.innbucks.online.banking.controller.view.client;
 
 import lombok.RequiredArgsConstructor;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.annotation.Secured;
 import org.springframework.stereotype.Controller;
@@ -37,6 +39,7 @@ public class ClientTransferController {
 	protected final BeneficiaryMapper    beneficiaryMapper;
 	protected final ServiceConfig        serviceConfig;
 	protected final SystemSettingService systemSettingService;
+	protected final ClientFeatureService clientFeatureService;
 
 	@GetMapping(value = "internal")
 	public ModelAndView getInternalTransfer() {
@@ -76,6 +79,13 @@ public class ClientTransferController {
 
 	@GetMapping(value = "telegraphic")
 	public ModelAndView getTelegraphicTransfer() {
+
+		// Hiding the nav link does not stop direct navigation. Without this the client could fill in the
+		// whole form and only be refused on submit, losing the work. Mirrors the ZIPIT flag guard.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.TELEGRAPHIC_TRANSFER)) {
+			return new ModelAndView("redirect:/");
+		}
+
 
 		var modelView = getModelView("Telegraphic");
 		modelView.addObject("telegraphicTransferSupportedCurrencies", serviceConfig.getTelegraphicTransferSupportedCurrencies());

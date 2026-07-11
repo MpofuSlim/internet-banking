@@ -40,6 +40,12 @@ public enum SystemPermission {
 	CORPORATE_DETAILS_VIEW("View a corporate's profile details", BACK_OFFICE, "Corporates"),
 	CORPORATE_DETAILS_MANAGE("Update a corporate's profile details", BACK_OFFICE, "Corporates"),
 
+	// ----- back office: individuals (retail) -----
+	// Two permissions cover the whole individual surface: an individual is one profile with one user, so
+	// there is no separate users/permissions administration to gate the way corporates need.
+	INDIVIDUALS_VIEW("View individual clients and their profiles", BACK_OFFICE, "Individuals"),
+	INDIVIDUALS_MANAGE("Onboard and manage individual clients", BACK_OFFICE, "Individuals"),
+
 	// ----- back office: transfers (counter-initiated singles) -----
 	TRANSFER_VIEW("View back office initiated transfers", BACK_OFFICE, "Transfers"),
 	TRANSFER_INITIATE("Capture and cancel back office transfers", BACK_OFFICE, "Transfers"),
