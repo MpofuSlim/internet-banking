@@ -27,7 +27,11 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserPermissionsDto;
 import zw.co.innbucks.online.banking.domain.dto.UserRoleMatrix;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.dto.StatusUpdateDto;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.PermissionScope;
 import zw.co.innbucks.online.banking.domain.enums.SeededRole;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
@@ -82,6 +86,9 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	final BCryptPasswordEncoder        bCryptPasswordEncoder;
 	final ApprovalTierRepository       approvalTierRepository;
 	final GroupRepository              groupRepository;
+	final AuditEventPublisher          auditEventPublisher;
+
+	private static final String AUDIT_RESOURCE_TYPE = "User";
 
 	// Pre-computed BCrypt hash for timing normalization (prevents username enumeration)
 	// Uses strength 12 to match SecurityConfig.bCryptPasswordEncoder()
@@ -106,7 +113,8 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	                   PasswordResetTokenRepository resetTokenRepository, ServiceConfig serviceConfig,
 	                   @Lazy BCryptPasswordEncoder bCryptPasswordEncoder,
 	                   ApprovalTierRepository approvalTierRepository,
-	                   GroupRepository groupRepository) {
+	                   GroupRepository groupRepository,
+	                   AuditEventPublisher auditEventPublisher) {
 
 		this.userRepository = userRepository;
 		this.permissionService = permissionService;
@@ -120,6 +128,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		this.bCryptPasswordEncoder = bCryptPasswordEncoder;
 		this.approvalTierRepository = approvalTierRepository;
 		this.groupRepository = groupRepository;
+		this.auditEventPublisher = auditEventPublisher;
 	}
 
 	public void acceptTerms(String clientId, String userId) {
@@ -267,6 +276,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		credential.setPassword(bCryptPasswordEncoder.encode(rawPassword));
 		userRepository.saveAndFlush(user);
 
+		// This is the reset-link path (AuthApiController → SecurityService.changePassword): the user is
+		// NOT signed in, so the record has to name them explicitly — there is no security context.
+		var event = AuditEvent.builder()
+				.action(AuditAction.PASSWORD_RESET_COMPLETED)
+				.result(AuditResult.SUCCESS)
+				.userId(user.getId())
+				.username(credential.getUsername())
+				.participantId(user.getParticipantId())
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(user.getId())
+				.build();
+		auditEventPublisher.publish(event);
 	}
 
 	/**
@@ -301,6 +322,12 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		if (!bCryptPasswordEncoder.matches(currentPassword, credential.getPassword())) {
 			log.info("Password change failed - incorrect current password for user: {} ({})",
 					user.getEmail(), user.getParticipantId());
+
+			// Worth a record of its own: repeated failures here are someone working on a session they
+			// have already got hold of, which no LOGIN_FAILED would ever show.
+			auditEventPublisher.publishFailure(AuditAction.PASSWORD_CHANGED,
+					"Incorrect current password", null);
+
 			throw new ValidationException("Unable to change password. Please verify your current password.");
 		}
 
@@ -317,6 +344,8 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				user.getParticipantId(),
 				WebUtil.getDeviceDetails(),
 				WebUtil.getClientIpAddress());
+
+		auditEventPublisher.publishSuccess(AuditAction.PASSWORD_CHANGED, AUDIT_RESOURCE_TYPE, userId, null);
 	}
 
 	@Transactional
@@ -793,6 +822,22 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.build();
 
 		resetTokenRepository.saveAndFlush(passwordResetToken);
+
+		// Only a genuine reset request — the same method also mails a brand new user their welcome link,
+		// which is part of USER_CREATED, not a password reset.
+		if (!isNewUser) {
+			// Runs on an async thread with no security context (a forgotten password has no session
+			// either), so the user is named from the argument rather than looked up.
+			var event = AuditEvent.builder()
+					.action(AuditAction.PASSWORD_RESET_REQUESTED)
+					.result(AuditResult.SUCCESS)
+					.userId(user.getId())
+					.participantId(user.getParticipantId())
+					.resourceType(AUDIT_RESOURCE_TYPE)
+					.resourceId(user.getId())
+					.build();
+			auditEventPublisher.publish(event);
+		}
 
 		var messageBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;" +
 				"padding-bottom:20px;width:75%;padding-top:20px;font-family:Verdana'>");

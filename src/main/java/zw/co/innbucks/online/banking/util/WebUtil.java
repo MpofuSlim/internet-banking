@@ -146,10 +146,17 @@ public class WebUtil {
 
             var userAgent = request.getHeader("User-Agent");
 
+            // A client is free to send no User-Agent at all, and the parser answers a header-less request
+            // with a client whose userAgent/os fields are null rather than throwing. Dereferencing those
+            // blindly turned such a request into an NPE inside the authentication failure listener.
+            if (!StringUtils.hasText(userAgent)) {
+                return deviceDetails;
+            }
+
             var parser = new Parser();
             var client = parser.parse(userAgent);
 
-            if (Objects.nonNull(client)) {
+            if (Objects.nonNull(client) && Objects.nonNull(client.userAgent) && Objects.nonNull(client.os)) {
                 deviceDetails = client.userAgent.family
                         + " " + client.userAgent.major + "."
                         + client.userAgent.minor + " - "

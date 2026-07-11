@@ -24,8 +24,10 @@ import org.springframework.security.web.savedrequest.RequestCache;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.session.InvalidSessionStrategy;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.security.handlers.AccessDeniedHandlerImpl;
 import zw.co.innbucks.online.banking.security.handlers.AjaxAwareAuthenticationEntryPoint;
+import zw.co.innbucks.online.banking.security.handlers.AuditLogoutHandler;
 import zw.co.innbucks.online.banking.security.handlers.CustomAuthenticationSuccessHandler;
 
 import java.util.ArrayList;
@@ -42,6 +44,8 @@ public class SecurityConfig {
 	private final UserDetailsService                 userDetailsService;
 	private final CustomAuthenticationSuccessHandler authenticationSuccessHandler;
 	private final RequestCache                       requestCache;
+	private final AuditEventPublisher                auditEventPublisher;
+	private final AuditLogoutHandler                 auditLogoutHandler;
 
 	private static final RedirectStrategy REDIRECT           = new DefaultRedirectStrategy();
 	private static final String           LOGIN_INVALID_URL  = "/auth/login?expired=invalid";
@@ -209,6 +213,9 @@ public class SecurityConfig {
 								.permitAll())
 				.logout(config -> config
 						.logoutUrl("/auth/logout")
+						// Records LOGOUT while the principal is still in hand — Spring's own handler clears
+						// the context, and the session-destroyed event cannot tell a sign-out from a timeout.
+						.addLogoutHandler(auditLogoutHandler)
 						.clearAuthentication(true)
 						.invalidateHttpSession(true)
 						.logoutSuccessUrl("/auth/login?logout=success")
@@ -303,7 +310,7 @@ public class SecurityConfig {
 	}
 	@Bean
 	public AccessDeniedHandler accessDeniedHandler(){
-		return new AccessDeniedHandlerImpl();
+		return new AccessDeniedHandlerImpl(auditEventPublisher);
 	}
 
 	@Bean

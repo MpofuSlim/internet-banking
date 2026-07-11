@@ -32,6 +32,37 @@ class WebUtilTest {
 	}
 
 	@Nested
+	@DisplayName("getDeviceDetails()")
+	class GetDeviceDetails {
+
+		@Test
+		@DisplayName("a request with no User-Agent reads as Unknown — it used to NPE inside the login listener")
+		void requestWithoutAUserAgentIsUnknown() {
+			RequestContextHolder.setRequestAttributes(
+					new ServletRequestAttributes(new MockHttpServletRequest()));
+
+			assertThat(WebUtil.getDeviceDetails()).isEqualTo("Unknown");
+		}
+
+		@Test
+		@DisplayName("a real User-Agent is parsed into browser and OS")
+		void parsesARealUserAgent() {
+			MockHttpServletRequest request = new MockHttpServletRequest();
+			request.addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+					+ "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+			RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+			assertThat(WebUtil.getDeviceDetails()).contains("Chrome").contains("Windows");
+		}
+
+		@Test
+		@DisplayName("no request at all reads as Unknown")
+		void noRequestIsUnknown() {
+			assertThat(WebUtil.getDeviceDetails()).isEqualTo("Unknown");
+		}
+	}
+
+	@Nested
 	@DisplayName("hasPermission(String)")
 	class HasPermissionString {
 
