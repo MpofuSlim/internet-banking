@@ -24,6 +24,7 @@ import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
+import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
@@ -351,6 +352,21 @@ public class TransactionProcessor {
 				transactionService.syncInitiatedChildrenToPendingBulkDebit(batch.getId(), batch.getApprovedBy());
 
 				var batchSummary = transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId());
+
+				// The basket debit must land in the SAME suspense the children are later paid out of, and
+				// bankers-realm picks that suspense off the envelope — so the basket carries the batch's own
+				// transfer type, not a generic bulk-debit one:
+				//   ZIPIT    → ZimSwitch suspense; zimswitch credits each child from it (sent preApproved).
+				//   RTGS     → RTGS suspense; the credit to the other bank is a Trustlink notification per child.
+				//   INTERNAL → the bulk disbursement pool; bankers-realm pays each child out of it
+				//              (BULK_DISBURSEMENT).
+				var zipitBasket = BatchType.ZIPIT_TRANSFER == batch.getType();
+				var rtgsBasket = BatchType.RTGS_TRANSFER == batch.getType();
+
+				var basketExtendedType = zipitBasket ? ExtendedTypeDto.ZIPIT
+						: rtgsBasket ? ExtendedTypeDto.RTGS
+						: ExtendedTypeDto.INTERNAL_BULK_DEBIT;
+
 				var tranRequest = TransactionDto.builder()
 						.currency(batch.getCurrency())
 						// Debit only the fundable (PENDING_BULK_DEBIT) sum, not the full original total —
@@ -363,7 +379,7 @@ public class TransactionProcessor {
 						.reference(TransactionUtil.getStan())
 						.narration(String.format("Bulk Debit - %s", batch.getReference()))
 						.transactionType(TransactionTypeDto.TRANSFER)
-						.extendedType(ExtendedTypeDto.INTERNAL_BULK_DEBIT)
+						.extendedType(basketExtendedType)
 						.additionalData(new HashMap<>())
 						.build();
 
@@ -376,7 +392,11 @@ public class TransactionProcessor {
 
 				batch.setDebitReference(tranRequest.getReference());
 
-				var tranResponse = transactionService.processRequest(tranRequest, Optional.empty());
+				// processRequest routes every ZIPIT to zimswitch — correct for a child send, wrong for the
+				// basket debit, which must reach bankers-realm to fund the suspense.
+				var tranResponse = zipitBasket
+						? transactionService.postZipitBulkDebit(tranRequest)
+						: transactionService.processRequest(tranRequest, Optional.empty());
 				batch.setUpstreamReference(tranResponse.getUpstreamReference());
 
 				if (TransactionUtil.isSuccessful(tranResponse)) {

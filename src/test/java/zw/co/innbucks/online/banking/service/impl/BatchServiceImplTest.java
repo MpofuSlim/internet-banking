@@ -384,6 +384,78 @@ class BatchServiceImplTest {
 			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.INDIVIDUAL));
 		}
 
+		private void uploadZipitBatch() {
+			MockMultipartFile csv = csvFile(
+					"beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ "607995,2000000002,Jane Doe,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+
+			when(repository.saveAndFlush(any(Batch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)).thenReturn(true);
+
+			service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.ZIPIT_TRANSFER, "BANK", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false",
+					Optional.of(Currency.USD), false);
+		}
+
+		// Bulk debit is available to every transfer type. The ZIPIT rollout flag gates the FEATURE, never the
+		// debit mode — so a ZIPIT batch uploaded as BULK stays BULK.
+		@Test
+		void zipitBatchKeepsBulkDebit() {
+			uploadZipitBatch();
+
+			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.BULK));
+		}
+
+		private void uploadRtgsBatch() {
+			MockMultipartFile csv = csvFile(
+					"beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ "607995,2000000002,Jane Doe,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+
+			when(repository.saveAndFlush(any(Batch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.RTGS_TRANSFER, "BANK", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false",
+					Optional.of(Currency.USD), false);
+		}
+
+		@Test
+		void rtgsBatchKeepsBulkDebit() {
+			uploadRtgsBatch();
+
+			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.BULK));
+		}
+
+		// Multi-source still wins over BULK for every type: with many source accounts there is no single
+		// account to debit the basket total from.
+		@Test
+		void multiSourceStillForcesIndividualDebitOnAnRtgsBatch() {
+			MockMultipartFile csv = csvFile(
+					"source_account,beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ "1000000001,607995,2000000002,Jane Doe,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+			when(repository.saveAndFlush(any(Batch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.RTGS_TRANSFER, "BANK", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false",
+					Optional.of(Currency.USD), true);
+
+			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.INDIVIDUAL));
+		}
+
 		@Test
 		void multiSourceInternalCarriesOptionalBranchColumnsRegardlessOfOrder() {
 			// Columns are bound by header NAME (Util.readCsvByHeader): branches appear in an arbitrary

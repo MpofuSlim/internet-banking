@@ -382,7 +382,12 @@ if (transaction == null) {
 - **BASIC** auth = single approver (Maker-Checker)
 - **EXTENDED** auth = dual approvers (Maker-Verifier-Approver)
 - **TIERED** auth = amount-banded approval tiers — the required tier is derived from the action amount (see `ApprovalTierService`); callers pass amount + currency to `initiateAction(...)` so the tier is computed. Batch/basket actions determine the tier from the **basket total**, not per-entry amounts.
-- **Bulk Debit** - Batch transactions debit from single source account
+- **Bulk Debit** - Batch transactions debit from single source account. Available to **every** batch type (`INTERNAL_TRANSFER`, `RTGS_TRANSFER`, `ZIPIT_TRANSFER`); multi-source always forces `INDIVIDUAL` (no single account to debit). The basket is debited once, then each child is credited WITHOUT a second debit — how, depends on the type:
+  - **INTERNAL** — child dispatched as `BULK_DISBURSEMENT`; bankers-realm pays it out of the bulk pool.
+  - **RTGS** — basket debited as `TRANSFER+RTGS` (→ **RTGS suspense**, *not* `INTERNAL_BULK_DEBIT`, which funds a pool the credits never draw from). The child **skips the bank debit entirely** (`processRequest`) — RTGS's bank leg IS only the debit; the credit is a per-entry **Trustlink notification** (`processPendingSwiftTransactions`).
+  - **ZIPIT** — basket debited as `TRANSFER+ZIPIT` (→ ZimSwitch suspense) via `postZipitBulkDebit` (must bypass `processRequest`, which routes all ZIPIT to zimswitch); child sent `preApproved=true` so zimswitch skips its debit leg.
+- ⚠️ **REFERENCE RULE — a basket's children may share the ONE bulk-debit reference ONLY for INTERNAL.** Anything sent upstream to **another bank** (RTGS, ZIPIT) MUST carry its **own** reference: downstreams dedup on the reference we send, so a shared one makes every child after the first look like a retry of the first and **only ONE beneficiary in the basket ever gets paid**. Enforced in `processApprovedTransaction`'s `outgoingReference`. The basket stays linked to each child via `debitReference` (and recon's daily extract emits both — see `ReconReportCsvHeader`).
+- ⚠️ **No per-entry refund from a basket debit.** Bulk debit reversals are disabled (`processFailedTransactions` → `ABORTED`, manual intervention), and reversing the basket debit would unwind the *whole* basket. A child failing after the basket debit strands its funds in the relevant suspense until back office moves them by hand; ZIPIT logs a loud error naming child/batch/amount/source.
 
 ### Beneficiary Rules
 - **`create()`** triggers immediate 2FA for SIMPLE auth (standalone creation from Beneficiaries page)

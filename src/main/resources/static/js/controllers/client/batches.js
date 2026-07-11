@@ -26,13 +26,16 @@ const setup = {
         HSBsValidation.init('.js-validate');
 
         batchTypeInput.on('change', function () {
-            if (batchTypeInput.val() === 'INTERNAL_TRANSFER') {
-                toggleElementsVisibility(['accountVerificationSwitchDiv', 'bulkDebitSwitchDiv'], true);
-            } else {
+            // Account verification resolves beneficiary names before approval — only internal transfers can
+            // be looked up, so it stays internal-only. Bulk debit is offered for EVERY transfer type: the
+            // basket is debited once, and each beneficiary is still credited individually (internally by
+            // bankers-realm, and for RTGS/ZIPIT by their own per-entry message to the other bank).
+            const canVerifyAccounts = batchTypeInput.val() === 'INTERNAL_TRANSFER';
+            if (!canVerifyAccounts) {
                 accountVerificationSwitch.prop('checked', false);
-                bulkDebitSwitch.prop('checked', false);
-                toggleElementsVisibility(['accountVerificationSwitchDiv', 'bulkDebitSwitchDiv'], false);
             }
+            toggleElementVisibility('accountVerificationSwitchDiv', canVerifyAccounts);
+            toggleElementVisibility('bulkDebitSwitchDiv', true);
         });
 
         bulkDebitSwitch.on('change', function () {

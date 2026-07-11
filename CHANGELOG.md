@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Available from bank accounts only; wallet accounts aren't offered as the source
   - Approvals, two-step codes and your bank's approval tiers work exactly as they do for other transfers
   - If a transfer needs a moment to settle, it stays "Processing" and finishes on its own once confirmed — you're never charged twice, and a failed transfer is reversed for you
+  - Once confirmed, the transfer records the reference the switch gave it, so it can always be traced and reconciled
+  - In the rare case a transfer can't be confirmed either way, it is flagged for back office to settle by hand rather than being left to check itself forever
 - Telegraphic Transfer — send money abroad online instead of filling in the paper form at a branch
   - A guided step-by-step form captures everything the paper application asks for: who you're paying, their bank and account abroad, the amount and currency, and why you're sending it
   - Pick the beneficiary's bank from a searchable international bank directory — search by bank name, SWIFT/BIC code or country, and the SWIFT code fills in for you
@@ -33,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On a request, the review actions stay in view while staff scroll through the details, supporting documents are listed compactly for quick scanning, and the SWIFT code, account/IBAN and reference (including the intermediary bank and source account) each have a one-tap copy button to avoid re-keying mistakes
   - Two different people are always required to release a payment — whoever processes a request can never be the one who approves it
   - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
+
+- Pay any batch with a single debit — tick "Debit source account once for total batch amount" and your statement shows one tidy line for the whole batch instead of one entry per beneficiary
+  - Now available for RTGS and ZIPIT batches, not just internal transfers
+  - Each payment still reaches its beneficiary on its own, under its own reference, so every one can be traced and queried individually
+  - Reconciliation reports show, for every payment made this way, both its own reference and the reference of the single debit that funded it
+  - Batches paid from several different source accounts are still debited entry by entry — there's no single account to take the total from
 
 - Copy buttons on details — a one-tap copy control next to the values you most often need to reuse, so you don't have to retype them
   - Account numbers (account details), beneficiary account numbers (beneficiary details), and the reference, source account and beneficiary account on a transaction's details page

@@ -12,6 +12,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import com.hazelcast.core.HazelcastInstance;
 import zw.co.innbucks.core.dto.TransactionDto;
+import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
+import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
+import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.core.util.TransactionUtil;
 import com.hazelcast.cp.CPSubsystem;
 import com.hazelcast.cp.lock.FencedLock;
@@ -353,6 +356,86 @@ class TransactionProcessorTest {
 					.as("debit must be the fundable $800, not the full $1000")
 					.isEqualTo(TransactionUtil.getAmountInMinorCurrency(fundable))
 					.isNotEqualTo(TransactionUtil.getAmountInMinorCurrency(total));
+		}
+
+		// A ZIPIT basket funds the ZimSwitch suspense GL, which bankers-realm maps from TRANSFER + ZIPIT.
+		// It must NOT go through processRequest — that dispatches every ZIPIT to zimswitch-integration,
+		// which would send the basket total to the switch as a transfer instead of funding the suspense
+		// the children are later credited from.
+		@Test
+		void zipitBasketDebitsToBankersRealmNotZimswitch() {
+			Batch batch = TestFixtures.batch();
+			batch.setType(BatchType.ZIPIT_TRANSFER);
+			batch.setStatus(TranStatus.PENDING_BULK_DEBIT);
+			when(batchService.geBatchesByStatuses(List.of(TranStatus.PENDING_BULK_DEBIT)))
+					.thenReturn(List.of(batch));
+			when(batchService.claimForBulkDebit(batch.getId(), TranStatus.PENDING_BULK_DEBIT,
+					TranStatus.PROCESSING_BULK_DEBIT)).thenReturn(1);
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(new BatchTransactionSummary(1L, BigDecimal.TEN, 0L, BigDecimal.ZERO,
+							0L, BigDecimal.ZERO, 1L, BigDecimal.TEN, 0L, BigDecimal.TEN));
+			when(transactionService.postZipitBulkDebit(any()))
+					.thenReturn(TransactionDto.builder().responseCode("000").build());
+
+			processor.processPendingBulkDebitBatches();
+
+			ArgumentCaptor<TransactionDto> captor = ArgumentCaptor.forClass(TransactionDto.class);
+			verify(transactionService).postZipitBulkDebit(captor.capture());
+			verify(transactionService, never()).processRequest(any(), any());
+			// bankers-realm routes the debit to the ZimSwitch suspense off this envelope, not off an account.
+			assertThat(captor.getValue().getExtendedType()).isEqualTo(ExtendedTypeDto.ZIPIT);
+			assertThat(captor.getValue().getTransactionType()).isEqualTo(TransactionTypeDto.TRANSFER);
+		}
+
+		// The basket debit must land in the SAME suspense the children are paid out of, and bankers-realm
+		// picks that suspense off the envelope. An RTGS basket must therefore be debited as TRANSFER + RTGS
+		// (→ RTGS suspense), NOT as the generic INTERNAL_BULK_DEBIT (→ the internal disbursement pool), or
+		// the money is funded into an account the Trustlink credits never draw from.
+		@Test
+		void rtgsBasketDebitsToTheRtgsSuspense() {
+			Batch batch = TestFixtures.batch();
+			batch.setType(BatchType.RTGS_TRANSFER);
+			batch.setStatus(TranStatus.PENDING_BULK_DEBIT);
+			when(batchService.geBatchesByStatuses(List.of(TranStatus.PENDING_BULK_DEBIT)))
+					.thenReturn(List.of(batch));
+			when(batchService.claimForBulkDebit(batch.getId(), TranStatus.PENDING_BULK_DEBIT,
+					TranStatus.PROCESSING_BULK_DEBIT)).thenReturn(1);
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(new BatchTransactionSummary(1L, BigDecimal.TEN, 0L, BigDecimal.ZERO,
+							0L, BigDecimal.ZERO, 1L, BigDecimal.TEN, 0L, BigDecimal.TEN));
+			when(transactionService.processRequest(any(), any()))
+					.thenReturn(TransactionDto.builder().responseCode("000").build());
+
+			processor.processPendingBulkDebitBatches();
+
+			ArgumentCaptor<TransactionDto> captor = ArgumentCaptor.forClass(TransactionDto.class);
+			verify(transactionService).processRequest(captor.capture(), any());
+			assertThat(captor.getValue().getExtendedType()).isEqualTo(ExtendedTypeDto.RTGS);
+			assertThat(captor.getValue().getTransactionType()).isEqualTo(TransactionTypeDto.TRANSFER);
+		}
+
+		// Regression guard on the envelope switch: an internal basket must keep funding the internal
+		// disbursement pool exactly as before.
+		@Test
+		void internalBasketStillDebitsWithTheInternalBulkDebitEnvelope() {
+			Batch batch = TestFixtures.batch();
+			batch.setType(BatchType.INTERNAL_TRANSFER);
+			batch.setStatus(TranStatus.PENDING_BULK_DEBIT);
+			when(batchService.geBatchesByStatuses(List.of(TranStatus.PENDING_BULK_DEBIT)))
+					.thenReturn(List.of(batch));
+			when(batchService.claimForBulkDebit(batch.getId(), TranStatus.PENDING_BULK_DEBIT,
+					TranStatus.PROCESSING_BULK_DEBIT)).thenReturn(1);
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(new BatchTransactionSummary(1L, BigDecimal.TEN, 0L, BigDecimal.ZERO,
+							0L, BigDecimal.ZERO, 1L, BigDecimal.TEN, 0L, BigDecimal.TEN));
+			when(transactionService.processRequest(any(), any()))
+					.thenReturn(TransactionDto.builder().responseCode("000").build());
+
+			processor.processPendingBulkDebitBatches();
+
+			ArgumentCaptor<TransactionDto> captor = ArgumentCaptor.forClass(TransactionDto.class);
+			verify(transactionService).processRequest(captor.capture(), any());
+			assertThat(captor.getValue().getExtendedType()).isEqualTo(ExtendedTypeDto.INTERNAL_BULK_DEBIT);
 		}
 
 		// P1-3: on a multi-node cluster a batch already claimed by another worker (claim returns 0)

@@ -62,6 +62,14 @@ public class ServiceConfig {
 	// once a send stays unresolved past the escalation window.
 	private int          zipitReconciliationGraceMinutes    = 2;
 	private int          zipitReconciliationEscalationHours = 24;
+	// Stop enquiring after this many attempts and park the transaction for manual back-office
+	// reconciliation. zimswitch answers 009 indefinitely for a DEBIT_FAILED row, so an unresolvable send
+	// would otherwise be enquired forever at the head of the oldest-first, page-limited poller queue.
+	// Each enquiry stamps `updated`, and the grace window gates re-checks off `updated`, so the effective
+	// interval between enquiries is the grace window (2 min) rather than the 60s cron: 1440 ≈ 48h —
+	// deliberately well past zipitReconciliationEscalationHours so back office is warned long before we
+	// give up on the row.
+	private int          zipitReconciliationMaxAttempts     = 1440;
 	private int          maxBeneficiariesPerClient          = 30;
 	private List<String> paymentAllowedCurrencies           = List.of("USD");
 	private List<String> multiSourceBatchCurrencies         = List.of("USD", "ZWG");
