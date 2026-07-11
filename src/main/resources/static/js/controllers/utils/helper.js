@@ -347,17 +347,23 @@ function toTitleCase(text) {
 }
 
 // Acronyms that toTitleCase would wrongly render as words (e.g. "RTGS" -> "Rtgs").
-const TRANSACTION_TYPE_ACRONYMS = ['RTGS'];
+const TRANSACTION_TYPE_ACRONYMS = ['RTGS', 'ZIPIT'];
+
+// Humanise an enum-ish value ("ZIPIT_TRANSFER" -> "ZIPIT Transfer"): underscores to spaces,
+// title-cased, with known acronyms (RTGS, ZIPIT) kept uppercase.
+function humanizeWithAcronyms(value) {
+    let label = toTitleCase(`${value || ''}`.replaceAll('_', ' ').trim());
+    TRANSACTION_TYPE_ACRONYMS.forEach(acronym => {
+        label = label.replace(new RegExp(`\\b${acronym}\\b`, 'gi'), acronym);
+    });
+    return label;
+}
 
 // Build a display label for a transaction type ("<extendedType> <type>") — underscores
 // humanised and title-cased for readability (OWN_ACCOUNT -> "Own Account"), but with
 // known acronyms kept uppercase so RTGS stays "RTGS Transfer".
 function formatTransactionType(extendedType, type) {
-    let label = toTitleCase(`${extendedType || ''} ${type || ''}`.replaceAll('_', ' ').trim());
-    TRANSACTION_TYPE_ACRONYMS.forEach(acronym => {
-        label = label.replace(new RegExp(`\\b${acronym}\\b`, 'gi'), acronym);
-    });
-    return label;
+    return humanizeWithAcronyms(`${extendedType || ''} ${type || ''}`);
 }
 
 function getStatementAmountDisplay(amount, type) {

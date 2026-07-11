@@ -358,7 +358,15 @@ public class WebUtil {
 
         value = org.apache.commons.lang3.StringUtils.replace(value, "_", " ");
 
-        return WordUtils.capitalizeFully(value);
+        String result = WordUtils.capitalizeFully(value);
+
+        // Keep known acronyms uppercase — capitalizeFully mangles them (RTGS -> Rtgs, ZIPIT -> Zipit).
+        // Mirrors TRANSACTION_TYPE_ACRONYMS in helper.js so the details page and the list agree.
+        for (String acronym : new String[]{"RTGS", "ZIPIT"}) {
+            result = result.replaceAll("(?i)\\b" + acronym + "\\b", acronym);
+        }
+
+        return result;
     }
 
     private static final DateTimeFormatter EMAIL_DATE_FORMAT =

@@ -87,6 +87,12 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	List<Transaction> findAllByBatchIdNotNullAndStatusInAndExtendedTypeInOrderByCreatedAsc(List<TranStatus> statuses,
 	                                                                                     List<ExtendedType> types, Pageable pageable);
 
+	// ZIPIT reconciliation: ZIPIT sends still PROCESSING (async 009 / timeout / unknown code) past the
+	// grace window, oldest first, so the poller settles them via ENQUIRY. Covers single transfers and
+	// batch / standing-order children alike (no batchId filter).
+	List<Transaction> findAllByStatusAndExtendedTypeAndUpdatedBeforeOrderByUpdatedAsc(
+			TranStatus status, ExtendedType extendedType, LocalDateTime updatedBefore, Pageable pageable);
+
 	@Query(" SELECT new zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary(" +
 			"COALESCE(COUNT(t), 0), " +
 			"COALESCE(SUM(t.amount), 0), " +

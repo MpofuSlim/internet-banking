@@ -12,11 +12,14 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import zw.co.innbucks.core.dto.TransactionDto;
+import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
+import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.UtilityAggregatorClient;
 import zw.co.innbucks.core.rest.client.VeenguClient;
+import zw.co.innbucks.core.rest.client.ZimSwitchClient;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
@@ -87,6 +90,7 @@ class TransactionServiceImplTest {
 	@Mock private TransactionRepository repository;
 	@Mock private UserService userService;
 	@Mock private VeenguClient walletClient;
+	@Mock private ZimSwitchClient zimSwitchClient;
 	@Mock private ServiceConfig serviceConfig;
 	@Mock private ActionService actionService;
 	@Mock private ClientAccountService accountService;
@@ -111,8 +115,8 @@ class TransactionServiceImplTest {
 		// reach a templated block and would otherwise fail strict-stub verification.
 		org.mockito.Mockito.lenient().when(transactionManager.getTransaction(any()))
 				.thenReturn(new SimpleTransactionStatus());
-		service = new TransactionServiceImpl(bankClient, repository, userService, walletClient, serviceConfig,
-				actionService, accountService, fileExportService, participantService, notificationService,
+		service = new TransactionServiceImpl(bankClient, repository, userService, walletClient, zimSwitchClient,
+				serviceConfig, actionService, accountService, fileExportService, participantService, notificationService,
 				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService,
 				telegraphicTransferRequestRepository, attachmentService, reviewService,
 				new ApprovalDelegator(actionService, authorizationService),
@@ -416,6 +420,147 @@ class TransactionServiceImplTest {
 					request(), Optional.empty());
 
 			assertThat(result.getResponseCode()).isEqualTo("004");
+		}
+	}
+
+	@Nested
+	@DisplayName("ZIPIT transfers")
+	class ZipitTransfer {
+
+		private Transaction zipitTx() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.ZIPIT);
+			tx.setStatus(TranStatus.PROCESSING);
+			tx.setReference("ZIP-REF-1");
+			return tx;
+		}
+
+		private TransactionDto response(String code) {
+			return TransactionDto.builder().responseCode(code).build();
+		}
+
+		@Test
+		@DisplayName("dispatch routes ZIPIT to ZimSwitch, never to core banking")
+		void dispatchRoutesToZimSwitch() {
+			var request = TransactionDto.builder()
+					.transactionType(TransactionTypeDto.TRANSFER)
+					.extendedType(ExtendedTypeDto.ZIPIT)
+					.sourceAccount("0011")
+					.build();
+			when(zimSwitchClient.postTransaction(any())).thenReturn(response("000"));
+
+			var result = service.processRequest(request, Optional.empty());
+
+			assertThat(result.getResponseCode()).isEqualTo("000");
+			verify(zimSwitchClient).postTransaction(any(TransactionDto.class));
+			verify(bankClient, never()).postTransaction(any(TransactionDto.class));
+		}
+
+		@Test
+		@DisplayName("resolveZipitStatus: 000→COMPLETED; 009/096/094→PROCESSING; everything else (006, 051 decline)→ERROR")
+		void resolveStatus() {
+			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "000"))
+					.isEqualTo(TranStatus.COMPLETED);
+			// Only genuinely-ambiguous outcomes stay PROCESSING for the reconciliation job.
+			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "009"))
+					.isEqualTo(TranStatus.PROCESSING);
+			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "096"))
+					.isEqualTo(TranStatus.PROCESSING);
+			// 094 duplicate must never go terminal — reconciled, not failed
+			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "094"))
+					.isEqualTo(TranStatus.PROCESSING);
+			// Definitive failures must be ERROR, not stuck PROCESSING: 006 defensive fail AND a pass-through
+			// debit decline like 051 (insufficient funds) — regression guard, these were wrongly PROCESSING.
+			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "006"))
+					.isEqualTo(TranStatus.ERROR);
+			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "051"))
+					.isEqualTo(TranStatus.ERROR);
+		}
+
+		@Test
+		@DisplayName("reconcile: ENQUIRY 000 settles a PROCESSING send to COMPLETED")
+		void reconcileSettles() {
+			Transaction tx = zipitTx();
+			when(zimSwitchClient.postTransaction(any())).thenReturn(response("000"));
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(userService.get(any())).thenReturn(Optional.empty());   // skip confirmation email
+
+			Transaction result = service.reconcileZipitTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("000");
+		}
+
+		@Test
+		@DisplayName("reconcile: ENQUIRY 006 fails a PROCESSING send to ERROR")
+		void reconcileFails() {
+			Transaction tx = zipitTx();
+			when(zimSwitchClient.postTransaction(any())).thenReturn(response("006"));
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+
+			Transaction result = service.reconcileZipitTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+		}
+
+		@Test
+		@DisplayName("reconcile: ENQUIRY 004 (never received) fails to ERROR")
+		void reconcileNotReceived() {
+			Transaction tx = zipitTx();
+			when(zimSwitchClient.postTransaction(any())).thenReturn(response("004"));
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+
+			Transaction result = service.reconcileZipitTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+		}
+
+		@Test
+		@DisplayName("reconcile: ENQUIRY 009 leaves the send PROCESSING and does not persist")
+		void reconcileStillProcessing() {
+			Transaction tx = zipitTx();
+			tx.setProcessed(java.time.LocalDateTime.now());
+			when(zimSwitchClient.postTransaction(any())).thenReturn(response("009"));
+
+			Transaction result = service.reconcileZipitTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.PROCESSING);
+			verify(repository, never()).saveAndFlush(any(Transaction.class));
+		}
+
+		// REGRESSION: a Feign timeout on the send is the ambiguous case the reconciliation poller exists
+		// for — the transfer may already have moved money. The poller settles it by ENQUIRY, and zimswitch
+		// matches that ENQUIRY against the reference WE sent (it persists our reference verbatim). The
+		// reference was previously only written back on the success path, so a timeout left it null and the
+		// row could never be settled. Assert the persisted reference IS the one that went on the wire.
+		@Test
+		@DisplayName("dispatch timeout: parks PROCESSING and persists the reference actually sent")
+		void timeoutPersistsTheReferenceThatWasSent() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.ZIPIT);
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			tx.setReference(null);
+
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(zimSwitchClient.postTransaction(any()))
+					.thenThrow(new RuntimeException("Read timed out executing POST /api/transactions"));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			var sent = org.mockito.ArgumentCaptor.forClass(TransactionDto.class);
+			verify(zimSwitchClient).postTransaction(sent.capture());
+
+			assertThat(result.getStatus())
+					.as("ambiguous outcome must park in PROCESSING, never ERROR — the send may have settled")
+					.isEqualTo(TranStatus.PROCESSING);
+			assertThat(result.getReference())
+					.as("the poller's ENQUIRY is matched by zimswitch on this reference — it cannot be null")
+					.isNotNull()
+					.isEqualTo(sent.getValue().getReference());
 		}
 	}
 

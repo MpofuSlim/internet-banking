@@ -55,6 +55,13 @@ public class ServiceConfig {
 	private int          maxReversalAttempts                = 25;
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = true;
+	// ZIPIT rollout flag is a runtime system setting (SystemSettingService.ZIPIT_ENABLED_KEY), NOT a
+	// serviceConfig value — so it can be toggled from the admin System Settings screen without a restart.
+	// ZIPIT reconciliation poller: only re-check sends that have been PROCESSING longer than the grace
+	// window (gives the synchronous two-leg call time to land), and escalate (loud log for back office)
+	// once a send stays unresolved past the escalation window.
+	private int          zipitReconciliationGraceMinutes    = 2;
+	private int          zipitReconciliationEscalationHours = 24;
 	private int          maxBeneficiariesPerClient          = 30;
 	private List<String> paymentAllowedCurrencies           = List.of("USD");
 	private List<String> multiSourceBatchCurrencies         = List.of("USD", "ZWG");

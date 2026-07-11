@@ -36,6 +36,10 @@
                             <span class="legend-indicator bg-primary"></span>PARTIALLY APPROVED
                         </span>
                         <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'PROCESSING'}">
+                            <span class="legend-indicator bg-info"></span>TRAN PROCESSING
+                        </span>
+                        <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
                                       th:if="${transaction.status.name() eq 'COMPLETED'
                                       and transaction.approvedBy != null and !transaction.approvedBy.isEmpty()
                                       and transaction.extendedType.name() ne 'TELEGRAPHIC'}">
@@ -319,7 +323,7 @@
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
-                                                th:if="${transaction.processed != null}">
+                                                th:if="${transaction.processed != null and transaction.status.name() != 'PROCESSING'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Processed On</span>
                                                     <span
@@ -619,7 +623,7 @@
                             </div>
                         </li>
                         <li class="list-group-item text-dark"
-                            th:if="${transaction.extendedType.name() eq 'RTGS'}">
+                            th:if="${transaction.extendedType.name() eq 'RTGS' or transaction.extendedType.name() eq 'ZIPIT'}">
                             <div class="d-flex justify-content-between align-items-center">
                                 <span>Beneficiary Bank</span>
                                 <span th:text="${transaction.beneficiaryBankName}"></span>
@@ -644,7 +648,7 @@
                             </div>
                         </li>
                         <li class="list-group-item text-dark"
-                            th:if="${transaction.type.name() != 'UTILITY'}">
+                            th:if="${transaction.type.name() != 'UTILITY' and transaction.extendedType.name() != 'ZIPIT'}">
                             <div class="d-flex justify-content-between align-items-center">
                                 <span>Beneficiary Name</span>
                                 <span th:text="${transaction.beneficiaryName}"></span>

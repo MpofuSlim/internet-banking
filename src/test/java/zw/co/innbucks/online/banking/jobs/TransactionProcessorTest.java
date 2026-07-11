@@ -98,7 +98,7 @@ class TransactionProcessorTest {
 					eq(50),
 					eq(Arrays.asList(TranStatus.AUTH_APPROVED, TranStatus.BULK_DEBIT_APPROVED)),
 					eq(Arrays.asList(ExtendedType.INTERNAL, ExtendedType.BANK_TO_WALLET,
-							ExtendedType.WALLET_TO_BANK, ExtendedType.RTGS)));
+							ExtendedType.WALLET_TO_BANK, ExtendedType.RTGS, ExtendedType.ZIPIT)));
 		}
 
 		@Test
@@ -168,7 +168,7 @@ class TransactionProcessorTest {
 					eq(25),
 					eq(List.of(TranStatus.PENDING_VERIFICATION)),
 					eq(Arrays.asList(ExtendedType.INTERNAL, ExtendedType.BANK_TO_WALLET,
-							ExtendedType.WALLET_TO_BANK, ExtendedType.RTGS)));
+							ExtendedType.WALLET_TO_BANK, ExtendedType.RTGS, ExtendedType.ZIPIT)));
 		}
 	}
 

@@ -104,6 +104,12 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	List<Transaction> getFailedTransactions(LocalDateTime createdAfter);
 
+	// ZIPIT reconciliation — fetch ZIPIT sends still PROCESSING past the grace window (oldest first),
+	// then settle each via ENQUIRY. Driven by the reconciliation poller.
+	List<Transaction> getProcessingZipitTransactions(LocalDateTime olderThan, int limit);
+
+	Transaction reconcileZipitTransaction(Transaction transaction);
+
 	List<TransactionSummary> getTransactionSummary(LocalDateTime startDate, LocalDateTime endDate);
 
 	long countPendingByBeneficiary(String clientId, String beneficiaryId);

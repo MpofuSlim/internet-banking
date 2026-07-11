@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Send instant ZIPIT transfers to other banks
+  - Pay any account at a ZIPIT-participating bank in real time — pick the beneficiary bank, enter the account and name, amount and narration, and send
+  - Choose from the ZIPIT-eligible bank list; only banks that accept ZIPIT are shown
+  - Save ZIPIT beneficiaries and reuse them next time — the same picker, chip and "Pay This Beneficiary" flow as your other transfers
+  - Set up recurring ZIPIT payments as a standing order
+  - Upload a batch of ZIPIT payments from a CSV, using the downloadable ZIPIT sample
+  - Available from bank accounts only; wallet accounts aren't offered as the source
+  - Approvals, two-step codes and your bank's approval tiers work exactly as they do for other transfers
+  - If a transfer needs a moment to settle, it stays "Processing" and finishes on its own once confirmed — you're never charged twice, and a failed transfer is reversed for you
 - Telegraphic Transfer — send money abroad online instead of filling in the paper form at a branch
   - A guided step-by-step form captures everything the paper application asks for: who you're paying, their bank and account abroad, the amount and currency, and why you're sending it
   - Pick the beneficiary's bank from a searchable international bank directory — search by bank name, SWIFT/BIC code or country, and the SWIFT code fills in for you
@@ -37,7 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Attention labels and buttons are now clearly legible — the old pale-amber "warning" style was hard to read on a light background; it now uses a clear orange (readable in both light and dark) everywhere it appears, including pending status badges (like "Pending Processing"), "Request Info"-style buttons and warning pop-ups
 - When two approvers action the same request at the same moment, the second person now sees a clear "this request was just actioned by someone else — refresh the page" message instead of a generic error
-- Amounts shown next to a currency no longer carry a stray dollar sign — a transfer in pounds now reads "GBP 150.00" instead of "GBP $150.00", on the transfer summary, transaction details and back office screens alike
+- Amounts shown next to a currency no longer carry a stray dollar sign — a transfer in pounds now reads "GBP 150.00" instead of "GBP $150.00", on the transfer summary, transaction details, batch payment summary and back office screens alike
+- "Authorize Later" can no longer be tapped while a transfer is being processed, so a payment already on its way can't also be set aside for later
+- The batch type list now reads "RTGS Transfer" instead of "Rtgs Transfer"
 
 ## [1.1.5] - 2026-07-05
 

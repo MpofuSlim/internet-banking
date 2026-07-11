@@ -37,6 +37,7 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -80,6 +81,8 @@ class StandingOrderServiceImplTest {
 
 	private final ServiceConfig serviceConfig = new ServiceConfig();
 
+	@Mock private SystemSettingService systemSettingService;
+
 	private StandingOrderServiceImpl service;
 
 	@BeforeEach
@@ -93,7 +96,7 @@ class StandingOrderServiceImplTest {
 		service = new StandingOrderServiceImpl(
 				repository, transactionRepository, userService, actionService, participantService,
 				clientAccountService, notificationService, authorizationService, transactionService,
-				hazelcastInstance, serviceConfig, transactionTemplate,
+				hazelcastInstance, serviceConfig, systemSettingService, transactionTemplate,
 				new ApprovalDelegator(actionService, authorizationService));
 	}
 
@@ -378,7 +381,7 @@ class StandingOrderServiceImplTest {
 
 		@Test
 		void unsupportedExtendedTypeThrows() {
-			// The form only offers INTERNAL and RTGS — a crafted request must not schedule a
+			// The form only offers INTERNAL, RTGS and ZIPIT — a crafted request must not schedule a
 			// type the emitted transactions can't carry (e.g. TELEGRAPHIC without its form data).
 			when(participantService.get(TestFixtures.PARTICIPANT_ID))
 					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
@@ -389,7 +392,7 @@ class StandingOrderServiceImplTest {
 
 			assertThatThrownBy(() -> service.initiate(order))
 					.isInstanceOf(ValidationException.class)
-					.hasMessageContaining("internal and RTGS");
+					.hasMessageContaining("internal, RTGS and ZIPIT");
 		}
 	}
 

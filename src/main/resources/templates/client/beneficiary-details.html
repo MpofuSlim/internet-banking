@@ -67,7 +67,7 @@
                                     </div>
                                 </li>
                                 <li class="list-group-item text-dark"
-                                    th:if="${beneficiary.type.name() eq 'RTGS_TRANSFER'}">
+                                    th:if="${beneficiary.type.name() eq 'RTGS_TRANSFER' or beneficiary.type.name() eq 'ZIPIT_TRANSFER'}">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span>Beneficiary Bank</span>
                                         <span th:text="${beneficiary.bankName}">-</span>
@@ -189,7 +189,7 @@
                                  class="d-grid gap-2 gap-sm-3 mb-3"
                                  sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')">
                                 <a class="btn btn-soft-success"
-                                   th:href="@{/transfer/{type}(type=${beneficiary.type.name() eq 'RTGS_TRANSFER' ? 'rtgs' : 'internal'}, beneficiaryId=${beneficiary.id})}">
+                                   th:href="@{/transfer/{type}(type=${beneficiary.type.name() eq 'RTGS_TRANSFER' ? 'rtgs' : (beneficiary.type.name() eq 'ZIPIT_TRANSFER' ? 'zipit' : 'internal')}, beneficiaryId=${beneficiary.id})}">
                                     <i class="bi-send me-1"></i>Pay This Beneficiary
                                 </a>
                             </div>

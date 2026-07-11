@@ -12,7 +12,18 @@ import java.util.Optional;
 
 public interface SystemSettingService extends JpaCrudService<SystemSetting> {
 
+	// Runtime feature-flag keys — a system setting is toggled from the admin System Settings screen
+	// (no restart, unlike serviceConfig). A missing setting reads as OFF (see isFeatureEnabled).
+	String ZIPIT_ENABLED_KEY = "ZIPIT_ENABLED";
+
 	Optional<SystemSetting> findByKey(String key);
+
+	/**
+	 * Runtime feature flag: true only when a system setting with this key exists AND is enabled.
+	 * Absent setting → false (safe default — the feature stays off until an admin creates + enables it).
+	 * Reads live from the DB so a toggle takes effect immediately, no restart.
+	 */
+	boolean isFeatureEnabled(String key);
 
 	SystemSetting update(String key, String value, boolean enabled);
 

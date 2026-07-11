@@ -398,7 +398,8 @@ if (transaction == null) {
 ### External Service Dependencies
 - **BankersRealm** - Core banking, RTGS transactions
 - **Veengu** - Wallet-to-bank, bank-to-wallet operations
-- **AuthProfileInterface** - Banks list, exchange rates
+- **ZimSwitch (zimswitch-integration)** - ZIPIT instant interbank sends. Online-banking stays thin (like RTGS): `TransactionServiceImpl.processRequest` routes `ExtendedTypeDto.ZIPIT` to `ZimSwitchClient.postTransaction` (never `bankClient`); zimswitch-integration orchestrates BOTH legs and owns all reversals. ZIPIT responses are code-driven (`resolveZipitStatus`: `000`→COMPLETED, `006`→ERROR, else stay PROCESSING) and settled by the reconciliation poller (`TransactionProcessor.reconcileProcessingZipitTransactions` → ENQUIRY). Gated by the runtime `ZIPIT_ENABLED` system setting (`SystemSettingService.isFeatureEnabled` — toggle from admin System Settings, no restart); bank-account sources only.
+- **AuthProfileInterface** - Banks list (incl. ZIPIT eligibility via `BankTranType.ZIPIT`), exchange rates
 - **Config Server** - Centralized configuration
 
 ### Database Conventions
@@ -417,7 +418,7 @@ if (transaction == null) {
 ## COMMON WORKFLOWS
 
 ### Adding a New Transaction Type
-1. Add enum value to `ExtendedType` in `domain/enums/ExtendedType.java` (current: `RTGS, INTERNAL, OWN_ACCOUNT, WALLET_TO_BANK, BANK_TO_WALLET, PAYMENT`)
+1. Add enum value to `ExtendedType` in `domain/enums/ExtendedType.java` (current: `RTGS, ZIPIT, INTERNAL, OWN_ACCOUNT, WALLET_TO_BANK, BANK_TO_WALLET, PAYMENT`)
 2. Add processing logic in `TransactionServiceImpl.processTransaction()`
 3. Add Feign client method if new external service needed
 4. Add scheduled job if batch processing required

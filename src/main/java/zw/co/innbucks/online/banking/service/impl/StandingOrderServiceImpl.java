@@ -43,6 +43,7 @@ import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -88,6 +89,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	final TransactionService         transactionService;
 	final HazelcastInstance          hazelcastInstance;
 	final ServiceConfig              serviceConfig;
+	final SystemSettingService       systemSettingService;
 	final TransactionTemplate        transactionTemplate;
 	final ApprovalDelegator          approvalDelegator;
 
@@ -582,16 +584,32 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 		// Server-side whitelist mirroring the form's options. Without it a crafted request could
 		// schedule a type the emitted transactions can't carry — e.g. TELEGRAPHIC, whose occurrences
 		// would persist without the mandatory TT form data and fail at every execution.
-		if (order.getExtendedType() != ExtendedType.INTERNAL && order.getExtendedType() != ExtendedType.RTGS) {
-			throw new ValidationException("Standing orders support internal and RTGS transfers only");
+		if (order.getExtendedType() != ExtendedType.INTERNAL
+				&& order.getExtendedType() != ExtendedType.RTGS
+				&& order.getExtendedType() != ExtendedType.ZIPIT) {
+			throw new ValidationException("Standing orders support internal, RTGS and ZIPIT transfers only");
 		}
 
-		if (order.getExtendedType() == ExtendedType.RTGS) {
+		// RTGS and ZIPIT are external bank transfers — both require a beneficiary bank
+		if (order.getExtendedType() == ExtendedType.RTGS || order.getExtendedType() == ExtendedType.ZIPIT) {
+			var label = order.getExtendedType() == ExtendedType.ZIPIT ? "ZIPIT" : "RTGS";
 			if (order.getBeneficiaryBankId() == null || order.getBeneficiaryBankId().isBlank()) {
-				throw new ValidationException("Beneficiary bank is required for RTGS standing orders");
+				throw new ValidationException("Beneficiary bank is required for " + label + " standing orders");
 			}
-			if (order.getBeneficiaryName() == null || order.getBeneficiaryName().isBlank()) {
+			// RTGS also needs the beneficiary name; ZIPIT does not — the destination bank resolves it.
+			if (order.getExtendedType() == ExtendedType.RTGS
+					&& (order.getBeneficiaryName() == null || order.getBeneficiaryName().isBlank())) {
 				throw new ValidationException("Beneficiary name is required for RTGS standing orders");
+			}
+		}
+
+		// ZIPIT v1: gated by the rollout flag, and bank-account sources only (mirrors single transfers).
+		if (order.getExtendedType() == ExtendedType.ZIPIT) {
+			if (!systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)) {
+				throw new ValidationException("ZIPIT transfers are not available at the moment");
+			}
+			if ("WALLET".equalsIgnoreCase(account.getAccountType())) {
+				throw new ValidationException("ZIPIT standing orders are available from bank accounts only");
 			}
 		}
 	}

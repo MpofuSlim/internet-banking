@@ -62,6 +62,9 @@
                    th:href="@{/transfer/rtgs}">RTGS Transfer</a>
                 <a class="nav-link " th:classappend="${servletPath == '/transfer/internal' ? 'active':''}"
                    th:href="@{/transfer/internal}">Internal Transfer</a>
+                <a class="nav-link " th:if="${zipitEnabled}"
+                   th:classappend="${servletPath == '/transfer/zipit' ? 'active':''}"
+                   th:href="@{/transfer/zipit}">ZIPIT Transfer</a>
                 <a class="nav-link " th:classappend="${servletPath == '/transfer/telegraphic' ? 'active':''}"
                    th:href="@{/transfer/telegraphic}">Telegraphic Transfer</a>
               </div>

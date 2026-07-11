@@ -43,9 +43,14 @@ public abstract class TransactionMapper extends BaseMapper<TransactionDto, Trans
 				transaction.setNarration(transaction.getNarration().trim());
 			}
 
-			if (ExtendedType.RTGS == transaction.getExtendedType()) {
-				var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
-				var mappedBankOptional = rtgsBanks.stream()
+			// RTGS and ZIPIT both carry a beneficiary bank (bin) — resolve its swift code so detail views
+			// render consistently. Each validates against its own eligibility list.
+			if (ExtendedType.RTGS == transaction.getExtendedType()
+					|| ExtendedType.ZIPIT == transaction.getExtendedType()) {
+				var tranType = ExtendedType.ZIPIT == transaction.getExtendedType()
+						? BankTranType.ZIPIT : BankTranType.RTGS;
+				var banks = authProfileService.getBanksByTranType(Optional.of(tranType));
+				var mappedBankOptional = banks.stream()
 						.filter(bankDto -> bankDto.getBin().equalsIgnoreCase(transaction.getBeneficiaryBankId()))
 						.findFirst();
 				mappedBankOptional.ifPresent(bankDto -> transaction.setBeneficiaryBankSwiftCode(bankDto.getSwiftCode()));

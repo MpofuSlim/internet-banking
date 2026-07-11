@@ -51,6 +51,13 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 	}
 
 	@Override
+	public boolean isFeatureEnabled(String key) {
+		// Live DB read (indexed unique key) so an admin toggle takes effect with no restart; absent
+		// setting → false so a feature stays off until it is explicitly created and enabled.
+		return repository.findByKey(key).map(SystemSetting::isEnabled).orElse(false);
+	}
+
+	@Override
 	// A settings change can alter the account-branches mapping, so drop that cache (≤1h TTL otherwise)
 	// the same way the user cache is evicted on user edits — keeps the back-office dropdown current.
 	@CacheEvict(value = "account-branches", allEntries = true)

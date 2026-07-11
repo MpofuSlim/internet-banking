@@ -136,32 +136,28 @@
                      alt="" data-hs-theme-appearance="dark" style="min-height: 6rem;">
                 <span class="text-cap text-body">Transactions Summary</span>
                 <span class="d-block display-4 text-dark mb-2"
-                      th:text="${batch.currency +  ' ' +
-                      T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.totalAmount, '')
+                      th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.totalAmount, batch.currency)
                       + ' (' + batch.totalEntries + ')' }">
-                    $7.00 (40)</span>
+                    USD 7.00 (40)</span>
                 <div class="row col-divider">
                     <div class="col text-center">
                         <span class="d-block fw-semibold text-dark"
-                              th:text="${batch.currency +  ' ' +
-                              T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.pendingAmount, '')}">
-                            $2.00</span>
+                              th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.pendingAmount, batch.currency)}">
+                            USD 2.00</span>
                         <span class="d-block text-primary" th:text="${'Pending (' + batch.pendingEntries + ')'}">
                             Pending (0)</span>
                     </div>
                     <div class="col text-center">
                         <span class="d-block fw-semibold text-dark"
-                              th:text="${batch.currency +  ' ' +
-                              T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.successfulAmount, '')}">
-                            $5.00</span>
+                              th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.successfulAmount, batch.currency)}">
+                            USD 5.00</span>
                         <span class="d-block text-success" th:text="${'Successful (' + batch.successfulEntries + ')'}">
                             Successful (0)</span>
                     </div>
                     <div class="col text-center">
                          <span class="d-block fw-semibold text-dark"
-                               th:text="${batch.currency +  ' ' +
-                               T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.failedAmount, '')}">
-                             $1.00</span>
+                               th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.failedAmount, batch.currency)}">
+                             USD 1.00</span>
                         <span class="d-block text-danger"
                               th:text="${'Failed (' + batch.failedEntries + ')'}">Failed (0)</span>
                     </div>

@@ -68,6 +68,7 @@ import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.BANK_TO_WA
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.WALLET_TO_BANK;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.ZIPIT;
 import static zw.co.innbucks.online.banking.domain.enums.ParticipantType.BACK_OFFICE;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.AUTH_APPROVED;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.BULK_DEBIT_APPROVED;
@@ -118,7 +119,7 @@ public class TransactionProcessor {
 		//get batch transactions still pending processing
 		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit(),
 				Arrays.asList(AUTH_APPROVED, BULK_DEBIT_APPROVED),
-				Arrays.asList(INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK, RTGS));
+				Arrays.asList(INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK, RTGS, ZIPIT));
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Processing {} pending batch transaction(s)", transactions.size());
@@ -126,8 +127,10 @@ public class TransactionProcessor {
 			log.debug("No pending batch transactions found for processing");
 		}
 
-		// Fetch RTGS bank list once per cycle to avoid repeated cache lookups per transaction
+		// Fetch RTGS + ZIPIT bank lists once per cycle to avoid repeated cache lookups per transaction.
+		// ZIPIT children validate their beneficiary bank against the ZIPIT-eligible list, RTGS against RTGS.
 		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
+		var zipitBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.ZIPIT));
 
 		var futures = transactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
 			boolean processed = false;
@@ -165,8 +168,9 @@ public class TransactionProcessor {
 						processed = true;
 					}
 				} else {
-					//process transaction
-					if (isBeneficiaryBankValid(transaction, rtgsBanks)) {
+					//process transaction — validate the beneficiary bank against the matching eligibility list
+					var banks = ExtendedType.ZIPIT == transaction.getExtendedType() ? zipitBanks : rtgsBanks;
+					if (isBeneficiaryBankValid(transaction, banks)) {
 						transactionService.processApprovedTransaction(transaction);
 						processed = true;
 					}
@@ -200,7 +204,7 @@ public class TransactionProcessor {
 		//get batch transactions still pending processing (includes RTGS for multi-source verification)
 		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit(),
 				Arrays.asList(PENDING_VERIFICATION), Arrays.asList(INTERNAL, BANK_TO_WALLET,
-						WALLET_TO_BANK, RTGS));
+						WALLET_TO_BANK, RTGS, ZIPIT));
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Processing account verification of {} pending batch transaction(s)", transactions.size());
@@ -573,6 +577,45 @@ public class TransactionProcessor {
 				log.error("Failed to process batch reversal for {}: {}", batchId, e.getMessage(), e);
 			}
 		});
+	}
+
+	@Scheduled(fixedDelayString = "${app.job.schedule.zipit-status-check:60000}", initialDelayString = "30000")
+	public void reconcileProcessingZipitTransactions() {
+
+		// PROCESSING is already the in-flight state for ZIPIT (no distinct claim status like the batch
+		// dispatch path), so guard the whole run with a cluster-wide lock — only one node sends ENQUIRYs
+		// and writes status per cycle. A node that misses the lock skips and retries next cycle.
+		FencedLock lock = hazelcastInstance.getCPSubsystem().getLock("zipit-reconciliation-poller");
+		if (!lock.tryLock()) {
+			log.debug("ZIPIT reconciliation poller is running on another instance — skipping this cycle");
+			return;
+		}
+		try {
+			// Only re-check sends past the grace window — the synchronous two-leg call needs time to land
+			// before an ENQUIRY is meaningful.
+			var olderThan = LocalDateTime.now().minusMinutes(serviceConfig.getZipitReconciliationGraceMinutes());
+			var transactions = transactionService.getProcessingZipitTransactions(olderThan,
+					serviceConfig.getTranPollerLimit());
+
+			if (CollectionUtils.isEmpty(transactions)) {
+				log.debug("No processing ZIPIT transactions found for reconciliation");
+				return;
+			}
+
+			log.info("Reconciling {} processing ZIPIT transaction(s)", transactions.size());
+
+			// Sequential under the single lock — reconciliation is low-volume and each ENQUIRY is a quick
+			// read; the service settles/persists each row atomically (ENQUIRY is safe to repeat).
+			transactions.forEach(transaction -> {
+				try {
+					transactionService.reconcileZipitTransaction(transaction);
+				} catch (Exception e) {
+					log.error("Error reconciling ZIPIT transaction {}", transaction.getReference(), e);
+				}
+			});
+		} finally {
+			lock.unlock();
+		}
 	}
 
 	@Schedules({

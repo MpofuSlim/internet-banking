@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
 import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 
 @ControllerAdvice(basePackages = {
 		"zw.co.innbucks.online.banking.controller.view.client",
@@ -19,6 +20,17 @@ public class ClientControllerAdvice {
 
 	@Autowired
 	private ClientAccountRepository clientAccountRepository;
+
+	@Autowired
+	private SystemSettingService systemSettingService;
+
+	// Exposes the ZIPIT rollout flag to client templates so the sidebar link appears only where the
+	// feature is live. It's a runtime system setting (toggle from admin System Settings, no restart);
+	// the /transfer/zipit view + initiation validation enforce the same flag server-side.
+	@ModelAttribute("zipitEnabled")
+	public boolean zipitEnabled() {
+		return systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY);
+	}
 
 	@ModelAttribute("hasReadOnlyAccounts")
 	public boolean hasReadOnlyAccounts() {

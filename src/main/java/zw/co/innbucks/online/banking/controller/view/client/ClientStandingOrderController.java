@@ -42,6 +42,8 @@ public class ClientStandingOrderController {
 
 		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
 		modelView.addObject("rtgsBanks", rtgsBanks);
+		// ZIPIT-eligible banks for ZIPIT standing orders — the form swaps the bank list by selected type.
+		modelView.addObject("zipitBanks", authProfileService.getBanksByTranType(Optional.of(BankTranType.ZIPIT)));
 
 		var accounts = clientAccountService.getClientAccounts(WebUtil.getParticipantId(), true);
 		modelView.addObject("accounts", accounts);

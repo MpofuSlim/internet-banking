@@ -82,7 +82,7 @@ const setup = {
             {
                 data: 'type',
                 render: function (data) {
-                    return toTitleCase(data.replaceAll('_', ' '));
+                    return humanizeWithAcronyms(data);
                 }
             },
             {
@@ -135,11 +135,20 @@ const setup = {
             beneficiaryAccountName.val('');
             toggleElementsVisibility(['accountValidationSuccess', 'accountValidationError']);
 
-            if (type === 'RTGS_TRANSFER') {
-                toggleElementsVisibility(['beneficiaryBankDiv', 'beneficiaryAccountNameDiv'], true);
+            if (type === 'RTGS_TRANSFER' || type === 'ZIPIT_TRANSFER') {
+                // RTGS and ZIPIT share the external-bank form; only the eligible bank list differs.
+                populateBankOptions(type === 'ZIPIT_TRANSFER' ? window.zipitBanksData : window.rtgsBanksData);
+                toggleElementVisibility('beneficiaryBankDiv', true);
                 toggleElementVisibility('validateAccountBtnDiv');
                 beneficiaryBankSelect.attr('required', true);
-                beneficiaryAccountName.attr('required', true).prop('readOnly', false);
+                // RTGS needs an account name; ZIPIT does not — the destination bank resolves it.
+                if (type === 'RTGS_TRANSFER') {
+                    toggleElementVisibility('beneficiaryAccountNameDiv', true);
+                    beneficiaryAccountName.attr('required', true).prop('readOnly', false);
+                } else {
+                    toggleElementVisibility('beneficiaryAccountNameDiv');
+                    beneficiaryAccountName.attr('required', false).prop('readOnly', false);
+                }
             } else if (type === 'INTERNAL_TRANSFER') {
                 toggleElementsVisibility(['beneficiaryBankDiv', 'beneficiaryAccountNameDiv']);
                 toggleElementVisibility('validateAccountBtnDiv', true);
@@ -242,6 +251,18 @@ function getCurrentStage() {
     return STAGE.AUTH;
 }
 
+// Swap the bank tom-select to the eligible list for the selected external transfer type (RTGS/ZIPIT).
+function populateBankOptions(banks) {
+    var instance = beneficiaryBankSelect[0] && beneficiaryBankSelect[0].tomselect;
+    if (!instance) return;
+    instance.clear(true);
+    instance.clearOptions();
+    (banks || []).forEach(function (bank) {
+        instance.addOption({value: bank.bin, text: bank.name});
+    });
+    instance.refreshOptions(false);
+}
+
 function submitCreateBeneficiary() {
     var type = beneficiaryType.val();
     if (!type || !beneficiaryAlias.val() || !beneficiaryAccountNumber.val()) {
@@ -255,7 +276,13 @@ function submitCreateBeneficiary() {
         return;
     }
 
-    if (type === 'RTGS_TRANSFER' && (!beneficiaryBankSelect.val() || !beneficiaryAccountName.val())) {
+    // RTGS needs bank + account name; ZIPIT needs only the bank (destination bank resolves the name).
+    if (type === 'RTGS_TRANSFER'
+        && (!beneficiaryBankSelect.val() || !beneficiaryAccountName.val())) {
+        createBeneficiaryForm.addClass('was-validated');
+        return;
+    }
+    if (type === 'ZIPIT_TRANSFER' && !beneficiaryBankSelect.val()) {
         createBeneficiaryForm.addClass('was-validated');
         return;
     }
@@ -272,7 +299,7 @@ function submitCreateBeneficiary() {
         accountNumber: beneficiaryAccountNumber.val(),
         currency: beneficiaryCurrency.val(),
         accountName: beneficiaryAccountName.val() || null,
-        bankId: type === 'RTGS_TRANSFER' ? beneficiaryBankSelect.val() : null
+        bankId: (type === 'RTGS_TRANSFER' || type === 'ZIPIT_TRANSFER') ? beneficiaryBankSelect.val() : null
     };
 
     $.ajax({

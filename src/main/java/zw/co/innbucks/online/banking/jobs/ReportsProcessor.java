@@ -98,7 +98,7 @@ public class ReportsProcessor {
 				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
 				transactions.stream()
 						.forEach(tran -> {
-							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ? tran.getBeneficiaryBankName() : "InnBucks";
+							var beneficiaryBank = isExternalBankTransfer(tran) ? tran.getBeneficiaryBankName() : "InnBucks";
 
 							try {
 								csvPrinter.printRecord(
@@ -155,7 +155,7 @@ public class ReportsProcessor {
 				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
 				transactions.stream()
 						.forEach(tran -> {
-							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ? tran.getBeneficiaryBankName() : "InnBucks";
+							var beneficiaryBank = isExternalBankTransfer(tran) ? tran.getBeneficiaryBankName() : "InnBucks";
 
 							try {
 								csvPrinter.printRecord(
@@ -213,7 +213,7 @@ public class ReportsProcessor {
 				transactions.stream()
 						.forEach(tran -> {
 
-							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ?
+							var beneficiaryBank = isExternalBankTransfer(tran) ?
 									tran.getBeneficiaryBankName() : "InnBucks";
 
 							try {
@@ -426,5 +426,13 @@ public class ReportsProcessor {
 		}
 
 		log.info("Monthly transaction summary report generation has completed");
+	}
+
+	/**
+	 * True for transfers that leave InnBucks to another bank (RTGS, ZIPIT) — their beneficiary bank is
+	 * a real external institution and is reported as such; all other types settle within InnBucks.
+	 */
+	private static boolean isExternalBankTransfer(zw.co.innbucks.online.banking.domain.model.Transaction tran) {
+		return tran.getExtendedType() == ExtendedType.RTGS || tran.getExtendedType() == ExtendedType.ZIPIT;
 	}
 }

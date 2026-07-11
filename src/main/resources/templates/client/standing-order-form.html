@@ -121,6 +121,7 @@
                                                         <option value="">Select beneficiary type...</option>
                                                         <option value="INTERNAL">Internal Transfer</option>
                                                         <option value="RTGS">RTGS Transfer</option>
+                                                        <option value="ZIPIT" th:if="${zipitEnabled}">ZIPIT Transfer</option>
                                                     </select>
                                                     <span class="invalid-feedback">Please select beneficiary type</span>
                                                 </div>
@@ -436,7 +437,7 @@
                                                             <span id="soBeneficiaryAccountSpan"></span>
                                                         </div>
                                                     </li>
-                                                    <li class="list-group-item text-dark">
+                                                    <li class="list-group-item text-dark" id="soBeneficiaryNameSpanDiv">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Beneficiary Name</span>
                                                             <span id="soBeneficiaryNameSpan"></span>
@@ -728,6 +729,9 @@
         /*<![CDATA[*/
         clientId = /*[[${clientId}]]*/ 'default';
         accounts = /*[[${accounts}]]*/ [];
+        // Bank lists per external transfer type — the form swaps the bank select when the type changes.
+        window.rtgsBanksData = /*[[${rtgsBanks}]]*/ [];
+        window.zipitBanksData = /*[[${zipitBanks}]]*/ [];
         /*]]>*/
     </script>
 

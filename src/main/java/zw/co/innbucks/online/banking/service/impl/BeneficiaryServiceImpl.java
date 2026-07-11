@@ -92,7 +92,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		var participant = validateAndGetParticipant(beneficiary);
 
 		validateBeneficiaryFields(beneficiary);
-		enrichRtgsBankDetails(beneficiary);
+		enrichBankDetails(beneficiary);
 		beneficiary = post(beneficiary);
 
 		// Initiate approval workflow
@@ -146,7 +146,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		var participant = participantService.get(WebUtil.getParticipantId())
 				.orElseThrow(() -> new ValidationException("Invalid participant"));
 
-		enrichRtgsBankDetails(beneficiary);
+		enrichBankDetails(beneficiary);
 		beneficiary = post(beneficiary);
 
 		// Initiate approval workflow
@@ -465,19 +465,26 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 			}
 		}
 
-		// Validate RTGS required fields
-		if (beneficiary.getType() == BeneficiaryType.RTGS_TRANSFER) {
+		// Validate external bank-transfer required fields — RTGS and ZIPIT both carry a beneficiary bank
+		if (beneficiary.getType() == BeneficiaryType.RTGS_TRANSFER
+				|| beneficiary.getType() == BeneficiaryType.ZIPIT_TRANSFER) {
+			var label = beneficiary.getType() == BeneficiaryType.ZIPIT_TRANSFER ? "ZIPIT" : "RTGS";
 			if (!StringUtils.hasText(beneficiary.getBankId())) {
-				throw new ValidationException("Bank is required for RTGS beneficiary");
+				throw new ValidationException("Bank is required for " + label + " beneficiary");
 			}
-			if (!StringUtils.hasText(beneficiary.getAccountName())) {
+			// RTGS also requires an account name; ZIPIT does not — the destination bank resolves it.
+			if (beneficiary.getType() == BeneficiaryType.RTGS_TRANSFER
+					&& !StringUtils.hasText(beneficiary.getAccountName())) {
 				throw new ValidationException("Account name is required for RTGS beneficiary");
 			}
 		}
 	}
 
-	private void enrichRtgsBankDetails(Beneficiary beneficiary) {
-		if (beneficiary.getType() == BeneficiaryType.RTGS_TRANSFER
+	// Resolves bank name + swift code for external bank-transfer beneficiaries (RTGS, ZIPIT) from the
+	// full bank list; a no-op for internal beneficiaries.
+	private void enrichBankDetails(Beneficiary beneficiary) {
+		if ((beneficiary.getType() == BeneficiaryType.RTGS_TRANSFER
+				|| beneficiary.getType() == BeneficiaryType.ZIPIT_TRANSFER)
 				&& StringUtils.hasText(beneficiary.getBankId())) {
 			var banks = authProfileService.getBanksByTranType(Optional.empty());
 			if (banks != null) {

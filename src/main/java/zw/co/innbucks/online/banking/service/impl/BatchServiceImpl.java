@@ -317,6 +317,26 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			debitMode = DebitMode.INDIVIDUAL;
 		}
 
+		// ZIPIT v1 batches: gated by the rollout flag, bank-account sources only, and INDIVIDUAL debit
+		// only. zimswitch-integration orchestrates BOTH legs per child, so a BULK debit here would
+		// debit the customer twice (bulk debit + per-child debit). The plan's preApproved credit-only
+		// bulk flow lands with zimswitch Phase 1; until then bulk mode is disallowed for ZIPIT.
+		if (BatchType.ZIPIT_TRANSFER == batchType) {
+			if (!systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)) {
+				return ActionResponseDto.builder()
+						.responseCode(ResponseCodes.INVALID_REQUEST)
+						.responseDescription("ZIPIT transfers are not available at the moment")
+						.build();
+			}
+			if ("WALLET".equalsIgnoreCase(accountType)) {
+				return ActionResponseDto.builder()
+						.responseCode(ResponseCodes.INVALID_REQUEST)
+						.responseDescription("ZIPIT batches are available from bank accounts only")
+						.build();
+			}
+			debitMode = DebitMode.INDIVIDUAL;
+		}
+
 		var effectiveSourceAccountBranch = multiSourceAccount ? null : sourceAccountBranch;
 		systemSettingService.validateAccountBranch(effectiveSourceAccountBranch);
 

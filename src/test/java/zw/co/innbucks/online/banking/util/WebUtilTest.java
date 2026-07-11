@@ -155,6 +155,13 @@ class WebUtilTest {
 		}
 
 		@Test
+		void keepsKnownAcronymsUppercase() {
+			// RTGS and ZIPIT are acronyms — capitalizeFully would mangle them to "Rtgs"/"Zipit"
+			assertThat(WebUtil.getDisplayText("ZIPIT TRANSFER")).isEqualTo("ZIPIT Transfer");
+			assertThat(WebUtil.getDisplayText("RTGS TRANSFER")).isEqualTo("RTGS Transfer");
+		}
+
+		@Test
 		void nullReturnsPlaceholder() {
 			assertThat(WebUtil.getDisplayText(null)).isEqualTo("- - -");
 		}

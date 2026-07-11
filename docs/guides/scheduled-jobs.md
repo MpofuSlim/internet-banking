@@ -315,6 +315,44 @@ service-config:
   reversal-window-hours: 1
 ```
 
+### ZIPIT Reconciliation Processor
+
+**Method:** `reconcileProcessingZipitTransactions()`
+**Schedule:** Fixed delay of 60000ms (60 seconds)
+**Initial Delay:** 30000ms
+
+**Purpose:**
+Settles ZIPIT transfers left in `PROCESSING` — a synchronous two-leg send can return `009` (still
+processing), time out, or return an unknown code, in which case online-banking parks the transfer in
+`PROCESSING` rather than guessing (the money may have moved). This job resolves the true outcome via a
+zimswitch ENQUIRY. Cluster-guarded by a Hazelcast `FencedLock` (only one node polls per cycle).
+
+**Process:**
+1. Fetch ZIPIT transactions in `PROCESSING` older than the grace window (`zipitReconciliationGraceMinutes`).
+2. For each, send `ENQUIRY / TRANSACTION / originalReference` to zimswitch-integration.
+   - `000` settled → `COMPLETED` (+ customer confirmation email)
+   - `006` failed → `ERROR` (zimswitch owns the reversal)
+   - `004` never received → `ERROR` (safe to fail — the send never reached the switch)
+   - `009` / unknown → leave `PROCESSING` for a later cycle
+3. A send still unresolved past `zipitReconciliationEscalationHours` is logged loudly for back office.
+   **ENQUIRY is read-only and safe to repeat — the transfer is NEVER re-sent (a resend duplicates to `094`).**
+
+**Configuration:**
+```yaml
+app:
+  job:
+    schedule:
+      zipit-status-check: 60000
+
+service-config:
+  zipit-reconciliation-grace-minutes: 2
+  zipit-reconciliation-escalation-hours: 24
+```
+
+> **Rollout flag:** the ZIPIT on/off switch is a **runtime system setting** (`ZIPIT_ENABLED`), NOT a
+> `service-config` value — toggle it from the admin **System Settings** screen with no restart. Absent
+> or disabled → ZIPIT is off (sidebar link hidden, `/transfer/zipit` redirects, initiation rejected).
+
 
 
 
