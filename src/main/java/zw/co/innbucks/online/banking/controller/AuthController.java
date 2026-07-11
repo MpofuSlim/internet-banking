@@ -38,6 +38,14 @@ public class AuthController {
 	protected final        SecurityService securityService;
 	protected final        RequestCache    requestCache;
 	protected static final String          ERROR_MESSAGE = "errorMessage";
+	protected static final String          MESSAGE_TYPE  = "messageType";
+
+	// Bootstrap alert-soft-* variant for the login message. Not every message is a failure: a successful
+	// sign-out and an explained session bounce were both rendering in error red. Paths that set no type
+	// (the flash-attribute redirects from MFA / password reset) are genuine errors and default to danger.
+	private static final String SUCCESS = "success";
+	private static final String WARNING = "warning";
+	private static final String INFO    = "info";
 
 	@GetMapping(value = "/login")
 	public ModelAndView login(HttpServletRequest request,
@@ -49,19 +57,20 @@ public class AuthController {
 		var session = request.getSession(false);
 
 		if ("success".equals(logout)) {
-			modelAndView.addObject(ERROR_MESSAGE, "You have been logged out successfully!");
+			addMessage(modelAndView, "You have been logged out successfully!", SUCCESS);
 		}
 
 		// Both bounces now preserve the page the user was on, so the copy promises the resume rather than
-		// just reporting the failure. "session" is the concurrent-login kick, "invalid" is a dead session.
+		// just reporting the failure. "session" is the concurrent-login kick, "invalid" is a dead session —
+		// the kick is worth flagging (it may not have been you), a timeout is merely informational.
 		if ("invalid".equals(expired)) {
-			modelAndView.addObject(ERROR_MESSAGE, "Session timed out. Sign in to pick up where you left off.");
+			addMessage(modelAndView, "Session timed out. Sign in to pick up where you left off.", INFO);
 		} else if ("session".equals(expired)) {
-			modelAndView.addObject(ERROR_MESSAGE, "Signed out — your account was used on another device.");
+			addMessage(modelAndView, "Signed out — your account was used on another device.", WARNING);
 		}
 
 		if ("unauth".equals(error)) {
-			modelAndView.addObject(ERROR_MESSAGE, "Please login to access this page");
+			addMessage(modelAndView, "Please sign in to access that page.", INFO);
 		}
 
 		if (!Objects.isNull(session)) {
@@ -83,12 +92,19 @@ public class AuthController {
 					errorMessage = "Something went wrong. Please try again shortly.";
 				}
 
+				// A failed sign-in attempt IS an error — this one stays red.
 				modelAndView.addObject(ERROR_MESSAGE, errorMessage);
 				session.removeAttribute(WebAttributes.AUTHENTICATION_EXCEPTION);
 			}
 		}
 
 		return modelAndView;
+	}
+
+	private void addMessage(ModelAndView modelAndView, String message, String type) {
+
+		modelAndView.addObject(ERROR_MESSAGE, message);
+		modelAndView.addObject(MESSAGE_TYPE, type);
 	}
 
 	@GetMapping(value = "/change-password/{token}")

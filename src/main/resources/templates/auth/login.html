@@ -161,8 +161,16 @@
     <div class="mx-auto" style="max-width: 19rem;">
       <!-- Card -->
       <div class="mb-3">
-        <h4 class="text-center text-danger" th:if="${!#strings.isEmpty(errorMessage)}"
-            th:text="${errorMessage}">Error</h4>
+        <!-- Not every message is a failure — a clean sign-out and an explained session bounce were both
+             rendering in error red. The tone now follows the message. Kept as a heading rather than an
+             alert box: the theme's soft alerts are built for white cards and their tinted text has too
+             little contrast on this dark artwork. Paths that set no messageType (the MFA / password-reset
+             redirects) are genuine errors, so they default to danger.
+             `auth-message-*` colours live in custom.css — the theme's own text-* tones are not all legible
+             on navy, and warning follows the house orange convention. -->
+        <h4 class="text-center" role="status" th:if="${!#strings.isEmpty(errorMessage)}"
+            th:classappend="${'auth-message-' + (#strings.isEmpty(messageType) ? 'danger' : messageType)}"
+            th:text="${errorMessage}">Message</h4>
         <form class="js-validate needs-validation" novalidate method="POST" th:action="@{/auth/login}">
           <div class="mb-4">
             <label class="form-label text-white" for="username">Username</label>

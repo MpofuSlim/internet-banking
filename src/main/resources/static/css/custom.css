@@ -1138,3 +1138,15 @@ html.theme-dark .text-warning {
     .app-toast-animate,
     .app-toast-animate::after { animation: none; }
 }
+
+/* --- Auth page message tone.
+   The login page carries one message slot for four very different events, and every one of them used
+   to render in error red — including "You have been logged out successfully!". The tone now follows the
+   message. These sit on the dark navy auth artwork, NOT on a white card, so the theme's stock text-*
+   tones don't all work: text-warning is the pale peach the house convention already retired (see the
+   warning/attention block above), and text-info's cyan collides with the background's own cyan dots.
+   Colours below are picked for contrast on that navy at heading size. */
+.auth-message-success { color: #34d399; }   /* clean sign-out — reassurance, not alarm */
+.auth-message-info    { color: #cbd5e1; }   /* session timed out — informational; quiet slate, not a cyan that fights the artwork */
+.auth-message-warning { color: #fdba74; }   /* signed out by a login elsewhere — worth noticing; house orange */
+.auth-message-danger  { color: #fb7185; }   /* a genuine failure: bad credentials, locked account */
