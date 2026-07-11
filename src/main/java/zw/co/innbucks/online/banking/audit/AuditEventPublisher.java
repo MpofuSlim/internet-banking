@@ -1,0 +1,212 @@
+package zw.co.innbucks.online.banking.audit;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
+import zw.co.innbucks.online.banking.util.WebUtil;
+
+import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * The single door into the audit trail. Services publish through this; nothing else touches
+ * {@link AuditEvent}.
+ *
+ * Two guarantees callers can rely on:
+ *
+ * 1. AUDIT NEVER BREAKS A BUSINESS FLOW. Every publish is wrapped — a failure here is logged and
+ *    swallowed. A payment must not fail because we could not describe it.
+ * 2. THE EVENT IS SELF-CONTAINED. The current user, IP, session and user agent are copied into the
+ *    event here, on the caller's thread. They live in thread-locals that no longer exist by the
+ *    time the async listener runs, so anything not captured now is lost.
+ *
+ * Ops can silence a misbehaving pipeline at runtime with the AUDIT_ENABLED system setting (admin →
+ * System Settings, no restart) — same idiom as ZIPIT_ENABLED.
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class AuditEventPublisher {
+
+	private final ApplicationEventPublisher eventPublisher;
+	private final SystemSettingService      systemSettingService;
+
+	/**
+	 * The kill switch is read on EVERY event — logins, approvals, every transaction — so unlike the
+	 * per-request ZIPIT check it is memoised briefly rather than hitting the database each time. A
+	 * toggle still takes effect within this window without a restart.
+	 */
+	private static final long   FLAG_CACHE_MILLIS = 10_000L;
+	private volatile boolean    auditEnabled;
+	private volatile long       flagReadAt;
+
+	public void publish(AuditEvent event) {
+
+		try {
+			if (event == null || event.getAction() == null) {
+				return;
+			}
+			if (!isAuditEnabled()) {
+				return;
+			}
+
+			captureContext(event);
+			eventPublisher.publishEvent(event);
+
+		} catch (Exception e) {
+			// Deliberately swallowed — see the class javadoc. Log with the action so a systematically
+			// failing publish is visible without breaking whatever the user was doing.
+			log.error("Failed to publish audit event [{}] — business flow continues",
+					event == null ? "null" : event.getAction(), e);
+		}
+	}
+
+	/** Something succeeded, with no resource or extra detail worth naming. */
+	public void publishSuccess(AuditAction action) {
+
+		publish(AuditEvent.builder().action(action).result(AuditResult.SUCCESS).build());
+	}
+
+	/** Something succeeded against a specific resource. */
+	public void publishSuccess(AuditAction action, String resourceType, String resourceId,
+	                           Map<String, Object> details) {
+
+		publish(AuditEvent.builder()
+				.action(action)
+				.result(AuditResult.SUCCESS)
+				.resourceType(resourceType)
+				.resourceId(resourceId)
+				.details(details)
+				.build());
+	}
+
+	/** Something was attempted and failed — the reason is the point of the record. */
+	public void publishFailure(AuditAction action, String failureReason, Map<String, Object> details) {
+
+		publish(AuditEvent.builder()
+				.action(action)
+				.result(AuditResult.FAILURE)
+				.failureReason(failureReason)
+				.details(details)
+				.build());
+	}
+
+	/** Something was refused before it ran — no permission, feature switched off. */
+	public void publishDenied(AuditAction action, String failureReason, Map<String, Object> details) {
+
+		publish(AuditEvent.builder()
+				.action(action)
+				.result(AuditResult.DENIED)
+				.failureReason(failureReason)
+				.details(details)
+				.build());
+	}
+
+	/**
+	 * A state change on a resource, recorded as the fields that actually changed. Diffing happens
+	 * here, on the caller's thread, while the entity's Hibernate session is still open.
+	 */
+	public void publishChange(AuditAction action, String resourceType, String resourceId,
+	                          Object before, Object after) {
+
+		var event = AuditEvent.builder()
+				.action(action)
+				.result(AuditResult.SUCCESS)
+				.resourceType(resourceType)
+				.resourceId(resourceId)
+				.build();
+
+		event.with("changes", AuditDiffUtil.diff(before, after));
+		publish(event);
+	}
+
+	/**
+	 * Fills in only what the caller left blank. Callers who know better than the security context MUST
+	 * win: a failed login knows the attempted username but has no principal; an authentication-success
+	 * event fires before the context is populated; a destroyed session names a user who is not the one
+	 * on the current thread. Overwriting those would misattribute the record to the wrong person.
+	 */
+	private void captureContext(AuditEvent event) {
+
+		var user = WebUtil.getCurrentUser();
+
+		if (Objects.nonNull(user)) {
+			event.setUserId(firstNonNull(event.getUserId(), user.getId()));
+			event.setUsername(firstNonNull(event.getUsername(), user.getUsername()));
+			event.setUserFullName(firstNonNull(event.getUserFullName(), user.getFullName()));
+			event.setParticipantId(firstNonNull(event.getParticipantId(), user.getParticipantId()));
+			event.setParticipantName(firstNonNull(event.getParticipantName(), user.getParticipantName()));
+		}
+
+		event.setIpAddress(firstNonNull(event.getIpAddress(), WebUtil.getClientIpAddress()));
+		event.setUserAgent(firstNonNull(event.getUserAgent(), userAgent()));
+		event.setSessionId(firstNonNull(event.getSessionId(), sessionId()));
+		event.setOccurred(LocalDateTime.now());
+
+		event.setTransactional(recordOnlyIfCommitted(event));
+	}
+
+	/**
+	 * Which listener takes the event.
+	 *
+	 * A SUCCESS published inside a transaction waits for the commit — a change undone by a rollback
+	 * must not be recorded as if it happened. Everything else goes out immediately: a FAILURE or a
+	 * DENIAL is very often the reason the surrounding transaction is about to roll back, and that is
+	 * exactly the record we must not lose. An event published outside a transaction has no commit to
+	 * wait for at all — an AFTER_COMMIT listener would simply never fire.
+	 */
+	private boolean recordOnlyIfCommitted(AuditEvent event) {
+
+		return AuditResult.SUCCESS == event.getResult()
+				&& TransactionSynchronizationManager.isActualTransactionActive();
+	}
+
+	private String firstNonNull(String callerValue, String contextValue) {
+
+		return Objects.nonNull(callerValue) ? callerValue : contextValue;
+	}
+
+	/**
+	 * WebUtil.getUserAgent() dereferences the request unconditionally, which NPEs on a background
+	 * thread with no bound request — audit publishes from schedulers and async flows, so read it
+	 * defensively here.
+	 */
+	private String userAgent() {
+
+		var user = WebUtil.getCurrentUser();
+		if (Objects.nonNull(user) && Objects.nonNull(user.getUserAgent())) {
+			return user.getUserAgent();
+		}
+
+		var request = WebUtil.getHttpServletRequest();
+		return Objects.isNull(request) ? null : request.getHeader("User-Agent");
+	}
+
+	private String sessionId() {
+
+		var request = WebUtil.getHttpServletRequest();
+		if (Objects.isNull(request)) {
+			return null;
+		}
+
+		// Never create a session just to audit — false forces "existing session or nothing".
+		var session = request.getSession(false);
+		return Objects.isNull(session) ? null : session.getId();
+	}
+
+	private boolean isAuditEnabled() {
+
+		long now = System.currentTimeMillis();
+		if (now - flagReadAt > FLAG_CACHE_MILLIS) {
+			auditEnabled = systemSettingService.isFeatureEnabled(SystemSettingService.AUDIT_ENABLED_KEY);
+			flagReadAt = now;
+		}
+		return auditEnabled;
+	}
+}

@@ -1,0 +1,98 @@
+package zw.co.innbucks.online.banking.domain.enums;
+
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.AUTHENTICATION;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.AUTHORIZATION;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.BENEFICIARY;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.SESSION;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.SYSTEM;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.TRANSACTION;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.USER_MANAGEMENT;
+
+/**
+ * Every action the audit trail records. Each value carries its {@link AuditCategory}, so a
+ * publisher never has to pass the two separately and they cannot drift apart.
+ *
+ * The database stores these names in audit_logs.action. The production table is created by
+ * deploy SQL WITHOUT an enum CHECK constraint (deliberate — new values must not need a DDL
+ * change). On a dev database where Hibernate created the table itself, ddl-auto adds a CHECK
+ * that new values will violate: drop the dev table and re-run docs/db/audit-trail.sql.
+ *
+ * Domains that shipped after the first cut (standing orders, service requests, telegraphic
+ * transfers, departments, approval tiers) get their actions in a later phase. Approval-tier
+ * changes already persist to ApprovalTierAuditLog — do not double-audit them.
+ */
+public enum AuditAction {
+
+	// ----- authentication -----
+	LOGIN_SUCCESS(AUTHENTICATION),
+	LOGIN_FAILED(AUTHENTICATION),
+	LOGOUT(AUTHENTICATION),
+	MFA_REQUESTED(AUTHENTICATION),
+	MFA_VALIDATED(AUTHENTICATION),
+	MFA_FAILED(AUTHENTICATION),
+	PASSWORD_CHANGED(AUTHENTICATION),
+	PASSWORD_RESET_REQUESTED(AUTHENTICATION),
+	PASSWORD_RESET_COMPLETED(AUTHENTICATION),
+	ACCOUNT_LOCKED(AUTHENTICATION),
+	ACCOUNT_UNLOCKED(AUTHENTICATION),
+
+	// ----- authorization -----
+	ACCESS_DENIED(AUTHORIZATION),
+
+	// ----- session -----
+	SESSION_CREATED(SESSION),
+	SESSION_DESTROYED(SESSION),
+	SESSION_EXPIRED(SESSION),
+	CONCURRENT_SESSION_TERMINATED(SESSION),
+
+	// ----- user management -----
+	USER_CREATED(USER_MANAGEMENT),
+	USER_UPDATED(USER_MANAGEMENT),
+	USER_ENABLED(USER_MANAGEMENT),
+	USER_DISABLED(USER_MANAGEMENT),
+	USER_DELETED(USER_MANAGEMENT),
+	ROLE_ASSIGNED(USER_MANAGEMENT),
+	ROLE_REVOKED(USER_MANAGEMENT),
+
+	// ----- transactions -----
+	TRANSACTION_INITIATED(TRANSACTION),
+	TRANSACTION_APPROVED(TRANSACTION),
+	TRANSACTION_REJECTED(TRANSACTION),
+	TRANSACTION_VERIFIED(TRANSACTION),
+	TRANSACTION_COMPLETED(TRANSACTION),
+	TRANSACTION_FAILED(TRANSACTION),
+
+	// ----- batches -----
+	BATCH_UPLOADED(TRANSACTION),
+	BATCH_APPROVED(TRANSACTION),
+	BATCH_REJECTED(TRANSACTION),
+	BATCH_VERIFIED(TRANSACTION),
+	BATCH_PROCESSED(TRANSACTION),
+	BATCH_FAILED(TRANSACTION),
+
+	// ----- beneficiaries -----
+	BENEFICIARY_CREATED(BENEFICIARY),
+	BENEFICIARY_UPDATED(BENEFICIARY),
+	BENEFICIARY_DELETED(BENEFICIARY),
+
+	// ----- system -----
+	CONFIG_CHANGED(SYSTEM),
+	TERMS_ACCEPTED(SYSTEM),
+
+	// ----- audit of the auditors -----
+	AUDIT_LOG_SEARCHED(SYSTEM),
+	AUDIT_LOG_VIEWED(SYSTEM),
+	AUDIT_LOG_EXPORTED(SYSTEM);
+
+	private final AuditCategory category;
+
+	AuditAction(AuditCategory category) {
+
+		this.category = category;
+	}
+
+	public AuditCategory getCategory() {
+
+		return category;
+	}
+}
