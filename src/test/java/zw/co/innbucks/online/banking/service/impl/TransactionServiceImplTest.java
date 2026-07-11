@@ -11,6 +11,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
@@ -106,6 +107,8 @@ class TransactionServiceImplTest {
 	@Mock private BackOfficeReviewService reviewService;
 	@Mock private PlatformTransactionManager transactionManager;
 
+	@Mock private AuditEventPublisher auditEventPublisher;
+
 	private TransactionServiceImpl service;
 
 	@BeforeEach
@@ -119,8 +122,8 @@ class TransactionServiceImplTest {
 				serviceConfig, actionService, accountService, fileExportService, participantService, notificationService,
 				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService,
 				telegraphicTransferRequestRepository, attachmentService, reviewService,
-				new ApprovalDelegator(actionService, authorizationService),
-				new TransactionTemplate(transactionManager));
+				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
+				new TransactionTemplate(transactionManager), auditEventPublisher);
 	}
 
 	@Nested

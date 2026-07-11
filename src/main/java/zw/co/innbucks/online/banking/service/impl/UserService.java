@@ -27,6 +27,7 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserPermissionsDto;
 import zw.co.innbucks.online.banking.domain.dto.UserRoleMatrix;
+import zw.co.innbucks.online.banking.audit.AuditDiffUtil;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.dto.StatusUpdateDto;
@@ -61,7 +62,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -371,10 +374,11 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		log.info("Updating user status: userId={}, clientId={}, status={} -> {}, modifiedBy={}",
 				requestDto.getId(), clientId, previousStatus, newStatus, modifiedBy);
 
-		user.setActive(Status.ACTIVE == requestDto.getStatus());
+		boolean activating = Status.ACTIVE == requestDto.getStatus();
+		user.setActive(activating);
 
 		if (Objects.nonNull(user.getCredential())) {
-			user.getCredential().setActive(Status.ACTIVE == requestDto.getStatus());
+			user.getCredential().setActive(activating);
 		}
 
 		userRepository.saveAndFlush(user);
@@ -382,6 +386,14 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		log.info("Updated user status: userId={}, userName={} {}, status={}, modifiedBy={}",
 				user.getId(), user.getFirstName(), user.getLastName(), newStatus, modifiedBy);
 
+		var event = AuditEvent.builder()
+				.action(activating ? AuditAction.USER_ENABLED : AuditAction.USER_DISABLED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(user.getId())
+				.build();
+		event.with("changes", Map.of("active", change(previousStatus, newStatus)));
+		auditEventPublisher.publish(event);
 	}
 
 	@SneakyThrows
@@ -398,25 +410,27 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		var user = userOptional.get();
 		var formattedMsisdn = Util.getFormattedMsisdn(request.getMsisdn());
 
-		// Track changed fields for audit logging
-		var changes = new StringBuilder();
+		// Changed fields, before -> after. Feeds BOTH the log line and the audit record, so the two can
+		// never disagree; the audit sanitizer masks the sensitive ones (msisdn) on the way in.
+		Map<String, Object> changes = new LinkedHashMap<>();
+
 		if (!Objects.equals(user.getFirstName(), request.getFirstName())) {
-			changes.append(String.format("firstName: %s -> %s, ", user.getFirstName(), request.getFirstName()));
+			changes.put("firstName", change(user.getFirstName(), request.getFirstName()));
 			user.setFirstName(request.getFirstName());
 		}
 
 		if (!Objects.equals(user.getLastName(), request.getLastName())) {
-			changes.append(String.format("lastName: %s -> %s, ", user.getLastName(), request.getLastName()));
+			changes.put("lastName", change(user.getLastName(), request.getLastName()));
 			user.setLastName(request.getLastName());
 		}
 
 		if (!Objects.equals(user.getEmail(), request.getEmail())) {
-			changes.append(String.format("email: %s -> %s, ", user.getEmail(), request.getEmail()));
+			changes.put("email", change(user.getEmail(), request.getEmail()));
 			user.setEmail(request.getEmail());
 		}
 
 		if (!Objects.equals(user.getMsisdn(), formattedMsisdn)) {
-			changes.append(String.format("msisdn: %s -> %s, ", user.getMsisdn(), formattedMsisdn));
+			changes.put("msisdn", change(user.getMsisdn(), formattedMsisdn));
 			user.setMsisdn(formattedMsisdn);
 		}
 
@@ -426,7 +440,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				? request.getGroupId() : null;
 		if (!Objects.equals(user.getGroupId(), requestedGroupId)) {
 			validateGroupExists(requestedGroupId, user.getParticipantId());
-			changes.append(String.format("groupId: %s -> %s, ", user.getGroupId(), requestedGroupId));
+			changes.put("groupId", change(user.getGroupId(), requestedGroupId));
 			user.setGroupId(requestedGroupId);
 		}
 
@@ -444,7 +458,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				if (existingCredential != null && !existingCredential.getId().equals(user.getCredential().getId())) {
 					throw new ValidationException("Username already exists");
 				}
-				changes.append(String.format("username: %s -> %s, ", oldUsername, newUsername));
+				changes.put("username", change(oldUsername, newUsername));
 				user.getCredential().setUsername(newUsername);
 				usernameChanged = true;
 			}
@@ -455,13 +469,20 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 			throw new ValidationException("No changes detected");
 		}
 
-		// Remove trailing comma and space
-		var changeLog = changes.substring(0, changes.length() - 2);
-		log.info("Updating user details for userId={}, clientId={}, changes=[{}]", userId, clientId, changeLog);
+		log.info("Updating user details for userId={}, clientId={}, changes={}", userId, clientId, changes);
 
 		var savedUser = userRepository.saveAndFlush(user);
 
 		log.info("Updated user details for userId={}", userId);
+
+		var event = AuditEvent.builder()
+				.action(AuditAction.USER_UPDATED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(userId)
+				.build();
+		event.with("changes", changes);
+		auditEventPublisher.publish(event);
 
 		// Send notification if username changed
 		if (usernameChanged) {
@@ -469,6 +490,15 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		}
 
 		return savedUser;
+	}
+
+	/** One field's before/after, in the shape AuditDiffUtil produces so records read the same everywhere. */
+	private Map<String, Object> change(Object before, Object after) {
+
+		Map<String, Object> change = new LinkedHashMap<>();
+		change.put(AuditDiffUtil.BEFORE, before);
+		change.put(AuditDiffUtil.AFTER, after);
+		return change;
 	}
 
 	@SneakyThrows
@@ -630,6 +660,8 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		var user = userRepository.findFirstByParticipantIdAndId(participantId, userId)
 				.orElseThrow(() -> new ValidationException("User not found"));
 
+		var previousRoles = roleNames(user.getRoles());
+
 		var roles = new HashSet<Role>();
 		for (String roleId : roleIds) {
 			var role = roleService.get(roleId)
@@ -638,7 +670,53 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		}
 
 		user.setRoles(roles);
-		return userRepository.saveAndFlush(user);
+		var saved = userRepository.saveAndFlush(user);
+
+		recordRoleChange(userId, previousRoles, roleNames(roles));
+
+		return saved;
+	}
+
+	private List<String> roleNames(Set<Role> roles) {
+
+		return CollectionUtils.isEmpty(roles)
+				? List.of()
+				: roles.stream().map(Role::getName).sorted().toList();
+	}
+
+	/**
+	 * A role change is what someone is now ALLOWED to do, so both directions matter: an addition is a
+	 * grant, a removal is a revocation, and one edit can be both at once. Publishing two records
+	 * rather than a single "roles updated" keeps a search for ROLE_ASSIGNED honest.
+	 */
+	private void recordRoleChange(String userId, List<String> before, List<String> after) {
+
+		var granted = after.stream().filter(role -> !before.contains(role)).toList();
+		var revoked = before.stream().filter(role -> !after.contains(role)).toList();
+
+		if (!granted.isEmpty()) {
+			var event = AuditEvent.builder()
+					.action(AuditAction.ROLE_ASSIGNED)
+					.result(AuditResult.SUCCESS)
+					.resourceType(AUDIT_RESOURCE_TYPE)
+					.resourceId(userId)
+					.build();
+			event.with("roles", granted);
+			event.with("changes", change(before, after));
+			auditEventPublisher.publish(event);
+		}
+
+		if (!revoked.isEmpty()) {
+			var event = AuditEvent.builder()
+					.action(AuditAction.ROLE_REVOKED)
+					.result(AuditResult.SUCCESS)
+					.resourceType(AUDIT_RESOURCE_TYPE)
+					.resourceId(userId)
+					.build();
+			event.with("roles", revoked);
+			event.with("changes", change(before, after));
+			auditEventPublisher.publish(event);
+		}
 	}
 
 	/** Users still carrying retired ROLE_BACK_OFFICE_* permission rows. */
@@ -802,6 +880,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 		user = super.post(user);
 		sendPasswordResetNotification(user, true);
+
+		var event = AuditEvent.builder()
+				.action(AuditAction.USER_CREATED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(user.getId())
+				.build();
+		event.with("createdUsername", user.getCredential() == null ? null : user.getCredential().getUsername());
+		event.with("email", user.getEmail());
+		event.with("participantId", user.getParticipantId());
+		event.with("roles", roleNames(user.getRoles()));
+		auditEventPublisher.publish(event);
 
 		return user;
 	}
@@ -993,6 +1083,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		// 6. Audit log
 		log.info("Permanently deleted user: userId={}, fullName={}, email={}, loginUsername={}, clientId={}, deletedBy={}",
 			userId, fullName, user.getEmail(), loginUsername, clientId, deletedBy);
+
+		// The deleted user's own name and login, NOT the deleter's — the publisher stamps who did it.
+		var event = AuditEvent.builder()
+				.action(AuditAction.USER_DELETED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(userId)
+				.build();
+		event.with("deletedUserFullName", fullName);
+		event.with("deletedUsername", loginUsername);
+		event.with("email", user.getEmail());
+		auditEventPublisher.publish(event);
 	}
 
 	@Override

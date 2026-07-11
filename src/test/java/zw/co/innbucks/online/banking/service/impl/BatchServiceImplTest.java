@@ -9,6 +9,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockMultipartFile;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.dto.AccountBranchDto;
@@ -66,14 +67,16 @@ class BatchServiceImplTest {
 	@Mock private NotificationService notificationService;
 	@Mock private ServiceConfig serviceConfig;
 
+	@Mock private AuditEventPublisher auditEventPublisher;
+
 	private BatchServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
 		service = new BatchServiceImpl(repository, actionService, accountService, transactionService,
 				authorizationService, systemSettingService,
-				new ApprovalDelegator(actionService, authorizationService),
-				userService, notificationService, serviceConfig);
+				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
+				userService, notificationService, serviceConfig, auditEventPublisher);
 	}
 
 	private Batch batchWithStatus(TranStatus status, DebitMode debitMode) {
