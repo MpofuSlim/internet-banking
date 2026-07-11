@@ -43,4 +43,11 @@ public class AdminAuditController {
 
 		return modelView;
 	}
+
+	/** Today's activity at a glance. Reached from the search screen — the numbers are the way in. */
+	@GetMapping("/dashboard")
+	public ModelAndView dashboard() {
+
+		return new ModelAndView("admin/audit/dashboard");
+	}
 }

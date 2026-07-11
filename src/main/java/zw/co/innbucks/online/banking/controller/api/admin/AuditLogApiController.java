@@ -16,12 +16,14 @@ import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.util.PageUtil;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.domain.dto.AuditDashboardStats;
 import zw.co.innbucks.online.banking.domain.dto.AuditLogDto;
 import zw.co.innbucks.online.banking.domain.dto.AuditSearchCriteria;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditCategory;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.service.AuditService;
+import zw.co.innbucks.online.banking.service.AuditStatsService;
 
 import java.time.LocalDate;
 
@@ -39,6 +41,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 public class AuditLogApiController {
 
 	private final AuditService        auditService;
+	private final AuditStatsService   auditStatsService;
 	private final AuditEventPublisher auditEventPublisher;
 
 	private static final String RESOURCE_TYPE = "AuditLog";
@@ -70,6 +73,17 @@ public class AuditLogApiController {
 				.recordsFiltered(page.getTotalElements())
 				.data(page.getContent().stream().map(AuditLogDto::from).toList())
 				.build());
+	}
+
+	/**
+	 * Dashboard numbers. Deliberately NOT audited: the dashboard polls, and a record per poll would
+	 * bury the searches that actually matter. Reading an aggregate count is not reading anybody's
+	 * record — opening one IS, and that is audited.
+	 */
+	@GetMapping("/stats")
+	ResponseEntity<AuditDashboardStats> stats() {
+
+		return ResponseEntity.ok(auditStatsService.getDashboardStats());
 	}
 
 	@GetMapping("/{id}")

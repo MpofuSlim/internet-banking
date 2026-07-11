@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Audit Dashboard</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" href="#">Admin</a></li>
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/admin/audit}">Audit
+                                Trail</a></li>
+                            <li class="breadcrumb-item active" aria-current="page">Dashboard</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">Audit Dashboard
+                        <span class="badge bg-soft-dark text-dark ms-2">Today</span>
+                    </h1>
+                </div>
+                <div class="col-sm-auto">
+                    <a class="btn btn-sm btn-soft-secondary" th:href="@{/admin/audit}">
+                        <i class="bi-search me-2"></i> Search the audit trail
+                    </a>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <div class="row gx-3 gy-3 mb-3">
+            <div class="col-sm-6 col-lg-3">
+                <div class="card card-hover-shadow h-100">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">Sign-ins</h6>
+                            <span class="icon icon-sm icon-soft-success icon-circle ms-auto flex-shrink-0">
+                                <i class="bi bi-box-arrow-in-right"></i></span>
+                        </div>
+                        <div class="d-flex align-items-baseline">
+                            <span class="display-4 text-dark" id="loginCount">
+                                <span class="dash-skeleton dash-skeleton-num">&nbsp;</span></span>
+                            <span class="text-muted small ms-2">successful</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-sm-6 col-lg-3">
+                <div class="card card-hover-shadow h-100">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">Failed sign-ins</h6>
+                            <span class="icon icon-sm icon-soft-danger icon-circle ms-auto flex-shrink-0">
+                                <i class="bi bi-shield-exclamation"></i></span>
+                        </div>
+                        <div class="d-flex align-items-baseline">
+                            <span class="display-4 text-dark" id="failedLoginCount">
+                                <span class="dash-skeleton dash-skeleton-num">&nbsp;</span></span>
+                            <span class="text-muted small ms-2">rejected</span>
+                        </div>
+                        <!-- Refusals sit here rather than in a card of their own: they are the same
+                             question ("what is being turned away today?"), read together. -->
+                        <span class="d-block text-muted small mt-1" id="deniedFootnote">
+                            <span class="dash-skeleton col-8">&nbsp;</span></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-sm-6 col-lg-3">
+                <div class="card card-hover-shadow h-100">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">Transactions started</h6>
+                            <span class="icon icon-sm icon-soft-primary icon-circle ms-auto flex-shrink-0">
+                                <i class="bi bi-send"></i></span>
+                        </div>
+                        <div class="d-flex align-items-baseline">
+                            <span class="display-4 text-dark" id="transactionCount">
+                                <span class="dash-skeleton dash-skeleton-num">&nbsp;</span></span>
+                            <span class="text-muted small ms-2">initiated</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-sm-6 col-lg-3">
+                <div class="card card-hover-shadow h-100">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">Approvals</h6>
+                            <span class="icon icon-sm icon-soft-info icon-circle ms-auto flex-shrink-0">
+                                <i class="bi bi-check2-square"></i></span>
+                        </div>
+                        <div class="d-flex align-items-baseline">
+                            <span class="display-4 text-dark" id="approvalCount">
+                                <span class="dash-skeleton dash-skeleton-num">&nbsp;</span></span>
+                            <span class="text-muted small ms-2">granted</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row gx-3 gy-3">
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header py-3">
+                        <h4 class="card-header-title">Busiest actions</h4>
+                    </div>
+                    <div class="card-body py-3" id="topActions">
+                        <span class="dash-skeleton col-10 d-block mb-2">&nbsp;</span>
+                        <span class="dash-skeleton col-8 d-block">&nbsp;</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header py-3">
+                        <h4 class="card-header-title">Failed sign-ins by user</h4>
+                    </div>
+                    <div class="card-body py-3" id="failedLoginsByUser">
+                        <span class="dash-skeleton col-10 d-block mb-2">&nbsp;</span>
+                        <span class="dash-skeleton col-8 d-block">&nbsp;</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header py-3">
+                        <h4 class="card-header-title">Activity by hour</h4>
+                    </div>
+                    <div class="card-body py-3">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-borderless mb-0" id="hourlyActivity">
+                                <caption class="visually-hidden">Audit records recorded in each hour of
+                                    today</caption>
+                                <tbody>
+                                <tr>
+                                    <td><span class="dash-skeleton col-12 d-block">&nbsp;</span></td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/js/controllers/admin/audit-dashboard.js}"></script>
+</section>
+</body>
+</html>

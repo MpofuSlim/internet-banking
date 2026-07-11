@@ -11,6 +11,7 @@ import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.model.AuditLog;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -76,6 +77,56 @@ class AuditLogRepositoryTest {
 		assertThatThrownBy(() -> repository.deleteAllInBatch()).isInstanceOf(UnsupportedOperationException.class);
 
 		assertThat(repository.findById(saved.getId())).isPresent();
+	}
+
+	/**
+	 * The dashboard aggregates run as real queries, so they are tested as real queries. HOUR() in
+	 * particular is a Hibernate function that either translates or blows up at runtime — a mock would
+	 * never tell us which.
+	 */
+	@Test
+	@DisplayName("the dashboard aggregates run: counts by action, by user and by hour")
+	void dashboardAggregatesRun() {
+
+		var morning = LocalDateTime.now().toLocalDate().atTime(9, 30);
+		var afternoon = LocalDateTime.now().toLocalDate().atTime(14, 15);
+
+		repository.save(withCreated(AuditAction.LOGIN_SUCCESS, morning));
+		repository.save(withCreated(AuditAction.LOGIN_FAILED, morning));
+		repository.save(withCreated(AuditAction.LOGIN_FAILED, afternoon));
+		em.flush();
+
+		var from = LocalDateTime.now().toLocalDate().atStartOfDay();
+		var to = LocalDateTime.now().toLocalDate().atTime(23, 59, 59);
+
+		assertThat(repository.countByActionInAndCreatedBetween(
+				List.of(AuditAction.LOGIN_FAILED), from, to)).isEqualTo(2);
+
+		assertThat(repository.countByAction(from, to))
+				.anySatisfy(row -> {
+					assertThat(row[0]).isEqualTo(AuditAction.LOGIN_FAILED);
+					assertThat(row[1]).isEqualTo(2L);
+				});
+
+		assertThat(repository.countByUsernameForAction(AuditAction.LOGIN_FAILED, from, to))
+				.singleElement()
+				.satisfies(row -> {
+					assertThat(row[0]).isEqualTo("john.doe");
+					assertThat(row[1]).isEqualTo(2L);
+				});
+
+		assertThat(repository.countByHour(from, to))
+				.anySatisfy(row -> {
+					assertThat(((Number) row[0]).intValue()).isEqualTo(9);
+					assertThat(row[1]).isEqualTo(2L);   // one success + one failure, both at 09:30
+				});
+	}
+
+	private AuditLog withCreated(AuditAction action, LocalDateTime created) {
+
+		var auditLog = auditLog(action);
+		auditLog.setCreated(created);
+		return auditLog;
 	}
 
 	@Test

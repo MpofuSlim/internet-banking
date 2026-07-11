@@ -48,6 +48,9 @@
                 </div>
 
                 <div class="d-grid d-sm-flex gap-2">
+                    <a class="btn btn-sm btn-soft-primary" th:href="@{/admin/audit/dashboard}">
+                        <i class="bi-bar-chart me-2"></i> Dashboard
+                    </a>
                     <a id="exportCsvBtn" th:if="${canExport}" class="btn btn-sm btn-soft-secondary" href="javascript:;">
                         <i class="bi-download me-2"></i> Export CSV
                     </a>
