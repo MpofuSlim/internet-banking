@@ -98,6 +98,73 @@ SELECT gen_random_uuid()::text, 'AUDIT_ENABLED', NULL,
 WHERE NOT EXISTS (SELECT 1 FROM system_settings WHERE setting_key = 'AUDIT_ENABLED');
 
 -- ---------------------------------------------------------------------------
+-- STEP 5 — the AUDIT_VIEW / AUDIT_EXPORT permissions
+--
+-- Two separate problems, both of which bite BEFORE the app can grant anything itself:
+--
+--  (a) permissions.name carries an enum CHECK constraint. ddl-auto=update never regenerates a
+--      CHECK, so seeding the two new values at startup would fail with
+--      "violates check constraint permissions_name_check" — and take the whole seed with it.
+--      Rebuild the constraint FIRST. Self-correcting: drops every check on the column rather
+--      than guessing Hibernate's generated name.
+--
+--  (b) Seeded roles are INSERT-ONCE (see SeededRole javadoc) — ops may edit a role's permission
+--      set at runtime and that edit must survive restarts, so seeding never overwrites an
+--      existing role. On a database where Auditor / System Support already exist, they will NOT
+--      pick up AUDIT_VIEW on their own. 5.2 grants it.
+-- ---------------------------------------------------------------------------
+
+-- 5.1 — DROP the permissions.name CHECK constraint, and do NOT re-add it.
+--
+-- Not a shortcut — the constraint is actively harmful and buys nothing:
+--
+--  * It duplicates a guarantee Java already gives. permissions.name is mapped
+--    @Enumerated(EnumType.STRING) from SystemPermission, so the application can only ever write a
+--    legal value. The CHECK re-states that, in a place ddl-auto cannot keep up to date.
+--
+--  * Any value list is a snapshot of ONE branch's enum, and it breaks against reality. Re-adding it
+--    with the full develop list FAILED on the dev database ("is violated by some row") because rows
+--    already exist for permissions that live on other branches (credit officer, invoice discounting).
+--    Curating the list means knowing every permission on every branch, forever.
+--
+--  * The cost is a hand-run ALTER for every new permission, on every environment, or startup seeding
+--    dies and takes the rest of the permission seed with it. That chore has already produced three
+--    deploy scripts (back-office-roles, back-office-departments, this one) and no benefit.
+--
+-- Self-correcting: drops every check on the column rather than guessing Hibernate's generated name.
+-- Idempotent — a no-op once the constraint is gone.
+DO $$
+DECLARE c record;
+BEGIN
+    FOR c IN SELECT conname FROM pg_constraint
+             WHERE conrelid = 'permissions'::regclass AND contype = 'c'
+               AND pg_get_constraintdef(oid) LIKE '%name%'
+    LOOP
+        EXECUTE format('ALTER TABLE permissions DROP CONSTRAINT %I', c.conname);
+    END LOOP;
+END $$;
+
+-- 5.2 — grant AUDIT_VIEW to the read-everything roles that already exist.
+-- RUN THIS *AFTER* the new build has started once (startup seeding is what INSERTS the AUDIT_VIEW
+-- permission row; there is nothing to grant before then). Idempotent.
+--
+-- Auditor is read-only by definition, and System Support (+ Supervisor) hold every _VIEW, so all
+-- three would have gained AUDIT_VIEW automatically had they been seeded fresh. AUDIT_EXPORT is
+-- NOT granted to anyone by default — taking a copy of the audit trail out of the system is a
+-- deliberate act; assign it per person from Admin → Roles.
+INSERT INTO role_permissions (role_id, permissions_id)
+SELECT r.id, p.id
+FROM roles r
+CROSS JOIN permissions p
+WHERE r.name IN ('Auditor', 'System Support', 'System Support Supervisor')
+  AND p.name = 'AUDIT_VIEW'
+  AND r.deleted IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM role_permissions rp
+      WHERE rp.role_id = r.id AND rp.permissions_id = p.id
+  );
+
+-- ---------------------------------------------------------------------------
 -- VERIFY
 -- ---------------------------------------------------------------------------
 -- partitioned, not plain:
@@ -109,3 +176,12 @@ WHERE inhparent = 'audit_logs'::regclass ORDER BY 1;
 
 -- kill switch on:
 SELECT setting_key, enabled FROM system_settings WHERE setting_key = 'AUDIT_ENABLED';
+
+-- the audit permissions exist and Auditor / System Support can reach the screen
+-- (run after the new build has started — 5.2 depends on startup seeding having inserted the rows):
+SELECT r.name AS role, p.name AS permission
+FROM roles r
+JOIN role_permissions rp ON rp.role_id = r.id
+JOIN permissions p ON p.id = rp.permissions_id
+WHERE p.name IN ('AUDIT_VIEW', 'AUDIT_EXPORT')
+ORDER BY r.name, p.name;

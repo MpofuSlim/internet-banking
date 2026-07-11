@@ -86,6 +86,14 @@ public class SecurityConfig {
 						.requestMatchers("/api/admin/system-settings/**")
 							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_MANAGE")
 
+						// ---- audit trail. Taking a COPY away is a separate permission from reading on
+						// screen, so the export rule must precede the search rule — a plain AUDIT_VIEW
+						// holder can search but cannot walk out with the file. ----
+						.requestMatchers(HttpMethod.GET, "/api/admin/audit/export")
+							.hasAnyAuthority("ROLE_ADMIN", "AUDIT_EXPORT")
+						.requestMatchers(HttpMethod.GET, "/admin/audit/**", "/api/admin/audit/**")
+							.hasAnyAuthority("ROLE_ADMIN", "AUDIT_VIEW")
+
 						// ---- RTGS review queue (client-submitted; must precede /back-office/transactions) ----
 						.requestMatchers(HttpMethod.GET, "/back-office/transactions/rtgs/**", "/api/back-office/transactions/rtgs/**")
 							.hasAnyAuthority("ROLE_ADMIN", "RTGS_VIEW")

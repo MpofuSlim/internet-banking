@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="auditDetailsModal">
+    <div class="modal fade" id="auditDetailsModal" tabindex="-1" aria-labelledby="auditDetailsModalLabel"
+         aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4 class="modal-title" id="auditDetailsModalLabel">Audit Record</h4>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <dl class="row mb-0">
+                        <dt class="col-sm-4">When</dt>
+                        <dd class="col-sm-8" id="auditDetailWhen">—</dd>
+
+                        <dt class="col-sm-4">Action</dt>
+                        <dd class="col-sm-8" id="auditDetailAction">—</dd>
+
+                        <dt class="col-sm-4">Category</dt>
+                        <dd class="col-sm-8" id="auditDetailCategory">—</dd>
+
+                        <dt class="col-sm-4">Result</dt>
+                        <dd class="col-sm-8" id="auditDetailResult">—</dd>
+
+                        <dt class="col-sm-4">User</dt>
+                        <dd class="col-sm-8" id="auditDetailUser">—</dd>
+
+                        <dt class="col-sm-4">Client</dt>
+                        <dd class="col-sm-8" id="auditDetailClient">—</dd>
+
+                        <dt class="col-sm-4">Resource</dt>
+                        <dd class="col-sm-8" id="auditDetailResource">—</dd>
+
+                        <dt class="col-sm-4">IP Address</dt>
+                        <dd class="col-sm-8" id="auditDetailIpAddress">—</dd>
+
+                        <dt class="col-sm-4">Device</dt>
+                        <dd class="col-sm-8" id="auditDetailUserAgent">—</dd>
+
+                        <dt class="col-sm-4">Session</dt>
+                        <dd class="col-sm-8" id="auditDetailSession">—</dd>
+
+                        <dt class="col-sm-4">Reason</dt>
+                        <dd class="col-sm-8" id="auditDetailFailureReason">—</dd>
+                    </dl>
+
+                    <hr>
+
+                    <!-- "Details", not "What changed": most records carry context (the amount, the
+                         accounts, the search that was run) rather than a before/after diff. A change
+                         record nests its diff under a "changes" key inside this same block. -->
+                    <h5 class="mb-2">Details</h5>
+                    <!-- No background colour: the modal already sets one, and it follows the light/dark
+                         theme. A hardcoded bg here reads fine in one theme and unreadable in the other. -->
+                    <pre class="border rounded p-3 mb-0" id="auditDetailDetails"
+                         style="white-space: pre-wrap; word-break: break-word;">—</pre>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-white" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>
