@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Amounts shown next to a currency no longer carry a stray dollar sign — a transfer in pounds now reads "GBP 150.00" instead of "GBP $150.00", on the transfer summary, transaction details, batch payment summary and back office screens alike
 - "Authorize Later" can no longer be tapped while a transfer is being processed, so a payment already on its way can't also be set aside for later
 - The batch type list now reads "RTGS Transfer" instead of "Rtgs Transfer"
+- Signing back in returns you to the page you were on, instead of dropping you on the home page
+  - If your session times out, or you're signed out because your account was used on another device, the page you were trying to reach is remembered while you sign in — including while you enter your one-time code
+  - The login page now tells you what happened and that you'll pick up where you left off, rather than bouncing you back with no explanation
+  - A part-finished payment is never resubmitted for you: if your session ends midway through a transfer, signing back in takes you to your pages, never to a repeat of the transfer
 
 ## [1.1.5] - 2026-07-05
 

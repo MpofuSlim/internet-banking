@@ -16,9 +16,13 @@ import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.web.DefaultRedirectStrategy;
+import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.savedrequest.RequestCache;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
+import org.springframework.security.web.session.InvalidSessionStrategy;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.security.handlers.AccessDeniedHandlerImpl;
 import zw.co.innbucks.online.banking.security.handlers.AjaxAwareAuthenticationEntryPoint;
@@ -37,6 +41,11 @@ public class SecurityConfig {
 	private final ServiceConfig                      serviceConfig;
 	private final UserDetailsService                 userDetailsService;
 	private final CustomAuthenticationSuccessHandler authenticationSuccessHandler;
+	private final RequestCache                       requestCache;
+
+	private static final RedirectStrategy REDIRECT           = new DefaultRedirectStrategy();
+	private static final String           LOGIN_INVALID_URL  = "/auth/login?expired=invalid";
+	private static final String           LOGIN_EXPIRED_URL  = "/auth/login?expired=session";
 
 	@Bean
 	public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -204,13 +213,18 @@ public class SecurityConfig {
 						.invalidateHttpSession(true)
 						.logoutSuccessUrl("/auth/login?logout=success")
 						.deleteCookies("JSESSIONID", "remember-me"))
+				// Save the page the user was on BEFORE bouncing them to login, so they can be returned to it.
+				// Spring's HttpSessionRequestCache keeps the saved request IN the session, so a plain
+				// invalidSessionUrl/expiredUrl redirect would destroy it along with the session.
+				.requestCache(config -> config.requestCache(requestCache))
 				.sessionManagement( config -> config
-						.invalidSessionUrl("/auth/login")
+						.invalidSessionStrategy(saveTargetThenRedirect(LOGIN_INVALID_URL))
 						.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
 						.sessionFixation().newSession() // SECURITY: Use newSession() to prevent session attribute poisoning
 						.maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
 						.sessionRegistry(sessionRegistry())
-						.expiredUrl("/auth/login?expired=session"))
+						.expiredSessionStrategy(event -> saveTargetThenRedirect(LOGIN_EXPIRED_URL)
+								.onInvalidSessionDetected(event.getRequest(), event.getResponse())))
 					.exceptionHandling(config -> config
 						.accessDeniedHandler(accessDeniedHandler())
 						.authenticationEntryPoint(new AjaxAwareAuthenticationEntryPoint("/auth/login?error=unauth"))
@@ -219,6 +233,25 @@ public class SecurityConfig {
 						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
 				);
 		return http.build();
+	}
+
+	/**
+	 * Stashes the requested page in the request cache, then sends the user to login. Used for both a dead
+	 * session and one expired by a concurrent login, so that after signing in they resume where they were.
+	 * <p>
+	 * The {@code getSession(true)} is NOT optional. Spring's default SimpleRedirectInvalidSessionStrategy
+	 * mints a fresh session before redirecting; a custom strategy that omits it lets the browser carry the
+	 * dead session id into the redirect, so the login page is itself judged to have an invalid session and
+	 * redirects again — ERR_TOO_MANY_REDIRECTS. saveRequest cannot create the session for us either: the
+	 * cache matcher deliberately excludes /auth/**, so on the login page it saves nothing.
+	 */
+	private InvalidSessionStrategy saveTargetThenRedirect(String loginUrl) {
+
+		return (request, response) -> {
+			requestCache.saveRequest(request, response);
+			request.getSession(true);
+			REDIRECT.sendRedirect(request, response, loginUrl);
+		};
 	}
 
 	/**

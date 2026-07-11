@@ -1,6 +1,7 @@
 package zw.co.innbucks.online.banking.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -13,6 +14,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.WebAttributes;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.authentication.session.SessionAuthenticationException;
+import org.springframework.security.web.savedrequest.RequestCache;
 import org.springframework.stereotype.Controller;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,6 +36,7 @@ import java.util.Objects;
 public class AuthController {
 
 	protected final        SecurityService securityService;
+	protected final        RequestCache    requestCache;
 	protected static final String          ERROR_MESSAGE = "errorMessage";
 
 	@GetMapping(value = "/login")
@@ -49,10 +52,12 @@ public class AuthController {
 			modelAndView.addObject(ERROR_MESSAGE, "You have been logged out successfully!");
 		}
 
+		// Both bounces now preserve the page the user was on, so the copy promises the resume rather than
+		// just reporting the failure. "session" is the concurrent-login kick, "invalid" is a dead session.
 		if ("invalid".equals(expired)) {
-			modelAndView.addObject(ERROR_MESSAGE, "Invalid session, please login again");
+			modelAndView.addObject(ERROR_MESSAGE, "Session timed out. Sign in to pick up where you left off.");
 		} else if ("session".equals(expired)) {
-			modelAndView.addObject(ERROR_MESSAGE, "Session expired, please login again");
+			modelAndView.addObject(ERROR_MESSAGE, "Signed out — your account was used on another device.");
 		}
 
 		if ("unauth".equals(error)) {
@@ -136,6 +141,44 @@ public class AuthController {
 		new SecurityContextLogoutHandler().logout(request, null, null);
 		redirectAttributes.addFlashAttribute(ERROR_MESSAGE, "Invalid session, please login");
 		return new ModelAndView("redirect:/auth/login");
+	}
+
+	/**
+	 * Lands a fully-authenticated user back on the page they were bounced from, or the dashboard if there
+	 * is nothing to resume. MFA completes over AJAX, so the browser has no server redirect to ride at that
+	 * point — the multi-factor page sends it here once the code is verified.
+	 * <p>
+	 * The MFA check is a guard, not decoration: /auth/** is permitAll and is excluded from
+	 * MultiFactorAuthInterceptor, so a user parked at the challenge can reach this endpoint. Consuming the
+	 * saved request for them would burn the target before they finish logging in — the very bug this fixes.
+	 * They are sent back to the challenge with the saved request left intact.
+	 */
+	@GetMapping(value = "/resume")
+	public ModelAndView resume(HttpServletRequest request, HttpServletResponse response) {
+
+		var currentUser = WebUtil.getCurrentUser();
+
+		if (Objects.isNull(currentUser)) {
+			return new ModelAndView("redirect:/auth/login");
+		}
+
+		var session = request.getSession(false);
+		var multiFactorAuthenticated = Objects.isNull(session)
+				? null
+				: (String) session.getAttribute("multiFactorAuthenticated");
+
+		if (!StringUtils.hasText(multiFactorAuthenticated) || !"true".equalsIgnoreCase(multiFactorAuthenticated)) {
+			return new ModelAndView("redirect:/auth/multi-factor-auth");
+		}
+
+		var savedRequest = requestCache.getRequest(request, response);
+
+		if (Objects.isNull(savedRequest)) {
+			return new ModelAndView("redirect:/");
+		}
+
+		requestCache.removeRequest(request, response);
+		return new ModelAndView("redirect:" + savedRequest.getRedirectUrl());
 	}
 
 }
