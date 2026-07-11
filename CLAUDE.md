@@ -62,6 +62,7 @@ Beyond core transactions/batches, these live under the same layered structure (e
 - **Back-office departments** - `AdminDepartmentApiController` + `Group`/`GroupService`; scopes approval + list visibility by team when `serviceConfig.departmentSegregationEnabled`.
 - **Standing orders** - recurring payments (`SCHEDULED` status, per-occurrence emission).
 - **File exports** - `FileExportService` for PDF/CSV report downloads.
+- **Audit trail** - `AuditLog` (append-only, monthly-partitioned) + the `audit/` package. Publish through `AuditEventPublisher`; NEVER touch the entity or repository directly. Approvals are audited CENTRALLY in `ApprovalDelegator` — do not publish approve/reject from a service. Back office reads it at `/admin/audit`, gated on `AUDIT_VIEW` (export needs `AUDIT_EXPORT`). See [docs/guides/audit-trail.md](docs/guides/audit-trail.md).
 </file_map>
 
 <paved_path>
@@ -427,6 +428,7 @@ if (transaction == null) {
 7. **UI compliance check** — verify against Frontend Conventions (paved path)
 
 ### Adding a New Approval Action
+0. **Map it in `audit/ApprovalAuditActions.java`** (resource type + approved/verified/rejected audit actions), or its approvals are NEVER recorded — a silent hole in the audit trail. `ApprovalAuditActionsTest` fails the build if you forget.
 1. Add enum value to `Action` in `domain/enums/Action.java` (current: `AUTH, TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, ADD_BENEFICIARY, STANDING_ORDER, SERVICE_REQUEST_BATCH`)
 2. Create entity class with approval-required fields
 3. Build a `QueuedAction` and call `AuthorizationService.initiateAction(...)` (amount-aware overload if the action carries a value) — see Approval Workflow Integration. Wire the new `Action` into `AuthorizationServiceImpl.authorizeAction()` and `TokenServiceImpl` switch statements (both must handle every `Action`, or approval/2FA silently drops the new type).

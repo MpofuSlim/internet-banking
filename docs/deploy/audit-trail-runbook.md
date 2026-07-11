@@ -48,12 +48,37 @@ Flip `AUDIT_ENABLED` off in **Admin → System Settings** — takes effect withi
 restart, and no business flow is affected (audit failures are always swallowed). Leave the table in
 place; it holds history.
 
+## Ordering, in full
+
+| # | Step | Where | Notes |
+|---|------|-------|-------|
+| 1 | `docs/db/audit-trail.sql` STEPS 1–5.1 | online-banking DB | BEFORE the app starts. 5.1 drops the `permissions.name` CHECK — without it, seeding `AUDIT_VIEW` fails and takes the rest of the permission seed with it |
+| 2 | Deploy + start the build | app server | Startup seeds the `AUDIT_VIEW` / `AUDIT_EXPORT` permission rows |
+| 3 | `docs/db/audit-trail.sql` STEP 5.2 | online-banking DB | Grants `AUDIT_VIEW` to Auditor / System Support / System Support Supervisor. Needs the rows step 2 created |
+| 4 | Verify (queries at the bottom of the script) | online-banking DB | |
+
+**`AUDIT_EXPORT` is granted to nobody by default.** Taking a copy of the audit trail out of the
+system is a deliberate act — assign it per role from **Admin → Roles** when someone needs it.
+
+## Scheduled jobs
+
+| Job | Default schedule | Property |
+|-----|------------------|----------|
+| `AuditFallbackRetryJob` | every 5 minutes | `app.job.schedule.audit-fallback-retry` |
+| `AuditPartitionManagementJob` | 01:00 on the 1st | `app.job.schedule.audit-partition-management` |
+
 ## Watch after go-live
 
 - **Fallback file** — `service-config.auditFallbackFile` (default `/var/log/apps/audit-fallback.jsonl`).
-  Records land here only when the database write fails. A growing file means the DB is unhappy;
-  `AuditFallbackRetryJob` replays it once the database recovers.
-- **Partition runway** — `AuditPartitionManagementJob` creates each next month's partition, which
-  needs DDL rights on `audit_logs` for the app's DB user. If ops policy denies that, ship the
-  `CREATE TABLE … PARTITION OF` statements as scheduled deploy SQL instead — running out of
-  partitions rejects inserts.
+  Records land here only when the database write fails. `AuditFallbackRetryJob` rotates and replays it
+  once the database recovers; a file that keeps growing means audit records are NOT reaching the
+  database, and the job logs an ERROR past 10 MB.
+- **Partition runway** — `AuditPartitionManagementJob` keeps two months of partitions ahead and needs
+  DDL rights on `audit_logs` for the app's DB user. **If it cannot create a partition it logs an
+  ERROR — act on it.** Once the calendar passes the last partition, PostgreSQL REJECTS every audit
+  insert and the trail silently stops recording. If ops policy denies the app DDL rights, ship the
+  `CREATE TABLE … PARTITION OF` statements as scheduled deploy SQL instead.
+- ⚠️ **Retention is an open business decision.** The job **deletes nothing**. It reports partitions
+  older than 12 months at WARN, and a human archives and drops them. Nobody should automate the
+  irreversible destruction of audit history on a default — confirm the retention and archival
+  obligation with the business, then decide whether to automate the DROP.
