@@ -14,6 +14,7 @@ import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 
+import java.time.LocalDate;
 import java.util.Arrays;
 
 @Slf4j
@@ -48,6 +49,13 @@ public class AdminAuditController {
 	@GetMapping("/dashboard")
 	public ModelAndView dashboard() {
 
-		return new ModelAndView("admin/audit/dashboard");
+		var modelView = new ModelAndView("admin/audit/dashboard");
+
+		// Every figure on this screen counts TODAY, so the links behind them must open the search on
+		// TODAY. Without the dates the search falls back to its own default (the last week) and shows a
+		// bigger number than the one that was clicked — a drill-down that quietly changes the question.
+		modelView.addObject("today", LocalDate.now());
+
+		return modelView;
 	}
 }

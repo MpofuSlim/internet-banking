@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.repository;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -33,6 +34,15 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, String>, Jpa
 	long countByActionInAndCreatedBetween(List<AuditAction> actions, LocalDateTime from, LocalDateTime to);
 
 	long countByResultAndCreatedBetween(AuditResult result, LocalDateTime from, LocalDateTime to);
+
+	long countByCreatedBetween(LocalDateTime from, LocalDateTime to);
+
+	/** The newest record in the window — how the dashboard tells "quiet" apart from "not recording". */
+	@Query("SELECT MAX(a.created) FROM AuditLog a WHERE a.created BETWEEN :from AND :to")
+	LocalDateTime latestEventBetween(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+	/** The most recent records, newest first. Pageable caps the size — never read the whole window. */
+	List<AuditLog> findByCreatedBetweenOrderByCreatedDesc(LocalDateTime from, LocalDateTime to, Pageable pageable);
 
 	@Query("SELECT a.action, COUNT(a) FROM AuditLog a WHERE a.created BETWEEN :from AND :to "
 			+ "GROUP BY a.action ORDER BY COUNT(a) DESC")

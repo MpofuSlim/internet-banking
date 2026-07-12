@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import zw.co.innbucks.online.banking.audit.AuditPartitionCatalog;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -29,15 +30,12 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AuditPartitionManagementJob {
 
-	private final JdbcTemplate jdbcTemplate;
-
-	/** How far ahead partitions are kept. Two months, so a single failed run is not an outage. */
-	private static final int RUNWAY_MONTHS = 2;
+	private final JdbcTemplate           jdbcTemplate;
+	private final AuditPartitionCatalog  partitionCatalog;
 
 	/** Months of audit history kept before a partition is reported as droppable. */
 	private static final int RETENTION_MONTHS = 12;
 
-	private static final DateTimeFormatter PARTITION_SUFFIX = DateTimeFormatter.ofPattern("yyyy_MM");
 	private static final DateTimeFormatter BOUNDARY = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
 	@Scheduled(cron = "${app.job.schedule.audit-partition-management:0 0 1 1 * *}")
@@ -45,7 +43,7 @@ public class AuditPartitionManagementJob {
 
 		LocalDate month = LocalDate.now().withDayOfMonth(1);
 
-		for (int ahead = 0; ahead <= RUNWAY_MONTHS; ahead++) {
+		for (int ahead = 0; ahead <= AuditPartitionCatalog.RUNWAY_MONTHS; ahead++) {
 			createPartition(month.plusMonths(ahead));
 		}
 
@@ -54,7 +52,7 @@ public class AuditPartitionManagementJob {
 
 	private void createPartition(LocalDate month) {
 
-		String table = "audit_logs_" + month.format(PARTITION_SUFFIX);
+		String table = partitionCatalog.partitionName(month);
 		String from = month.format(BOUNDARY);
 		String to = month.plusMonths(1).format(BOUNDARY);
 
@@ -83,7 +81,7 @@ public class AuditPartitionManagementJob {
 	 */
 	private void reportPartitionsPastRetention() {
 
-		String cutoff = "audit_logs_" + LocalDate.now().minusMonths(RETENTION_MONTHS).format(PARTITION_SUFFIX);
+		String cutoff = partitionCatalog.partitionName(LocalDate.now().minusMonths(RETENTION_MONTHS));
 
 		try {
 			List<String> old = jdbcTemplate.queryForList(

@@ -19,6 +19,7 @@ import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.dto.AuditDashboardStats;
 import zw.co.innbucks.online.banking.domain.dto.AuditLogDto;
 import zw.co.innbucks.online.banking.domain.dto.AuditSearchCriteria;
+import zw.co.innbucks.online.banking.domain.dto.AuditTrailHealth;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditCategory;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
@@ -56,9 +57,13 @@ public class AuditLogApiController {
 			@RequestParam(value = "toDate", required = false) String toDate,
 			@RequestParam(value = "action", required = false) AuditAction action,
 			@RequestParam(value = "category", required = false) AuditCategory category,
-			@RequestParam(value = "result", required = false) AuditResult result) {
+			@RequestParam(value = "result", required = false) AuditResult result,
+			@RequestParam(value = "participantId", required = false) String participantId,
+			@RequestParam(value = "userId", required = false) String userId,
+			@RequestParam(value = "resourceId", required = false) String resourceId) {
 
-		var criteria = criteria(search, fromDate, toDate, action, category, result);
+		var criteria = criteria(search, fromDate, toDate, action, category, result,
+				participantId, userId, resourceId);
 		var page = auditService.search(criteria, PageUtil.toPageable(start, length));
 
 		// Only the first page of a search is recorded — paging through results is one search, not
@@ -86,6 +91,18 @@ public class AuditLogApiController {
 		return ResponseEntity.ok(auditStatsService.getDashboardStats());
 	}
 
+	/**
+	 * Is the trail recording? Separate from /stats because it must NOT come from the two-minute cache:
+	 * the whole point of it is to tell an operator that recording has stopped, and a cached answer would
+	 * keep saying "yes" for two minutes after it did. Not audited, for the same reason /stats is not —
+	 * the dashboard polls it.
+	 */
+	@GetMapping("/health")
+	ResponseEntity<AuditTrailHealth> health() {
+
+		return ResponseEntity.ok(auditStatsService.getTrailHealth());
+	}
+
 	@GetMapping("/{id}")
 	ResponseEntity<AuditLogDto> get(@PathVariable("id") String id) {
 
@@ -104,9 +121,15 @@ public class AuditLogApiController {
 			@RequestParam(value = "toDate", required = false) String toDate,
 			@RequestParam(value = "action", required = false) AuditAction action,
 			@RequestParam(value = "category", required = false) AuditCategory category,
-			@RequestParam(value = "result", required = false) AuditResult result) {
+			@RequestParam(value = "result", required = false) AuditResult result,
+			@RequestParam(value = "participantId", required = false) String participantId,
+			@RequestParam(value = "userId", required = false) String userId,
+			@RequestParam(value = "resourceId", required = false) String resourceId) {
 
-		var criteria = criteria(search, fromDate, toDate, action, category, result);
+		// The export must take the SAME filters as the screen. An export that quietly ignores the client
+		// scope would hand an investigator every client's records under a filename that claims otherwise.
+		var criteria = criteria(search, fromDate, toDate, action, category, result,
+				participantId, userId, resourceId);
 		byte[] csv = auditService.exportCsv(criteria);
 
 		// An export leaves the building — a copy of who did what now exists outside the system. Record
@@ -123,7 +146,8 @@ public class AuditLogApiController {
 	}
 
 	private AuditSearchCriteria criteria(String search, String fromDate, String toDate, AuditAction action,
-	                                     AuditCategory category, AuditResult result) {
+	                                     AuditCategory category, AuditResult result, String participantId,
+	                                     String userId, String resourceId) {
 
 		return AuditSearchCriteria.builder()
 				.search(search)
@@ -132,6 +156,11 @@ public class AuditLogApiController {
 				.action(action)
 				.category(category)
 				.result(result)
+				// Exact-match scopes, as opposed to the free-text box: they are how an investigator opens
+				// the trail on ONE client, ONE user or ONE resource without fishing for a matching string.
+				.participantId(participantId)
+				.userId(userId)
+				.resourceId(resourceId)
 				.build();
 	}
 
@@ -164,6 +193,11 @@ public class AuditLogApiController {
 			event.with("action", criteria.getAction());
 			event.with("category", criteria.getCategory());
 			event.with("result", criteria.getResult());
+			// WHO was investigated is the most sensitive part of an audit search — a record of the search
+			// that omits its subject does not say what was actually looked at.
+			event.with("participantId", criteria.getParticipantId());
+			event.with("userId", criteria.getUserId());
+			event.with("resourceId", criteria.getResourceId());
 			event.with("matches", matches);
 		}
 

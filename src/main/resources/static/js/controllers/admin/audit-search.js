@@ -6,6 +6,11 @@ let dateRangeFilter, categoryFilter, actionFilter, resultFilter, clearFiltersBtn
 let fromDate = null;
 let toDate = null;
 
+// An exact-match scope handed over in the URL — "show me this client", "this user", "this payment".
+// It is NOT one of the dropdowns: it rides along with every request and is cleared by its own chip, so
+// an investigator can change category or date without losing the subject they are investigating.
+let scope = {participantId: null, userId: null, resourceId: null};
+
 const setup = {
     bindUI: () => {
         dateRangeFilter = $('#dateRangeFilter');
@@ -93,35 +98,64 @@ const setup = {
     },
     onClickEvents: () => {
         $(document).on('click', '.viewAuditDetails', function () {
-            const itemId = $(this).attr('data-item-id');
-            events.getAuditRecord(itemId);
+            AuditDetails.open($(this).attr('data-item-id'));
         });
 
         exportCsvBtn.on('click', function () {
             events.exportCsv();
         });
+
+        $('#clearScopeBtn').on('click', function () {
+            helpers.clearScope();
+        });
+    },
+    /**
+     * Applies a filter handed over in the URL, so the dashboard's numbers can be a way IN rather than
+     * a dead end: "17 failed sign-ins" links here already filtered to them. Runs BEFORE the table is
+     * built, so the first request carries the filter instead of loading everything and re-querying.
+     */
+    applyFiltersFromUrl: () => {
+        const params = new URLSearchParams(window.location.search);
+
+        // The subject of the investigation: which client, user or resource. Carried on every request and
+        // shown as a chip, because a filtered list that does not say it is filtered is a lie.
+        scope.participantId = params.get('participantId');
+        scope.userId = params.get('userId');
+        scope.resourceId = params.get('resourceId');
+        helpers.renderScope(params.get('scopeLabel'));
+
+        const from = params.get('fromDate');
+        const to = params.get('toDate');
+        if (from && to) {
+            fromDate = from;
+            toDate = to;
+            dateRangeFilter.val(`${from} - ${to}`);
+        }
+
+        // The three dropdowns are tom-selects: setting the underlying <select> leaves the rendered
+        // control showing its placeholder, so the instance is what has to be told.
+        const dropdowns = {category: categoryFilter, action: actionFilter, result: resultFilter};
+        Object.keys(dropdowns).forEach(function (key) {
+            const value = params.get(key);
+            if (!value) {
+                return;
+            }
+            const filter = dropdowns[key];
+            const tomSelectInstance = filter[0]?.tomselect;
+            if (tomSelectInstance) {
+                // NOT silent: the theme clears a no-search dropdown's placeholder on tom-select's own
+                // 'change' event, and a silent set never fires it — leaving the value glued to the
+                // placeholder ("DENIEDAll results"). Runs before the table is built and before the
+                // change handlers are bound, so the event costs nothing.
+                tomSelectInstance.setValue(value);
+            } else {
+                filter.val(value);
+            }
+        });
     }
 }
 
 const events = {
-    getAuditRecord: (id) => {
-        $.ajax({
-            type: 'GET',
-            url: `/api/admin/audit/${id}`,
-            success: function (response) {
-                if (isNullOrUndefined(response)) {
-                    displayToaster('Request failed', 'Audit record could not be loaded', 'error');
-                    return;
-                }
-                helpers.renderAuditDetails(response);
-                $('#auditDetailsModal').modal('show');
-            },
-            error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Something went wrong loading the audit record');
-                displayToaster('Request failed', message, 'error');
-            }
-        });
-    },
     exportCsv: () => {
         // A plain link, not an AJAX call — the browser handles the file download, and the server
         // records the export as it hands the file over.
@@ -148,46 +182,38 @@ const helpers = {
         toDate: toDate,
         category: categoryFilter.val(),
         action: actionFilter.val(),
-        result: resultFilter.val()
+        result: resultFilter.val(),
+        participantId: scope.participantId,
+        userId: scope.userId,
+        resourceId: scope.resourceId
     }),
-    resultBadge: (result) => {
-        const styles = {
-            SUCCESS: 'bg-soft-success text-success',
-            FAILURE: 'bg-soft-danger text-danger',
-            DENIED: 'bg-soft-warning text-warning'
-        };
-        const style = styles[result] || 'bg-soft-secondary text-secondary';
-        return `<span class="badge ${style}">${escapeHtml(result)}</span>`;
-    },
-    renderAuditDetails: (record) => {
-        $('#auditDetailWhen').text(record.created ? moment(record.created).format("DD MMM YYYY HH:mm") : '—');
-        $('#auditDetailAction').text(record.action ? record.action.replaceAll('_', ' ') : '—');
-        $('#auditDetailCategory').text(record.category ? record.category.replaceAll('_', ' ') : '—');
-        $('#auditDetailResult').html(helpers.resultBadge(record.result));
-        $('#auditDetailUser').text(record.userFullName
-            ? `${record.userFullName} (${record.username || '—'})`
-            : (record.username || '—'));
-        $('#auditDetailClient').text(record.participantName || '—');
-        $('#auditDetailResource').text(record.resourceType
-            ? `${record.resourceType} ${record.resourceId || ''}`.trim()
-            : (record.resourceId || '—'));
-        $('#auditDetailIpAddress').text(record.ipAddress || '—');
-        $('#auditDetailUserAgent').text(record.userAgent || '—');
-        $('#auditDetailSession').text(record.sessionId || '—');
-        $('#auditDetailFailureReason').text(record.failureReason || '—');
+    /**
+     * The scope chip. `scopeLabel` is only ever DISPLAY text (the client's name); what the server
+     * actually filters on is the separate participantId/userId/resourceId, so a doctored label cannot
+     * change or widen what comes back — at worst it mislabels the searcher's own screen.
+     */
+    renderScope: (label) => {
+        const activeScope = scope.participantId || scope.userId || scope.resourceId;
 
-        // Details is JSON built by the server. Pretty-print it when it parses; show it verbatim when it
-        // does not — never let a malformed record blank the whole modal. .text() throughout, so an
-        // attacker-influenced value (a spoofed user agent, a crafted narration) cannot inject markup.
-        let details = 'No further details recorded for this action.';
-        if (record.details) {
-            try {
-                details = JSON.stringify(JSON.parse(record.details), null, 2);
-            } catch (e) {
-                details = record.details;
-            }
+        if (!activeScope) {
+            toggleElementVisibility('auditScopeBar');
+            return;
         }
-        $('#auditDetailDetails').text(details);
+
+        const what = scope.participantId ? 'client' : (scope.userId ? 'user' : 'resource');
+        $('#auditScopeText').text(`Showing the audit trail for one ${what}: ${label || activeScope}`);
+        toggleElementVisibility('auditScopeBar', true);
+    },
+    clearScope: () => {
+        scope = {participantId: null, userId: null, resourceId: null};
+        toggleElementVisibility('auditScopeBar');
+
+        // Take it out of the address bar too, or a refresh silently re-applies what was just cleared.
+        const url = new URL(window.location.href);
+        ['participantId', 'userId', 'resourceId', 'scopeLabel'].forEach(key => url.searchParams.delete(key));
+        window.history.replaceState({}, '', url);
+
+        auditLogsDataTable.ajax.reload();
     },
     tableColumns: () => [
         {
@@ -223,7 +249,7 @@ const helpers = {
         {
             data: 'result',
             render: function (data) {
-                return helpers.resultBadge(data);
+                return AuditDetails.resultBadge(data);
             }
         },
         {
@@ -267,8 +293,10 @@ const helpers = {
 $(document).ready(function () {
     setup.bindUI();
     initializeCsrf();
-    setup.loadData();
     setup.initializeDateRange();
+    // Before the table: the filter from the URL has to ride on the table's FIRST request.
+    setup.applyFiltersFromUrl();
+    setup.loadData();
     setup.onFilterChange();
     setup.onClickEvents();
 });

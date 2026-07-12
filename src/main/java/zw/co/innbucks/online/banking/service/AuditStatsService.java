@@ -1,8 +1,9 @@
 package zw.co.innbucks.online.banking.service;
 
 import zw.co.innbucks.online.banking.domain.dto.AuditDashboardStats;
+import zw.co.innbucks.online.banking.domain.dto.AuditTrailHealth;
 
-/** The numbers behind the audit dashboard. */
+/** The numbers behind the audit dashboard, and the state of the trail that produces them. */
 public interface AuditStatsService {
 
 	/**
@@ -13,4 +14,10 @@ public interface AuditStatsService {
 	 * passes over the table.
 	 */
 	AuditDashboardStats getDashboardStats();
+
+	/**
+	 * Whether the trail is recording, right now. NOT cached — the counts above can be stale without
+	 * harm, this cannot. See {@link AuditTrailHealth}.
+	 */
+	AuditTrailHealth getTrailHealth();
 }

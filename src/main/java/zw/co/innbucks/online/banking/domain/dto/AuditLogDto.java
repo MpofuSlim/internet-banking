@@ -10,14 +10,19 @@ import zw.co.innbucks.online.banking.domain.enums.AuditCategory;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.model.AuditLog;
 
+import java.io.Serializable;
 import java.time.LocalDateTime;
 
+/** Serializable: the dashboard's recent-activity feed carries these inside the cached stats. */
 @Getter
 @Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class AuditLogDto {
+public class AuditLogDto implements Serializable {
+
+	/** Pinned: these ride inside the cluster-wide Hazelcast audit-stats snapshot — see AuditDashboardStats. */
+	private static final long serialVersionUID = 1L;
 
 	private String        id;
 	private String        userId;

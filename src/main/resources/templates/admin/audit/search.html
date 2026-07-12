@@ -58,6 +58,22 @@
             </div>
             <!-- End Header -->
 
+            <!-- The subject of the investigation, when the trail was opened on ONE client, user or
+                 resource (e.g. from a corporate's back-office page). A filtered list that does not say
+                 it is filtered will eventually be read as "this is everything". Cleared from its own
+                 button, not by "Clear" — changing the date range should not lose the subject. -->
+            <div class="card-body border-bottom d-none" id="auditScopeBar">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="icon icon-sm icon-soft-primary icon-circle flex-shrink-0">
+                        <i class="bi-person-badge"></i>
+                    </span>
+                    <span class="fw-semibold" id="auditScopeText"></span>
+                    <button type="button" class="btn btn-sm btn-white ms-auto" id="clearScopeBtn">
+                        <i class="bi-x-lg me-1"></i> Show all records
+                    </button>
+                </div>
+            </div>
+
             <!-- Filters -->
             <div class="card-body border-bottom">
                 <!-- Labels are visually hidden, not absent: each control's placeholder already names it
@@ -194,6 +210,7 @@
             HSCore.components.HSTomSelect.init('.js-select')
         })();
     </script>
+    <script th:src="@{/js/controllers/admin/audit-details.js}"></script>
     <script th:src="@{/js/controllers/admin/audit-search.js}"></script>
 </section>
 </body>
