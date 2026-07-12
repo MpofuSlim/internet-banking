@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Telegraphic Transfers</title>
+    <link rel="stylesheet" th:href="@{/vendor/daterangepicker/daterangepicker.css}">
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" href="#">Back Office</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">Telegraphic Transfers</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">Telegraphic Transfers</h1>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Card -->
+        <div class="card">
+            <!-- Header: filter toolbar. Status + date range filter the list (server-side);
+                 the same date range scopes the CSV export (max 92 days). Mirrors RTGS Review. -->
+            <div class="card-header card-header-content-md-between">
+                <div class="mb-2 mb-md-0">
+                    <div class="row g-2">
+                        <div class="col-auto">
+                            <div class="input-group input-group-merge input-group-flush">
+                                <div class="input-group-prepend input-group-text">
+                                    <i class="bi-search"></i>
+                                </div>
+                                <input id="searchFilter" type="search" class="form-control form-control-sm"
+                                       placeholder="Reference or client" aria-label="Search telegraphic transfers"
+                                       style="min-width: 190px;">
+                            </div>
+                        </div>
+                        <div class="col-auto">
+                            <div class="tom-select-custom">
+                                <select id="statusFilter" class="js-select form-select form-select-sm" autocomplete="off"
+                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                                    <option value="ALL">All statuses</option>
+                                    <option value="PENDING_PROCESSING">Pending processing</option>
+                                    <option value="PENDING_APPROVAL">Pending approval</option>
+                                    <option value="PENDING_CLIENT_ACTION">Awaiting client</option>
+                                    <option value="APPROVED">Approved</option>
+                                    <option value="REJECTED">Rejected</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-auto">
+                            <input type="text" id="dateRangeFilter" class="form-control form-control-sm"
+                                   placeholder="Select date range" aria-label="Date range" style="min-width: 210px;">
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-primary" id="filterBtn">
+                                <i class="bi-funnel me-1"></i> Filter
+                            </button>
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-white" id="clearFilterBtn">
+                                <i class="bi-x-circle me-1"></i> Clear
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="d-grid d-sm-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-soft-primary text-nowrap" id="downloadCsvBtn">
+                        <i class="bi-download me-1"></i> Download CSV
+                    </button>
+                </div>
+            </div>
+            <!-- End Header -->
+
+            <!-- Table -->
+            <div class="table-responsive datatable-custom">
+                <table id="telegraphicTransferDataTable"
+                       class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <th>Submitted</th>
+                        <th>Reference</th>
+                        <th>Client</th>
+                        <th>Amount</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+            <!-- End Table -->
+
+            <!-- Footer -->
+            <div class="card-footer">
+                <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                            <span class="me-2">Showing:</span>
+
+                            <!-- Select -->
+                            <div class="tom-select-custom">
+                                <select id="datatableEntries"
+                                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                                        data-hs-tom-select-options='{
+                                            "searchInDropdown": false,
+                                            "hideSearch": true
+                                          }'>
+                                    <option value="10" selected>10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                            <!-- End Select -->
+
+                            <span class="text-secondary me-2">of</span>
+
+                            <!-- Pagination Quantity -->
+                            <span id="datatableWithPaginationInfoTotalQty"></span>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+
+                    <div class="col-sm-auto">
+                        <div class="d-flex justify-content-center justify-content-sm-end">
+                            <!-- Pagination -->
+                            <nav id="datatablePagination" aria-label="Telegraphic transfers pagination"></nav>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+                </div>
+                <!-- End Row -->
+            </div>
+            <!-- End Footer -->
+        </div>
+        <!-- End Card -->
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/daterangepicker.js}"></script>
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
+    <script th:src="@{/js/controllers/backoffice/transactions/telegraphic-transfer.js}"></script>
+</section>
+</body>
+</html>

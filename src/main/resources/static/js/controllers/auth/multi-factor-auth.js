@@ -68,7 +68,9 @@ const events = {
                 },
                 success: function (response) {
                     if (isSuccessfulResponse(response)) {
-                        window.location.href = '/';
+                        // Login is only now complete. /auth/resume returns the user to the page they were
+                        // bounced from, falling back to the dashboard when there is nothing to resume.
+                        window.location.href = '/auth/resume';
                     } else {
                         resetOtpInputFields();
                         authInputText.text(response.responseDescription);

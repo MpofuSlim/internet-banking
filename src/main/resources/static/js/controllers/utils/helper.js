@@ -1,3 +1,17 @@
+// Dark mode swaps stylesheets without marking <html>, so custom.css has no selector to hang
+// per-theme overrides on. Mirror the active HS appearance onto a global `theme-dark` class and
+// keep it in sync with the theme switcher — lets CSS carry theme-specific tweaks app-wide
+// (e.g. the legible status-badge amber, which differs between light and dark).
+(function mirrorThemeAppearance() {
+    var apply = function (theme) {
+        document.documentElement.classList.toggle('theme-dark', theme === 'dark');
+    };
+    if (typeof HSThemeAppearance !== 'undefined') {
+        apply(HSThemeAppearance.getAppearance());
+    }
+    window.addEventListener('on-hs-appearance-change', function (e) { apply(e.detail); });
+})();
+
 function isNullOrUndefined(value) {
     return value === null || value === '' || value === undefined;
 }
@@ -39,6 +53,16 @@ function formatDate(strDate){
     return moment(strDate).format("DD MMM YYYY HH:mm")
 }
 
+// Human-readable file size: 0 B / 243 B / 2.5 KB / 1.2 MB. Use everywhere so a small file
+// never reads as "0.0 MB". Shared by the transfer form, transaction details and back office.
+function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    var units = ['B', 'KB', 'MB', 'GB'];
+    var i = 0;
+    while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
+    return bytes.toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+}
+
 function formatAmount(amount, currency, decimalPlaces) {
 
     if (isNullOrUndefined(decimalPlaces)){
@@ -52,8 +76,13 @@ function formatAmount(amount, currency, decimalPlaces) {
         amount = isAmountNegative ? Math.abs(amount) : amount;
         amount = amount.toFixed(decimalPlaces).replace(/\d(?=(\d{3})+\.)/g, '$&,');
 
-        if (!isNullOrUndefined(currency)) {
-            return isAmountNegative ? `(${currency + amount})` : currency + amount;
+        // '' is a deliberate "no symbol" (the caller renders the currency code itself);
+        // only a missing currency falls back to the legacy "$" prefix. Trimming keeps a
+        // single space whether callers pass 'USD' or 'USD '.
+        if (currency !== null && currency !== undefined) {
+            const code = String(currency).trim();
+            const prefix = code === '' ? '' : code + ' ';
+            return isAmountNegative ? `(${prefix + amount})` : prefix + amount;
         }
 
         return isAmountNegative ? `($${amount})` : '$' + amount;
@@ -108,7 +137,7 @@ function getDisplayStatus(status) {
     }
 }
 
-function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) {
+function getTranDisplayBadge(displayText, state, responseCode, isBatch = false, extendedType = null) {
 
     if (isNullOrUndefined(displayText)) {
         displayText = '---';
@@ -125,6 +154,19 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
         displayText = "BATCH DEBIT FAILED";
         legendColor = 'bg-danger';
         badgeColor = 'bg-soft-danger text-danger';
+    } else if (extendedType === 'TELEGRAPHIC' && state === 'COMPLETED') {
+        // TELEGRAPHIC is approved by International Banking (back office), not settled through
+        // core banking — it deliberately keeps a non-"000" response code, so it must NOT fall
+        // through to the generic "TRAN FAILED" branch below. Reuses the existing back-office
+        // approval label ("BANK APPROVED", as used by invoice discounting).
+        displayText = "BANK APPROVED";
+        legendColor = 'bg-success';
+        badgeColor = 'bg-soft-success text-success';
+    } else if (extendedType === 'TELEGRAPHIC' && state === 'AUTH_APPROVED') {
+        // Long-lived state for TELEGRAPHIC: client-approved, awaiting International Banking.
+        displayText = "SUBMITTED FOR PROCESSING";
+        legendColor = 'bg-info';
+        badgeColor = 'bg-soft-info text-info';
     } else if (state === 'COMPLETED' && responseCode === "000") {
         displayText = "TRAN SUCCESSFUL";
         legendColor = 'bg-success';
@@ -155,6 +197,33 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
         displayText = 'PARTIALLY APPROVED';
         legendColor = 'bg-primary';
         badgeColor = 'bg-soft-primary text-primary';
+    } else if (state === 'APPROVED') {
+        legendColor = 'bg-info';
+        badgeColor = 'bg-soft-info text-info';
+    } else if (state === 'ON_HOLD') {
+        displayText = 'ON HOLD';
+        legendColor = 'bg-warning';
+        badgeColor = 'bg-soft-warning text-warning';
+    } else if (state === 'PENDING_BO_APPROVAL') {
+        displayText = 'PENDING BANK APPROVAL';
+        legendColor = 'bg-info';
+        badgeColor = 'bg-soft-info text-info';
+    } else if (state === 'BO_APPROVED') {
+        displayText = 'BANK APPROVED';
+        legendColor = 'bg-success';
+        badgeColor = 'bg-soft-success text-success';
+    } else if (state === 'SUBMITTED') {
+        legendColor = 'bg-success';
+        badgeColor = 'bg-soft-success text-success';
+    } else if (state === 'DISBURSED') {
+        legendColor = 'bg-success';
+        badgeColor = 'bg-soft-success text-success';
+    } else if (state === 'MATURED') {
+        legendColor = 'bg-warning';
+        badgeColor = 'bg-soft-warning text-warning';
+    } else if (state === 'OVERDUE') {
+        legendColor = 'bg-danger';
+        badgeColor = 'bg-soft-danger text-danger';
     } else if (state === 'PROCESSING') {
         legendColor = 'bg-info';
         badgeColor = 'bg-soft-info text-info';
@@ -218,6 +287,20 @@ function getStandingOrderStatusBadge(status) {
     return getStatusBadge(standingOrderStatusMap, status);
 }
 
+// Back-office review workflow statuses (telegraphic transfers) — one map so the
+// list and details pages colour the same status identically.
+const backOfficeReviewStatusMap = {
+    'PENDING_PROCESSING':    'bg-soft-warning text-warning',
+    'PENDING_APPROVAL':      'bg-soft-info text-info',
+    'PENDING_CLIENT_ACTION': 'bg-soft-warning text-warning',
+    'APPROVED':              'bg-soft-success text-success',
+    'REJECTED':              'bg-soft-danger text-danger'
+};
+
+function getBackOfficeReviewStatusBadge(status) {
+    return getStatusBadge(backOfficeReviewStatusMap, status);
+}
+
 function getDisplayText(text) {
 
     return !isNullOrUndefined(text) ? text.replace(/_/g, ' ') : '- - -';
@@ -264,17 +347,23 @@ function toTitleCase(text) {
 }
 
 // Acronyms that toTitleCase would wrongly render as words (e.g. "RTGS" -> "Rtgs").
-const TRANSACTION_TYPE_ACRONYMS = ['RTGS'];
+const TRANSACTION_TYPE_ACRONYMS = ['RTGS', 'ZIPIT'];
+
+// Humanise an enum-ish value ("ZIPIT_TRANSFER" -> "ZIPIT Transfer"): underscores to spaces,
+// title-cased, with known acronyms (RTGS, ZIPIT) kept uppercase.
+function humanizeWithAcronyms(value) {
+    let label = toTitleCase(`${value || ''}`.replaceAll('_', ' ').trim());
+    TRANSACTION_TYPE_ACRONYMS.forEach(acronym => {
+        label = label.replace(new RegExp(`\\b${acronym}\\b`, 'gi'), acronym);
+    });
+    return label;
+}
 
 // Build a display label for a transaction type ("<extendedType> <type>") — underscores
 // humanised and title-cased for readability (OWN_ACCOUNT -> "Own Account"), but with
 // known acronyms kept uppercase so RTGS stays "RTGS Transfer".
 function formatTransactionType(extendedType, type) {
-    let label = toTitleCase(`${extendedType || ''} ${type || ''}`.replaceAll('_', ' ').trim());
-    TRANSACTION_TYPE_ACRONYMS.forEach(acronym => {
-        label = label.replace(new RegExp(`\\b${acronym}\\b`, 'gi'), acronym);
-    });
-    return label;
+    return humanizeWithAcronyms(`${extendedType || ''} ${type || ''}`);
 }
 
 function getStatementAmountDisplay(amount, type) {
@@ -393,44 +482,53 @@ function displayToaster(heading, message, toastType) {
         message = 'There was a problem processing your request, please try again later';
     }
 
-    if (!isNullOrUndefined(heading) && !isNullOrUndefined(message)
-        && !isNullOrUndefined(toastType)) {
-
-        const appToastElement = document.getElementById('appToast');
-        if (!appToastElement) {
-            console.warn('Toast element not found. Message:', heading, message);
-            return;
-        }
-        appToastElement.querySelector('.toast-title').textContent = heading;
-        appToastElement.querySelector('.toast-body').textContent = message;
-        appToastElement.classList.remove('bg-primary', 'bg-success', 'bg-danger', "bg-warning", 'text-white', 'text-dark');
-        const visibleToast = new bootstrap.Toast(appToastElement, {'autohide': true, 'delay': 5000});
-
-        switch (toastType) {
-            case 'success':
-                appToastElement.classList.add('bg-success');
-                appToastElement.classList.add('text-white');
-                visibleToast.show();
-                break;
-            case 'info':
-                appToastElement.classList.add('bg-primary');
-                appToastElement.classList.add('text-white');
-                visibleToast.show();
-                break;
-            case 'warning':
-                appToastElement.classList.add('bg-warning');
-                appToastElement.classList.add('text-dark');
-                visibleToast.show();
-                break;
-            case 'error':
-                appToastElement.classList.add('bg-danger');
-                appToastElement.classList.add('text-white');
-                visibleToast.show();
-                break;
-            default:
-                console.log(`Invalid toast type ${toastType}`);
-        }
+    if (isNullOrUndefined(heading) || isNullOrUndefined(toastType)) {
+        return;
     }
+
+    const appToastElement = document.getElementById('appToast');
+    if (!appToastElement) {
+        console.warn('Toast element not found. Message:', heading, message);
+        return;
+    }
+
+    // Icon-forward soft toast: a coloured leading icon + a tinted background per type,
+    // instead of a solid colour slab. Tints/icon colours are theme-aware (styled in custom.css).
+    // Own `app-toast-*` classes (styled in custom.css) — NOT the theme's translucent bg-soft-*,
+    // which made the toast look like frosted glass with the page showing through.
+    const TOAST_TYPES = {
+        success: {cls: 'app-toast-success', icon: 'bi-check-circle-fill'},
+        info:    {cls: 'app-toast-info',    icon: 'bi-info-circle-fill'},
+        warning: {cls: 'app-toast-warning', icon: 'bi-exclamation-triangle-fill'},
+        error:   {cls: 'app-toast-danger',  icon: 'bi-x-circle-fill'}
+    };
+    const type = TOAST_TYPES[toastType];
+    if (!type) {
+        console.log(`Invalid toast type ${toastType}`);
+        return;
+    }
+
+    appToastElement.querySelector('.toast-title').textContent = heading;
+    const messageElement = appToastElement.querySelector('.toast-message');
+    messageElement.textContent = isNullOrUndefined(message) ? '' : message;
+    messageElement.classList.toggle('d-none', isNullOrUndefined(message));
+
+    appToastElement.querySelector('.app-toast-icon').className =
+        'app-toast-icon bi flex-shrink-0 ' + type.icon;
+
+    appToastElement.classList.remove('app-toast-success', 'app-toast-info', 'app-toast-warning', 'app-toast-danger');
+    appToastElement.classList.add(type.cls);
+
+    // Restart the slide-in + progress-bar CSS animations on every toast (the element is reused,
+    // so the animation must be re-triggered: drop the class, force a reflow, re-add it).
+    appToastElement.classList.remove('app-toast-animate');
+    void appToastElement.offsetWidth;
+    appToastElement.classList.add('app-toast-animate');
+
+    // animation:false — Bootstrap's fade-in leaves the toast stuck at opacity 0 when the
+    // transitionend never fires (reduced-motion / suppressed transitions); showing instantly
+    // matches the previous toast and is robust everywhere.
+    bootstrap.Toast.getOrCreateInstance(appToastElement, {autohide: true, delay: 5000, animation: false}).show();
 }
 
 /**
@@ -474,9 +572,11 @@ function getSafeErrorMessage(xhr, defaultMessage = 'We are unable to process the
             return response.errors.join('. ');
         }
     } catch (e) {
-        // Not JSON. Some backend handlers (e.g. ValidationException from JpaCrudService) return
-        // the message as a short text/plain body — surface that to the user instead of swallowing
-        // it under a generic status message. Skip HTML error pages (gateway/proxy 502/503 etc.).
+        // Not JSON. core's DefaultExceptionHandler returns ValidationException.getMessage() and
+        // TransactionNotSupportedException.getMessage() as plain-text bodies, so service-layer
+        // rejects ("No changes detected", "Insufficient funds", etc.) land here. Pass them through
+        // when the body looks like a human message; skip HTML error pages (gateway/proxy 502/503)
+        // and fall through to the status-code map.
         const body = (xhr.responseText || '').trim();
         const looksLikeHtml = body.startsWith('<');
         if (body && !looksLikeHtml && body.length <= 500) {
@@ -1081,3 +1181,205 @@ function displayServerValidationErrors(errorResponse, fieldMap = {}) {
         });
     }
 }
+
+function uploadAttachment(file, ownerType, ownerId, category, options) {
+
+    options = options || {};
+    const basePath       = options.basePath       || '/api/client/attachments';
+    const onProgress     = options.onProgress     || function () {};
+    const deferComplete  = options.deferComplete  === true;
+
+    const fingerprint = `attach:${ownerType || ''}:${ownerId || ''}:${category}:${file.name}:${file.size}:${file.lastModified}`;
+    const stored      = localStorage.getItem(fingerprint);
+
+    return openOrResumeSession(stored).then(function (sessionInfo) {
+        if (sessionInfo.fresh) {
+            localStorage.setItem(fingerprint, sessionInfo.sessionId);
+        }
+        return uploadAllChunks(sessionInfo).then(function () {
+            if (deferComplete) {
+                return { sessionId: sessionInfo.sessionId, fingerprint: fingerprint };
+            }
+            return finaliseSession(sessionInfo.sessionId).then(function (result) {
+                localStorage.removeItem(fingerprint);
+                return result;
+            });
+        });
+    });
+
+    function openOrResumeSession(existingSessionId) {
+
+        if (!existingSessionId) {
+            return openNewSession();
+        }
+        return $.ajax({
+            url: `${basePath}/sessions/${existingSessionId}`,
+            type: 'GET'
+        }).then(function (status) {
+            if (status.status !== 'OPEN') {
+                localStorage.removeItem(fingerprint);
+                return openNewSession();
+            }
+            return {
+                sessionId:      existingSessionId,
+                chunkSize:      Math.ceil(file.size / status.totalChunks),
+                totalChunks:    status.totalChunks,
+                receivedChunks: status.receivedChunks || [],
+                fresh:          false
+            };
+        }).catch(function () {
+            localStorage.removeItem(fingerprint);
+            return openNewSession();
+        });
+    }
+
+    function openNewSession() {
+        return $.ajax({
+            url:         `${basePath}/sessions`,
+            type:        'POST',
+            contentType: 'application/json; charset=utf-8',
+            data:        JSON.stringify({
+                ownerType:           ownerType,
+                ownerId:             ownerId,
+                category:            category,
+                originalFileName:    file.name,
+                declaredContentType: file.type,
+                totalSizeBytes:      file.size
+            })
+        }).then(function (response) {
+            return {
+                sessionId:      response.sessionId,
+                chunkSize:      response.chunkSize,
+                totalChunks:    response.totalChunks,
+                receivedChunks: [],
+                fresh:          true
+            };
+        });
+    }
+
+    function uploadAllChunks(sessionInfo) {
+
+        const received = new Set(sessionInfo.receivedChunks);
+        let promise    = Promise.resolve();
+
+        for (let i = 0; i < sessionInfo.totalChunks; i++) {
+            const chunkNumber = i;
+            promise = promise.then(function () {
+                if (received.has(chunkNumber)) {
+                    onProgress(((chunkNumber + 1) / sessionInfo.totalChunks) * 100,
+                        chunkNumber + 1, sessionInfo.totalChunks);
+                    return;
+                }
+                const start = chunkNumber * sessionInfo.chunkSize;
+                const end   = Math.min(start + sessionInfo.chunkSize, file.size);
+                const blob  = file.slice(start, end);
+                return putChunkWithRetry(sessionInfo.sessionId, chunkNumber, blob, 0).then(function () {
+                    onProgress(((chunkNumber + 1) / sessionInfo.totalChunks) * 100,
+                        chunkNumber + 1, sessionInfo.totalChunks);
+                });
+            });
+        }
+        return promise;
+    }
+
+    function putChunkWithRetry(sessionId, chunkNumber, blob, attempt) {
+        return $.ajax({
+            url:         `${basePath}/sessions/${sessionId}/chunks/${chunkNumber}`,
+            type:        'PUT',
+            contentType: 'application/octet-stream',
+            processData: false,
+            data:        blob
+        }).catch(function (xhr) {
+            // Retry only on transient transport failures, not 4xx validation rejections.
+            const transient = xhr.status === 0 || (xhr.status >= 500 && xhr.status < 600);
+            if (transient && attempt < 3) {
+                return new Promise(function (resolve) {
+                    setTimeout(resolve, Math.pow(2, attempt) * 500);
+                }).then(function () {
+                    return putChunkWithRetry(sessionId, chunkNumber, blob, attempt + 1);
+                });
+            }
+            throw xhr;
+        });
+    }
+
+    function finaliseSession(sessionId) {
+        return $.ajax({
+            url:  `${basePath}/sessions/${sessionId}/complete`,
+            type: 'POST'
+        });
+    }
+}
+
+function cancelAttachmentUpload(sessionId, fingerprint, basePath) {
+    basePath = basePath || '/api/client/attachments';
+    return $.ajax({
+        url:  `${basePath}/sessions/${sessionId}`,
+        type: 'DELETE'
+    }).always(function () {
+        if (fingerprint) {
+            localStorage.removeItem(fingerprint);
+        }
+    });
+}
+
+/**
+ * Live "N characters remaining" counter — clearer for customers than a raw current/max ratio.
+ * Add `data-char-counter="#outputId"` (pointing at a text element) plus a `maxlength` to any
+ * input/textarea, then call this once after the fields are in the DOM. Reusable across the app.
+ */
+function initCharacterCounters(root) {
+    (root || document).querySelectorAll('[data-char-counter]').forEach(function (el) {
+        var max = parseInt(el.getAttribute('maxlength'), 10);
+        var out = document.querySelector(el.getAttribute('data-char-counter'));
+        if (!max || !out || el.dataset.counterBound) return;
+        el.dataset.counterBound = '1';
+        var update = function () {
+            var left = max - (el.value ? el.value.length : 0);
+            out.textContent = left + ' character' + (left === 1 ? '' : 's') + ' remaining';
+        };
+        el.addEventListener('input', update);
+        update();
+    });
+}
+
+// ============================================
+// Copy-to-clipboard (app-wide)
+// ============================================
+
+/**
+ * Copy text to the clipboard. Returns a Promise. Uses the async Clipboard API in secure
+ * contexts and falls back to a hidden textarea + execCommand elsewhere. Mirrors the
+ * web-console util so both apps share one copy convention.
+ */
+function copyToClipboard(text) {
+    if (isNullOrUndefined(text)) return Promise.reject(new Error('Nothing to copy'));
+    if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try {
+            document.execCommand('copy') ? resolve() : reject(new Error('execCommand copy failed'));
+        } catch (e) {
+            reject(e);
+        } finally {
+            document.body.removeChild(ta);
+        }
+    });
+}
+
+// One delegated handler for every copy button anywhere on the page. Any element with
+// class `copy-id-btn` and a `data-copy-value` copies that value and confirms with a toast.
+$(document).on('click', '.copy-id-btn', function () {
+    var value = $(this).attr('data-copy-value');
+    copyToClipboard(value)
+        .then(function () { displayToaster('Copied', value, 'success'); })
+        .catch(function () { displayToaster('Copy failed', 'Could not copy to the clipboard', 'error'); });
+});

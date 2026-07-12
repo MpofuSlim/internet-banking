@@ -59,6 +59,20 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	TransactionDto processRequest(TransactionDto transactionDto, Optional<Transaction> persistedTransOptional);
 
+	/**
+	 * Posts the basket debit for a BULK ZIPIT batch straight to bankers-realm, which routes TRANSFER+ZIPIT
+	 * to the ZimSwitch suspense GL — the account zimswitch then credits each beneficiary from.
+	 * <p>
+	 * Deliberately bypasses {@link #processRequest}: that dispatches every ZIPIT to zimswitch-integration,
+	 * which is right for a child send (zimswitch orchestrates debit + credit) but wrong for the basket
+	 * debit, which is a bank-side movement only — routing it to zimswitch would send a transfer to the
+	 * switch instead of funding the suspense.
+	 * <p>
+	 * Precondition: the batch is ZIPIT_TRANSFER in DebitMode.BULK.
+	 * Called by: TransactionProcessor.processPendingBulkDebitBatches(), once per batch, after the claim.
+	 */
+	TransactionDto postZipitBulkDebit(TransactionDto transactionDto);
+
 	Page<Transaction> getClientTransactions(String clientId, Pageable pageable);
 
 	Page<Transaction> searchClientTransactions(String clientId, String search, Pageable pageable);
@@ -69,6 +83,11 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	Page<Transaction> searchClientTransactions(String clientId, String groupId, String search, Pageable pageable);
 
 	Optional<Transaction> getClientTransaction(String clientId, String transactionId);
+
+	/** Loads the TT form data onto the transaction's transient telegraphicTransferRequest field
+	 *  (no-op for non-TELEGRAPHIC or already-attached). Call on detail paths — details views,
+	 *  PDFs, emails — the field is deliberately not a JPA association so lists never pay for it. */
+	Transaction withTelegraphicTransferDetails(Transaction transaction);
 
 	List<Transaction> getTransactions(TranType type, ExtendedType extendedType,
 	                                  LocalDateTime startDateTime, LocalDateTime endDateTime);
@@ -98,6 +117,12 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	void postBatchTransactions(Batch batch, String sourceAccountType, BatchService batchService);
 
 	List<Transaction> getFailedTransactions(LocalDateTime createdAfter);
+
+	// ZIPIT reconciliation — fetch ZIPIT sends still PROCESSING past the grace window (oldest first),
+	// then settle each via ENQUIRY. Driven by the reconciliation poller.
+	List<Transaction> getProcessingZipitTransactions(LocalDateTime olderThan, int limit);
+
+	Transaction reconcileZipitTransaction(Transaction transaction);
 
 	List<TransactionSummary> getTransactionSummary(LocalDateTime startDate, LocalDateTime endDate);
 

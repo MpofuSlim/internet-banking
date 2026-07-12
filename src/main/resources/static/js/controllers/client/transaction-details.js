@@ -488,6 +488,171 @@ function renderTierStepper(ctx) {
 }
 
 
+// Telegraphic transfers: back-office processing status for the sidebar. A missing review
+// (404) just means the request has not been client-approved yet — stay hidden.
+function loadTtReview() {
+
+    $.ajax({
+        url: '/api/client/transaction/' + transactionId + '/review',
+        method: 'GET',
+        success: function (review) {
+            if (!review || !review.status) return;
+            renderTtReview(review);
+            toggleElementVisibility('telegraphicTransferReviewWrapper', true);
+        },
+        error: function (xhr) {
+            // 404 is the expected not-yet-in-review case; anything else deserves a toast
+            // instead of a silently missing Processing Status panel.
+            if (xhr.status === 404) return;
+            displayToaster('Request failed',
+                getSafeErrorMessage(xhr, 'Failed to load the processing status'), 'error');
+        }
+    });
+}
+
+function renderTtReview(review) {
+
+    var statusMap = {
+        PENDING_PROCESSING: {label: 'Submitted for Processing', badge: 'bg-soft-info text-info'},
+        PENDING_APPROVAL: {label: 'Submitted for Processing', badge: 'bg-soft-info text-info'},
+        PENDING_CLIENT_ACTION: {label: 'Action Required', badge: 'bg-soft-warning text-warning'},
+        APPROVED: {label: 'Completed', badge: 'bg-soft-success text-success'},
+        REJECTED: {label: 'Rejected', badge: 'bg-soft-danger text-danger'}
+    };
+    var display = statusMap[review.status]
+        || {label: review.status.replaceAll('_', ' '), badge: 'bg-soft-secondary text-secondary'};
+
+    $('#telegraphicTransferReviewStatusDiv').empty().append(
+        $('<span/>').addClass('badge ' + display.badge).text(display.label));
+
+    // Action-required panel: surface the latest message International Banking sent
+    var events = review.reviewEvents || [];
+    if (review.status === 'PENDING_CLIENT_ACTION') {
+        var requests = events.filter(function (e) { return e.eventType === 'CLIENT_ACTION_REQUESTED'; });
+        if (requests.length) {
+            $('#telegraphicTransferActionRequiredMessage').text(requests[requests.length - 1].message || '');
+        }
+        toggleElementVisibility('telegraphicTransferActionRequiredDiv', true);
+    } else {
+        toggleElementVisibility('telegraphicTransferActionRequiredDiv', false);
+    }
+
+    var eventLabels = {
+        OPENED: 'Submitted for processing',
+        CLIENT_ACTION_REQUESTED: 'Information requested',
+        RESUMED: 'Response received',
+        REJECTED: 'Rejected',
+        APPROVED: 'Completed',
+        NOTE: 'Note from International Banking'
+    };
+
+    var $timeline = $('#telegraphicTransferReviewTimeline').empty();
+    events.forEach(function (e) {
+        var $row = $('<div class="d-flex align-items-start py-2 border-bottom"/>');
+        $row.append($('<div class="me-2 pt-1"/>').html('<i class="bi bi-circle-fill text-muted" style="font-size: 6px;"></i>'));
+        var $body = $('<div class="flex-grow-1"/>');
+        $body.append($('<div class="fw-semibold"/>').text(
+            eventLabels[e.eventType] || e.eventType.replaceAll('_', ' ').toLowerCase()));
+        if (e.message) {
+            $body.append($('<div class="text-muted"/>').text(e.message));
+        }
+        if (e.created) {
+            $body.append($('<div class="text-muted"/>').text(formatDate(e.created)));
+        }
+        $row.append($body);
+        $timeline.append($row);
+    });
+
+    bindTtRespond();
+}
+
+// In-app reply to an information request: upload any documents first (deferred-complete, bound
+// server-side by /respond), then post the message + session ids. Bound idempotently per render.
+function bindTtRespond() {
+
+    $('#telegraphicTransferRespondSubmitBtn').off('click').on('click', function () {
+
+        var message = ($('#telegraphicTransferRespondMessage').val() || '').trim();
+        if (!message) {
+            displayToaster('Request failed', 'Please enter a response message', 'error');
+            return;
+        }
+
+        var $btn = $(this);
+        disableFormSubmit(true, $btn);
+
+        var files = ($('#telegraphicTransferRespondFiles')[0] || {}).files || [];
+        var uploads = [];
+        for (var i = 0; i < files.length; i++) {
+            uploads.push(uploadAttachment(files[i], 'TRANSACTION', null, 'TELEGRAPHIC_TRANSFER_RESPONSE', {deferComplete: true}));
+        }
+
+        $.when.apply($, uploads).then(function () {
+            var results = uploads.length <= 1 ? (uploads.length ? [arguments[0]] : [])
+                : Array.prototype.slice.call(arguments);
+            var sessionIds = results.filter(Boolean).map(function (r) { return r.sessionId; });
+            return $.ajax({
+                url: '/api/client/transaction/' + transactionId + '/respond',
+                method: 'POST',
+                contentType: 'application/json; charset=utf-8',
+                data: JSON.stringify({message: message, attachmentSessionIds: sessionIds})
+            }).then(function () {
+                results.filter(Boolean).forEach(function (r) {
+                    if (r.fingerprint) localStorage.removeItem(r.fingerprint);
+                });
+            });
+        }).done(function () {
+            displayToaster('Request processed', 'Your response has been submitted to International Banking', 'success');
+            reloadPage();
+        }).fail(function (xhr) {
+            disableFormSubmit(false, $btn);
+            displayToaster('Request failed', getSafeErrorMessage(xhr, 'Could not submit your response'), 'error');
+        });
+    });
+}
+
+// Telegraphic transfers: supporting documents from the attachments subsystem.
+function loadTtDocuments() {
+
+    $.ajax({
+        url: '/api/client/attachments',
+        method: 'GET',
+        data: {ownerType: 'TRANSACTION', ownerId: transactionId},
+        success: function (attachments) {
+            var $list = $('#telegraphicTransferDocumentsDetailList').empty();
+            if (!attachments || !attachments.length) {
+                toggleElementVisibility('telegraphicTransferDocumentsEmptyDiv', true);
+                return;
+            }
+            attachments.forEach(function (doc) {
+                // Block on phones, flex row on sm+ : the filename gets full width to wrap on mobile
+                // and the buttons drop to a row beneath it, instead of squeezing name + 2 buttons
+                // onto one narrow line.
+                var $item = $('<li class="list-group-item px-0 d-sm-flex align-items-center"/>');
+                var $info = $('<div class="d-flex align-items-center flex-grow-1" style="min-width:0;"/>')
+                    .append($('<i class="bi-file-earmark-text fs-3 me-3 text-primary flex-shrink-0"/>'))
+                    .append($('<div class="text-break" style="min-width:0;"/>')
+                        .append($('<span class="d-block text-dark"/>').text(doc.originalFileName))
+                        .append($('<small class="text-muted"/>').text(
+                            formatBytes(doc.sizeBytes) + ' · ' + (doc.created ? formatDate(doc.created) : ''))));
+                // Soft action buttons (house style) — matches the back-office document actions
+                var $actions = $('<div class="d-flex gap-2 mt-2 mt-sm-0 ms-sm-3 flex-shrink-0"/>')
+                    .append($('<a class="btn btn-soft-info btn-sm" target="_blank"/>')
+                        .attr('href', '/api/client/attachments/' + doc.id + '/download?preview=true')
+                        .append($('<i class="bi-eye me-1"/>')).append(document.createTextNode('View')))
+                    .append($('<a class="btn btn-soft-success btn-sm"/>')
+                        .attr('href', '/api/client/attachments/' + doc.id + '/download')
+                        .append($('<i class="bi-download me-1"/>')).append(document.createTextNode('Download')));
+                $item.append($info).append($actions);
+                $list.append($item);
+            });
+        },
+        error: function () {
+            toggleElementVisibility('telegraphicTransferDocumentsEmptyDiv', true);
+        }
+    });
+}
+
 $(document).ready(function () {
     setup.bindUI();
     initializeCsrf();
@@ -498,4 +663,8 @@ $(document).ready(function () {
     setup.initializeUtils();
     setup.initializeStickyBlock();
     loadTierContext();
+    if (typeof isTelegraphic !== 'undefined' && isTelegraphic) {
+        loadTtReview();
+        loadTtDocuments();
+    }
 });

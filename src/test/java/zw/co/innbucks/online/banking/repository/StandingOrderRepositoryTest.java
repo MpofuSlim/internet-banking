@@ -222,4 +222,41 @@ class StandingOrderRepositoryTest {
 			assertThat(page.getContent()).isEmpty();
 		}
 	}
+
+	@Nested
+	@DisplayName("beneficiaryName nullability")
+	class BeneficiaryNameNullability {
+
+		/**
+		 * ZIPIT standing orders carry no beneficiary name — the destination bank resolves it.
+		 * The column was NOT NULL, so the insert blew up with a constraint violation. Guards the
+		 * entity mapping; the live column is relaxed by
+		 * docs/db/zipit-standing-order-beneficiary-name-nullable.sql (ddl-auto never drops NOT NULL).
+		 */
+		@Test
+		void zipitOrderPersistsWithoutBeneficiaryName() {
+			StandingOrder order = buildOrder(StandingOrderStatus.ACTIVE, LocalDate.now());
+			order.setExtendedType(ExtendedType.ZIPIT);
+			order.setBeneficiaryName(null);
+			order.setBeneficiaryBankId("516261");
+			order.setBeneficiaryBankName("Ecocash");
+
+			StandingOrder saved = em.persistFlushFind(order);
+
+			assertThat(saved.getId()).isNotNull();
+			assertThat(saved.getBeneficiaryName()).isNull();
+			assertThat(saved.getExtendedType()).isEqualTo(ExtendedType.ZIPIT);
+		}
+
+		@Test
+		void rtgsOrderStillPersistsWithBeneficiaryName() {
+			StandingOrder order = buildOrder(StandingOrderStatus.ACTIVE, LocalDate.now());
+			order.setExtendedType(ExtendedType.RTGS);
+			order.setBeneficiaryBankId("999");
+
+			StandingOrder saved = em.persistFlushFind(order);
+
+			assertThat(saved.getBeneficiaryName()).isEqualTo("Jane Doe");
+		}
+	}
 }

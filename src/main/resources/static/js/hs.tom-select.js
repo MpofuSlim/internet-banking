@@ -328,8 +328,12 @@ HSCore.components.HSTomSelect = {
       const addPlaceholder = () => {
           tomSelect.control.innerHTML = `<div class="ts-custom-placeholder">${defaultPlaceholder}</div>`
         },
+        // The placeholder is written into .ts-control (see addPlaceholder above), but this used to look
+        // for it under '.items' — a Tom Select v1 / selectize class that does not exist in the v2 DOM we
+        // ship. The query never matched, so the placeholder was never removed and every no-search
+        // dropdown rendered its choice glued to its own placeholder: "DENIEDAll results".
         removePlaceholder = () => {
-          const $placeholder = tomSelect.wrapper.querySelector('.items .ts-custom-placeholder')
+          const $placeholder = tomSelect.wrapper.querySelector('.ts-control .ts-custom-placeholder')
           if ($placeholder && $placeholder.parentElement) {
             $placeholder.parentElement.removeChild($placeholder)
           }

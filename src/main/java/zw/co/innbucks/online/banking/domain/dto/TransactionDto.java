@@ -3,6 +3,7 @@ package zw.co.innbucks.online.banking.domain.dto;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -81,5 +82,11 @@ public class TransactionDto extends BaseDto {
 	private String                         notificationReviewedBy;
 	private LocalDateTime                  notificationReviewedAt;
 	private String                         notificationReviewReason;
+
+	// TELEGRAPHIC only — the TT form fields plus the upload-first attachment sessions
+	// completed atomically at initiation.
+	@Valid
+	private TelegraphicTransferRequestDto                   telegraphicTransferRequest;
+	private List<String>                   attachmentSessionIds;
 
 }

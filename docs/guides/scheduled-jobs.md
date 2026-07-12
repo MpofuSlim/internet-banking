@@ -315,6 +315,44 @@ service-config:
   reversal-window-hours: 1
 ```
 
+### ZIPIT Reconciliation Processor
+
+**Method:** `reconcileProcessingZipitTransactions()`
+**Schedule:** Fixed delay of 60000ms (60 seconds)
+**Initial Delay:** 30000ms
+
+**Purpose:**
+Settles ZIPIT transfers left in `PROCESSING` — a synchronous two-leg send can return `009` (still
+processing), time out, or return an unknown code, in which case online-banking parks the transfer in
+`PROCESSING` rather than guessing (the money may have moved). This job resolves the true outcome via a
+zimswitch ENQUIRY. Cluster-guarded by a Hazelcast `FencedLock` (only one node polls per cycle).
+
+**Process:**
+1. Fetch ZIPIT transactions in `PROCESSING` older than the grace window (`zipitReconciliationGraceMinutes`).
+2. For each, send `ENQUIRY / TRANSACTION / originalReference` to zimswitch-integration.
+   - `000` settled → `COMPLETED` (+ customer confirmation email)
+   - `006` failed → `ERROR` (zimswitch owns the reversal)
+   - `004` never received → `ERROR` (safe to fail — the send never reached the switch)
+   - `009` / unknown → leave `PROCESSING` for a later cycle
+3. A send still unresolved past `zipitReconciliationEscalationHours` is logged loudly for back office.
+   **ENQUIRY is read-only and safe to repeat — the transfer is NEVER re-sent (a resend duplicates to `094`).**
+
+**Configuration:**
+```yaml
+app:
+  job:
+    schedule:
+      zipit-status-check: 60000
+
+service-config:
+  zipit-reconciliation-grace-minutes: 2
+  zipit-reconciliation-escalation-hours: 24
+```
+
+> **Rollout flag:** the ZIPIT on/off switch is a **runtime system setting** (`ZIPIT_ENABLED`), NOT a
+> `service-config` value — toggle it from the admin **System Settings** screen with no restart. Absent
+> or disabled → ZIPIT is off (sidebar link hidden, `/transfer/zipit` redirects, initiation rejected).
+
 
 
 
@@ -490,6 +528,53 @@ service-config:
 
 
 
+
+## Audit Trail Jobs
+
+**Classes:** `AuditFallbackRetryJob.java`, `AuditPartitionManagementJob.java`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/jobs/`
+
+### Audit Fallback Retry
+
+**Method:** `replayFallbackRecords()`
+**Schedule:** `app.job.schedule.audit-fallback-retry`
+**Default:** `0 */5 * * * *` (every 5 minutes)
+
+**Purpose:**
+Replays audit records that could not reach the database when they happened. `AuditEventListener`
+spills them to a JSONL file (`service-config.auditFallbackFile`) rather than losing them.
+
+**Process — the order is load-bearing:**
+1. **ROTATE** the live file to `<file>.processing` (atomic move). NEVER read the live file: the
+   listener keeps appending while the job runs, so reading in place loses the lines that arrive
+   mid-read or replays them twice.
+2. **READ** the work file. One corrupt line is logged and skipped, never fatal.
+3. **SAVE** the records to `audit_logs`.
+4. **DISCARD** the work file. On failure, the records go **back** on the live file first — dropping
+   them would destroy exactly what the fallback exists to protect.
+
+A work file left behind by a dead run is finished before any new records are taken.
+
+**Alerting:** the job logs an ERROR when the fallback file passes 10 MB — audit records are not
+reaching the database.
+
+### Audit Partition Management
+
+**Method:** `ensurePartitions()`
+**Schedule:** `app.job.schedule.audit-partition-management`
+**Default:** `0 0 1 1 * *` (01:00 on the 1st of the month)
+
+**Purpose:**
+Keeps `audit_logs`' monthly partitions ahead of the calendar. **A row whose `created` falls outside
+every partition is REJECTED** — the day the partitions run out, the audit trail silently stops
+recording. The job keeps a two-month runway and logs an ERROR (with the exact SQL) if it cannot.
+
+**Requires** DDL rights on `audit_logs` for the app's DB user. If ops policy denies that, ship the
+`CREATE TABLE … PARTITION OF` statements as scheduled deploy SQL instead.
+
+⚠️ **The job DELETES NOTHING.** Retention is a business decision, and dropping a partition destroys a
+month of audit history irreversibly. Partitions older than 12 months are reported at WARN; a human
+archives and drops them.
 
 ## Reporting Jobs
 
@@ -714,6 +799,8 @@ Provides management with a high-level view of transaction volumes and values acr
 | **SWIFT Messages** | 5min (9-11 AM) + 12:10 PM | N/A | Send SWIFT notifications (12:10 PM is RTGS cut-off) |
 | **Standing Orders** | Every 1min, Mon–Fri 07:00–17:59 | N/A | Execute due monthly standing orders |
 | **Token Cleanup** | Every 20min | N/A | Delete expired tokens |
+| **Audit Fallback Retry** | Every 5min | N/A | Replay audit records that missed the database |
+| **Audit Partition Management** | 01:00 1st of month | N/A | Keep audit_logs partitions two months ahead (deletes nothing) |
 | **RTGS Reports** | 08:00, 10:00, 12:15 PM weekdays | N/A | Cumulative intra-day RTGS reports since previous cut-off |
 | **Payroll Report** | 6:05 AM daily | N/A | Daily payroll report |
 | **Transactions Extract** | 6:30 AM daily | N/A | Daily reconciliation |

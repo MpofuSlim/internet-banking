@@ -31,3 +31,8 @@ hazelcast:
     # UserService), the TTL self-heals any mutation path that slips past eviction
     userCache:
       time-to-live-seconds: 3600
+    # Audit dashboard aggregates. Two minutes: the numbers are a picture of today's
+    # activity, not a live feed, and each refresh is several GROUP BY passes over a
+    # partition. Nothing evicts this — it ages out and recomputes.
+    audit-stats:
+      time-to-live-seconds: 120

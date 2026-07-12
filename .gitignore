@@ -36,3 +36,8 @@ build/
 /docs/plans/
 /docs/qa-evidence/
 /.claude/
+/.claude-qa/
+qa-fixtures/
+# QA/screenshot scratch dropped at the repo root — no legitimate image lives here
+# (app images are under src/main/resources/static/).
+/*.png

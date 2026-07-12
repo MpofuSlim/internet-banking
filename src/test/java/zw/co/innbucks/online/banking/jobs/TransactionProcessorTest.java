@@ -12,6 +12,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import com.hazelcast.core.HazelcastInstance;
 import zw.co.innbucks.core.dto.TransactionDto;
+import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
+import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
+import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.core.util.TransactionUtil;
 import com.hazelcast.cp.CPSubsystem;
 import com.hazelcast.cp.lock.FencedLock;
@@ -19,8 +22,12 @@ import zw.co.innbucks.core.dto.profile.BankDto;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.SafType;
@@ -50,6 +57,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -68,6 +76,7 @@ class TransactionProcessorTest {
 	@Mock private BackOfficeRtgsService backOfficeRtgsService;
 	@Mock private NotificationService notificationService;
 	@Mock private HazelcastInstance hazelcastInstance;
+	@Mock private AuditEventPublisher auditEventPublisher;
 
 	private TransactionProcessor processor;
 
@@ -75,7 +84,7 @@ class TransactionProcessorTest {
 	void setUp() {
 		processor = new TransactionProcessor(batchService, serviceConfig, trustlinkClient, transactionService,
 				authProfileService, bankersRealmClient, safTransactionService, participantService,
-				backOfficeRtgsService, notificationService, hazelcastInstance);
+				backOfficeRtgsService, notificationService, hazelcastInstance, auditEventPublisher);
 
 		// Skip @PostConstruct — wire a direct-execution pool for deterministic tests
 		ExecutorService direct = Executors.newSingleThreadExecutor();
@@ -98,7 +107,7 @@ class TransactionProcessorTest {
 					eq(50),
 					eq(Arrays.asList(TranStatus.AUTH_APPROVED, TranStatus.BULK_DEBIT_APPROVED)),
 					eq(Arrays.asList(ExtendedType.INTERNAL, ExtendedType.BANK_TO_WALLET,
-							ExtendedType.WALLET_TO_BANK, ExtendedType.RTGS)));
+							ExtendedType.WALLET_TO_BANK, ExtendedType.RTGS, ExtendedType.ZIPIT)));
 		}
 
 		@Test
@@ -168,7 +177,7 @@ class TransactionProcessorTest {
 					eq(25),
 					eq(List.of(TranStatus.PENDING_VERIFICATION)),
 					eq(Arrays.asList(ExtendedType.INTERNAL, ExtendedType.BANK_TO_WALLET,
-							ExtendedType.WALLET_TO_BANK, ExtendedType.RTGS)));
+							ExtendedType.WALLET_TO_BANK, ExtendedType.RTGS, ExtendedType.ZIPIT)));
 		}
 	}
 
@@ -275,6 +284,53 @@ class TransactionProcessorTest {
 		}
 
 		@Test
+		@DisplayName("a batch that finishes is recorded — the trail used to go quiet exactly where the money moved")
+		void recordsTheBatchOutcomeWhenItCompletes() {
+			Batch batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.AUTH_APPROVED);
+			when(batchService.geBatchesByStatuses(any())).thenReturn(List.of(batch));
+
+			// Every child accounted for → the reporter closes the batch as COMPLETED.
+			var summary = emptySummary();
+			summary.setTotalEntries(2L);
+			summary.setSuccessfulEntries(2L);
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(summary);
+
+			processor.processBatchReporter();
+
+			var event = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(event.capture());
+
+			assertThat(event.getValue().getAction()).isEqualTo(AuditAction.BATCH_PROCESSED);
+			assertThat(event.getValue().getResult()).isEqualTo(AuditResult.SUCCESS);
+			assertThat(event.getValue().getResourceId()).isEqualTo(batch.getId());
+			// The poller has no logged-in user, so the client has to be set explicitly or the record
+			// belongs to nobody and never appears under the client it concerns.
+			assertThat(event.getValue().getParticipantId()).isEqualTo(batch.getClientId());
+		}
+
+		@Test
+		@DisplayName("a batch still in flight records NOTHING — the reporter re-parks it, and a record per pass is noise")
+		void recordsNothingWhileTheBatchIsStillRunning() {
+			Batch batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.AUTH_APPROVED);
+			when(batchService.geBatchesByStatuses(any())).thenReturn(List.of(batch));
+
+			// One of two children still unaccounted for, so the reporter leaves the batch where it is.
+			// (An EMPTY summary is not "in flight" — 0 + 0 == 0 closes the batch as COMPLETED.)
+			var summary = emptySummary();
+			summary.setTotalEntries(2L);
+			summary.setSuccessfulEntries(1L);
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(summary);
+
+			processor.processBatchReporter();
+
+			verifyNoInteractions(auditEventPublisher);
+		}
+
+		@Test
 		void selfHealsOrphanedChildrenForAuthApprovedBatch() {
 			Batch batch = TestFixtures.batch();
 			batch.setStatus(TranStatus.AUTH_APPROVED);
@@ -353,6 +409,86 @@ class TransactionProcessorTest {
 					.as("debit must be the fundable $800, not the full $1000")
 					.isEqualTo(TransactionUtil.getAmountInMinorCurrency(fundable))
 					.isNotEqualTo(TransactionUtil.getAmountInMinorCurrency(total));
+		}
+
+		// A ZIPIT basket funds the ZimSwitch suspense GL, which bankers-realm maps from TRANSFER + ZIPIT.
+		// It must NOT go through processRequest — that dispatches every ZIPIT to zimswitch-integration,
+		// which would send the basket total to the switch as a transfer instead of funding the suspense
+		// the children are later credited from.
+		@Test
+		void zipitBasketDebitsToBankersRealmNotZimswitch() {
+			Batch batch = TestFixtures.batch();
+			batch.setType(BatchType.ZIPIT_TRANSFER);
+			batch.setStatus(TranStatus.PENDING_BULK_DEBIT);
+			when(batchService.geBatchesByStatuses(List.of(TranStatus.PENDING_BULK_DEBIT)))
+					.thenReturn(List.of(batch));
+			when(batchService.claimForBulkDebit(batch.getId(), TranStatus.PENDING_BULK_DEBIT,
+					TranStatus.PROCESSING_BULK_DEBIT)).thenReturn(1);
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(new BatchTransactionSummary(1L, BigDecimal.TEN, 0L, BigDecimal.ZERO,
+							0L, BigDecimal.ZERO, 1L, BigDecimal.TEN, 0L, BigDecimal.TEN));
+			when(transactionService.postZipitBulkDebit(any()))
+					.thenReturn(TransactionDto.builder().responseCode("000").build());
+
+			processor.processPendingBulkDebitBatches();
+
+			ArgumentCaptor<TransactionDto> captor = ArgumentCaptor.forClass(TransactionDto.class);
+			verify(transactionService).postZipitBulkDebit(captor.capture());
+			verify(transactionService, never()).processRequest(any(), any());
+			// bankers-realm routes the debit to the ZimSwitch suspense off this envelope, not off an account.
+			assertThat(captor.getValue().getExtendedType()).isEqualTo(ExtendedTypeDto.ZIPIT);
+			assertThat(captor.getValue().getTransactionType()).isEqualTo(TransactionTypeDto.TRANSFER);
+		}
+
+		// The basket debit must land in the SAME suspense the children are paid out of, and bankers-realm
+		// picks that suspense off the envelope. An RTGS basket must therefore be debited as TRANSFER + RTGS
+		// (→ RTGS suspense), NOT as the generic INTERNAL_BULK_DEBIT (→ the internal disbursement pool), or
+		// the money is funded into an account the Trustlink credits never draw from.
+		@Test
+		void rtgsBasketDebitsToTheRtgsSuspense() {
+			Batch batch = TestFixtures.batch();
+			batch.setType(BatchType.RTGS_TRANSFER);
+			batch.setStatus(TranStatus.PENDING_BULK_DEBIT);
+			when(batchService.geBatchesByStatuses(List.of(TranStatus.PENDING_BULK_DEBIT)))
+					.thenReturn(List.of(batch));
+			when(batchService.claimForBulkDebit(batch.getId(), TranStatus.PENDING_BULK_DEBIT,
+					TranStatus.PROCESSING_BULK_DEBIT)).thenReturn(1);
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(new BatchTransactionSummary(1L, BigDecimal.TEN, 0L, BigDecimal.ZERO,
+							0L, BigDecimal.ZERO, 1L, BigDecimal.TEN, 0L, BigDecimal.TEN));
+			when(transactionService.processRequest(any(), any()))
+					.thenReturn(TransactionDto.builder().responseCode("000").build());
+
+			processor.processPendingBulkDebitBatches();
+
+			ArgumentCaptor<TransactionDto> captor = ArgumentCaptor.forClass(TransactionDto.class);
+			verify(transactionService).processRequest(captor.capture(), any());
+			assertThat(captor.getValue().getExtendedType()).isEqualTo(ExtendedTypeDto.RTGS);
+			assertThat(captor.getValue().getTransactionType()).isEqualTo(TransactionTypeDto.TRANSFER);
+		}
+
+		// Regression guard on the envelope switch: an internal basket must keep funding the internal
+		// disbursement pool exactly as before.
+		@Test
+		void internalBasketStillDebitsWithTheInternalBulkDebitEnvelope() {
+			Batch batch = TestFixtures.batch();
+			batch.setType(BatchType.INTERNAL_TRANSFER);
+			batch.setStatus(TranStatus.PENDING_BULK_DEBIT);
+			when(batchService.geBatchesByStatuses(List.of(TranStatus.PENDING_BULK_DEBIT)))
+					.thenReturn(List.of(batch));
+			when(batchService.claimForBulkDebit(batch.getId(), TranStatus.PENDING_BULK_DEBIT,
+					TranStatus.PROCESSING_BULK_DEBIT)).thenReturn(1);
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(new BatchTransactionSummary(1L, BigDecimal.TEN, 0L, BigDecimal.ZERO,
+							0L, BigDecimal.ZERO, 1L, BigDecimal.TEN, 0L, BigDecimal.TEN));
+			when(transactionService.processRequest(any(), any()))
+					.thenReturn(TransactionDto.builder().responseCode("000").build());
+
+			processor.processPendingBulkDebitBatches();
+
+			ArgumentCaptor<TransactionDto> captor = ArgumentCaptor.forClass(TransactionDto.class);
+			verify(transactionService).processRequest(captor.capture(), any());
+			assertThat(captor.getValue().getExtendedType()).isEqualTo(ExtendedTypeDto.INTERNAL_BULK_DEBIT);
 		}
 
 		// P1-3: on a multi-node cluster a batch already claimed by another worker (claim returns 0)

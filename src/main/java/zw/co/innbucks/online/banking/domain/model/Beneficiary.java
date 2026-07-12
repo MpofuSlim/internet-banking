@@ -55,7 +55,9 @@ public class Beneficiary extends AbstractEntity {
 	@Column(nullable = false)
 	private String               accountNumber;
 
-	@Column(nullable = false)
+	// Nullable: ZIPIT beneficiaries carry no account-holder name (the destination bank resolves it).
+	// RTGS/INTERNAL still require it — enforced in BeneficiaryServiceImpl.validateBeneficiaryFields.
+	@Column
 	private String               accountName;
 
 	@Enumerated(EnumType.STRING)

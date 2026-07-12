@@ -37,10 +37,14 @@
                       "endSelector": "#transferAuthorizeBtn",
                       "isValidate": true
                     }' id="transferForm">
-                <div class="w-md-75 mx-md-auto">
+                <!-- Telegraphic uses 5 steps, so it takes the full container width (and stacks labels
+                     below each icon — inline labels clip 5-across at this width); the 3-step flows keep
+                     the narrower centred 75% width with inline labels. -->
+                <div th:class="${transferType eq 'Telegraphic'} ? 'mx-md-auto' : 'w-md-75 mx-md-auto'">
                     <!-- Step -->
+                    <!-- Standard 3-step progress (RTGS / Internal / ZIPIT / Own) -->
                     <ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-inline step-item-between mb-3 mb-sm-7"
-                        id="transferStepFormProgress">
+                        id="transferStepFormProgress" th:unless="${transferType eq 'Telegraphic'}">
                         <li class="step-item">
                             <a class="step-content-wrapper" data-hs-step-form-next-options='{
                                  "targetSelector": "#transferDetailsStep"}' href="javascript:;">
@@ -71,6 +75,63 @@
                             </a>
                         </li>
                     </ul>
+                    <!-- Telegraphic 5-step progress (details split into 3 to keep each step short).
+                         No step-inline: labels stack centred below the icon so all 5 titles wrap without
+                         clipping. The .step-stacked class re-anchors the theme's icon connector to span
+                         the full gap between icons (see custom.css) — the inline connector is calibrated
+                         for the narrower 3-step layout and otherwise floats mid-gap. -->
+                    <ul class="js-step-progress step-progress-static step step-sm step-icon-sm step-item-between text-center step-stacked mb-3 mb-sm-7"
+                        id="transferStepFormProgress" th:if="${transferType eq 'Telegraphic'}">
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                 "targetSelector": "#transferDetailsStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">1</span>
+                                <div class="step-content">
+                                    <span class="step-title">Transfer details</span>
+                                </div>
+                            </a>
+                        </li>
+
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#telegraphicTransferBeneficiaryStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">2</span>
+                                <div class="step-content">
+                                    <span class="step-title">Beneficiary</span>
+                                </div>
+                            </a>
+                        </li>
+
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#telegraphicTransferPaymentStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">3</span>
+                                <div class="step-content">
+                                    <span class="step-title">Payment &amp; documents</span>
+                                </div>
+                            </a>
+                        </li>
+
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#transferConfirmationStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">4</span>
+                                <div class="step-content">
+                                    <span class="step-title">Transfer summary</span>
+                                </div>
+                            </a>
+                        </li>
+
+                        <li class="step-item">
+                            <a class="step-content-wrapper" data-hs-step-form-next-options='{
+                                "targetSelector": "#transferAuthorizationStep"}' href="javascript:;">
+                                <span class="step-icon step-icon-soft-dark">5</span>
+                                <div class="step-content">
+                                    <span class="step-title">Authorization</span>
+                                </div>
+                            </a>
+                        </li>
+                    </ul>
                     <!-- End Step -->
                 </div>
 
@@ -88,10 +149,16 @@
                                     <!-- End Header -->
 
                                     <!-- Body -->
-                                    <div
-                                            th:replace="~{fragments/tranfer-form ::
-                                            tranferForm(${transferType}, ${accounts}, ${savedBeneficiaries})}">
-                                    </div>
+                                    <!-- th:if/unless must wrap th:replace (th:replace has higher precedence
+                                         and would otherwise run before the condition, rendering both). -->
+                                    <!-- Non-telegraphic: whole form in one step -->
+                                    <th:block th:unless="${transferType eq 'Telegraphic'}">
+                                        <div th:replace="~{fragments/tranfer-form :: tranferForm(${transferType}, ${accounts}, ${savedBeneficiaries})}"></div>
+                                    </th:block>
+                                    <!-- Telegraphic: details only (beneficiary + payment are their own steps) -->
+                                    <th:block th:if="${transferType eq 'Telegraphic'}">
+                                        <div th:replace="~{fragments/tranfer-form :: telegraphicDetails(${accounts})}"></div>
+                                    </th:block>
                                     <!-- Body -->
                                 </div>
                                 <!-- End Card -->
@@ -102,8 +169,16 @@
                                         <i class="bi-chevron-left"></i> Cancel
                                     </a>
                                     <div class="ms-auto">
-                                        <button class="btn btn-primary" data-hs-step-form-next-options='{
+                                        <button class="btn btn-primary" th:unless="${transferType eq 'Telegraphic'}"
+                                                data-hs-step-form-next-options='{
                           "targetSelector": "#transferConfirmationStep"
+                        }'
+                                                type="button">
+                                            Continue <i class="bi-chevron-right"></i>
+                                        </button>
+                                        <button class="btn btn-primary" th:if="${transferType eq 'Telegraphic'}"
+                                                data-hs-step-form-next-options='{
+                          "targetSelector": "#telegraphicTransferBeneficiaryStep"
                         }'
                                                 type="button">
                                             Continue <i class="bi-chevron-right"></i>
@@ -111,6 +186,56 @@
                                     </div>
                                 </div>
                                 <!-- End Footer -->
+                            </div>
+
+                            <!-- Telegraphic Transfer — step 2: Beneficiary -->
+                            <div th:if="${transferType eq 'Telegraphic'}" id="telegraphicTransferBeneficiaryStep"
+                                 style="display: none;">
+                                <div class="card mb-3 mb-lg-5">
+                                    <div class="card-header">
+                                        <h4 class="card-header-title">Beneficiary</h4>
+                                    </div>
+                                    <div th:replace="~{fragments/tranfer-form :: telegraphicBeneficiary}"></div>
+                                </div>
+                                <div class="d-flex align-items-center">
+                                    <button class="btn btn-ghost-secondary" data-hs-step-form-prev-options='{
+                                                "targetSelector": "#transferDetailsStep"}'
+                                            type="button">
+                                        <i class="bi-chevron-left"></i> Back
+                                    </button>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary" data-hs-step-form-next-options='{
+                                                "targetSelector": "#telegraphicTransferPaymentStep"}'
+                                                type="button">
+                                            Continue <i class="bi-chevron-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Telegraphic Transfer — step 3: Payment & documents -->
+                            <div th:if="${transferType eq 'Telegraphic'}" id="telegraphicTransferPaymentStep"
+                                 style="display: none;">
+                                <div class="card mb-3 mb-lg-5">
+                                    <div class="card-header">
+                                        <h4 class="card-header-title">Payment &amp; documents</h4>
+                                    </div>
+                                    <div th:replace="~{fragments/tranfer-form :: telegraphicPayment}"></div>
+                                </div>
+                                <div class="d-flex align-items-center">
+                                    <button class="btn btn-ghost-secondary" data-hs-step-form-prev-options='{
+                                                "targetSelector": "#telegraphicTransferBeneficiaryStep"}'
+                                            type="button">
+                                        <i class="bi-chevron-left"></i> Back
+                                    </button>
+                                    <div class="ms-auto">
+                                        <button class="btn btn-primary" data-hs-step-form-next-options='{
+                                                "targetSelector": "#transferConfirmationStep"}'
+                                                type="button">
+                                            Continue <i class="bi-chevron-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
 
                             <div id="transferConfirmationStep" style="display: none;">
@@ -157,10 +282,17 @@
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark"
-                                                        th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT'}">
+                                                        th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT' or transferType eq 'Telegraphic'}">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Beneficiary Bank</span>
                                                             <span id="destinationBankSpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>SWIFT Code</span>
+                                                            <span id="telegraphicTransferSwiftSummarySpan"></span>
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark">
@@ -170,13 +302,50 @@
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark"
-                                                        th:if="${transferType eq 'RTGS' or transferType eq 'Internal'}">
+                                                        th:if="${transferType eq 'RTGS' or transferType eq 'Internal' or transferType eq 'Telegraphic'}">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Beneficiary Name</span>
                                                             <span id="beneficiaryNameSpan">- - -</span>
                                                         </div>
                                                     </li>
-                                                    <li class="list-group-item text-dark">
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Beneficiary Location</span>
+                                                            <span id="telegraphicTransferLocationSummarySpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark d-none"
+                                                        id="telegraphicTransferIntermediarySummaryDiv"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Intermediary Bank</span>
+                                                            <span id="telegraphicTransferIntermediarySummarySpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Purpose of Payment</span>
+                                                            <span class="text-end" id="telegraphicTransferPurposeSummarySpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Charges / Payment</span>
+                                                            <span id="telegraphicTransferChargeSummarySpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Supporting Documents</span>
+                                                            <span id="telegraphicTransferDocsSummarySpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:unless="${transferType eq 'Telegraphic'}">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Narration</span>
                                                             <span id="narrationSpan"></span>
@@ -200,7 +369,7 @@
                                                     </li>
                                                 </ul>
                                                 <div class="d-none mb-4" id="saveAsBeneficiaryDiv"
-                                                     th:if="${transferType eq 'RTGS' or transferType eq 'Internal'}">
+                                                     th:if="${transferType eq 'RTGS' or transferType eq 'ZIPIT' or transferType eq 'Internal'}">
                                                     <div class="form-check form-switch mb-2">
                                                         <input class="form-check-input" id="saveAsBeneficiarySwitch"
                                                                type="checkbox">
@@ -243,10 +412,17 @@
                                 <!-- End Card -->
                                 <!-- Footer -->
                                 <div class="d-flex align-items-center">
-                                    <button class="btn btn-ghost-secondary" data-hs-step-form-prev-options='{
+                                    <button class="btn btn-ghost-secondary" th:unless="${transferType eq 'Telegraphic'}"
+                                            data-hs-step-form-prev-options='{
                                                 "targetSelector": "#transferDetailsStep"}'
                                             type="button">
                                         <i class="bi-chevron-left"></i> Return to Transfer Details
+                                    </button>
+                                    <button class="btn btn-ghost-secondary" th:if="${transferType eq 'Telegraphic'}"
+                                            data-hs-step-form-prev-options='{
+                                                "targetSelector": "#telegraphicTransferPaymentStep"}'
+                                            type="button">
+                                        <i class="bi-chevron-left"></i> Back to Payment &amp; documents
                                     </button>
                                     <div class="ms-auto">
                                         <button class="btn btn-primary d-none" data-hs-step-form-next-options='{

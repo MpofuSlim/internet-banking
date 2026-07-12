@@ -1,0 +1,38 @@
+-- Back-office review hardening — @Version optimistic lock
+-- ---------------------------------------------------------------------------
+-- WHY: BackOfficeReview gained @Version (optimistic lock), guarding concurrent
+-- workflow-status writes. Without it, two back-office actors transitioning the
+-- same review at once — two supervisors both Approve, or Approve racing Reject —
+-- both read PENDING_APPROVAL, both pass the state precondition, and both commit
+-- (last-writer-wins). The review ends in one terminal state while the synced
+-- transaction is set by whichever flush landed last, so a review can read APPROVED
+-- while its transaction reads REJECTED, and the client receives BOTH the "Approved"
+-- and "Not Approved" emails. The optimistic lock makes the losing transaction fail
+-- with ObjectOptimisticLockingFailureException instead, preserving a single
+-- transition. Shared by every feature on the review subsystem (Telegraphic Transfer,
+-- Invoice Discounting).
+--
+-- DO YOU NEED TO RUN THIS? Only where back_office_reviews ALREADY HAS ROWS.
+--   * Fresh deploy (production / any env that has NEVER run the review subsystem):
+--     NOT NEEDED. The review subsystem has not shipped, so ddl-auto CREATEs
+--     back_office_reviews from scratch WITH the version column in the initial
+--     CREATE TABLE — there are no NULL-version rows. This file is a no-op there.
+--   * Existing rows (dev / UAT that already ran the IDC or TT feature branches):
+--     REQUIRED. ddl-auto ALTER-ADDs version as a nullable column, leaving every
+--     pre-existing review with version = NULL. Hibernate's versioned UPDATE is
+--     "... WHERE id = ? AND version = ?"; binding NULL matches zero rows, so EVERY
+--     subsequent write to a pre-deploy review (process / approve / reject /
+--     request-info / resume / note) fails until the backfill below runs.
+--   (Contrast transaction-optimistic-lock.sql: transactions is an OLD table, so its
+--    backfill is always required. back_office_reviews is a NEW table, so this is a
+--    safety net for already-running environments only.)
+--
+-- DEPLOY ORDER (only on envs with existing rows): run AFTER the new build's first
+-- start — ddl-auto adds the version column on startup; it does not exist before that.
+-- Idempotent; safe to re-run and harmless on a fresh install (UPDATE affects 0 rows).
+-- ---------------------------------------------------------------------------
+
+UPDATE back_office_reviews SET version = 0 WHERE version IS NULL;
+
+-- Verify (must return 0):
+--   SELECT count(*) FROM back_office_reviews WHERE version IS NULL;

@@ -223,12 +223,10 @@
                                 <label class="form-label" for="requestInstructions">Instructions</label>
                                 <span id="maxLengthCountCharacters" class="text-muted"></span>
                             </div>
-                            <textarea id="requestInstructions" class="js-count-characters form-control"
+                            <textarea id="requestInstructions" class="form-control"
                                       placeholder="Request instructions" aria-label="Request instructions"
                                       rows="4" required maxlength="250"
-                                      data-hs-count-characters-options='{
-                                            "output": "#maxLengthCountCharacters"
-                                          }'></textarea>
+                                      data-char-counter="#maxLengthCountCharacters"></textarea>
                             <span class="invalid-feedback">Please enter valid request instructions</span>
                         </div>
                     </div>
@@ -260,7 +258,6 @@
     <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
     <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
     <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
-    <script th:src="@{/vendor/hs-count-characters/dist/js/hs-count-characters.js}"></script>
     <script th:src="@{/js/controllers/client/service-requests.js}"></script>
 </section>
 </body>

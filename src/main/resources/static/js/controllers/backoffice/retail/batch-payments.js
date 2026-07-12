@@ -54,17 +54,20 @@ const setup = {
         HSBsValidation.init('.js-validate');
 
         batchTypeInput.on('change', function () {
-            if (batchTypeInput.val() === 'INTERNAL_TRANSFER') {
-                toggleElementVisibility('accountVerificationSwitchDiv', true);
-                // Bulk debit only available in single-source mode
-                if (!isMultiSourceMode) {
-                    toggleElementVisibility('bulkDebitSwitchDiv', true);
-                }
-            } else {
+            // Account verification resolves beneficiary names before approval — only internal transfers can
+            // be looked up, so it stays internal-only. Bulk debit is offered for EVERY transfer type, but
+            // still only in single-source mode: with many source accounts there is no single account to
+            // debit the basket total from (multi-source forces INDIVIDUAL server-side too).
+            const canVerifyAccounts = batchTypeInput.val() === 'INTERNAL_TRANSFER';
+            if (!canVerifyAccounts) {
                 accountVerificationSwitch.prop('checked', false);
-                bulkDebitSwitch.prop('checked', false);
-                toggleElementsVisibility(['accountVerificationSwitchDiv', 'bulkDebitSwitchDiv'], false);
             }
+            toggleElementVisibility('accountVerificationSwitchDiv', canVerifyAccounts);
+
+            if (isMultiSourceMode) {
+                bulkDebitSwitch.prop('checked', false);
+            }
+            toggleElementVisibility('bulkDebitSwitchDiv', !isMultiSourceMode);
         });
 
         bulkDebitSwitch.on('change', function () {
@@ -116,6 +119,10 @@ const setup = {
                 // Restore single-source flow
                 toggleElementVisibility('accountValidationSection', true);
                 toggleElementVisibility('multiSourceCurrencyDiv', false);
+                // Back to one source account, so the basket can be debited once again — offer it. (Without
+                // this the switch stays hidden until the batch type is changed, since that is the only other
+                // thing that shows it.)
+                toggleElementVisibility('bulkDebitSwitchDiv', true);
                 // Hide form fields until account is validated
                 toggleElementsVisibility(['accountDetailsSection', 'batchFormFields', 'formSubmitBtn']);
                 // Reset validation state

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -59,6 +60,8 @@ class ServiceRequestServiceImplTest {
 	@Mock private AuthorizationService authorizationService;
 	@Mock private FileExportService fileExportService;
 
+	@Mock private AuditEventPublisher auditEventPublisher;
+
 	private ServiceRequestServiceImpl service;
 
 	@BeforeEach
@@ -66,7 +69,8 @@ class ServiceRequestServiceImplTest {
 		// real delegator on purpose — the characterization stays end-to-end through the flow
 		service = new ServiceRequestServiceImpl(repository, serviceConfig, userService, actionService,
 				accountService, participantService, notificationService, authorizationService, fileExportService,
-				new ApprovalDelegator(actionService, authorizationService));
+				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
+				auditEventPublisher);
 	}
 
 	private ServiceRequest serviceRequest(TranStatus status) {

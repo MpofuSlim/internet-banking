@@ -11,8 +11,12 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.rest.client.MessengerClient;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.online.banking.domain.model.AuthToken;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
@@ -45,7 +49,9 @@ public class TokenServiceImpl implements TokenService {
 	final MessengerClient       messengerClient;
 	final BCryptPasswordEncoder bCryptPasswordEncoder;
 	final Environment           environment;
+	final AuditEventPublisher   auditEventPublisher;
 	public static final String                INVALID_TOKEN_ERROR = "The token is invalid or expired, please try again.";
+	private static final String               RESOURCE_TYPE       = "QueuedAction";
 
 	@Override
 	public void deleteExpiredToken(LocalDateTime asAtDateTime) {
@@ -148,6 +154,18 @@ public class TokenServiceImpl implements TokenService {
 			default -> log.error("2FA token generated but no delivery arm wired for action [{}] — "
 					+ "token saved but NOT sent (actionId [{}])", queuedAction.getAction(), queuedAction.getId());
 			}
+
+			// One place covers both flavours of 2FA: Action.AUTH is the login step-up, everything else is
+			// an approval step-up. The clear token is NEVER recorded — only that one was asked for.
+			var event = AuditEvent.builder()
+					.action(AuditAction.MFA_REQUESTED)
+					.result(AuditResult.SUCCESS)
+					.resourceType(RESOURCE_TYPE)
+					.resourceId(queuedAction.getId())
+					.build();
+			event.with("deliveryChannel", deliveryChannel);
+			event.with("queuedAction", queuedAction.getAction());
+			auditEventPublisher.publish(event);
 		}
 
 		return tokenRepository.saveAndFlush(authToken);
@@ -157,21 +175,46 @@ public class TokenServiceImpl implements TokenService {
 	@Override
 	public void verifyAndValidateActionToken(ActionApprovalRequest request) {
 
-		var actionAuthToken = getAndValidateToken(request.getActionId(), WebUtil.getUserId(),
-				request.getReference());
+		AuthToken actionAuthToken = null;
 
-		incrementAttempts(actionAuthToken);
-		validateToken(actionAuthToken, "Action", request.getReference());
+		try {
+			actionAuthToken = getAndValidateToken(request.getActionId(), WebUtil.getUserId(),
+					request.getReference());
 
-		boolean tokenMatches = bCryptPasswordEncoder.matches(request.getToken(), actionAuthToken.getToken());
+			incrementAttempts(actionAuthToken);
+			validateToken(actionAuthToken, "Action", request.getReference());
 
-		if (tokenMatches) {
+			boolean tokenMatches = bCryptPasswordEncoder.matches(request.getToken(), actionAuthToken.getToken());
+
+			if (!tokenMatches) {
+				log.warn("Received invalid actionToken for reference {}", request.getReference());
+				throw new ValidationException(INVALID_TOKEN_ERROR);
+			}
+
 			invalidateToken(actionAuthToken);
-		} else {
-			log.warn("Received invalid actionToken for reference {}", request.getReference());
-			throw new ValidationException(INVALID_TOKEN_ERROR);
-		}
 
+			auditEventPublisher.publishSuccess(AuditAction.MFA_VALIDATED, RESOURCE_TYPE, request.getActionId(),
+					null);
+
+		} catch (Exception e) {
+			// Every way this can fail — unknown token, expired, too many attempts, wrong code — is one
+			// audited MFA_FAILED, then the original exception continues on its way untouched. Published
+			// as a FAILURE so it is written immediately: the throw is about to roll this transaction
+			// back, and an after-commit record would never be written at all.
+			var event = AuditEvent.builder()
+					.action(AuditAction.MFA_FAILED)
+					.result(AuditResult.FAILURE)
+					.resourceType(RESOURCE_TYPE)
+					.resourceId(request.getActionId())
+					.failureReason(e.getMessage())
+					.build();
+			if (Objects.nonNull(actionAuthToken)) {
+				event.with("attemptCount", actionAuthToken.getVerifyAttempts());
+			}
+			auditEventPublisher.publish(event);
+
+			throw e;
+		}
 	}
 
 	@Override

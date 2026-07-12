@@ -34,8 +34,11 @@
                                             <div class="col">
                                                 <span class="card-subtitle">Account Number:</span>
                                             </div>
-                                            <div class="col-auto" th:text="${account.accountNumber}">
-                                                account number
+                                            <div class="col-auto">
+                                                <span th:text="${account.accountNumber}">account number</span>
+                                                <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                                   th:attr="data-copy-value=${account.accountNumber}" title="Copy account number"
+                                                   aria-label="Copy account number"><i class="bi-clipboard"></i></a>
                                             </div>
                                         </div>
                                     </div>

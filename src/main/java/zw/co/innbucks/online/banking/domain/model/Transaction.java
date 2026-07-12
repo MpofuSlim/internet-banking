@@ -117,6 +117,14 @@ public class Transaction extends AbstractEntity {
 	private String               provider;
 	private String               providerProduct;
 	private String               responseCode;
+	// ENQUIRY count for a ZIPIT left PROCESSING. The reconciliation poller increments it every cycle and
+	// stops polling a row once it reaches serviceConfig.zipitReconciliationMaxAttempts — zimswitch answers
+	// 009 ("still processing") forever for a DEBIT_FAILED row, and the poller query is oldest-first with a
+	// page limit, so without a cap an unresolvable row sits at the head of the queue and starves newer sends.
+	@Builder.Default
+	@Column(nullable = false)
+	@ColumnDefault("0")
+	private int                  reconciliationAttempts        = 0;
 	private String               debitResponseCode;
 	private String               creditResponseCode;
 	private boolean              debitReversed;
@@ -150,6 +158,19 @@ public class Transaction extends AbstractEntity {
 	private boolean              beneficiaryDetailsOnStatement = false;
 	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<SafTransaction> safTransactions;
+
+	// TELEGRAPHIC only: the one-to-one TT form data, saved via its own repository at initiation
+	// and loaded on demand through TransactionService.withTelegraphicTransferDetails on detail
+	// paths (details views, PDFs, emails, CSV report). Deliberately NOT a JPA association: an
+	// optional inverse one-to-one cannot be lazy, so mapping it cost an extra query per row on
+	// every transaction list for the overwhelming majority of rows that are not TT.
+	@Transient
+	private TelegraphicTransferRequest            telegraphicTransferRequest;
+
+	// TELEGRAPHIC only: upload-first attachment sessions the initiate path binds to this
+	// transaction atomically (same F1 pattern as invoice discounting).
+	@Transient
+	private List<String>         attachmentSessionIds;
 
 	// Optimistic locking — concurrent status writes (user cancel vs scheduled job, double
 	// submits) fail fast instead of silently last-write-winning. Mirrors QueuedAction.

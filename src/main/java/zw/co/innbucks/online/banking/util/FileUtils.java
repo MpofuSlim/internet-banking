@@ -315,6 +315,103 @@ public class FileUtils {
 		document.add(paragraph);
 	}
 
+	/** Renders the full Telegraphic Transfer application — applicant, beneficiary, beneficiary bank,
+	 *  optional intermediary bank, and payment details — for the client's printable PDF copy. */
+	public static void addTelegraphicTransferApplicationDetails(Document document, Transaction transaction) throws DocumentException {
+
+		var telegraphicTransfer = transaction.getTelegraphicTransferRequest();
+		var paragraph = new Paragraph();
+		var dateFmt = DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm");
+
+		paragraph.add(new Phrase("Telegraphic Transfer Application", SMALL_HEADER_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		addLabelledRow(paragraph, "Reference", transaction.getReference());
+		var stamp = transaction.getCreated() != null ? transaction.getCreated() : LocalDateTime.now();
+		addLabelledRow(paragraph, "Date", stamp.format(dateFmt));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Applicant", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		addLabelledRow(paragraph, "Account Name", transaction.getSourceAccountName());
+		addLabelledRow(paragraph, "Source Account", transaction.getSourceAccount());
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Beneficiary", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		addLabelledRow(paragraph, "Name", transaction.getBeneficiaryName());
+		addLabelledRow(paragraph, "Account / IBAN", transaction.getBeneficiaryAccount());
+		if (telegraphicTransfer != null) {
+			// Postal order: street, suburb, city, country
+			if (StringUtils.hasText(telegraphicTransfer.getBeneficiaryStreet())) {
+				addLabelledRow(paragraph, "Street", telegraphicTransfer.getBeneficiaryStreet());
+			}
+			if (StringUtils.hasText(telegraphicTransfer.getBeneficiarySuburb())) {
+				addLabelledRow(paragraph, "Suburb", telegraphicTransfer.getBeneficiarySuburb());
+			}
+			addLabelledRow(paragraph, "City", telegraphicTransfer.getBeneficiaryTown());
+			addLabelledRow(paragraph, "Country", telegraphicTransfer.getBeneficiaryCountryName());
+		}
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Beneficiary Bank", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		addLabelledRow(paragraph, "Bank", transaction.getBeneficiaryBankName());
+		addLabelledRow(paragraph, "SWIFT / BIC", transaction.getBeneficiaryBankSwiftCode());
+		if (telegraphicTransfer != null) {
+			addLabelledRow(paragraph, "Bank Country", telegraphicTransfer.getBeneficiaryBankCountry());
+			if (StringUtils.hasText(telegraphicTransfer.getBranchCode())) {
+				addLabelledRow(paragraph, "Branch Code", telegraphicTransfer.getBranchCode());
+			}
+			if (StringUtils.hasText(telegraphicTransfer.getSortCode())) {
+				addLabelledRow(paragraph, "Sort Code", telegraphicTransfer.getSortCode());
+			}
+		}
+		paragraph.add(Chunk.NEWLINE);
+
+		if (telegraphicTransfer != null && telegraphicTransfer.isHasIntermediaryBank()) {
+			paragraph.add(new Phrase("Intermediary Bank", NORMAL_BOLD_TEXT));
+			paragraph.add(Chunk.NEWLINE);
+			addLabelledRow(paragraph, "Bank", telegraphicTransfer.getIntermediaryBankName());
+			addLabelledRow(paragraph, "SWIFT / BIC", telegraphicTransfer.getIntermediaryBankSwiftCode());
+			if (StringUtils.hasText(telegraphicTransfer.getIntermediaryBankIban())) {
+				addLabelledRow(paragraph, "Account / IBAN", telegraphicTransfer.getIntermediaryBankIban());
+			}
+			paragraph.add(Chunk.NEWLINE);
+		}
+
+		paragraph.add(new Phrase("Payment Details", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		if (telegraphicTransfer != null) {
+			addLabelledRow(paragraph, "Amount", WebUtil.formatAmount(transaction.getAmount(), telegraphicTransfer.getDestinationCurrency()));
+			addLabelledRow(paragraph, "Charge Type", telegraphicTransfer.getChargeType() != null ? telegraphicTransfer.getChargeType().name() : "");
+			addLabelledRow(paragraph, "Payment Type", telegraphicTransfer.getPaymentType() != null ? telegraphicTransfer.getPaymentType().name() : "");
+			addLabelledRow(paragraph, "Purpose of Payment", telegraphicTransfer.getPurposeOfPayment());
+			if (StringUtils.hasText(telegraphicTransfer.getPurposeCode())) {
+				addLabelledRow(paragraph, "Purpose Code", telegraphicTransfer.getPurposeCode());
+			}
+			if (StringUtils.hasText(telegraphicTransfer.getInvoiceNo())) {
+				addLabelledRow(paragraph, "Invoice No.", telegraphicTransfer.getInvoiceNo());
+			}
+			if (StringUtils.hasText(telegraphicTransfer.getBillOfEntryNo())) {
+				addLabelledRow(paragraph, "Bill of Entry No.", telegraphicTransfer.getBillOfEntryNo());
+			}
+			if (telegraphicTransfer.getDeliveryPeriodDays() != null) {
+				addLabelledRow(paragraph, "Delivery Period (days)", String.valueOf(telegraphicTransfer.getDeliveryPeriodDays()));
+			}
+		}
+		addLabelledRow(paragraph, "Narration", transaction.getNarration());
+
+		paragraph.setAlignment(Element.ALIGN_LEFT);
+		document.add(paragraph);
+	}
+
+	/** One "Label: value" line for the TT application PDF; a blank label continues the previous field. */
+	private static void addLabelledRow(Paragraph paragraph, String label, String value) {
+		paragraph.add(new Phrase(label.isEmpty() ? "    " : label + ": ", NORMAL_BOLD_TEXT));
+		paragraph.add(new Phrase(value == null ? "" : value, NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+	}
+
 	public static void addBatchDetails(Document document, Batch batch, BatchTransactionSummary batchSummary) throws DocumentException {
 
 		var paragraph = new Paragraph();
@@ -529,6 +626,69 @@ public class FileUtils {
 
 		paragraph.add(new Chunk(new DottedLineSeparator()));
 		paragraph.setAlignment(Element.ALIGN_JUSTIFIED);
+		document.add(paragraph);
+	}
+
+	/** Footer for telegraphic transfer documents — the wire is handled by International Banking offline,
+	 *  so the wording differs from the standard payment-confirmation footer. {@code endLabel} closes it
+	 *  accurately ("Telegraphic Transfer Application" / "...Advice"). */
+	public static void addTelegraphicTransferFooter(Document document, String endLabel) throws DocumentException {
+
+		Paragraph paragraph = new Paragraph();
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Chunk(new DottedLineSeparator()));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Phrase("This document is issued by InnBucks MicroBank for your records. Foreign exchange, " +
+				"compliance and settlement of telegraphic transfers are handled by the International Banking team. " +
+				"For any queries, contact the InnBucks MicroBank team on +263569 or retail@innbucks.co.zw", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Phrase("InnBucks MicroBank will never send you an email asking for your personal " +
+				"information or private identification and/or authentication details.", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Phrase(String.format("End of %s", endLabel), SMALL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(new Chunk(new DottedLineSeparator()));
+		paragraph.setAlignment(Element.ALIGN_JUSTIFIED);
+		document.add(paragraph);
+	}
+
+	/** Confirmation-style "advice" for a Bank-Approved telegraphic transfer — the client's equivalent of
+	 *  the payment confirmation other transfers produce, worded for the manual SWIFT settlement that follows. */
+	public static void addTelegraphicTransferAdviceDetails(Document document, Transaction transaction) throws DocumentException {
+
+		var telegraphicTransfer = transaction.getTelegraphicTransferRequest();
+		var paragraph = new Paragraph();
+		var dateFmt = DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm");
+
+		paragraph.add(new Phrase("Telegraphic Transfer Advice", SMALL_HEADER_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		addLabelledRow(paragraph, "Reference", transaction.getReference());
+		var stamp = transaction.getProcessed() != null ? transaction.getProcessed() : LocalDateTime.now();
+		addLabelledRow(paragraph, "Date", stamp.format(dateFmt));
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Your telegraphic transfer has been approved by International Banking and is being "
+				+ "processed.", NORMAL_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Transfer Details", NORMAL_BOLD_TEXT));
+		paragraph.add(Chunk.NEWLINE);
+		addLabelledRow(paragraph, "Source Account", transaction.getSourceAccount());
+		addLabelledRow(paragraph, "Beneficiary", transaction.getBeneficiaryName());
+		addLabelledRow(paragraph, "Account / IBAN", transaction.getBeneficiaryAccount());
+		addLabelledRow(paragraph, "Beneficiary Bank", transaction.getBeneficiaryBankName());
+		addLabelledRow(paragraph, "SWIFT / BIC", transaction.getBeneficiaryBankSwiftCode());
+		if (telegraphicTransfer != null) {
+			addLabelledRow(paragraph, "Amount", WebUtil.formatAmount(transaction.getAmount(), telegraphicTransfer.getDestinationCurrency()));
+		}
+		addLabelledRow(paragraph, "Narration", transaction.getNarration());
+		paragraph.add(Chunk.NEWLINE);
+
+		paragraph.add(new Phrase("Please allow 2-5 business days for the transfer to complete.", NORMAL_TEXT));
+		paragraph.setAlignment(Element.ALIGN_LEFT);
 		document.add(paragraph);
 	}
 

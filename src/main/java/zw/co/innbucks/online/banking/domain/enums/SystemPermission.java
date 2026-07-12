@@ -49,6 +49,11 @@ public enum SystemPermission {
 	RTGS_VIEW("View the RTGS review queue and reports", BACK_OFFICE, "RTGS review"),
 	RTGS_APPROVE("Approve or reject client-submitted RTGS transfers", BACK_OFFICE, "RTGS review"),
 
+	// ----- back office: telegraphic transfer review (client-submitted, international) -----
+	TELEGRAPHIC_TRANSFER_VIEW("View the telegraphic transfer queue and reports", BACK_OFFICE, "Telegraphic transfers"),
+	TELEGRAPHIC_TRANSFER_PROCESS("Process and request information on telegraphic transfers", BACK_OFFICE, "Telegraphic transfers"),
+	TELEGRAPHIC_TRANSFER_APPROVE("Approve or reject telegraphic transfers", BACK_OFFICE, "Telegraphic transfers"),
+
 	// ----- back office: batch payments -----
 	BATCH_VIEW("View batch payments", BACK_OFFICE, "Batch payments"),
 	BATCH_INITIATE("Upload batch payments", BACK_OFFICE, "Batch payments"),
@@ -71,6 +76,8 @@ public enum SystemPermission {
 	ROLES_MANAGE("Create, update and delete roles", BACK_OFFICE, "Roles"),
 	DEPARTMENTS_VIEW("View back office departments", BACK_OFFICE, "Departments"),
 	DEPARTMENTS_MANAGE("Create, update and delete back office departments", BACK_OFFICE, "Departments"),
+	AUDIT_VIEW("Search and view the audit trail", BACK_OFFICE, "Audit trail"),
+	AUDIT_EXPORT("Export audit trail records to CSV", BACK_OFFICE, "Audit trail"),
 
 	// ----- client (assigned directly, not via roles) -----
 	ROLE_CLIENT("ROLE_CLIENT", CLIENT, null),

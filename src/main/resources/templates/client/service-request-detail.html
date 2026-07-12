@@ -180,7 +180,12 @@
                                             th:if="${request.reference != null}">
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <span>Reference</span>
-                                                <span th:text="${request.reference}"></span>
+                                                <span class="text-end">
+                                                    <span th:text="${request.reference}"></span>
+                                                    <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                                       th:attr="data-copy-value=${request.reference}" title="Copy reference"
+                                                       aria-label="Copy reference"><i class="bi-clipboard"></i></a>
+                                                </span>
                                             </div>
                                         </li>
                                         <li class="list-group-item text-dark"
@@ -221,6 +226,12 @@
                                "endPoint": "#stickyBlockEndPoint",
                                "stickyOffsetTop": 20
                              }'>
+                            <!-- Back to Service Requests -->
+                            <div class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3">
+                                <a class="btn btn-soft-primary" th:href="@{/service-requests}">
+                                    <i class="bi bi-arrow-left me-1"></i>Back to Service Requests
+                                </a>
+                            </div>
                             <div id="requestOptionsDiv">
                                 <div id="downloadPdfDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
                                      th:if="${request.status.name() eq 'COMPLETED'}">

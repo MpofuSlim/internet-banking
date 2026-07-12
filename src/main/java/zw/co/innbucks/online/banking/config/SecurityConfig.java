@@ -16,12 +16,23 @@ import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.web.DefaultRedirectStrategy;
+import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.savedrequest.RequestCache;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
+import org.springframework.security.web.session.InvalidSessionStrategy;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
+import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
+import org.springframework.security.web.session.SessionInformationExpiredEvent;
 import zw.co.innbucks.online.banking.security.handlers.AccessDeniedHandlerImpl;
 import zw.co.innbucks.online.banking.security.handlers.AjaxAwareAuthenticationEntryPoint;
+import zw.co.innbucks.online.banking.security.handlers.AuditLogoutHandler;
 import zw.co.innbucks.online.banking.security.handlers.CustomAuthenticationSuccessHandler;
 
 import java.util.ArrayList;
@@ -37,6 +48,13 @@ public class SecurityConfig {
 	private final ServiceConfig                      serviceConfig;
 	private final UserDetailsService                 userDetailsService;
 	private final CustomAuthenticationSuccessHandler authenticationSuccessHandler;
+	private final RequestCache                       requestCache;
+	private final AuditEventPublisher                auditEventPublisher;
+	private final AuditLogoutHandler                 auditLogoutHandler;
+
+	private static final RedirectStrategy REDIRECT           = new DefaultRedirectStrategy();
+	private static final String           LOGIN_INVALID_URL  = "/auth/login?expired=invalid";
+	private static final String           LOGIN_EXPIRED_URL  = "/auth/login?expired=session";
 
 	@Bean
 	public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -73,11 +91,32 @@ public class SecurityConfig {
 						.requestMatchers("/api/admin/system-settings/**")
 							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_MANAGE")
 
+						// ---- audit trail. Taking a COPY away is a separate permission from reading on
+						// screen, so the export rule must precede the search rule — a plain AUDIT_VIEW
+						// holder can search but cannot walk out with the file. ----
+						.requestMatchers(HttpMethod.GET, "/api/admin/audit/export")
+							.hasAnyAuthority("ROLE_ADMIN", "AUDIT_EXPORT")
+						.requestMatchers(HttpMethod.GET, "/admin/audit/**", "/api/admin/audit/**")
+							.hasAnyAuthority("ROLE_ADMIN", "AUDIT_VIEW")
+
 						// ---- RTGS review queue (client-submitted; must precede /back-office/transactions) ----
 						.requestMatchers(HttpMethod.GET, "/back-office/transactions/rtgs/**", "/api/back-office/transactions/rtgs/**")
 							.hasAnyAuthority("ROLE_ADMIN", "RTGS_VIEW")
 						.requestMatchers("/api/back-office/transactions/rtgs/**")
 							.hasAnyAuthority("ROLE_ADMIN", "RTGS_APPROVE")
+
+						// ---- telegraphic transfer review queue (client-submitted, international;
+						// must precede /back-office/transactions). Maker (process/request-info/
+						// resume/notes) needs PROCESS; the supervisor decision needs APPROVE; reject
+						// stays open to either, mirroring the review subsystem's reject gate. ----
+						.requestMatchers(HttpMethod.GET, "/back-office/transactions/telegraphic-transfer/**", "/api/back-office/transactions/telegraphic-transfer/**")
+							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_VIEW")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/telegraphic-transfer/*/approve")
+							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_APPROVE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/telegraphic-transfer/*/reject")
+							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_PROCESS", "TELEGRAPHIC_TRANSFER_APPROVE")
+						.requestMatchers("/api/back-office/transactions/telegraphic-transfer/**")
+							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_PROCESS")
 
 						// ---- back office initiated transfers ----
 						.requestMatchers("/back-office/transfer/**")
@@ -187,17 +226,32 @@ public class SecurityConfig {
 								.permitAll())
 				.logout(config -> config
 						.logoutUrl("/auth/logout")
+						// Records LOGOUT while the principal is still in hand — Spring's own handler clears
+						// the context, and the session-destroyed event cannot tell a sign-out from a timeout.
+						.addLogoutHandler(auditLogoutHandler)
 						.clearAuthentication(true)
 						.invalidateHttpSession(true)
 						.logoutSuccessUrl("/auth/login?logout=success")
 						.deleteCookies("JSESSIONID", "remember-me"))
+				// Save the page the user was on BEFORE bouncing them to login, so they can be returned to it.
+				// Spring's HttpSessionRequestCache keeps the saved request IN the session, so a plain
+				// invalidSessionUrl/expiredUrl redirect would destroy it along with the session.
+				.requestCache(config -> config.requestCache(requestCache))
 				.sessionManagement( config -> config
-						.invalidSessionUrl("/auth/login")
+						.invalidSessionStrategy(saveTargetThenRedirect(LOGIN_INVALID_URL))
 						.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
 						.sessionFixation().newSession() // SECURITY: Use newSession() to prevent session attribute poisoning
 						.maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
 						.sessionRegistry(sessionRegistry())
-						.expiredUrl("/auth/login?expired=session"))
+						// The ONLY place a concurrent-login eviction is knowable. The session-destroyed
+						// listener sees a dead session and cannot tell why it died; here we still hold the
+						// victim — who they were, and which session was taken from them — so this is where
+						// it gets recorded, before the redirect.
+						.expiredSessionStrategy(event -> {
+							recordConcurrentSessionTermination(event);
+							saveTargetThenRedirect(LOGIN_EXPIRED_URL)
+									.onInvalidSessionDetected(event.getRequest(), event.getResponse());
+						}))
 					.exceptionHandling(config -> config
 						.accessDeniedHandler(accessDeniedHandler())
 						.authenticationEntryPoint(new AjaxAwareAuthenticationEntryPoint("/auth/login?error=unauth"))
@@ -206,6 +260,56 @@ public class SecurityConfig {
 						.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
 				);
 		return http.build();
+	}
+
+	/**
+	 * Stashes the requested page in the request cache, then sends the user to login. Used for both a dead
+	 * session and one expired by a concurrent login, so that after signing in they resume where they were.
+	 * <p>
+	 * The {@code getSession(true)} is NOT optional. Spring's default SimpleRedirectInvalidSessionStrategy
+	 * mints a fresh session before redirecting; a custom strategy that omits it lets the browser carry the
+	 * dead session id into the redirect, so the login page is itself judged to have an invalid session and
+	 * redirects again — ERR_TOO_MANY_REDIRECTS. saveRequest cannot create the session for us either: the
+	 * cache matcher deliberately excludes /auth/**, so on the login page it saves nothing.
+	 */
+	private InvalidSessionStrategy saveTargetThenRedirect(String loginUrl) {
+
+		return (request, response) -> {
+			requestCache.saveRequest(request, response);
+			request.getSession(true);
+			REDIRECT.sendRedirect(request, response, loginUrl);
+		};
+	}
+
+	/**
+	 * Somebody's session was taken from them because they (or someone using their credentials) signed in
+	 * elsewhere. Recorded as its own action, not as a plain session end: "you were signed out because
+	 * your account was used on another device" is a security signal — the same account in two places —
+	 * while an ordinary timeout is not, and a trail that renders them identically hides exactly the one
+	 * an investigator is looking for.
+	 *
+	 * The victim is still in hand here, which is the whole reason this lives at the eviction point: by
+	 * the time the session-destroyed event fires, all that is left is a dead session id.
+	 */
+	private void recordConcurrentSessionTermination(SessionInformationExpiredEvent event) {
+
+		var information = event.getSessionInformation();
+
+		var auditEvent = AuditEvent.builder()
+				.action(AuditAction.CONCURRENT_SESSION_TERMINATED)
+				.result(AuditResult.SUCCESS)
+				.sessionId(information.getSessionId())
+				.build();
+
+		if (information.getPrincipal() instanceof AuthenticatedUser user) {
+			auditEvent.setUserId(user.getId());
+			auditEvent.setUsername(user.getUsername());
+			auditEvent.setUserFullName(user.getFullName());
+			auditEvent.setParticipantId(user.getParticipantId());
+			auditEvent.setParticipantName(user.getParticipantName());
+		}
+
+		auditEventPublisher.publish(auditEvent);
 	}
 
 	/**
@@ -257,7 +361,7 @@ public class SecurityConfig {
 	}
 	@Bean
 	public AccessDeniedHandler accessDeniedHandler(){
-		return new AccessDeniedHandlerImpl();
+		return new AccessDeniedHandlerImpl(auditEventPublisher);
 	}
 
 	@Bean

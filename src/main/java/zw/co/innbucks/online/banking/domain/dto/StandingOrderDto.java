@@ -79,7 +79,8 @@ public class StandingOrderDto extends BaseDto {
 	@NotBlank(message = "Beneficiary account is required")
 	private String                   beneficiaryAccount;
 
-	@NotBlank(message = "Beneficiary name is required")
+	// Optional at DTO level: RTGS requires it (enforced in StandingOrderServiceImpl), INTERNAL resolves it
+	// via account inquiry, and ZIPIT has none (the destination bank resolves it).
 	private String                   beneficiaryName;
 
 	private String                   beneficiaryBankName;

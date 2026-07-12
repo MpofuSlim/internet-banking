@@ -9,6 +9,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -73,13 +74,15 @@ class ServiceRequestBatchServiceImplTest {
 	@Mock private AuthorizationService authorizationService;
 	@Mock private FileExportService fileExportService;
 
+	@Mock private AuditEventPublisher auditEventPublisher;
+
 	private ServiceRequestBatchServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
 		service = new ServiceRequestBatchServiceImpl(repository, serviceRequestRepository, serviceConfig,
 				userService, actionService, accountService, notificationService, authorizationService,
-				fileExportService, new ApprovalDelegator(actionService, authorizationService));
+				fileExportService, new ApprovalDelegator(actionService, authorizationService, auditEventPublisher));
 	}
 
 	private ClientAccount custodialAccount(String number) {

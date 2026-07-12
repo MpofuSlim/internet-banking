@@ -4,6 +4,7 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -26,6 +27,13 @@ public class ServiceConfig {
 	private int          batchProcessorThreads              = 10;
 	private int          partitionSize                      = 50;
 	private boolean      logClearToken                      = false; // SECURITY: Never enable in production
+	// Where audit records spill when the database write fails; AuditFallbackRetryJob replays them.
+	// Sits beside the application logs (dev on Windows resolves this to C:\var\log\apps\).
+	private String       auditFallbackFile                  = "/var/log/apps/audit-fallback.jsonl";
+	// How long audit history is kept. AuditPartitionManagementJob only REPORTS partitions older than
+	// this — a human drops them (see the job). Tunable from config-server so lengthening the window
+	// never waits for a release: the day someone needs older history is the day they cannot wait.
+	private int          auditRetentionMonths               = 6;
 	// Password for the seeded default admin. NO in-source default on purpose: a missing value must fail
 	// loud at seed time rather than silently create the admin with a public, source-controlled password.
 	// Must be supplied via config-server (service-config.defaultAdminPassword). Only read when seeding a
@@ -54,6 +62,21 @@ public class ServiceConfig {
 	private int          maxReversalAttempts                = 25;
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = true;
+	// ZIPIT rollout flag is a runtime system setting (SystemSettingService.ZIPIT_ENABLED_KEY), NOT a
+	// serviceConfig value — so it can be toggled from the admin System Settings screen without a restart.
+	// ZIPIT reconciliation poller: only re-check sends that have been PROCESSING longer than the grace
+	// window (gives the synchronous two-leg call time to land), and escalate (loud log for back office)
+	// once a send stays unresolved past the escalation window.
+	private int          zipitReconciliationGraceMinutes    = 2;
+	private int          zipitReconciliationEscalationHours = 24;
+	// Stop enquiring after this many attempts and park the transaction for manual back-office
+	// reconciliation. zimswitch answers 009 indefinitely for a DEBIT_FAILED row, so an unresolvable send
+	// would otherwise be enquired forever at the head of the oldest-first, page-limited poller queue.
+	// Each enquiry stamps `updated`, and the grace window gates re-checks off `updated`, so the effective
+	// interval between enquiries is the grace window (2 min) rather than the 60s cron: 1440 ≈ 48h —
+	// deliberately well past zipitReconciliationEscalationHours so back office is warned long before we
+	// give up on the row.
+	private int          zipitReconciliationMaxAttempts     = 1440;
 	private int          maxBeneficiariesPerClient          = 30;
 	private List<String> paymentAllowedCurrencies           = List.of("USD");
 	private List<String> multiSourceBatchCurrencies         = List.of("USD", "ZWG");
@@ -110,6 +133,15 @@ public class ServiceConfig {
 	// Tiered approval — whether the initiator's transaction-detail page exposes the names of
 	// pending-tier approvers. Per-participant override may follow if a large corporate requires anonymity.
 	private boolean showApproverNamesToInitiator = true;
+
+	// Telegraphic transfers — recipient lists and form option lists come from config-server;
+	// defaults keep dev environments working without it.
+	private boolean      telegraphicTransferNotificationsEnabled    = true;
+	private List<String> telegraphicTransferNotificationRecipients  = List.of();
+	private List<String> telegraphicTransferNotificationCcRecipients = List.of();
+	private List<String> telegraphicTransferSupportedCurrencies     = List.of("USD", "GBP", "EUR", "ZAR");
+	// ISO 20022 / RBZ purpose codes; the form hides the purpose-code dropdown while empty.
+	private List<String> telegraphicTransferPurposeCodes            = List.of();
 
 	// Back office department segregation — when true, a back office approver may only approve work
 	// initiated within their own department (layered on top of the granular approve permission and

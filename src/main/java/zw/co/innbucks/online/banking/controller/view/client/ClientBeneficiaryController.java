@@ -37,6 +37,8 @@ public class ClientBeneficiaryController {
 		modelView.addObject("clientId", WebUtil.getParticipantId());
 		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
 		modelView.addObject("rtgsBanks", rtgsBanks);
+		// ZIPIT-eligible banks for ZIPIT beneficiaries — the JS swaps the bank list by selected type.
+		modelView.addObject("zipitBanks", authProfileService.getBanksByTranType(Optional.of(BankTranType.ZIPIT)));
 
 		var accounts = accountService.getClientAccounts(WebUtil.getParticipantId(), false);
 		var currencies = accounts.stream()
