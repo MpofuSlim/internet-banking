@@ -425,10 +425,11 @@ if (transaction == null) {
 4. Add scheduled job if batch processing required
 5. Create view templates in `templates/client/transactions/`
 6. Add controller endpoints (view + API)
-7. **UI compliance check** — verify against Frontend Conventions (paved path)
+7. **Audit it** — the new type moves money; its initiation, cancellation and outcome must be recorded (see Auditing Any New Feature)
+8. **UI compliance check** — verify against Frontend Conventions (paved path)
 
 ### Adding a New Approval Action
-0. **Map it in `audit/ApprovalAuditActions.java`** (resource type + approved/verified/rejected audit actions), or its approvals are NEVER recorded — a silent hole in the audit trail. `ApprovalAuditActionsTest` fails the build if you forget.
+0. **Map it in `audit/ApprovalAuditActions.java`** (resource type + approved/verified/rejected audit actions), or its approvals are NEVER recorded — a silent hole in the audit trail. `ApprovalAuditActionsTest` fails the build if you forget. The rest of its lifecycle (initiated / cancelled / completed / failed) is the service's own job — see Auditing Any New Feature.
 1. Add enum value to `Action` in `domain/enums/Action.java` (current: `AUTH, TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, ADD_BENEFICIARY, STANDING_ORDER, SERVICE_REQUEST_BATCH`)
 2. Create entity class with approval-required fields
 3. Build a `QueuedAction` and call `AuthorizationService.initiateAction(...)` (amount-aware overload if the action carries a value) — see Approval Workflow Integration. Wire the new `Action` into `AuthorizationServiceImpl.authorizeAction()` and `TokenServiceImpl` switch statements (both must handle every `Action`, or approval/2FA silently drops the new type).
@@ -447,7 +448,8 @@ if (transaction == null) {
 2. Add service method with business logic
 3. Create API controller in `controller/api/{role}/`
 4. Add security configuration in `SecurityConfig.java` if needed
-5. Document in `docs/guides/api-endpoints.md`
+5. **Audit it if it changes state** — see Auditing Any New Feature (a read-only endpoint needs no record; anything that writes does)
+6. Document in `docs/guides/api-endpoints.md`
 
 ### Adding a New Service Request Type
 1. Add enum value to `RequestType` in `domain/enums/RequestType.java`
@@ -455,7 +457,51 @@ if (transaction == null) {
 3. Update email templates in `ServiceUtils.java` if type-specific content required
 4. Update UI form in `templates/client/service-requests.html` if additional fields needed
 5. Configure notification recipients in config server
-6. Document in `docs/flows/service-request-flow.md`
+6. **Audit it** — see Auditing Any New Feature
+7. Document in `docs/flows/service-request-flow.md`
+
+### Auditing Any New Feature (Checklist)
+
+**This is part of the Definition of Done for every feature that changes state.** This is a bank: if a
+feature can move money, change who can move money, or change what the system will do, it MUST leave a
+record. An unaudited action is invisible to the people whose job is to answer *"who did this?"* — and
+nobody notices it is missing until the day they need it and it is not there.
+
+**The one rule:** publish through `AuditEventPublisher`. NEVER touch `AuditLog` or `AuditLogRepository`
+directly — the publisher captures the user/IP/session on your thread, routes the write, swallows its own
+failures (audit must never break a business flow) and honours the `AUDIT_ENABLED` kill switch.
+
+| Step | What to do |
+|------|-----------|
+| **1. Name the actions** | Add values to `AuditAction` (`domain/enums/`). Each value carries its `AuditCategory` — they cannot drift apart. **No SQL needed:** the production table deliberately has no enum CHECK constraint. |
+| **2. Approvals — map, don't publish** | If the feature is approvable, map its `Action` in `audit/ApprovalAuditActions.java` (resource type + approved/verified/rejected). Approvals are audited **ONCE, CENTRALLY, in `ApprovalDelegator`**. **NEVER publish an approve/verify/reject from a service** — you will double-record it. `ApprovalAuditActionsTest` fails the build if a new approvable `Action` has no mapping. |
+| **3. Everything else — publish it yourself** | The service owns the rest of the lifecycle. For an amount-bearing resource that is normally: **initiated, cancelled, completed, failed**. Publish where the entity actually changes state, not in the controller. |
+| **4. Pick the right method** | `publishSuccess(action, resourceType, resourceId, details)` · `publishFailure(action, reason, details)` · `publishDenied(action, reason, details)` (refused before it ran) · `publishChange(action, type, id, before, after)` (records the fields that changed). |
+| **5. Say what happened** | Put the business context in `details` — amount, currency, accounts, reference, counts. A record that says only "a transaction was initiated" answers nothing. `AuditSanitizer` masks it: credentials (`password`, `token`, `otp`, …) are dropped entirely, identifiers (`account`, `pan`, `msisdn`, …) keep their last four characters. Never hand it a raw token anyway. |
+| **6. Test it** | Assert the event is published — the service tests mock `AuditEventPublisher` and verify the action, result and key details. A feature whose audit record is untested is a feature whose audit record will silently disappear in a refactor. |
+
+```java
+// In the service, after the entity's state is persisted. resourceType comes from the service's own
+// AUDIT_RESOURCE_TYPE constant, so every record about a Transaction says "Transaction".
+auditEventPublisher.publishSuccess(AuditAction.TRANSACTION_INITIATED, AUDIT_RESOURCE_TYPE,
+        transaction.getId(), transactionDetails(transaction));
+```
+
+**Two rules that are load-bearing — do not "tidy" them away:**
+
+1. **Publish on the CALLER's thread, never inside the async listener.** The publisher copies the current
+   user, IP, session and user-agent into the event at publish time. Those live in thread-locals that no
+   longer exist on `ob-audit-*`. Anything not captured then is lost forever.
+2. **Publish a FAILURE *before* the throw that rolls the transaction back.** A `SUCCESS` published inside
+   a transaction waits for the commit (a change undone by a rollback must not be recorded as if it
+   happened); a `FAILURE`/`DENIED` is written immediately, precisely because the rollback is coming. Get
+   this backwards and the failures you most want to see are the ones that never get recorded.
+
+Ops-facing consequences worth knowing: the trail's health (recording on/off, last record, fallback
+backlog, partition runway) is on `/admin/audit/dashboard` — **every failure mode of an audit trail is
+silent**, so that screen exists to make "the trail stopped" look different from "a quiet day".
+
+Full guide, including how the fallback file and the monthly partitions work: [docs/guides/audit-trail.md](docs/guides/audit-trail.md).
 
 ### Adding Any Feature with UI (Checklist)
 Every feature that touches templates or JS MUST pass this — it is **part of the Definition of Done**. A UI change is NOT "done" until it also passes on mobile; **mobile usability is a release gate, guard against regressions.**

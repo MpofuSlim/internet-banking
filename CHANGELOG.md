@@ -15,10 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Back office can search the trail from Admin → Audit Trail: filter by date range, category, action and result, or search by user, resource or IP address
   - Every record opens to show the full picture — the person, their client, the device and IP they used, and exactly what changed
   - Sign-ins, failed sign-ins, sign-outs, two-step codes, account lockouts and blocked pages are all recorded
-  - Payments, batches, beneficiaries, standing orders, service requests and account changes are recorded from the moment they're started, through every approval, to the outcome
+  - Payments, batches, beneficiaries, standing orders, service requests and account changes are recorded from the moment they're started, through every approval, to the outcome — including how a batch finally settled, which used to be the one part the record went quiet on
+  - Changes to the system's own settings are recorded — who changed a switch, what it was before and what it is now. Switching the audit trail itself off is recorded too, so the trail can always say who silenced it
+  - Being signed out because your account was used somewhere else is recorded as its own event, and no longer looks the same as an ordinary session ending
+  - Accepting the terms and conditions is recorded
   - User changes are recorded too — who created, edited, enabled, disabled or deleted a user, and who changed someone's roles
   - Account numbers are always partly hidden in the record (shown as ****1234), and passwords and one-time codes are never recorded at all
-  - A dashboard shows today at a glance: sign-ins, failed sign-ins, payments started, approvals granted, the busiest actions, who is failing to sign in, and how activity is spread across the day
+  - A dashboard shows today at a glance: failed sign-ins, refused actions, payments started, approvals granted, the busiest actions, who is failing to sign in, and a chart of how activity is spread across the day
+  - The dashboard says, in plain words, whether the trail is actually recording right now — and tells you if it has stopped, if records are being held back during a database problem, or if its storage is running out, so a broken trail can never be mistaken for a quiet day
+  - The latest records appear on the dashboard as they happen; open any one of them to see the full detail
+  - The counts on the dashboard are a way in, not a dead end — click "View records" and the trail opens already filtered to exactly what you clicked, for the same day the count covers
+  - Open a corporate client and go to its Audit Trail tab to see that client's history on its own, without hunting through everyone else's
   - Anyone who searches, opens or exports audit records is themselves recorded — the people watching everyone else are not exempt
   - Export what you're looking at to a spreadsheet (CSV); exporting is a separate permission from viewing, so it can be granted only to those who need it
   - Records are never edited or deleted, and if the system can't write one straight away it keeps it safe and files it as soon as it can
@@ -55,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Action buttons that used to be plain white (Back, Download, Add Note) now carry colour so they stand out instead of blending into the page
 
 ### Fixed
+- Drop-down filters no longer show your choice stuck to their own placeholder — a filter set to "Denied" read as "DeniedAll results". Affects every drop-down that has no search box, across the app
 - Attention labels and buttons are now clearly legible — the old pale-amber "warning" style was hard to read on a light background; it now uses a clear orange (readable in both light and dark) everywhere it appears, including pending status badges (like "Pending Processing"), "Request Info"-style buttons and warning pop-ups
 - When two approvers action the same request at the same moment, the second person now sees a clear "this request was just actioned by someone else — refresh the page" message instead of a generic error
 - Amounts shown next to a currency no longer carry a stray dollar sign — a transfer in pounds now reads "GBP 150.00" instead of "GBP $150.00", on the transfer summary, transaction details, batch payment summary and back office screens alike

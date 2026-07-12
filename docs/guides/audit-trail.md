@@ -67,6 +67,27 @@ Two guarantees you can rely on:
 `AUDIT_ENABLED` is a runtime system setting (Admin → System Settings). Off = nothing is recorded, no
 restart, no effect on business flows. The publisher re-reads it every 10 seconds.
 
+**With one exception, on purpose:** `CONFIG_CHANGED` is in `ALWAYS_RECORDED` and is published even when
+the switch is off. Otherwise the act of turning the trail off would be the first thing the trail failed
+to record — it would simply go quiet, with nothing in it to say who silenced it or when. Add to that set
+only for the same reason: a record whose absence would hide the reason for all the other absences.
+
+### Is it actually recording?
+
+Every way an audit trail fails is **silent**. The switch is off; the monthly partitions ran out and
+PostgreSQL is rejecting every insert; the database is refusing writes and records are queuing on disk. In
+all three the counters read zero — which is exactly what a quiet Sunday looks like.
+
+`/admin/audit/dashboard` leads with a **trail-health strip** that tells the two apart, fed by
+`GET /api/admin/audit/health`. That endpoint is deliberately **not cached** (unlike the dashboard's
+counts, which are cached for two minutes): whoever switches the trail off and opens the screen to check
+must be told the truth on the first read, not after the cache ages out.
+
+It also reports the **partition runway** — how many months of partitions exist from this one on. At zero,
+inserts are being rejected right now. When it cannot be determined (a non-partitioned table, or a role
+that cannot read `pg_inherits`) it reports **Unknown** and the strip warns. *Unknown is not the same as
+fine, and must never be rendered as a green tick.*
+
 ## Shape of the data
 
 `audit_logs` is **partitioned monthly by `created`** and **append-only**. Every delete method on
