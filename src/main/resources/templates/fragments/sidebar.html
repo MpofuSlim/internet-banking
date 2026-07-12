@@ -90,9 +90,12 @@
             <!-- Batch Processing groups Payments and Cash Requests, each behind its own feature toggle
                  (Cash Requests additionally needs a read-only custodial account). Two entries show the
                  collapsible group; a single entry collapses to one top-level link; none hides it all. -->
+            <!-- th:with MUST sit on a wrapper, not on the element that reads it: th:if has the HIGHER
+                 precedence (300 vs 800), so on one element the condition is evaluated BEFORE the variables
+                 exist — both read as null and "null or null" kills the whole page for every client. -->
+            <th:block th:with="showBatchPayments=${clientFeatures.BATCH_PAYMENTS},
+                               showCashBatches=${hasReadOnlyAccounts and clientFeatures.CASH_REQUEST_BATCHES}">
             <div class="nav-item"
-                 th:with="showBatchPayments=${clientFeatures.BATCH_PAYMENTS},
-                          showCashBatches=${hasReadOnlyAccounts and clientFeatures.CASH_REQUEST_BATCHES}"
                  th:if="${showBatchPayments or showCashBatches}">
               <a class="nav-link dropdown-toggle" th:if="${showBatchPayments and showCashBatches}"
                  href="#navbarClientBatchProcessingMenu" role="button"
@@ -129,6 +132,7 @@
                 <span class="nav-link-title">Batch Cash Requests</span>
               </a>
             </div>
+            </th:block>
             <div class="nav-item">
               <a class="nav-link" th:href="@{/beneficiaries}" data-placement="left"
                  th:classappend="${#strings.startsWith(servletPath, '/beneficiaries') ? 'active':''}">
