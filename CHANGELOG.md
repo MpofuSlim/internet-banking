@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-07-12
+
 ### Added
 - Audit trail — a permanent, searchable record of who did what, when, and from where
   - Back office can search the trail from Admin → Audit Trail: filter by date range, category, action and result, or search by user, resource or IP address
@@ -59,12 +61,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On a request, the review actions stay in view while staff scroll through the details, supporting documents are listed compactly for quick scanning, and the SWIFT code, account/IBAN and reference (including the intermediary bank and source account) each have a one-tap copy button to avoid re-keying mistakes
   - Two different people are always required to release a payment — whoever processes a request can never be the one who approves it
   - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
+  - The bank switches telegraphic transfers on when it is ready for them — until then the option simply isn't offered, and it can be switched back off at any time without an update
 
 - Pay any batch with a single debit — tick "Debit source account once for total batch amount" and your statement shows one tidy line for the whole batch instead of one entry per beneficiary
   - Now available for RTGS and ZIPIT batches, not just internal transfers
   - Each payment still reaches its beneficiary on its own, under its own reference, so every one can be traced and queried individually
   - Reconciliation reports show, for every payment made this way, both its own reference and the reference of the single debit that funded it
   - Batches paid from several different source accounts are still debited entry by entry — there's no single account to take the total from
+  - RTGS and ZIPIT batches are paid from a bank account, not a wallet — a wallet can still send a single RTGS payment as before
 
 - Copy buttons on details — a one-tap copy control next to the values you most often need to reuse, so you don't have to retype them
   - Account numbers (account details), beneficiary account numbers (beneficiary details), and the reference, source account and beneficiary account on a transaction's details page
@@ -682,7 +686,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.5...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.6...HEAD
+[1.1.6]: https://github.com/innbucks/online-banking/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/innbucks/online-banking/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/innbucks/online-banking/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/innbucks/online-banking/compare/v1.1.2...v1.1.3
