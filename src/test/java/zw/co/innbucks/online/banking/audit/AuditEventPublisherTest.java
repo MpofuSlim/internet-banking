@@ -115,6 +115,21 @@ class AuditEventPublisherTest {
 	}
 
 	@Test
+	@DisplayName("the kill switch cannot silence the record of the kill switch being thrown")
+	void configChangesSurviveTheKillSwitch() {
+
+		// The most important record in the trail is the one that says who turned the trail off. Under the
+		// ordinary rule it would be the first casualty of its own effect: the switch reads OFF by the
+		// time the change is published, so the record of the change would be dropped and the trail would
+		// simply go quiet, with nothing in it to say why.
+		auditEnabled(false);
+
+		publisher.publishSuccess(AuditAction.CONFIG_CHANGED, "SystemSetting", "setting-id", null);
+
+		assertThat(published().getAction()).isEqualTo(AuditAction.CONFIG_CHANGED);
+	}
+
+	@Test
 	@DisplayName("a broken kill-switch read never breaks the business flow")
 	void swallowsFailuresFromTheKillSwitchLookup() {
 

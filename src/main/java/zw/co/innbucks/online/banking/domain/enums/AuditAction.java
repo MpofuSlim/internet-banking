@@ -82,14 +82,20 @@ public enum AuditAction {
 	BENEFICIARY_DELETED(BENEFICIARY),
 
 	// ----- standing orders -----
+	STANDING_ORDER_INITIATED(TRANSACTION),
 	STANDING_ORDER_APPROVED(TRANSACTION),
 	STANDING_ORDER_VERIFIED(TRANSACTION),
 	STANDING_ORDER_REJECTED(TRANSACTION),
+	STANDING_ORDER_CANCELLED(TRANSACTION),
 
 	// ----- service requests -----
+	SERVICE_REQUEST_INITIATED(AuditCategory.SERVICE_REQUEST),
 	SERVICE_REQUEST_APPROVED(AuditCategory.SERVICE_REQUEST),
 	SERVICE_REQUEST_VERIFIED(AuditCategory.SERVICE_REQUEST),
 	SERVICE_REQUEST_REJECTED(AuditCategory.SERVICE_REQUEST),
+	SERVICE_REQUEST_CANCELLED(AuditCategory.SERVICE_REQUEST),
+	/** One CSV upload of service requests — the basket, not its children. */
+	SERVICE_REQUEST_BATCH_UPLOADED(AuditCategory.SERVICE_REQUEST),
 
 	// ----- client accounts (linking / unlinking) -----
 	ACCOUNT_LINK_APPROVED(ACCOUNT),
@@ -100,6 +106,7 @@ public enum AuditAction {
 	ACCOUNT_UNLINK_REJECTED(ACCOUNT),
 
 	// ----- system -----
+	/** A system setting created or changed — the runtime switches, including the audit kill switch. */
 	CONFIG_CHANGED(SYSTEM),
 	TERMS_ACCEPTED(SYSTEM),
 

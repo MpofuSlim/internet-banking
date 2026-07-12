@@ -29,6 +29,10 @@ import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.SafType;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Batch;
@@ -93,8 +97,52 @@ public class TransactionProcessor {
 	protected final BackOfficeRtgsService backOfficeRtgsService;
 	protected final NotificationService   notificationService;
 	protected final HazelcastInstance     hazelcastInstance;
+	protected final AuditEventPublisher   auditEventPublisher;
+
+	/** Every audit record about a batch names it the same way (see BatchServiceImpl). */
+	private static final String AUDIT_RESOURCE_TYPE = "Batch";
 
 	private ExecutorService batchExecutor;
+
+	/**
+	 * How a batch ENDED. The trail already records the upload and every approval, but until now it went
+	 * quiet at the moment the money actually moved — the outcome, which is the part an investigator is
+	 * usually looking for, existed only in the log file.
+	 *
+	 * Only terminal states are recorded: the reporter also parks a batch back in INITIATED for its next
+	 * pass, and a record per pass would bury the settlements in noise. There is no user on these threads
+	 * — the poller did this, not a person — so the client is set explicitly, or the record would belong
+	 * to nobody and appear under no client.
+	 */
+	private void recordBatchSettlement(Batch batch) {
+
+		AuditAction action = switch (batch.getStatus()) {
+			case COMPLETED -> AuditAction.BATCH_PROCESSED;
+			case BULK_DEBIT_FAILED, ERROR -> AuditAction.BATCH_FAILED;
+			default -> null;   // still in flight — nothing to say yet
+		};
+
+		if (action == null) {
+			return;
+		}
+
+		var event = AuditEvent.builder()
+				.action(action)
+				.result(AuditAction.BATCH_PROCESSED == action ? AuditResult.SUCCESS : AuditResult.FAILURE)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(batch.getId())
+				.participantId(batch.getClientId())
+				.failureReason(AuditAction.BATCH_FAILED == action ? batch.getResponseDescription() : null)
+				.build();
+
+		event.with("reference", batch.getReference());
+		event.with("status", batch.getStatus());
+		event.with("currency", batch.getCurrency());
+		event.with("responseCode", batch.getResponseCode());
+		event.with("responseDescription", batch.getResponseDescription());
+
+		auditEventPublisher.publish(event);
+	}
 
 	@PostConstruct
 	void initExecutor() {
@@ -308,6 +356,7 @@ public class TransactionProcessor {
 				log.error("Error processing batch reporting for {}", batch.getId(), e);
 			} finally {
 				batchService.put(batch);
+				recordBatchSettlement(batch);
 			}
 		}, batchExecutor)).toList();
 
@@ -393,6 +442,7 @@ public class TransactionProcessor {
 				log.error("Error processing bulk debit transaction for: {}", batch.getReference(), e);
 			} finally {
 				batchService.put(batch);
+				recordBatchSettlement(batch);
 				transactionService.syncBatchApproval(batch);
 			}
 		}, batchExecutor)).toList();

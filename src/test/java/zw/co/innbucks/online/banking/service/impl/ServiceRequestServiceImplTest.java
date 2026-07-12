@@ -69,7 +69,8 @@ class ServiceRequestServiceImplTest {
 		// real delegator on purpose — the characterization stays end-to-end through the flow
 		service = new ServiceRequestServiceImpl(repository, serviceConfig, userService, actionService,
 				accountService, participantService, notificationService, authorizationService, fileExportService,
-				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher));
+				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
+				auditEventPublisher);
 	}
 
 	private ServiceRequest serviceRequest(TranStatus status) {

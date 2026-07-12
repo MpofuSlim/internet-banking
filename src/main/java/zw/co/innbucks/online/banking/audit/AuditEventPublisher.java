@@ -11,8 +11,10 @@ import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * The single door into the audit trail. Services publish through this; nothing else touches
@@ -46,13 +48,24 @@ public class AuditEventPublisher {
 	private volatile boolean    auditEnabled;
 	private volatile long       flagReadAt;
 
+	/**
+	 * Actions the kill switch does NOT silence.
+	 *
+	 * The switch is off? Then somebody turned it off, and THAT is the one record you would most want to
+	 * find afterwards. Left to the normal rule it would be the first thing suppressed — the trail would
+	 * simply stop, with nothing in it to say who stopped it or when. A configuration change is also a
+	 * handful of records a year, so exempting it costs nothing even when the pipeline is being silenced
+	 * precisely because it is misbehaving.
+	 */
+	private static final Set<AuditAction> ALWAYS_RECORDED = EnumSet.of(AuditAction.CONFIG_CHANGED);
+
 	public void publish(AuditEvent event) {
 
 		try {
 			if (event == null || event.getAction() == null) {
 				return;
 			}
-			if (!isAuditEnabled()) {
+			if (!isAuditEnabled() && !ALWAYS_RECORDED.contains(event.getAction())) {
 				return;
 			}
 

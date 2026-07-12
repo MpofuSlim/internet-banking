@@ -149,6 +149,10 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		user.setTermsAcceptedDate(LocalDateTime.now());
 		user = this.put(user);
 
+		// The date is on the user row, but a row only ever shows the LAST acceptance. The trail is what
+		// can still say who accepted which terms, and when, after the row has moved on.
+		auditEventPublisher.publishSuccess(AuditAction.TERMS_ACCEPTED, AUDIT_RESOURCE_TYPE, userId, null);
+
 		var authentication = SecurityContextHolder.getContext().getAuthentication();
 		var currentUser = WebUtil.getCurrentUser();
 
