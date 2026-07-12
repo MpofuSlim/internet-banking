@@ -80,7 +80,11 @@ const ClientFeatureExceptions = (function () {
 
         // Read-only staff see the state but cannot change it — the PUT needs SYSTEM_SETTINGS_MANAGE, so an
         // enabled control would only ever 403 and snap back.
-        return '<select class="form-select form-select-sm js-exception-select"' +
+        // min-width, not just the column width: the table lays out automatically and the feature
+        // descriptions win the tug-of-war, squeezing the control until "Follow corporates (available)"
+        // reads "Follow corporates (availa…". The floor is on the control so it cannot be squeezed.
+        return '<select class="form-select form-select-sm w-100 js-exception-select"' +
+            ' style="min-width: 14rem;"' +
             ' id="' + id + '" data-feature="' + row.feature + '"' +
             (canManage ? '' : ' disabled') +
             ' aria-label="Availability of ' + escapeHtml(row.label) + ' for this client">' +

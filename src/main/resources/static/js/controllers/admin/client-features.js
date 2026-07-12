@@ -107,8 +107,11 @@ const helpers = {
     },
     toggleCell: (feature, type, enabled) => {
         const id = 'feature-' + feature + '-' + type;
+        // data-label carries the column header down to the phone layout, where the row stacks and the
+        // header row is hidden — without it a switch would sit there naming neither client type.
+        const columnLabel = type.charAt(0) + type.slice(1).toLowerCase();
 
-        return '<td class="text-center">' +
+        return '<td class="text-center feature-toggle-cell" data-label="' + columnLabel + '">' +
             '<div class="form-check form-switch d-inline-flex">' +
             '<input class="form-check-input js-feature-toggle" type="checkbox"' +
             ' id="' + id + '" data-feature="' + feature + '" data-type="' + type + '"' +

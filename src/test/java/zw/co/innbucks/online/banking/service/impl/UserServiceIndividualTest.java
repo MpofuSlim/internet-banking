@@ -97,13 +97,19 @@ class UserServiceIndividualTest {
 		return p;
 	}
 
+	/**
+	 * Built exactly as IndividualOnboardingServiceImpl builds it — and that means NO permission set.
+	 * The field has no initializer, so a Lombok-built User carries a null one; only the DTO mapper the
+	 * admin screens go through allocates it. Handing this fixture a `new HashSet<>()` is what let a live
+	 * NullPointerException through a green test: the fixture set up a state the real caller never
+	 * produces. Do not "helpfully" re-add it.
+	 */
 	private User newIndividualUser() {
 		return User.builder()
 				.firstName("John").lastName("Moyo")
 				.email("john.moyo@example.com").msisdn("263771234567")
 				.participantId(INDIVIDUAL_ID)
 				.active(true)
-				.permissions(new HashSet<>())
 				.userPermissions(Set.of())
 				.credential(Credential.builder().username("john.moyo").active(true).build())
 				.build();

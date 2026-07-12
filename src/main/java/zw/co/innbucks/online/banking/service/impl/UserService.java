@@ -626,6 +626,12 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		}
 
 		if (!CollectionUtils.isEmpty(permissions)) {
+			// A User built with the Lombok builder — as onboardIndividual does — has a NULL permission set:
+			// the field has no initializer, and only the DTO mapper the admin screens go through allocates
+			// one. Assign into it without this and provisioning dies on a NullPointerException.
+			if (user.getPermissions() == null) {
+				user.setPermissions(new HashSet<>());
+			}
 			permissions.forEach(permission -> {
 				var permissionOptional = permissionService.getPermissionByName(permission);
 				permissionOptional.ifPresent(p -> user.getPermissions().add(p));

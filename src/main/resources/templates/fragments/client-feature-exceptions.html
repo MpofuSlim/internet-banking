@@ -15,9 +15,13 @@
   so data-can-manage tells the JS to render the dropdowns disabled for read-only staff rather than handing
   them a control that always 403s.
 -->
+<!--/* data-can-manage: the inner quotes MUST be single. Double-quoting the #authorization.expression
+       argument inside a double-quoted attribute closes the attribute early — the markup is then
+       malformed and Thymeleaf dies parsing the whole PAGE, not just this card. */-->
 <div class="card" th:fragment="featureExceptions (typeLabel)"
-     id="featureExceptionsCard" th:attr="data-type-label=${typeLabel}"
-     th:data-can-manage="${#authorization.expression("hasAnyAuthority('ROLE_ADMIN', 'SYSTEM_SETTINGS_MANAGE')")}"
+     id="featureExceptionsCard"
+     th:attr="data-type-label=${typeLabel},
+              data-can-manage=${#authorization.expression('hasAnyAuthority(''ROLE_ADMIN'', ''SYSTEM_SETTINGS_MANAGE'')')}"
      sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'SYSTEM_SETTINGS_VIEW')">
     <div class="card-header">
         <h4 class="card-header-title">Feature exceptions</h4>
@@ -33,7 +37,10 @@
             <thead class="thead-light">
             <tr>
                 <th>Feature</th>
-                <th>Availability</th>
+                <!-- Wide enough for the longest option ("Follow corporates (not available)"); without a
+                     floor the cell collapses onto the feature column and the control reads "Follow
+                     corporates (availa…". -->
+                <th style="width: 16rem; min-width: 16rem;">Availability</th>
             </tr>
             </thead>
             <tbody id="featureExceptionsTableBody">

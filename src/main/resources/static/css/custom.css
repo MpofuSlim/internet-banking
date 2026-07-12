@@ -1220,3 +1220,76 @@ html.theme-dark .text-warning {
         width: 100%;
     }
 }
+
+/* Phone: the feature-exceptions card stacks. As a two-column table at 375px the feature name is
+   squeezed to a five-line sliver and the dropdown is pushed off-screen, reachable only by scrolling
+   sideways inside the table. Below sm each row becomes label-above-control, full width. */
+@media (max-width: 575.98px) {
+    #featureExceptionsCard .table-responsive {
+        overflow-x: visible;
+    }
+    #featureExceptionsCard table,
+    #featureExceptionsCard tbody,
+    #featureExceptionsCard tr,
+    #featureExceptionsCard td {
+        display: block;
+        width: 100%;
+    }
+    #featureExceptionsCard thead {
+        display: none;
+    }
+    #featureExceptionsCard tr + tr {
+        border-top: 1px solid var(--bs-border-color);
+    }
+    #featureExceptionsCard td {
+        padding: 0.75rem 1.25rem;
+    }
+    #featureExceptionsCard td:first-child {
+        padding-bottom: 0.25rem;
+    }
+    /* The desktop floor would keep it wider than the phone viewport. */
+    #featureExceptionsCard .js-exception-select {
+        min-width: 0;
+        min-height: 44px;
+    }
+}
+
+/* Phone: the client-features matrix stacks. As a three-column grid at 375px the INDIVIDUAL column sits
+   off the right edge — reachable only by scrolling sideways inside the table, so an admin can neither
+   see both client types at once nor tell the second one is there. Below sm each feature becomes a card
+   with one labelled switch row per client type. */
+@media (max-width: 575.98px) {
+    #clientFeaturesTable,
+    #clientFeaturesTable tbody,
+    #clientFeaturesTable tr,
+    #clientFeaturesTable td {
+        display: block;
+        width: 100%;
+    }
+    #clientFeaturesTable thead {
+        display: none;
+    }
+    #clientFeaturesTable tr + tr {
+        border-top: 1px solid var(--bs-border-color);
+    }
+    #clientFeaturesTable td {
+        padding: 0.5rem 1.25rem;
+    }
+    #clientFeaturesTable td:first-child {
+        padding-top: 1rem;
+        padding-bottom: 0.5rem;
+    }
+    /* label ← → switch, with a 44px row so the toggle is a comfortable target */
+    #clientFeaturesTable .feature-toggle-cell {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 44px;
+        text-align: left;
+    }
+    #clientFeaturesTable .feature-toggle-cell::before {
+        content: attr(data-label);
+        font-size: .8125rem;
+        color: var(--bs-secondary-color);
+    }
+}

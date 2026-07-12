@@ -1,5 +1,4 @@
 let individualsDataTable;
-let individualsDataTableInstance;
 let individualForm, newIndividualClientModal, formResetBtn, formSubmitBtn;
 let firstNameInput, lastNameInput, emailInput, msisdnInput, usernameInput, twoFactorToggle;
 
@@ -77,7 +76,7 @@ const events = {
             }
         ];
 
-        individualsDataTableInstance = initServerSideDataTable(
+        initServerSideDataTable(
             '#individualsDataTable',
             '/api/back-office/client/INDIVIDUAL/paginated',
             columns,
@@ -89,11 +88,6 @@ const events = {
                 }
             }
         );
-    },
-    reloadTableData: () => {
-        if (individualsDataTableInstance) {
-            individualsDataTableInstance.ajax.reload(null, false);
-        }
     },
     onboardIndividual: () => {
         const individual = helpers.getIndividual();
@@ -114,7 +108,9 @@ const events = {
                 newIndividualClientModal.modal('hide');
                 displayToaster('Request processed',
                     'Individual onboarded. A link to set a password has been emailed to them.', 'success');
-                events.reloadTableData();
+                // Reload the page, not just the table: the client count in the page header is rendered
+                // server-side, so refreshing the rows alone leaves the badge contradicting them.
+                reloadPage();
             },
             error: function (xhr) {
                 const message = getSafeErrorMessage(xhr, 'Failed to onboard the individual.');
