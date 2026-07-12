@@ -74,19 +74,25 @@ public class AuditEventListener {
 
 		Map<String, Object> details = AuditSanitizer.sanitize(event.getDetails());
 
+		// COLUMN-WIDTH GUARDS ON EVERY STRING, not just the ones that look risky. A value longer than
+		// its column does not truncate — PostgreSQL REJECTS the insert, so an over-long value destroys
+		// the very record that would have told you about it. Several of these are attacker-chosen:
+		// `username` on a LOGIN_FAILED is whatever was typed into the login box, so an unauthenticated
+		// caller could otherwise delete their own footprint by padding it past 255 characters (and, via
+		// the fallback file, jam the replay of everyone else's records too).
+		//
+		// Widths mirror docs/db/audit-trail.sql. Keep them in step.
 		return AuditLog.builder()
-				.userId(event.getUserId())
-				.username(event.getUsername())
-				.userFullName(event.getUserFullName())
-				.participantId(event.getParticipantId())
-				.participantName(event.getParticipantName())
+				.userId(truncate(event.getUserId(), 255))
+				.username(truncate(event.getUsername(), 255))
+				.userFullName(truncate(event.getUserFullName(), 255))
+				.participantId(truncate(event.getParticipantId(), 255))
+				.participantName(truncate(event.getParticipantName(), 255))
 				.action(event.getAction())
 				.category(event.getAction().getCategory())
-				.resourceType(event.getResourceType())
-				.resourceId(event.getResourceId())
-				.ipAddress(event.getIpAddress())
-				// Column-width guards: a spoofed User-Agent or a long downstream error message would
-				// otherwise fail the insert and cost us the whole record.
+				.resourceType(truncate(event.getResourceType(), 50))
+				.resourceId(truncate(event.getResourceId(), 255))
+				.ipAddress(truncate(event.getIpAddress(), 45))
 				.userAgent(truncate(event.getUserAgent(), 500))
 				.sessionId(truncate(event.getSessionId(), 100))
 				.result(event.getResult())

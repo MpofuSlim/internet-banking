@@ -145,6 +145,36 @@ public class AuditFallbackServiceImpl implements AuditFallbackService {
 	}
 
 	@Override
+	public void quarantine(List<AuditLog> auditLogs) {
+
+		if (auditLogs == null || auditLogs.isEmpty()) {
+			return;
+		}
+
+		List<String> lines = auditLogs.stream()
+				.map(AuditJson::toJson)
+				.filter(java.util.Objects::nonNull)
+				.toList();
+
+		Path rejected = fallbackFile().resolveSibling(fallbackFile().getFileName() + ".rejected");
+
+		try {
+			// NOT under fileLock's live file: this is a separate sink, and it must never be picked up by
+			// rotate() again — that is the whole point.
+			append(rejected, lines);
+
+			log.error("QUARANTINED {} audit record(s) the database will not accept — they are in {} and "
+							+ "are NOT in the audit trail. This is unexplained audit loss: read the file, find out "
+							+ "why the rows were rejected, and replay them by hand.",
+					lines.size(), rejected);
+
+		} catch (IOException | RuntimeException e) {
+			log.error("Could not quarantine {} audit record(s) — they survive only in this log: {}",
+					lines.size(), lines, e);
+		}
+	}
+
+	@Override
 	public long fallbackFileSize() {
 
 		try {

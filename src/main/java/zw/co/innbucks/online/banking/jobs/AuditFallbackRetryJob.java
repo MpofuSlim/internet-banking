@@ -8,6 +8,7 @@ import zw.co.innbucks.online.banking.domain.model.AuditLog;
 import zw.co.innbucks.online.banking.repository.AuditLogRepository;
 import zw.co.innbucks.online.banking.service.AuditFallbackService;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -51,19 +52,72 @@ public class AuditFallbackRetryJob {
 
 		try {
 			auditLogRepository.saveAll(auditLogs);
-			auditFallbackService.discard(workFile.get());
 			log.info("Replayed {} audit record(s) into the audit trail", auditLogs.size());
 
 		} catch (Exception e) {
-			// The database is still unwell. Put them back and let the next run try again — discarding
-			// the work file here would destroy exactly the records the fallback exists to protect.
-			log.error("Could not replay {} audit record(s) — returning them to the fallback file",
-					auditLogs.size(), e);
-			auditFallbackService.restore(auditLogs);
-			auditFallbackService.discard(workFile.get());
+			// saveAll is ONE transaction, so this told us nothing about WHICH record it choked on — and
+			// rolled back the good ones with it. Go again, one at a time, to find out.
+			log.warn("Bulk replay of {} audit record(s) failed — retrying them individually to isolate "
+					+ "the cause", auditLogs.size(), e);
+			replayIndividually(auditLogs);
 		}
 
+		auditFallbackService.discard(workFile.get());
 		alertIfFileIsGrowing();
+	}
+
+	/**
+	 * Replays record by record, so one unwritable record cannot take the batch down with it, and sorts
+	 * the failures into the two cases that need opposite treatment:
+	 *
+	 * DATABASE UNWELL — nothing lands. The records are fine; put them back and try again next run.
+	 * Discarding them here would destroy exactly what the fallback exists to protect.
+	 *
+	 * POISON RECORD — some land and some do not. A database that just accepted its neighbour is not
+	 * down, so the fault is in the record itself (a value too long for its column, a timestamp outside
+	 * every partition) and no amount of retrying will change that. Left on the live file it would be
+	 * replayed forever, and every good record queued behind it would never be written — one malformed
+	 * row would silently cost us the whole trail. Quarantine it instead.
+	 *
+	 * Whether anything else succeeded is a better discriminator than the exception type: PostgreSQL
+	 * reports "no partition of relation found for row" as an integrity violation, exactly like a
+	 * value-too-long — but the first is a recoverable operational fault (create the partition, replay)
+	 * and the second is not. When the partitions run out EVERY record fails, so this rule correctly
+	 * keeps them for retry rather than quarantining the lot.
+	 */
+	private void replayIndividually(List<AuditLog> auditLogs) {
+
+		List<AuditLog> failed = new ArrayList<>();
+		int replayed = 0;
+
+		for (AuditLog auditLog : auditLogs) {
+			try {
+				auditLogRepository.save(auditLog);
+				replayed++;
+
+			} catch (Exception e) {
+				log.error("Audit record [{}] from {} could not be replayed", auditLog.getAction(),
+						auditLog.getCreated(), e);
+				failed.add(auditLog);
+			}
+		}
+
+		if (failed.isEmpty()) {
+			log.info("Replayed {} audit record(s) into the audit trail", replayed);
+			return;
+		}
+
+		if (replayed == 0) {
+			log.error("The database accepted NONE of the {} audit record(s) — it is still unwell. "
+					+ "Returning them to the fallback file for the next run.", failed.size());
+			auditFallbackService.restore(failed);
+			return;
+		}
+
+		log.error("Replayed {} audit record(s), but {} were REFUSED by a database that is otherwise "
+						+ "healthy — the fault is in those records, so retrying them would jam the replay of "
+						+ "every record behind them. Quarantining them.", replayed, failed.size());
+		auditFallbackService.quarantine(failed);
 	}
 
 	private void alertIfFileIsGrowing() {

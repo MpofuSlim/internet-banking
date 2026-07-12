@@ -35,6 +35,16 @@ public interface AuditFallbackService {
 	/** Puts records back on the live fallback file after a failed replay, so the next run retries them. */
 	void restore(List<AuditLog> auditLogs);
 
+	/**
+	 * Sets aside records the database will never accept, however often they are retried.
+	 *
+	 * They go to a .rejected file rather than back on the live one: a record the database keeps
+	 * refusing would otherwise be replayed forever and block every good record queued behind it. This
+	 * is a dead-letter queue, not a bin — the records are still on disk, and the log says to go and
+	 * look at them.
+	 */
+	void quarantine(List<AuditLog> auditLogs);
+
 	/** Size of the live fallback file in bytes — 0 when it does not exist. Used for alerting. */
 	long fallbackFileSize();
 }

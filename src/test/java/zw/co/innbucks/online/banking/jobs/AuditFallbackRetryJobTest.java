@@ -79,17 +79,49 @@ class AuditFallbackRetryJobTest {
 	 * replay itself fails, the records go BACK on the file rather than being dropped with the work file.
 	 */
 	@Test
-	@DisplayName("a failed replay returns the records to the fallback file — it never drops them")
+	@DisplayName("the database is still down — every record goes back on the fallback file, none dropped")
 	void aFailedReplayReturnsTheRecords() {
 
 		var records = List.of(auditLog());
 		when(auditFallbackService.rotate()).thenReturn(Optional.of(workFile));
 		when(auditFallbackService.read(workFile)).thenReturn(records);
 		when(auditLogRepository.saveAll(anyList())).thenThrow(new RuntimeException("database is still down"));
+		when(auditLogRepository.save(any(AuditLog.class))).thenThrow(new RuntimeException("database is still down"));
 
 		job.replayFallbackRecords();
 
+		// Nothing landed, so the fault is the database, not the records. Keep them.
 		verify(auditFallbackService).restore(records);
+		verify(auditFallbackService, never()).quarantine(anyList());
+		verify(auditFallbackService).discard(workFile);
+	}
+
+	/**
+	 * The bug this guards: saveAll is ONE transaction, so a single record the database will never
+	 * accept (a value too long for its column) failed the whole batch. The records went back on the
+	 * file, the next run read the same poison record, and failed again — forever. The audit trail
+	 * stopped, and every good record queued behind the bad one was never written.
+	 */
+	@Test
+	@DisplayName("one poison record is quarantined — it cannot jam the replay of every record behind it")
+	void quarantinesAPoisonRecordRatherThanJammingTheReplay() {
+
+		var good = auditLog();
+		var poison = auditLog();
+		var records = List.of(good, poison);
+
+		when(auditFallbackService.rotate()).thenReturn(Optional.of(workFile));
+		when(auditFallbackService.read(workFile)).thenReturn(records);
+		when(auditLogRepository.saveAll(anyList())).thenThrow(new RuntimeException("value too long for column"));
+		when(auditLogRepository.save(good)).thenReturn(good);
+		when(auditLogRepository.save(poison)).thenThrow(new RuntimeException("value too long for column"));
+
+		job.replayFallbackRecords();
+
+		// The good record landed, so the database is plainly healthy — the poison record is at fault and
+		// retrying it would block the queue forever. Set it aside; keep everything else moving.
+		verify(auditFallbackService).quarantine(List.of(poison));
+		verify(auditFallbackService, never()).restore(anyList());
 		verify(auditFallbackService).discard(workFile);
 	}
 

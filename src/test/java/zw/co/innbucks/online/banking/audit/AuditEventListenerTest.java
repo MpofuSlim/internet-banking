@@ -118,6 +118,32 @@ class AuditEventListenerTest {
 	}
 
 	@Test
+	@DisplayName("an over-long username is truncated — an attacker cannot delete their own footprint")
+	void truncatesAnAttackerControlledUsername() {
+
+		// The username on a LOGIN_FAILED is whatever was typed into the login box by someone who never
+		// had to authenticate. Untruncated it is longer than its column, PostgreSQL REJECTS the insert
+		// (it does not silently trim), and the record of the attempt is destroyed by the attempt itself.
+		var event = event(AuditAction.LOGIN_FAILED, false);
+		event.setUsername("a".repeat(400));
+		event.setUserFullName("b".repeat(400));
+		event.setParticipantName("c".repeat(400));
+		event.setResourceId("d".repeat(400));
+		event.setResourceType("e".repeat(80));
+		event.setIpAddress("f".repeat(60));
+
+		listener.onNonTransactionalEvent(event);
+
+		var auditLog = saved();
+		assertThat(auditLog.getUsername()).hasSize(255);
+		assertThat(auditLog.getUserFullName()).hasSize(255);
+		assertThat(auditLog.getParticipantName()).hasSize(255);
+		assertThat(auditLog.getResourceId()).hasSize(255);
+		assertThat(auditLog.getResourceType()).hasSize(50);
+		assertThat(auditLog.getIpAddress()).hasSize(45);
+	}
+
+	@Test
 	@DisplayName("a failed database write spills to the fallback file instead of losing the record")
 	void fallsBackToFileWhenTheDatabaseWriteFails() {
 
