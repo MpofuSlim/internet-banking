@@ -14,9 +14,14 @@
 -- need a DDL change.
 --
 -- Partitions cover 12 months from the deploy month (July 2026 → June 2027). After go-live,
--- AuditPartitionManagementJob creates each next month's partition and ages out old ones. If ops
--- policy denies the app's DB user DDL rights on audit_logs, that job cannot run — schedule the
--- CREATE TABLE ... PARTITION OF statements as deploy SQL instead.
+-- AuditPartitionManagementJob keeps the runway open — it creates each next month's partition, on
+-- startup and monthly. It DELETES NOTHING: it only NAMES partitions past the retention window in a
+-- log warning, and a human drops them. Retention is an open business decision; until it is made,
+-- audit_logs grows forever.
+--
+-- If ops policy denies the app's DB user DDL rights on audit_logs, that job cannot run — schedule the
+-- CREATE TABLE ... PARTITION OF statements as deploy SQL instead, or the trail stops recording the
+-- day the runway runs out.
 --
 -- Idempotent. Run against the ONLINE-BANKING database.
 -- =====================================================================================

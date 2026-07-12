@@ -30,6 +30,16 @@ public class AuditConfig {
 		executor.setQueueCapacity(1000);
 		executor.setThreadNamePrefix("ob-audit-");
 		executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+
+		// DRAIN THE QUEUE ON SHUTDOWN. Audit writes are asynchronous, so at any moment up to a
+		// queueful of them are recorded-but-not-yet-written. The default is to bin them: every
+		// deploy, restart and pod eviction would quietly take the last few seconds of the audit trail
+		// with it — no exception, no fallback spill, nothing in the log, and a dashboard that still
+		// reads green. That is precisely the silent loss this feature exists to make impossible, and
+		// it would happen on the most routine event there is.
+		executor.setWaitForTasksToCompleteOnShutdown(true);
+		executor.setAwaitTerminationSeconds(30);
+
 		executor.initialize();
 		return executor;
 	}

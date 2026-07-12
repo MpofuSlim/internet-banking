@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Anyone who searches, opens or exports audit records is themselves recorded — the people watching everyone else are not exempt
   - Export what you're looking at to a spreadsheet (CSV); exporting is a separate permission from viewing, so it can be granted only to those who need it
   - Records are never edited or deleted, and if the system can't write one straight away it keeps it safe and files it as soon as it can
+  - A payment the bank turned down is recorded as failed, with the reason — it is never filed as if the money had gone
+  - Audit history is kept for six months
+  - Nothing about a person's sign-in can be used to impersonate them, even by someone allowed to read the trail
+  - An exported spreadsheet can't be turned into an attack on the person who opens it, whatever was typed into the sign-in box
+  - Records already waiting to be written are still written when the system is restarted or updated, rather than being lost
+  - One unwritable record can no longer hold up everyone else's — it's set aside, reported, and the rest are filed as normal
 - Send instant ZIPIT transfers to other banks
   - Pay any account at a ZIPIT-participating bank in real time — pick the beneficiary bank, enter the account and name, amount and narration, and send
   - Choose from the ZIPIT-eligible bank list; only banks that accept ZIPIT are shown

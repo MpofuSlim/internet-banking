@@ -74,11 +74,24 @@ system is a deliberate act — assign it per role from **Admin → Roles** when 
   once the database recovers; a file that keeps growing means audit records are NOT reaching the
   database, and the job logs an ERROR past 10 MB.
 - **Partition runway** — `AuditPartitionManagementJob` keeps two months of partitions ahead and needs
-  DDL rights on `audit_logs` for the app's DB user. **If it cannot create a partition it logs an
-  ERROR — act on it.** Once the calendar passes the last partition, PostgreSQL REJECTS every audit
-  insert and the trail silently stops recording. If ops policy denies the app DDL rights, ship the
-  `CREATE TABLE … PARTITION OF` statements as scheduled deploy SQL instead.
-- ⚠️ **Retention is an open business decision.** The job **deletes nothing**. It reports partitions
-  older than 12 months at WARN, and a human archives and drops them. Nobody should automate the
-  irreversible destruction of audit history on a default — confirm the retention and archival
-  obligation with the business, then decide whether to automate the DROP.
+  DDL rights on `audit_logs` for the app's DB user. It runs **on startup as well as monthly**, so an
+  environment stood up long after the deploy SQL was written still gets its partitions. **If it cannot
+  create a partition it logs an ERROR — act on it.** Once the calendar passes the last partition,
+  PostgreSQL REJECTS every audit insert and the trail silently stops recording. If ops policy denies
+  the app DDL rights, ship the `CREATE TABLE … PARTITION OF` statements as scheduled deploy SQL instead.
+- **Retention — 6 months** (`service-config.auditRetentionMonths`, tunable from config-server without
+  a release; takes effect on restart). The job **deletes nothing**: it names partitions older than the
+  window at WARN and a human archives and drops them. Dropping six months of a bank's audit history
+  unattended at 1am is the one mistake that cannot be undone, so the DROP stays manual:
+
+  ```sql
+  -- Read the WARN line for the partition names first. Archive before you drop.
+  DROP TABLE audit_logs_2026_01;
+  ```
+
+  Revisit if a regulator sets a longer statutory period — raise `auditRetentionMonths` and the job
+  simply stops reporting those months as droppable.
+- **Quarantined records** — a record the database will never accept (rather than one it is merely too
+  unwell to take right now) is moved to `<auditFallbackFile>.rejected` and logged at ERROR. It is
+  **not** in the audit trail. The file existing at all means unexplained audit loss: read it, find out
+  why the rows were refused, and replay them by hand.

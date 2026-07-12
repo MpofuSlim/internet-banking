@@ -2,10 +2,13 @@ package zw.co.innbucks.online.banking.jobs;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.online.banking.audit.AuditPartitionCatalog;
+import zw.co.innbucks.online.banking.config.ServiceConfig;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -18,9 +21,11 @@ import java.util.List;
  * outside every partition is REJECTED — so the day the partitions run out, the audit trail silently
  * stops recording. This job keeps a runway of two months ahead, and shouts if it cannot.
  *
- * IT DELETES NOTHING. Retention is a business decision, not a default: dropping a partition destroys
- * a month of audit history irreversibly, and no scheduled job should do that on its own authority.
- * The job reports which partitions are older than the retention window; a human drops them.
+ * IT DELETES NOTHING, and that is deliberate even now that retention is set (6 months). Dropping a
+ * partition destroys a month of audit history irreversibly and unrecoverably; a scheduled job must
+ * not do that on its own authority, in a bank, unattended, at 1am. The job NAMES the partitions that
+ * have aged out and a human drops them — see the retention step in docs/deploy/audit-trail-runbook.md.
+ * "Reported but never dropped" fails safe; "dropped but shouldn't have been" does not.
  *
  * Needs DDL rights on audit_logs. If ops policy denies that, the CREATE statements can ship as
  * scheduled deploy SQL instead — see docs/deploy/audit-trail-runbook.md.
@@ -32,12 +37,21 @@ public class AuditPartitionManagementJob {
 
 	private final JdbcTemplate           jdbcTemplate;
 	private final AuditPartitionCatalog  partitionCatalog;
-
-	/** Months of audit history kept before a partition is reported as droppable. */
-	private static final int RETENTION_MONTHS = 12;
+	private final ServiceConfig          serviceConfig;
 
 	private static final DateTimeFormatter BOUNDARY = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
+	/**
+	 * Also on startup, not only on the 1st of the month.
+	 *
+	 * The deploy SQL seeds a fixed window of partitions (see docs/db/audit-trail.sql), which makes that
+	 * hand-written list load-bearing forever: stand an environment up after the window has passed — a
+	 * new region, a restored backup, a DR node, a demo box — and PostgreSQL rejects EVERY audit insert
+	 * until the monthly cron happens to fire. The trail would be dead on arrival and look like a quiet
+	 * day. Checking the runway when we boot costs one idempotent CREATE ... IF NOT EXISTS per month and
+	 * removes the dependency on anyone having run the right SQL at the right time.
+	 */
+	@EventListener(ApplicationReadyEvent.class)
 	@Scheduled(cron = "${app.job.schedule.audit-partition-management:0 0 1 1 * *}")
 	public void ensurePartitions() {
 
@@ -81,7 +95,7 @@ public class AuditPartitionManagementJob {
 	 */
 	private void reportPartitionsPastRetention() {
 
-		String cutoff = partitionCatalog.partitionName(LocalDate.now().minusMonths(RETENTION_MONTHS));
+		String cutoff = partitionCatalog.partitionName(LocalDate.now().minusMonths(serviceConfig.getAuditRetentionMonths()));
 
 		try {
 			List<String> old = jdbcTemplate.queryForList(
@@ -92,7 +106,7 @@ public class AuditPartitionManagementJob {
 			if (!old.isEmpty()) {
 				log.warn("{} audit partition(s) are older than the {}-month retention window and can be "
 								+ "archived and dropped BY HAND once the business confirms: {}",
-						old.size(), RETENTION_MONTHS, String.join(", ", old));
+						old.size(), serviceConfig.getAuditRetentionMonths(), String.join(", ", old));
 			}
 
 		} catch (Exception e) {
