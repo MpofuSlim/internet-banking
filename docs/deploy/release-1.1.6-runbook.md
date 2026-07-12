@@ -155,12 +155,16 @@ reconciler re-adds a correct, enum-derived CHECK at boot. Idempotent.
 If the app user is the one running all the SQL, ownership is implicit and this step is a no-op — but
 **run the verification block at the bottom of the script either way.**
 
-### ⛔ Two scripts in `docs/db/` that must NOT run on production
+### ⛔ Two scripts were DELETED rather than skipped
 
-| Script | Why |
+Both shipped in the telegraphic-transfer work and both were traps. Leaving them in `docs/db/` meant
+someone working through the deploy bundle could run them, so they are **gone** (recoverable from git
+history if ever needed). Do not reinstate them; if you find a copy in an old checkout, do not run it.
+
+| Deleted script | Why it had to go |
 |---|---|
-| **`telegraphic-transfer-constraints.sql`** | **It will abort, and take its own row-purge down with it.** Its rebuilt `permissions_name_check` list omits `DEPARTMENTS_VIEW` / `DEPARTMENTS_MANAGE`, which **already exist as rows in prod**. `ADD CONSTRAINT … CHECK` validates against existing rows, so it fails — and the whole file is one `BEGIN…COMMIT`, so everything rolls back. It is also **entirely redundant**: the reconciler rebuilds `permissions.name` and `transactions.extended_type` from their enums at every boot, widen-only. **Skip it.** |
-| **`telegraphic-transfer-rename.sql`** | **Destructive, and mislabelled "idempotent".** It does `DROP TABLE telegraphic_transfer_requests` and `DELETE FROM attachments …`. On prod today it is a no-op that would *error* anyway (`attachments` does not exist until first boot). Re-run at any point **after** TT go-live it would destroy every live TT application and its supporting documents. It is a **dev/UAT clean-slate script only**. **Skip it, and keep it out of any re-runnable script set.** |
+| `telegraphic-transfer-constraints.sql` | **Would abort, and take its own row-purge down with it.** Its rebuilt `permissions_name_check` list omitted `DEPARTMENTS_VIEW` / `DEPARTMENTS_MANAGE`, which **already exist as rows in prod** — `ADD CONSTRAINT … CHECK` validates against existing rows, so it failed, and the whole file was one `BEGIN…COMMIT`. It was also **entirely redundant**: `EnumCheckConstraintReconciler` rebuilds `permissions.name` and `transactions.extended_type` from their enums at every boot, widen-only. Nothing is lost by deleting it. |
+| `telegraphic-transfer-rename.sql` | **Destructive, and mislabelled "idempotent".** `DROP TABLE telegraphic_transfer_requests` + `DELETE FROM attachments …`. It was a dev/UAT clean-slate script from before TT shipped. **Now that TT has shipped, running it destroys live TT applications and their supporting documents.** There is no scenario in which it should run again. |
 
 ---
 
