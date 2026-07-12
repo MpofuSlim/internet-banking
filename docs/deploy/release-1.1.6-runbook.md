@@ -58,6 +58,10 @@ Two blockers found by the pre-release review. Both have regression tests that fa
       it cannot rebuild `permissions.name`, the startup permission seed then inserts `AUDIT_VIEW` against a
       stale CHECK and **the application fails to start**. Step §2.2 removes that CHECK for good as belt-and-braces,
       so run it and this cannot bite.
+- [ ] **The app DB user OWNS `audit_logs`** — not merely `INSERT` on it. If a DBA runs the audit SQL,
+      the app user ends up with **no privileges at all** and every audit write fails with
+      `permission denied for table audit_logs`. See **§2.7** — this is the single most likely thing to
+      go wrong on this deploy, and it already has once.
 - [ ] **App DB user has `CREATE` rights on the schema** (for `CREATE TABLE … PARTITION OF audit_logs`).
       `AuditPartitionManagementJob` runs at every startup and monthly, keeping the partition runway ahead. If it
       cannot create a partition it logs an ERROR — and when the seeded runway runs out, **PostgreSQL rejects
@@ -127,6 +131,29 @@ reconciler re-adds a correct, enum-derived CHECK at boot. Idempotent.
 
 **2.6 — `docs/db/telegraphic-transfer-enabled-setting.sql`** *(new in this release)* — seeds
 `TELEGRAPHIC_TRANSFER_ENABLED` **disabled**. Idempotent.
+
+**2.7 — `docs/db/audit-logs-ownership.sql` — REQUIRED whenever a DBA (not the app user) runs §2.1.**
+
+> ⛔ **This bit us on the first real deploy.** `audit-trail.sql` issues **no SQL `GRANT` and no
+> `ALTER … OWNER`** — so whoever runs it *owns* `audit_logs`, and the application, connecting as a
+> different user, has **no privileges on it at all**. Symptom:
+> `ERROR: permission denied for table audit_logs` (SQLSTATE 42501) on every audit write, with
+> `AuditEventListener: Could not persist audit record […] — writing to the fallback file`.
+> In dev this never appears, because there Hibernate creates the table *as the app user*.
+>
+> **A plain `GRANT INSERT, SELECT` is NOT sufficient.** `AuditPartitionManagementJob` runs
+> `CREATE TABLE … PARTITION OF audit_logs`, which requires **ownership of the parent** (it is an
+> implicit ATTACH). Grant without ownership and recording resumes while the **partition runway
+> silently stops growing** — and when the calendar passes the last seeded partition, PostgreSQL
+> rejects every audit insert and the trail stops recording. The script's Option A transfers
+> ownership of the parent **and every partition** to the app user, which fixes both.
+>
+> **Nothing is lost while this is broken.** The fallback file holds the refused records and
+> `AuditFallbackRetryJob` replays them (with their original timestamps) within 5 minutes of the
+> permissions being fixed. Do not delete the fallback file. Do check for a `.rejected` file.
+
+If the app user is the one running all the SQL, ownership is implicit and this step is a no-op — but
+**run the verification block at the bottom of the script either way.**
 
 ### ⛔ Two scripts in `docs/db/` that must NOT run on production
 
