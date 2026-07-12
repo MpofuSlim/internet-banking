@@ -1180,11 +1180,32 @@ class TransactionServiceImplTest {
 			lenient().when(participantService.get("participant-1"))
 					.thenReturn(Optional.of(simpleAuthParticipant()));
 			lenient().when(serviceConfig.getTelegraphicTransferSupportedCurrencies()).thenReturn(List.of("USD", "GBP"));
+			// TT ships dark behind a rollout flag; the validation tests below are about the OTHER rules, so
+			// they run with the feature switched on. telegraphicTransferIsRejectedWhenTheFlagIsOff covers off.
+			lenient().when(systemSettingService.isFeatureEnabled(
+					SystemSettingService.TELEGRAPHIC_TRANSFER_ENABLED_KEY)).thenReturn(true);
 		}
 
 		@Nested
 		@DisplayName("initiate() validation")
 		class InitiateValidation {
+
+			// Outbound international payments ship dark: with the rollout flag off, a forged API request must
+			// not be able to initiate one even though the UI hides the nav link and blocks the view.
+			@Test
+			void telegraphicTransferIsRejectedWhenTheFlagIsOff() {
+				MockSecurityContext.setUserWithPermissions();
+				lenient().when(participantService.get("participant-1"))
+						.thenReturn(Optional.of(simpleAuthParticipant()));
+				when(systemSettingService.isFeatureEnabled(
+						SystemSettingService.TELEGRAPHIC_TRANSFER_ENABLED_KEY)).thenReturn(false);
+
+				assertThatThrownBy(() -> service.initiate(newTelegraphicTransaction()))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("not available at the moment");
+
+				verify(repository, never()).saveAndFlush(any(Transaction.class));
+			}
 
 			@Test
 			void rejectsMissingTtDetails() {

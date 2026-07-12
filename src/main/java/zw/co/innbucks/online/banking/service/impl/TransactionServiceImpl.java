@@ -379,6 +379,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// zimswitch-integration, but is NOT exposed here.
 		validateZipitSource(transaction, accountType);
 
+		// Telegraphic Transfer is likewise gated by its rollout flag (its DETAILS are validated separately,
+		// further down, by validateTelegraphicTransfer).
+		validateTelegraphicTransferEnabled(transaction);
+
 		validateTransaction(transaction);
 
 		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
@@ -751,6 +755,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 		if ("WALLET".equalsIgnoreCase(accountType)) {
 			throw new ValidationException("ZIPIT transfers are available from bank accounts only");
+		}
+	}
+
+	/**
+	 * Telegraphic Transfer rollout guard: the flag must be on. Server-side belt to the UI (which hides the
+	 * nav link and blocks the view) so a forged API request cannot initiate an outbound international payment
+	 * in an environment where the feature has not been switched on.
+	 */
+	@SneakyThrows
+	private void validateTelegraphicTransferEnabled(Transaction transaction) {
+		if (ExtendedType.TELEGRAPHIC != transaction.getExtendedType()) {
+			return;
+		}
+		if (!systemSettingService.isFeatureEnabled(SystemSettingService.TELEGRAPHIC_TRANSFER_ENABLED_KEY)) {
+			throw new ValidationException("Telegraphic transfers are not available at the moment");
 		}
 	}
 

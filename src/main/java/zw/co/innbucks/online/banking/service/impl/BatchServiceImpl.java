@@ -337,12 +337,25 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			debitMode = DebitMode.INDIVIDUAL;
 		}
 
-		// ZIPIT batches: gated by the rollout flag, and bank-account sources only.
+		// Interbank batches (RTGS, ZIPIT) are bank-account sources only.
 		//
-		// Debit mode needs no gate of its own — BULK is handled per transfer type at dispatch: a ZIPIT bulk
-		// child is sent preApproved (credit-only) so zimswitch skips its debit leg, and an RTGS bulk child
-		// skips the bank debit entirely and is credited by its own Trustlink notification. Either way the
-		// basket is debited exactly once and the customer is never charged twice.
+		// Debit mode needs no gate of its own — for a BANK source, BULK is handled per transfer type at
+		// dispatch: a ZIPIT bulk child is sent preApproved (credit-only) so zimswitch skips its debit leg,
+		// and an RTGS bulk child skips the bank debit entirely and is credited by its own Trustlink
+		// notification. Either way the basket is debited exactly once.
+		//
+		// That reasoning holds ONLY for a bank source. A wallet source is debited by walletClient, which has
+		// no bulk path and no way to mark a child already-funded: the basket debit AND every child would each
+		// hit the wallet, charging the customer twice. So a wallet source is refused for these batch types in
+		// BOTH debit modes rather than quietly forced to INDIVIDUAL. Single (non-batch) RTGS from a wallet is
+		// unaffected — it still routes through the wallet-to-RTGS suspense.
+		if (BatchType.RTGS_TRANSFER == batchType && "WALLET".equalsIgnoreCase(accountType)) {
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.INVALID_REQUEST)
+					.responseDescription("RTGS batches are available from bank accounts only")
+					.build();
+		}
+
 		if (BatchType.ZIPIT_TRANSFER == batchType) {
 			if (!systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)) {
 				return ActionResponseDto.builder()

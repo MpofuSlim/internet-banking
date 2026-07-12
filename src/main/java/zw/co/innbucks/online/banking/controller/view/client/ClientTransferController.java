@@ -77,6 +77,12 @@ public class ClientTransferController {
 	@GetMapping(value = "telegraphic")
 	public ModelAndView getTelegraphicTransfer() {
 
+		// Telegraphic Transfer rolls out behind a flag — when off, the sidebar link is hidden; this guards
+		// direct navigation so the page can't be reached before the feature is live in this environment.
+		if (!systemSettingService.isFeatureEnabled(SystemSettingService.TELEGRAPHIC_TRANSFER_ENABLED_KEY)) {
+			return new ModelAndView("redirect:/");
+		}
+
 		var modelView = getModelView("Telegraphic");
 		modelView.addObject("telegraphicTransferSupportedCurrencies", serviceConfig.getTelegraphicTransferSupportedCurrencies());
 		// Purpose-code dropdown renders only once the business supplies the list
