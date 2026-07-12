@@ -93,6 +93,55 @@ class AuditEventPublisherTest {
 	}
 
 	@Test
+	@DisplayName("a caller-supplied session id is FINGERPRINTED — a raw JSESSIONID must never be stored")
+	void fingerprintsACallerSuppliedSessionId() {
+
+		auditEnabled(true);
+
+		// LOGOUT / SESSION_DESTROYED set the id themselves: the destroyed session knows its own id and
+		// the current thread does not. Caller-set fields are otherwise left alone by the publisher, so
+		// this is exactly the path on which a live session id could slip through untouched.
+		publisher.publish(AuditEvent.builder()
+				.action(AuditAction.SESSION_DESTROYED)
+				.result(AuditResult.SUCCESS)
+				.sessionId("A1B2C3D4E5F6-live-session")
+				.build());
+
+		var stored = published().getSessionId();
+
+		assertThat(stored)
+				.as("an auditor who can read a live session id can replay it and become that user")
+				.isNotEqualTo("A1B2C3D4E5F6-live-session")
+				.doesNotContain("A1B2C3D4E5F6")
+				.isEqualTo(sha256Hex("A1B2C3D4E5F6-live-session"));
+	}
+
+	@Test
+	@DisplayName("the same session fingerprints the same way twice — records stay correlatable")
+	void fingerprintIsStable() {
+
+		auditEnabled(true);
+
+		publisher.publish(AuditEvent.builder()
+				.action(AuditAction.LOGOUT)
+				.result(AuditResult.SUCCESS)
+				.sessionId("session-42")
+				.build());
+
+		assertThat(published().getSessionId()).isEqualTo(sha256Hex("session-42"));
+	}
+
+	private String sha256Hex(String value) {
+
+		try {
+			return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+					.digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+		} catch (java.security.NoSuchAlgorithmException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	@Test
 	@DisplayName("published outside a transaction, the event routes to the plain listener")
 	void marksEventNonTransactionalWhenNoTransactionIsActive() {
 

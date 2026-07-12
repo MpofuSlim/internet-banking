@@ -10,8 +10,12 @@ import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -159,7 +163,14 @@ public class AuditEventPublisher {
 
 		event.setIpAddress(firstNonNull(event.getIpAddress(), WebUtil.getClientIpAddress()));
 		event.setUserAgent(firstNonNull(event.getUserAgent(), userAgent()));
-		event.setSessionId(firstNonNull(event.getSessionId(), sessionId()));
+
+		// Fingerprint whatever we end up with, INCLUDING a session id the caller set. Callers do set it
+		// — a destroyed session knows its own id and the current thread does not (see
+		// AuthenticationEventListener) — and firstNonNull leaves caller values alone, so fingerprinting
+		// only inside the request-derived branch would quietly let the raw id straight through on
+		// exactly the LOGOUT / SESSION_DESTROYED records. One choke point, no exceptions.
+		event.setSessionId(fingerprint(firstNonNull(event.getSessionId(), requestSessionId())));
+
 		event.setOccurred(LocalDateTime.now());
 
 		event.setTransactional(recordOnlyIfCommitted(event));
@@ -201,7 +212,8 @@ public class AuditEventPublisher {
 		return Objects.isNull(request) ? null : request.getHeader("User-Agent");
 	}
 
-	private String sessionId() {
+	/** The live session id, for {@link #fingerprint} to consume. NEVER let this reach an audit record. */
+	private String requestSessionId() {
 
 		var request = WebUtil.getHttpServletRequest();
 		if (Objects.isNull(request)) {
@@ -211,6 +223,39 @@ public class AuditEventPublisher {
 		// Never create a session just to audit — false forces "existing session or nothing".
 		var session = request.getSession(false);
 		return Objects.isNull(session) ? null : session.getId();
+	}
+
+	/**
+	 * What the audit trail stores in place of a session id.
+	 *
+	 * The raw id is the live JSESSIONID: anyone who can read it can replay it and become that user, no
+	 * password and no 2FA. The audit trail is READ by people who are not that user — an Auditor holds
+	 * AUDIT_VIEW precisely so they can look at everyone else's logins — so storing the raw id would
+	 * hand every auditor a session-takeover primitive against every user they audit. It also reaches
+	 * the fallback file and, on the last-resort path, the application log.
+	 *
+	 * A digest keeps the only property the trail actually needs — whether two records belong to the
+	 * same session — and destroys the one it must not have. No salt: a session id is already 128+ bits
+	 * of randomness, so there is nothing to brute-force, and an unsalted digest stays comparable across
+	 * restarts and across nodes, which a per-instance salt would not.
+	 */
+	private String fingerprint(String sessionId) {
+
+		if (Objects.isNull(sessionId)) {
+			return null;
+		}
+
+		try {
+			byte[] digest = MessageDigest.getInstance("SHA-256")
+					.digest(sessionId.getBytes(StandardCharsets.UTF_8));
+			return HexFormat.of().formatHex(digest);
+
+		} catch (NoSuchAlgorithmException e) {
+			// SHA-256 is mandated by the JDK spec, so this cannot happen — but if it somehow did, the
+			// one thing we must NOT do is fall back to the raw id.
+			log.error("Could not fingerprint the session id for the audit record", e);
+			return null;
+		}
 	}
 
 	private boolean isAuditEnabled() {

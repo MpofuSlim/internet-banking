@@ -51,8 +51,10 @@ const AuditDetails = {
             ? `${record.resourceType} ${record.resourceId || ''}`.trim()
             : (record.resourceId || '—'));
         $('#auditDetailIpAddress').text(record.ipAddress || '—');
-        $('#auditDetailUserAgent').text(record.userAgent || '—');
-        $('#auditDetailSession').text(record.sessionId || '—');
+        // Show the humanised device; keep the raw User-Agent as the hover title for a forensic read.
+        $('#auditDetailUserAgent').text(record.device || '—').attr('title', record.userAgent || '');
+        // A session correlation ref, not a live id — safe to show, and it tells whether records share a login.
+        $('#auditDetailSession').text(record.sessionRef || '—');
         $('#auditDetailFailureReason').text(record.failureReason || '—');
 
         // Details is JSON built by the server. Pretty-print it when it parses; show it verbatim when it

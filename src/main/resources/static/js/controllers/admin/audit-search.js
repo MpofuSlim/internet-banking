@@ -229,9 +229,14 @@ const helpers = {
         {
             data: 'username',
             fnCreatedCell: function (nTd, sData, oData) {
-                // .text(), not .html() — a failed-login row carries whatever username was TYPED at the
-                // login box, which is attacker-controlled.
-                $(nTd).text(oData.userFullName || oData.username || '—');
+                // A failed-login row carries whatever username was TYPED at the login box — attacker-
+                // controlled, unbounded, and with no spaces to wrap on. Rendered whole, one such cell
+                // drags the whole table past the viewport (and overflows the mobile card). Same fix as
+                // the Resource column: show enough to read, keep the full value on the title and one
+                // click away in the details modal. .text(), never .html() — the value is hostile.
+                const name = oData.userFullName || oData.username || '';
+                $(nTd).attr('title', name)
+                    .text(name ? truncateString(name, 40) : '—');
             }
         },
         {

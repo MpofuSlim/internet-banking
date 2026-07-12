@@ -60,6 +60,23 @@ class WebUtilTest {
 		void noRequestIsUnknown() {
 			assertThat(WebUtil.getDeviceDetails()).isEqualTo("Unknown");
 		}
+
+		@Test
+		@DisplayName("a stored User-Agent string is humanised without touching the request — audit runs off-thread")
+		void parsesAStoredUserAgentString() {
+			// The audit trail humanises a device from the STORED header, on a thread with no bound request.
+			String stored = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+					+ "(KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36";
+
+			assertThat(WebUtil.getDeviceDetails(stored)).contains("Chrome").contains("Windows");
+		}
+
+		@Test
+		@DisplayName("a null or blank stored User-Agent reads as Unknown, never NPEs")
+		void blankStoredUserAgentIsUnknown() {
+			assertThat(WebUtil.getDeviceDetails((String) null)).isEqualTo("Unknown");
+			assertThat(WebUtil.getDeviceDetails("")).isEqualTo("Unknown");
+		}
 	}
 
 	@Nested

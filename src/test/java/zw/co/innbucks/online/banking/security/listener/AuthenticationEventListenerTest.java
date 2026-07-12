@@ -110,7 +110,12 @@ class AuthenticationEventListenerTest {
 
 		var event = published();
 		assertThat(event.getAction()).isEqualTo(AuditAction.SESSION_DESTROYED);
-		assertThat(event.getSessionId()).isEqualTo("session-42");
 		assertThat(event.getUserId()).isEqualTo(user.getId());
+
+		// The listener names the session because the current thread cannot. The publisher then
+		// FINGERPRINTS it — a raw JSESSIONID in a record an auditor can read is a session-takeover
+		// primitive. The publisher owns that; here we only prove the id reaches it. (Publisher mocked,
+		// so what is asserted is what the listener set.)
+		assertThat(event.getSessionId()).isEqualTo("session-42");
 	}
 }
