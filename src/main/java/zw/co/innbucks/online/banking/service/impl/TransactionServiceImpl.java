@@ -39,7 +39,11 @@ import zw.co.innbucks.core.rest.client.VeenguClient;
 import zw.co.innbucks.core.rest.client.ZimSwitchClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
@@ -96,6 +100,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -159,6 +164,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final BackOfficeReviewService   reviewService;
 	protected final ApprovalDelegator         approvalDelegator;
 	protected final TransactionTemplate       transactionTemplate;
+	protected final AuditEventPublisher       auditEventPublisher;
+
+	private static final String AUDIT_RESOURCE_TYPE = "Transaction";
+
+	/** Core banking's "the money moved". Any other code on a COMPLETED transaction is a decline. */
+	private static final String SUCCESS_RESPONSE_CODE = "000";
 
 	@Override
 	@SneakyThrows
@@ -197,8 +208,79 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					actionService.put(action);
 				});
 
-		return put(transaction);
+		var cancelled = put(transaction);
 
+		var event = AuditEvent.builder()
+				.action(AuditAction.TRANSACTION_CANCELLED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(transactionId)
+				.build();
+		event.with("amount", transaction.getAmount());
+		event.with("currency", transaction.getCurrency());
+		auditEventPublisher.publish(event);
+
+		return cancelled;
+	}
+
+	/**
+	 * The money details worth keeping on a transaction record. Beneficiary account is masked by the
+	 * sanitizer on the way in — the audit trail identifies an account, it does not reproduce it.
+	 */
+	private Map<String, Object> transactionDetails(Transaction transaction) {
+
+		Map<String, Object> details = new HashMap<>();
+		details.put("amount", transaction.getAmount());
+		details.put("currency", transaction.getCurrency());
+		details.put("type", transaction.getType());
+		details.put("extendedType", transaction.getExtendedType());
+		details.put("sourceAccount", transaction.getSourceAccount());
+		details.put("beneficiaryAccount", transaction.getBeneficiaryAccount());
+		details.put("beneficiaryName", transaction.getBeneficiaryName());
+		details.put("batchId", transaction.getBatchId());
+		return details;
+	}
+
+	/**
+	 * Records where a dispatched transaction came to rest. Called from the one place every dispatch
+	 * lands (the finally block of the core-banking call) and from the ZIPIT reconciliation settle, so
+	 * a transfer is recorded exactly once however it finished.
+	 *
+	 * PROCESSING is deliberately NOT recorded as an outcome — it is not one. A ZIPIT parked awaiting
+	 * settlement gets its COMPLETED/FAILED record later, from the reconciliation path.
+	 */
+	private void recordTransactionOutcome(Transaction transaction) {
+
+		if (TranStatus.COMPLETED != transaction.getStatus() && TranStatus.ERROR != transaction.getStatus()) {
+			return;
+		}
+
+		// COMPLETED IS "FINISHED", NOT "WORKED". processApprovedTransaction sets COMPLETED on every
+		// non-ZIPIT dispatch that did not throw — including one the bank DECLINED. What separates a
+		// payment that moved money from one that did not is the response code, which is why the very
+		// next thing that method does is ask isSuccessful() before sending a confirmation, and why the
+		// UI paints COMPLETED-with-a-bad-code as a red "TRAN FAILED".
+		//
+		// Read the status alone and the audit trail calls a declined payment a successful one — the
+		// single question this trail exists to answer, answered wrongly, and invisibly: a search for
+		// FAILUREs would come back clean.
+		//
+		// Same rule StandingOrderServiceImpl applies to a processed payment, and the same one the UI
+		// paints with. (TransactionUtil.isSuccessful takes a response, not a persisted transaction.)
+		boolean succeeded = TranStatus.COMPLETED == transaction.getStatus()
+				&& SUCCESS_RESPONSE_CODE.equalsIgnoreCase(transaction.getResponseCode());
+
+		var event = AuditEvent.builder()
+				.action(succeeded ? AuditAction.TRANSACTION_COMPLETED : AuditAction.TRANSACTION_FAILED)
+				.result(succeeded ? AuditResult.SUCCESS : AuditResult.FAILURE)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(transaction.getId())
+				.failureReason(succeeded ? null : transaction.getResponseDescription())
+				.details(transactionDetails(transaction))
+				.build();
+		event.with("responseCode", transaction.getResponseCode());
+		event.with("reference", transaction.getReference());
+		auditEventPublisher.publish(event);
 	}
 
 	@Override
@@ -411,6 +493,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			transaction.setStatus(TranStatus.INITIATED);
 			transaction.setResponseDescription("Request initiated and now pending authorization");
+
+			// Recorded once the action is queued, and BEFORE the SIMPLE-auth path dives straight into
+			// approval + dispatch — otherwise a same-breath auto-approval would be audited as approved
+			// and completed with no record of anyone ever having asked for it.
+			auditEventPublisher.publishSuccess(AuditAction.TRANSACTION_INITIATED, AUDIT_RESOURCE_TYPE,
+					transaction.getId(), transactionDetails(transaction));
 
 			if (AuthType.SIMPLE == participant.getAuthType()) {
 				return authorizationService.initiateActionApproval(queuedAction);
@@ -986,6 +1074,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 			transaction.setProcessed(LocalDateTime.now());
 			var settled = put(transaction);
+			recordTransactionOutcome(settled);      // the outcome the dispatch could not know
 			sendTransactionConfirmation(settled);   // customer receipt, same as the synchronous path
 			return settled;
 		}
@@ -996,7 +1085,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setResponseDescription(StringUtils.hasText(response.getResponseDescription())
 					? response.getResponseDescription() : "ZIPIT transfer failed");
 			transaction.setProcessed(LocalDateTime.now());
-			return put(transaction);
+			var failed = put(transaction);
+			recordTransactionOutcome(failed);
+			return failed;
 		}
 
 		if (ResponseCodes.TRAN_INVALID.equals(code)) {
@@ -1005,7 +1096,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setResponseCode(code);
 			transaction.setResponseDescription("ZIPIT transfer was not received by the switch");
 			transaction.setProcessed(LocalDateTime.now());
-			return put(transaction);
+			var failed = put(transaction);
+			recordTransactionOutcome(failed);
+			return failed;
 		}
 
 		// 009 / 096 / unknown — still in flight. Leave PROCESSING (the outcome is genuinely unknown and money
@@ -1777,6 +1870,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		} finally {
 			tran.setProcessed(LocalDateTime.now());
 			syncVersion(tran, put(tran));
+			// Every dispatch — success, failure or parked — funnels through here, so this is the single
+			// place a transfer's outcome is recorded, rather than one publish per branch above.
+			recordTransactionOutcome(tran);
 		}
 
 		return tran;

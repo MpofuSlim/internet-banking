@@ -1,10 +1,16 @@
 package zw.co.innbucks.online.banking.service.impl;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+import zw.co.innbucks.online.banking.audit.ApprovalAuditActions;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
@@ -25,12 +31,14 @@ import java.util.Optional;
  * outcome dispatch, so a flow-level change (e.g. moving the external core-banking
  * call out of the approval transaction) lands in one place instead of five.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class ApprovalDelegator {
 
 	private final ActionService        actionService;
 	private final AuthorizationService authorizationService;
+	private final AuditEventPublisher  auditEventPublisher;
 
 	/**
 	 * Per-resource variance points. {@code T} is the approvable entity; {@code R} the
@@ -81,22 +89,94 @@ public class ApprovalDelegator {
 
 		var resource = resourceOptional.get();
 		if (!hooks.isEligible(resource)) {
+			// A decision arriving too late (someone else already approved, or it was cancelled) is worth
+			// recording: it is how a race between two approvers shows up after the fact.
+			auditRefused(action, request, "Resource is no longer eligible for approval");
 			return hooks.notEligible(resource);
 		}
 
 		var authResponse = authorizationService.authorizeAction(request, action);
 		var code = authResponse.getResponseCode();
 
+		// Audited BEFORE the hook, deliberately. authorizeAction has already committed the approver's
+		// decision in its own transaction — it HAPPENED, whatever the hook does next. The hook is the
+		// downstream consequence (dispatch the money, notify, write the status), it can be slow, and it
+		// records its own outcome. Auditing after it would stamp the approval with a later timestamp
+		// than the failure it caused, so the trail would read "the transfer failed, then someone
+		// approved it" — which is exactly what the first live run produced.
 		if (ResponseCodes.SUCCESS.equals(code)) {
+			auditDecision(action, request, Outcome.APPROVED, null);
 			return hooks.approved(resource, request, authResponse);
 		}
 		if (ResponseCodes.PARTIALLY_APPROVED.equals(code)) {
+			auditDecision(action, request, Outcome.VERIFIED, null);
 			return hooks.partiallyApproved(resource, authResponse);
 		}
 		if (ResponseCodes.REJECTED.equals(code)) {
+			auditDecision(action, request, Outcome.REJECTED, request.getMessage());
 			return hooks.rejected(resource, request, authResponse);
 		}
+
+		auditRefused(action, request, authResponse.getResponseDescription());
 		return hooks.unhandled(authResponse);
+	}
+
+	private enum Outcome {APPROVED, VERIFIED, REJECTED}
+
+	/**
+	 * Records the decision an approver actually made. Every approvable resource passes through here,
+	 * so this is the ONE place approvals are audited — Transaction, Batch, Beneficiary, StandingOrder,
+	 * ServiceRequest and account link/unlink all get identical treatment for free.
+	 */
+	private void auditDecision(QueuedAction action, ActionApprovalRequest request, Outcome outcome,
+	                           String reason) {
+
+		var outcomes = ApprovalAuditActions.forAction(action.getAction());
+		if (outcomes == null) {
+			log.error("No audit action mapped for approvable action [{}] — this approval is NOT recorded. "
+					+ "Add it to ApprovalAuditActions.", action.getAction());
+			return;
+		}
+
+		var auditAction = switch (outcome) {
+			case APPROVED -> outcomes.approved();
+			case VERIFIED -> outcomes.verified();
+			case REJECTED -> outcomes.rejected();
+		};
+
+		var event = AuditEvent.builder()
+				.action(auditAction)
+				.result(AuditResult.SUCCESS)
+				.resourceType(outcomes.resourceType())
+				// A batch-ENTRY decision names the child transaction; everything else names the resource.
+				.resourceId(StringUtils.hasText(request.getResourceEntryId())
+						? request.getResourceEntryId() : action.getResourceId())
+				.build();
+		event.with("actionId", action.getId());
+		event.with("reason", reason);
+		auditEventPublisher.publish(event);
+	}
+
+	/** An approval attempt that was turned away — too late, forbidden, or in an unusable state. */
+	private void auditRefused(QueuedAction action, ActionApprovalRequest request, String reason) {
+
+		var outcomes = ApprovalAuditActions.forAction(action.getAction());
+		if (outcomes == null) {
+			return;
+		}
+
+		// Name it by what the approver was TRYING to do, so a refused rejection does not read as a
+		// refused approval.
+		var attempted = ApprovalStatus.REJECTED == request.getStatus()
+				? outcomes.rejected() : outcomes.approved();
+
+		auditEventPublisher.publish(AuditEvent.builder()
+				.action(attempted)
+				.result(AuditResult.DENIED)
+				.resourceType(outcomes.resourceType())
+				.resourceId(action.getResourceId())
+				.failureReason(reason)
+				.build());
 	}
 
 	/**

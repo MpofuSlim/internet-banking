@@ -11,6 +11,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
@@ -108,6 +112,8 @@ class TransactionServiceImplTest {
 	@Mock private BackOfficeReviewService reviewService;
 	@Mock private PlatformTransactionManager transactionManager;
 
+	@Mock private AuditEventPublisher auditEventPublisher;
+
 	private TransactionServiceImpl service;
 
 	@BeforeEach
@@ -121,8 +127,8 @@ class TransactionServiceImplTest {
 				serviceConfig, actionService, accountService, fileExportService, participantService, notificationService,
 				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService,
 				telegraphicTransferRequestRepository, attachmentService, reviewService,
-				new ApprovalDelegator(actionService, authorizationService),
-				new TransactionTemplate(transactionManager));
+				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
+				new TransactionTemplate(transactionManager), auditEventPublisher);
 	}
 
 	@Nested
@@ -1373,6 +1379,79 @@ class TransactionServiceImplTest {
 				verify(reviewService).openReview(any(), any(), any(), any(), any());
 				verifyNoInteractions(notificationService);
 			}
+		}
+	}
+
+	/**
+	 * COMPLETED means "finished", not "worked".
+	 *
+	 * processApprovedTransaction sets COMPLETED on every non-ZIPIT dispatch that did not throw — a
+	 * bank DECLINE lands here as COMPLETED with a non-"000" response code, which is why the UI paints
+	 * it red as "TRAN FAILED". An audit trail that reads the status alone calls that a successful
+	 * payment: the one question it exists to answer, answered wrongly and invisibly.
+	 */
+	@Nested
+	@DisplayName("Audited transaction outcome")
+	class TransactionOutcomeAudit {
+
+		private AuditEvent recordOutcome(TranStatus status, String responseCode) {
+
+			var transaction = TestFixtures.transferTransaction();
+			transaction.setStatus(status);
+			transaction.setResponseCode(responseCode);
+			transaction.setResponseDescription("Insufficient funds");
+
+			ReflectionTestUtils.invokeMethod(service, "recordTransactionOutcome", transaction);
+
+			var captor = org.mockito.ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(captor.capture());
+			return captor.getValue();
+		}
+
+		@Test
+		@DisplayName("a DECLINED payment that finished as COMPLETED is audited as FAILED, not SUCCESS")
+		void aDeclinedPaymentIsAuditedAsFailed() {
+
+			var event = recordOutcome(TranStatus.COMPLETED, "116");
+
+			assertThat(event.getAction()).isEqualTo(AuditAction.TRANSACTION_FAILED);
+			assertThat(event.getResult()).isEqualTo(AuditResult.FAILURE);
+			assertThat(event.getFailureReason())
+					.as("a failure with no reason tells the investigator nothing")
+					.isEqualTo("Insufficient funds");
+		}
+
+		@Test
+		@DisplayName("a payment the bank actually made is audited as COMPLETED / SUCCESS")
+		void aSuccessfulPaymentIsAuditedAsCompleted() {
+
+			var event = recordOutcome(TranStatus.COMPLETED, "000");
+
+			assertThat(event.getAction()).isEqualTo(AuditAction.TRANSACTION_COMPLETED);
+			assertThat(event.getResult()).isEqualTo(AuditResult.SUCCESS);
+			assertThat(event.getFailureReason()).isNull();
+		}
+
+		@Test
+		@DisplayName("an ERROR transaction is audited as FAILED")
+		void anErroredPaymentIsAuditedAsFailed() {
+
+			var event = recordOutcome(TranStatus.ERROR, "009");
+
+			assertThat(event.getAction()).isEqualTo(AuditAction.TRANSACTION_FAILED);
+			assertThat(event.getResult()).isEqualTo(AuditResult.FAILURE);
+		}
+
+		@Test
+		@DisplayName("a transaction still in flight is not an outcome — nothing is recorded")
+		void doesNotRecordATransactionStillInFlight() {
+
+			var transaction = TestFixtures.transferTransaction();
+			transaction.setStatus(TranStatus.PROCESSING);
+
+			ReflectionTestUtils.invokeMethod(service, "recordTransactionOutcome", transaction);
+
+			verifyNoInteractions(auditEventPublisher);
 		}
 	}
 }

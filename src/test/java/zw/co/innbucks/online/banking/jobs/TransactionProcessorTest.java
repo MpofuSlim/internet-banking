@@ -22,8 +22,12 @@ import zw.co.innbucks.core.dto.profile.BankDto;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.SafType;
@@ -53,6 +57,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,6 +76,7 @@ class TransactionProcessorTest {
 	@Mock private BackOfficeRtgsService backOfficeRtgsService;
 	@Mock private NotificationService notificationService;
 	@Mock private HazelcastInstance hazelcastInstance;
+	@Mock private AuditEventPublisher auditEventPublisher;
 
 	private TransactionProcessor processor;
 
@@ -78,7 +84,7 @@ class TransactionProcessorTest {
 	void setUp() {
 		processor = new TransactionProcessor(batchService, serviceConfig, trustlinkClient, transactionService,
 				authProfileService, bankersRealmClient, safTransactionService, participantService,
-				backOfficeRtgsService, notificationService, hazelcastInstance);
+				backOfficeRtgsService, notificationService, hazelcastInstance, auditEventPublisher);
 
 		// Skip @PostConstruct — wire a direct-execution pool for deterministic tests
 		ExecutorService direct = Executors.newSingleThreadExecutor();
@@ -275,6 +281,53 @@ class TransactionProcessorTest {
 			verify(batchService).geBatchesByStatuses(Arrays.asList(
 					TranStatus.AUTH_APPROVED, TranStatus.PENDING_VERIFICATION,
 					TranStatus.BULK_DEBIT_APPROVED));
+		}
+
+		@Test
+		@DisplayName("a batch that finishes is recorded — the trail used to go quiet exactly where the money moved")
+		void recordsTheBatchOutcomeWhenItCompletes() {
+			Batch batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.AUTH_APPROVED);
+			when(batchService.geBatchesByStatuses(any())).thenReturn(List.of(batch));
+
+			// Every child accounted for → the reporter closes the batch as COMPLETED.
+			var summary = emptySummary();
+			summary.setTotalEntries(2L);
+			summary.setSuccessfulEntries(2L);
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(summary);
+
+			processor.processBatchReporter();
+
+			var event = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(event.capture());
+
+			assertThat(event.getValue().getAction()).isEqualTo(AuditAction.BATCH_PROCESSED);
+			assertThat(event.getValue().getResult()).isEqualTo(AuditResult.SUCCESS);
+			assertThat(event.getValue().getResourceId()).isEqualTo(batch.getId());
+			// The poller has no logged-in user, so the client has to be set explicitly or the record
+			// belongs to nobody and never appears under the client it concerns.
+			assertThat(event.getValue().getParticipantId()).isEqualTo(batch.getClientId());
+		}
+
+		@Test
+		@DisplayName("a batch still in flight records NOTHING — the reporter re-parks it, and a record per pass is noise")
+		void recordsNothingWhileTheBatchIsStillRunning() {
+			Batch batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.AUTH_APPROVED);
+			when(batchService.geBatchesByStatuses(any())).thenReturn(List.of(batch));
+
+			// One of two children still unaccounted for, so the reporter leaves the batch where it is.
+			// (An EMPTY summary is not "in flight" — 0 + 0 == 0 closes the batch as COMPLETED.)
+			var summary = emptySummary();
+			summary.setTotalEntries(2L);
+			summary.setSuccessfulEntries(1L);
+			when(transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId()))
+					.thenReturn(summary);
+
+			processor.processBatchReporter();
+
+			verifyNoInteractions(auditEventPublisher);
 		}
 
 		@Test

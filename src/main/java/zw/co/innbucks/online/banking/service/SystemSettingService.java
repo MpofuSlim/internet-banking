@@ -16,6 +16,10 @@ public interface SystemSettingService extends JpaCrudService<SystemSetting> {
 	// (no restart, unlike serviceConfig). A missing setting reads as OFF (see isFeatureEnabled).
 	String ZIPIT_ENABLED_KEY = "ZIPIT_ENABLED";
 
+	// Audit trail kill switch — lets ops silence a misbehaving audit pipeline without a redeploy.
+	// Seeded ENABLED by docs/db/audit-trail.sql; absent → audit is off (see isFeatureEnabled).
+	String AUDIT_ENABLED_KEY = "AUDIT_ENABLED";
+
 	Optional<SystemSetting> findByKey(String key);
 
 	/**

@@ -12,6 +12,10 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.model.Credential;
 import zw.co.innbucks.online.banking.repository.CredentialRepository;
 import zw.co.innbucks.online.banking.service.CredentialService;
@@ -26,15 +30,20 @@ import java.util.regex.Pattern;
 @Transactional
 public class CredentialServiceImpl extends AbstractJpaCrudService<Credential> implements CredentialService {
 
+	private static final String RESOURCE_TYPE = "Credential";
+
 	final   CredentialRepository  repository;
 	final   BCryptPasswordEncoder bCryptPasswordEncoder;
+	final   AuditEventPublisher   auditEventPublisher;
 	@Value("${console.auth.maxLoginAttempts:3}")
 	private int                   maxLoginAttempts;
 
-	public CredentialServiceImpl(CredentialRepository repository, BCryptPasswordEncoder bCryptPasswordEncoder) {
+	public CredentialServiceImpl(CredentialRepository repository, BCryptPasswordEncoder bCryptPasswordEncoder,
+	                             AuditEventPublisher auditEventPublisher) {
 
 		this.repository = repository;
 		this.bCryptPasswordEncoder = bCryptPasswordEncoder;
+		this.auditEventPublisher = auditEventPublisher;
 	}
 
 	@Override
@@ -118,7 +127,20 @@ public class CredentialServiceImpl extends AbstractJpaCrudService<Credential> im
 		credential.setActive(true);
 		credential.setLoginAttempts(0);
 
-		return repository.saveAndFlush(credential);
+		var unlocked = repository.saveAndFlush(credential);
+
+		// The publisher stamps WHO did the unlocking from the security context; the record names WHOSE
+		// account it was, which is not the same person.
+		var event = AuditEvent.builder()
+				.action(AuditAction.ACCOUNT_UNLOCKED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(RESOURCE_TYPE)
+				.resourceId(credentialId)
+				.build();
+		event.with("unlockedUsername", credential.getUsername());
+		auditEventPublisher.publish(event);
+
+		return unlocked;
 	}
 
 	@SneakyThrows
@@ -146,12 +168,28 @@ public class CredentialServiceImpl extends AbstractJpaCrudService<Credential> im
 		if (!Objects.isNull(credential)) {
 			credential.setLoginAttempts(credential.getLoginAttempts() + 1);
 
-			if (credential.getLoginAttempts() >= maxLoginAttempts) {
+			boolean justLocked = !credential.isLocked() && credential.getLoginAttempts() >= maxLoginAttempts;
+
+			if (justLocked) {
 				credential.setLocked(true);
 				log.warn("Account locked for user {} after {} failed login attempts", username, maxLoginAttempts);
 			}
 
 			put(credential);
+
+			// Only on the transition into locked — an already-locked account failing again is a
+			// LOGIN_FAILED, not a fresh lockout, and would otherwise spam one record per attempt.
+			if (justLocked) {
+				var event = AuditEvent.builder()
+						.action(AuditAction.ACCOUNT_LOCKED)
+						.result(AuditResult.SUCCESS)
+						.username(username)
+						.resourceType(RESOURCE_TYPE)
+						.resourceId(credential.getId())
+						.build();
+				event.with("attemptCount", credential.getLoginAttempts());
+				auditEventPublisher.publish(event);
+			}
 		}
 	}
 

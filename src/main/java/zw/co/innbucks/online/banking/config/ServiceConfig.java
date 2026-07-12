@@ -27,6 +27,13 @@ public class ServiceConfig {
 	private int          batchProcessorThreads              = 10;
 	private int          partitionSize                      = 50;
 	private boolean      logClearToken                      = false; // SECURITY: Never enable in production
+	// Where audit records spill when the database write fails; AuditFallbackRetryJob replays them.
+	// Sits beside the application logs (dev on Windows resolves this to C:\var\log\apps\).
+	private String       auditFallbackFile                  = "/var/log/apps/audit-fallback.jsonl";
+	// How long audit history is kept. AuditPartitionManagementJob only REPORTS partitions older than
+	// this — a human drops them (see the job). Tunable from config-server so lengthening the window
+	// never waits for a release: the day someone needs older history is the day they cannot wait.
+	private int          auditRetentionMonths               = 6;
 	// Password for the seeded default admin. NO in-source default on purpose: a missing value must fail
 	// loud at seed time rather than silently create the admin with a public, source-controlled password.
 	// Must be supplied via config-server (service-config.defaultAdminPassword). Only read when seeding a

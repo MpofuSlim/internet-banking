@@ -37,6 +37,10 @@ import zw.co.innbucks.online.banking.repository.BatchRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BatchService;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
@@ -71,6 +75,9 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	protected final UserService            userService;
 	protected final NotificationService    notificationService;
 	protected final ServiceConfig          serviceConfig;
+	protected final AuditEventPublisher   auditEventPublisher;
+
+	private static final String AUDIT_RESOURCE_TYPE = "Batch";
 
 	@Override
 	public JpaCrudRepository<Batch> getRepository() {
@@ -138,7 +145,20 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 					actionService.put(action);
 				});
 
-		return put(batch);
+		var cancelled = put(batch);
+
+		var event = AuditEvent.builder()
+				.action(AuditAction.BATCH_CANCELLED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(batchId)
+				.build();
+		event.with("reference", batch.getReference());
+		event.with("totalAmount", sumBatchEntryAmounts(batch));
+		event.with("currency", batch.getCurrency());
+		auditEventPublisher.publish(event);
+
+		return cancelled;
 	}
 
 	@Override
@@ -462,11 +482,36 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		//post transactions async
 		transactionService.postBatchTransactions(batch, accountType, this);
 
+		// Recorded here, not before the action is queued: an upload that fails validation or fails to
+		// queue never becomes a batch anybody could approve, and is not worth a record.
+		var event = AuditEvent.builder()
+				.action(AuditAction.BATCH_UPLOADED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(batch.getId())
+				.build();
+		event.with("reference", batch.getReference());
+		event.with("batchType", batchType);
+		event.with("recordCount", batchEntryCount(batch));
+		event.with("totalAmount", batchTotal);
+		event.with("currency", batch.getCurrency());
+		event.with("fileName", batchFile.getOriginalFilename());
+		auditEventPublisher.publish(event);
+
 		return ActionResponseDto.builder()
 				.responseCode(ResponseCodes.SUCCESS)
 				.responseDescription("Batch has been successfully submitted")
 				.resourceId(batch.getId())
 				.build();
+	}
+
+	/** How many rows the uploaded file actually carried — a batch holds one entry list or the other. */
+	private int batchEntryCount(Batch batch) {
+
+		if (!CollectionUtils.isEmpty(batch.getInternalTransferEntries())) {
+			return batch.getInternalTransferEntries().size();
+		}
+		return CollectionUtils.isEmpty(batch.getRtgsTransferEntries()) ? 0 : batch.getRtgsTransferEntries().size();
 	}
 
 	/**

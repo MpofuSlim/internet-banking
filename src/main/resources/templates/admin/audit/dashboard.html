@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Audit Dashboard</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" href="#">Admin</a></li>
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/admin/audit}">Audit
+                                Trail</a></li>
+                            <li class="breadcrumb-item active" aria-current="page">Dashboard</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">Audit Dashboard
+                        <span class="badge bg-soft-dark text-dark ms-2">Today</span>
+                    </h1>
+                </div>
+                <div class="col-sm-auto">
+                    <!-- flex-wrap, or the three of them run off the right edge of a 375px screen. -->
+                    <div class="d-flex align-items-center flex-wrap gap-2 audit-header-actions">
+                        <!-- The numbers are cached and the page refreshes itself, so it has to say how old
+                             they are. A dashboard that silently shows stale figures is worse than one that
+                             admits it. -->
+                        <span class="text-muted small text-nowrap" id="lastUpdated"></span>
+                        <button type="button" class="btn btn-sm btn-soft-secondary" id="refreshBtn">
+                            <i class="bi-arrow-clockwise me-1"></i> Refresh
+                        </button>
+                        <a class="btn btn-sm btn-soft-primary text-nowrap" th:href="@{/admin/audit}">
+                            <i class="bi-search me-1"></i> Search records
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Trail health.
+             THE POINT OF THIS STRIP: every way an audit trail can fail is SILENT. The kill switch is off,
+             the monthly partitions ran out and PostgreSQL is rejecting every insert, the database is down
+             and records are queuing on a disk file — in all three cases the counters below read zero,
+             which is indistinguishable from a quiet day. This is the only place in the system that tells
+             a human the difference, so it leads the page. -->
+        <div class="card mb-3 border-start border-4" id="trailHealthCard">
+            <div class="card-body py-3">
+                <div class="row gx-3 gy-3 align-items-center">
+                    <div class="col-lg">
+                        <div class="d-flex align-items-start">
+                            <span class="audit-status-dot flex-shrink-0 mt-2 me-3" id="trailHealthDot"
+                                  aria-hidden="true"></span>
+                            <div>
+                                <!-- aria-live: when a refresh flips the trail from recording to not, a
+                                     screen-reader user is told without having to go looking. -->
+                                <h4 class="mb-1" id="trailHealthHeadline" aria-live="polite">Checking the audit
+                                    trail…</h4>
+                                <p class="text-muted mb-0 small" id="trailHealthDetail">
+                                    Reading today's records.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-auto">
+                        <div class="row row-cols-2 row-cols-md-4 gx-4 gy-2 text-lg-end">
+                            <div class="col">
+                                <span class="d-block text-muted small">Records today</span>
+                                <span class="fw-semibold" id="totalEvents">
+                                    <span class="dash-skeleton col-8 d-inline-block">&nbsp;</span></span>
+                            </div>
+                            <!-- Sign-ins lives here rather than in a card of its own: it is context for
+                                 the failure counts beside it ("6 failed out of 40 sign-ins" reads very
+                                 differently from "6 failed out of 6"), not something anyone acts on. -->
+                            <div class="col">
+                                <span class="d-block text-muted small">Sign-ins</span>
+                                <span class="fw-semibold" id="loginCount">
+                                    <span class="dash-skeleton col-8 d-inline-block">&nbsp;</span></span>
+                            </div>
+                            <div class="col">
+                                <span class="d-block text-muted small">Last record</span>
+                                <span class="fw-semibold text-nowrap" id="lastEventAt">
+                                    <span class="dash-skeleton col-8 d-inline-block">&nbsp;</span></span>
+                            </div>
+                            <div class="col">
+                                <span class="d-block text-muted small">Storage runway</span>
+                                <span class="fw-semibold text-nowrap" id="partitionRunway">
+                                    <span class="dash-skeleton col-8 d-inline-block">&nbsp;</span></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- End Trail health -->
+
+        <!-- The counters. Exceptions first: what an auditor would act on comes before what merely
+             happened. Each one that has an exact query behind it is a link INTO the search, already
+             filtered — a number you cannot follow up is a dead end.
+             THE DATES ARE PART OF THE LINK: these figures count TODAY, and the search's own default is
+             the last WEEK. Drop the window and the drill-down answers a different question than the one
+             the reader clicked. -->
+        <div class="row gx-3 gy-3 mb-3">
+            <div class="col-sm-6 col-lg-3">
+                <a class="card card-hover-shadow h-100 audit-stat-card"
+                   th:href="@{/admin/audit(action='LOGIN_FAILED', fromDate=${today}, toDate=${today})}">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">Failed sign-ins</h6>
+                            <span class="icon icon-sm icon-soft-danger icon-circle ms-auto flex-shrink-0">
+                                <i class="bi bi-shield-exclamation"></i></span>
+                        </div>
+                        <div class="d-flex align-items-baseline">
+                            <span class="display-4 text-dark" id="failedLoginCount">
+                                <span class="dash-skeleton dash-skeleton-num">&nbsp;</span></span>
+                            <span class="text-muted small ms-2">rejected</span>
+                        </div>
+                        <span class="d-block small text-primary mt-1">View records <i class="bi-chevron-right"></i></span>
+                    </div>
+                </a>
+            </div>
+
+            <div class="col-sm-6 col-lg-3">
+                <a class="card card-hover-shadow h-100 audit-stat-card"
+                   th:href="@{/admin/audit(result='DENIED', fromDate=${today}, toDate=${today})}">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">Refused actions</h6>
+                            <span class="icon icon-sm icon-soft-warning icon-circle ms-auto flex-shrink-0">
+                                <i class="bi bi-slash-circle"></i></span>
+                        </div>
+                        <div class="d-flex align-items-baseline">
+                            <span class="display-4 text-dark" id="deniedCount">
+                                <span class="dash-skeleton dash-skeleton-num">&nbsp;</span></span>
+                            <span class="text-muted small ms-2">turned away</span>
+                        </div>
+                        <span class="d-block small text-primary mt-1">View records <i class="bi-chevron-right"></i></span>
+                    </div>
+                </a>
+            </div>
+
+            <div class="col-sm-6 col-lg-3">
+                <a class="card card-hover-shadow h-100 audit-stat-card"
+                   th:href="@{/admin/audit(action='TRANSACTION_INITIATED', fromDate=${today}, toDate=${today})}">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">Transactions started</h6>
+                            <span class="icon icon-sm icon-soft-primary icon-circle ms-auto flex-shrink-0">
+                                <i class="bi bi-send"></i></span>
+                        </div>
+                        <div class="d-flex align-items-baseline">
+                            <span class="display-4 text-dark" id="transactionCount">
+                                <span class="dash-skeleton dash-skeleton-num">&nbsp;</span></span>
+                            <span class="text-muted small ms-2">initiated</span>
+                        </div>
+                        <span class="d-block small text-primary mt-1">View records <i class="bi-chevron-right"></i></span>
+                    </div>
+                </a>
+            </div>
+
+            <!-- Not a link, deliberately: an approval is recorded per resource (TRANSACTION_APPROVED,
+                 BENEFICIARY_APPROVED, …) and the search filters on ONE action, so no single query
+                 returns this number. Better a number with no link than a link that quietly shows a
+                 different figure than the one clicked. -->
+            <div class="col-sm-6 col-lg-3">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center mb-1">
+                            <h6 class="card-subtitle text-truncate mb-0 me-2">Approvals granted</h6>
+                            <span class="icon icon-sm icon-soft-info icon-circle ms-auto flex-shrink-0">
+                                <i class="bi bi-check2-square"></i></span>
+                        </div>
+                        <div class="d-flex align-items-baseline">
+                            <span class="display-4 text-dark" id="approvalCount">
+                                <span class="dash-skeleton dash-skeleton-num">&nbsp;</span></span>
+                            <span class="text-muted small ms-2">granted</span>
+                        </div>
+                        <span class="d-block small text-muted mt-1">Across every resource</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row gx-3 gy-3 mb-3">
+            <div class="col-lg-8">
+                <div class="card h-100">
+                    <div class="card-header py-3">
+                        <h4 class="card-header-title">Activity through the day</h4>
+                        <span class="text-muted small" id="peakHour"></span>
+                    </div>
+                    <div class="card-body">
+                        <!-- A DEFINITE height, never flex-grow: a Chart.js canvas in a flex child has no
+                             height to resize against, grows on every reflow and drags its own x-axis scale
+                             out of shape with it. The feed beside it is capped to the same height, so the
+                             two cards line up without either one being stretched. -->
+                        <!-- Every hour is drawn, including the empty ones: a chart of only the busy hours
+                             would compress the quiet ones out of existence and misrepresent the day. -->
+                        <div class="chartjs-custom" style="height: 21rem;">
+                            <canvas id="hourlyActivityChart"
+                                    aria-label="Audit records recorded in each hour of today" role="img"></canvas>
+                        </div>
+                        <!-- The same numbers the chart draws, for anyone who cannot see it.
+                             The visually-hidden class goes on a DIV, not on the table: it works by
+                             squeezing the element to 1px, and a table with auto layout ignores that and
+                             sizes to its content — an invisible 297px table that still pushed the phone
+                             layout into a horizontal scroll. A div respects the width. -->
+                        <div class="visually-hidden">
+                            <table id="hourlyActivityTable">
+                                <caption>Audit records recorded in each hour of today</caption>
+                                <thead>
+                                <tr>
+                                    <th scope="col">Hour</th>
+                                    <th scope="col">Records</th>
+                                </tr>
+                                </thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="card h-100">
+                    <div class="card-header py-3">
+                        <h4 class="card-header-title">Latest activity</h4>
+                        <a class="btn btn-sm btn-ghost-secondary" th:href="@{/admin/audit}">View all</a>
+                    </div>
+                    <!-- Capped to the chart's height and scrolled: the feed grows with the day, and left
+                         uncapped it would stretch this row taller and taller as the bank gets busy. -->
+                    <div class="card-body p-0 audit-feed">
+                        <div class="list-group list-group-flush" id="recentEvents">
+                            <div class="list-group-item">
+                                <span class="dash-skeleton col-10 d-block mb-2">&nbsp;</span>
+                                <span class="dash-skeleton col-6 d-block">&nbsp;</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row gx-3 gy-3">
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header py-3">
+                        <h4 class="card-header-title">Busiest actions</h4>
+                    </div>
+                    <div class="card-body py-3" id="topActions">
+                        <span class="dash-skeleton col-10 d-block mb-2">&nbsp;</span>
+                        <span class="dash-skeleton col-8 d-block">&nbsp;</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header py-3">
+                        <h4 class="card-header-title">Failed sign-ins by user</h4>
+                    </div>
+                    <div class="card-body py-3" id="failedLoginsByUser">
+                        <span class="dash-skeleton col-10 d-block mb-2">&nbsp;</span>
+                        <span class="dash-skeleton col-8 d-block">&nbsp;</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div th:replace="~{admin/audit/fragments/audit-details-modal :: auditDetailsModal}"></div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/chart.js/dist/chart.min.js}"></script>
+    <script th:src="@{/js/controllers/admin/audit-details.js}"></script>
+    <script th:src="@{/js/controllers/admin/audit-dashboard.js}"></script>
+</section>
+</body>
+</html>
