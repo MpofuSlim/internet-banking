@@ -164,6 +164,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 	private static final String AUDIT_RESOURCE_TYPE = "Transaction";
 
+	/** Core banking's "the money moved". Any other code on a COMPLETED transaction is a decline. */
+	private static final String SUCCESS_RESPONSE_CODE = "000";
+
 	@Override
 	@SneakyThrows
 	public Transaction cancelTransaction(String transactionId) {
@@ -248,14 +251,27 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			return;
 		}
 
-		boolean completed = TranStatus.COMPLETED == transaction.getStatus();
+		// COMPLETED IS "FINISHED", NOT "WORKED". processApprovedTransaction sets COMPLETED on every
+		// non-ZIPIT dispatch that did not throw — including one the bank DECLINED. What separates a
+		// payment that moved money from one that did not is the response code, which is why the very
+		// next thing that method does is ask isSuccessful() before sending a confirmation, and why the
+		// UI paints COMPLETED-with-a-bad-code as a red "TRAN FAILED".
+		//
+		// Read the status alone and the audit trail calls a declined payment a successful one — the
+		// single question this trail exists to answer, answered wrongly, and invisibly: a search for
+		// FAILUREs would come back clean.
+		//
+		// Same rule StandingOrderServiceImpl applies to a processed payment, and the same one the UI
+		// paints with. (TransactionUtil.isSuccessful takes a response, not a persisted transaction.)
+		boolean succeeded = TranStatus.COMPLETED == transaction.getStatus()
+				&& SUCCESS_RESPONSE_CODE.equalsIgnoreCase(transaction.getResponseCode());
 
 		var event = AuditEvent.builder()
-				.action(completed ? AuditAction.TRANSACTION_COMPLETED : AuditAction.TRANSACTION_FAILED)
-				.result(completed ? AuditResult.SUCCESS : AuditResult.FAILURE)
+				.action(succeeded ? AuditAction.TRANSACTION_COMPLETED : AuditAction.TRANSACTION_FAILED)
+				.result(succeeded ? AuditResult.SUCCESS : AuditResult.FAILURE)
 				.resourceType(AUDIT_RESOURCE_TYPE)
 				.resourceId(transaction.getId())
-				.failureReason(completed ? null : transaction.getResponseDescription())
+				.failureReason(succeeded ? null : transaction.getResponseDescription())
 				.details(transactionDetails(transaction))
 				.build();
 		event.with("responseCode", transaction.getResponseCode());
