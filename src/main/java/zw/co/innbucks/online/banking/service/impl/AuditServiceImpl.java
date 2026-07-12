@@ -37,6 +37,9 @@ public class AuditServiceImpl implements AuditService {
 	/** Same format the UI shows, so an exported CSV and the screen never disagree. */
 	private static final DateTimeFormatter EXPORT_DATE = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
 
+	/** Leading characters a spreadsheet reads as "evaluate me". TAB and CR count — they are stripped first. */
+	private static final String FORMULA_TRIGGERS = "=+-@\t\r";
+
 	/** Rows fetched per round-trip when building an export. */
 	private static final int EXPORT_PAGE_SIZE = 1_000;
 
@@ -190,12 +193,26 @@ public class AuditServiceImpl implements AuditService {
 	/**
 	 * CSV quoting. The details column is JSON — full of commas and quotes — so this is not optional;
 	 * without it every exported row would shear into the wrong columns.
+	 *
+	 * Quoting alone does NOT stop a spreadsheet treating a cell as a formula — Excel evaluates
+	 * =…/+…/-…/@… however the cell was quoted. And this file is built out of strings an attacker
+	 * chooses: the username on a LOGIN_FAILED row is whatever was typed into the login box by someone
+	 * who never had to authenticate. So the export is a delivery mechanism, aimed squarely at the one
+	 * person guaranteed to open it on a bank workstation — the auditor investigating the attack.
+	 * Neutralise the cell by prefixing it, which spreadsheets read as "this is text".
 	 */
 	private String quote(String value) {
 
 		if (value == null) {
 			return "";
 		}
-		return "\"" + value.replace("\"", "\"\"") + "\"";
+
+		String escaped = value.replace("\"", "\"\"");
+
+		if (!escaped.isEmpty() && FORMULA_TRIGGERS.indexOf(escaped.charAt(0)) >= 0) {
+			escaped = "'" + escaped;
+		}
+
+		return "\"" + escaped + "\"";
 	}
 }
