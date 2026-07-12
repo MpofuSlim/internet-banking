@@ -32,6 +32,13 @@ public class ClientControllerAdvice {
 		return systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY);
 	}
 
+	// Same idiom for the Telegraphic Transfer rollout flag — the sidebar link appears only where the
+	// feature is live; the /transfer/telegraphic view + initiation validation enforce it server-side.
+	@ModelAttribute("telegraphicTransferEnabled")
+	public boolean telegraphicTransferEnabled() {
+		return systemSettingService.isFeatureEnabled(SystemSettingService.TELEGRAPHIC_TRANSFER_ENABLED_KEY);
+	}
+
 	@ModelAttribute("hasReadOnlyAccounts")
 	public boolean hasReadOnlyAccounts() {
 		var auth = SecurityContextHolder.getContext().getAuthentication();
