@@ -5,10 +5,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.dto.ClientFeatureMatrixDto;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
@@ -44,12 +48,13 @@ class ClientFeatureServiceImplTest {
 
 	@Mock private ClientFeatureSettingRepository repository;
 	@Mock private ParticipantRepository          participantRepository;
+	@Mock private AuditEventPublisher            auditEventPublisher;
 
 	private ClientFeatureServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
-		service = new ClientFeatureServiceImpl(repository, participantRepository);
+		service = new ClientFeatureServiceImpl(repository, participantRepository, auditEventPublisher);
 	}
 
 	private Participant individual() {
@@ -292,6 +297,111 @@ class ClientFeatureServiceImplTest {
 			assertThatThrownBy(() -> service.updateMatrix(List.of()))
 					.isInstanceOf(ValidationException.class)
 					.hasMessageContaining("No feature settings submitted");
+		}
+	}
+
+	@Nested
+	@DisplayName("audit trail")
+	class Auditing {
+
+		/**
+		 * Withdrawing a feature from a client type takes it away from every client of that type at once.
+		 * "Who turned this off, and what was it before?" must be answerable by searching the feature — so
+		 * the record is per changed cell, and it carries the previous value.
+		 */
+		@Test
+		void aTypeRuleChangeIsRecordedPerCellWithItsPreviousValue() {
+			when(repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(
+					ClientFeature.BATCH_PAYMENTS, ParticipantType.CORPORATE))
+					.thenReturn(Optional.of(typeRule(ClientFeature.BATCH_PAYMENTS,
+							ParticipantType.CORPORATE, true)));
+			when(repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(
+					ClientFeature.BATCH_PAYMENTS, ParticipantType.INDIVIDUAL))
+					.thenReturn(Optional.of(typeRule(ClientFeature.BATCH_PAYMENTS,
+							ParticipantType.INDIVIDUAL, false)));
+			when(repository.findAllByParticipantIdIsNull()).thenReturn(List.of());
+
+			// Corporate stays true (no change); individual flips false -> true. One cell changed.
+			service.updateMatrix(List.of(ClientFeatureMatrixDto.builder()
+					.feature(ClientFeature.BATCH_PAYMENTS)
+					.corporateEnabled(true)
+					.individualEnabled(true)
+					.build()));
+
+			var captor = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(captor.capture());
+
+			var event = captor.getValue();
+			assertThat(event.getAction()).isEqualTo(AuditAction.CLIENT_FEATURE_CHANGED);
+			assertThat(event.getDetails()).containsEntry("feature", ClientFeature.BATCH_PAYMENTS.name());
+			assertThat(event.getDetails()).containsEntry("clientType", ParticipantType.INDIVIDUAL.name());
+			assertThat(event.getDetails()).containsEntry("previouslyEnabled", false);
+			assertThat(event.getDetails()).containsEntry("enabled", true);
+		}
+
+		/**
+		 * Clearing an exception deletes the row, so the record must say what the client falls back to —
+		 * otherwise it does not reveal whether the client kept the feature or lost it.
+		 */
+		@Test
+		void clearingAnExceptionIsRecordedWithTheTypeRuleItFallsBackTo() {
+			when(participantRepository.findById(CLIENT_ID)).thenReturn(Optional.of(individual()));
+			when(repository.findAllByParticipantId(CLIENT_ID)).thenReturn(List.of());
+			when(repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(any(), any()))
+					.thenReturn(Optional.empty());
+			when(repository.findFirstByFeatureAndParticipantId(ClientFeature.SERVICE_REQUESTS, CLIENT_ID))
+					.thenReturn(Optional.of(override(ClientFeature.SERVICE_REQUESTS, true)));
+
+			service.setClientOverride(CLIENT_ID, ClientFeature.SERVICE_REQUESTS, null);
+
+			var captor = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(captor.capture());
+
+			var event = captor.getValue();
+			assertThat(event.getAction()).isEqualTo(AuditAction.CLIENT_FEATURE_EXCEPTION_CHANGED);
+			// The client, not the deleted row — the row's id is not a stable handle to search on.
+			assertThat(event.getResourceId()).isEqualTo(CLIENT_ID);
+			assertThat(event.getDetails()).containsEntry("feature", ClientFeature.SERVICE_REQUESTS.name());
+			assertThat(event.getDetails()).containsEntry("previousOverride", true);
+			assertThat(event.getDetails()).containsEntry("cleared", true);
+			assertThat(event.getDetails()).containsEntry("typeRuleEnabled", false);
+		}
+
+		@Test
+		void grantingAnExceptionIsRecorded() {
+			when(participantRepository.findById(CLIENT_ID)).thenReturn(Optional.of(individual()));
+			when(repository.findAllByParticipantId(CLIENT_ID)).thenReturn(List.of());
+			when(repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(any(), any()))
+					.thenReturn(Optional.empty());
+			when(repository.findFirstByFeatureAndParticipantId(ClientFeature.SERVICE_REQUESTS, CLIENT_ID))
+					.thenReturn(Optional.empty());
+
+			service.setClientOverride(CLIENT_ID, ClientFeature.SERVICE_REQUESTS, true);
+
+			var captor = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(captor.capture());
+
+			var event = captor.getValue();
+			assertThat(event.getAction()).isEqualTo(AuditAction.CLIENT_FEATURE_EXCEPTION_CHANGED);
+			assertThat(event.getDetails()).containsEntry("newOverride", true);
+			assertThat(event.getDetails()).containsEntry("cleared", false);
+		}
+
+		/** A submission that changes nothing writes nothing — and must not fake a record either. */
+		@Test
+		void aSubmissionThatChangesNothingRecordsNothing() {
+			when(repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(any(), any()))
+					.thenReturn(Optional.of(typeRule(ClientFeature.BATCH_PAYMENTS,
+							ParticipantType.CORPORATE, true)));
+
+			assertThatThrownBy(() -> service.updateMatrix(List.of(ClientFeatureMatrixDto.builder()
+					.feature(ClientFeature.BATCH_PAYMENTS)
+					.corporateEnabled(true)
+					.individualEnabled(true)
+					.build())))
+					.isInstanceOf(ValidationException.class);
+
+			verify(auditEventPublisher, never()).publish(any(AuditEvent.class));
 		}
 	}
 }

@@ -6,8 +6,12 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.dto.ClientFeatureMatrixDto;
 import zw.co.innbucks.online.banking.domain.dto.ClientFeatureOverrideDto;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.ClientFeatureSetting;
@@ -32,11 +36,14 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class ClientFeatureServiceImpl implements ClientFeatureService {
 
+	private static final String AUDIT_RESOURCE_TYPE = "ClientFeatureSetting";
+
 	private final ClientFeatureSettingRepository repository;
 	// Repository, not ParticipantService: ParticipantServiceImpl is already a dependency of UserService,
 	// and going through the service here would risk closing another constructor cycle. A type lookup is
 	// all this needs.
 	private final ParticipantRepository          participantRepository;
+	private final AuditEventPublisher            auditEventPublisher;
 
 	@Override
 	public boolean isEnabled(ClientFeature feature, Participant participant) {
@@ -196,6 +203,7 @@ public class ClientFeatureServiceImpl implements ClientFeatureService {
 		}
 
 		var existing = repository.findFirstByFeatureAndParticipantId(feature, participantId);
+		Boolean previousOverride = existing.map(ClientFeatureSetting::isEnabled).orElse(null);
 
 		if (enabled == null) {
 			// Clearing the exception returns the client to its type's rule — the row is removed rather
@@ -203,6 +211,7 @@ public class ClientFeatureServiceImpl implements ClientFeatureService {
 			existing.ifPresent(repository::delete);
 			log.info("User [{}] cleared the {} exception for client [{}]",
 					WebUtil.getUserFullName(), feature, participantId);
+			publishOverrideChanged(feature, participant, previousOverride, null);
 			return getClientOverrides(participantId);
 		}
 
@@ -217,7 +226,37 @@ public class ClientFeatureServiceImpl implements ClientFeatureService {
 		log.info("User [{}] set the {} exception for client [{}] to {}",
 				WebUtil.getUserFullName(), feature, participantId, enabled);
 
+		publishOverrideChanged(feature, participant, previousOverride, enabled);
+
 		return getClientOverrides(participantId);
+	}
+
+	/**
+	 * Records an exception being granted, changed, or cleared. resourceId is the CLIENT, not the setting
+	 * row: clearing deletes the row, so its id is not a stable handle, and the question this record answers
+	 * — "what was done to this client?" — is asked by searching the client.
+	 *
+	 * @param newOverride null = the exception was cleared and the client returns to its type's rule.
+	 */
+	private void publishOverrideChanged(ClientFeature feature, Participant participant,
+	                                    Boolean previousOverride, Boolean newOverride) {
+
+		var event = AuditEvent.builder()
+				.action(AuditAction.CLIENT_FEATURE_EXCEPTION_CHANGED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(participant.getId())
+				.build();
+		event.with("feature", feature.name());
+		event.with("clientName", participant.getName());
+		event.with("clientType", participant.getParticipantType().name());
+		event.with("previousOverride", previousOverride);
+		event.with("newOverride", newOverride);
+		event.with("cleared", newOverride == null);
+		// What the client falls back to once the exception is gone — without it, a cleared record does not
+		// say whether the client kept the feature or lost it.
+		event.with("typeRuleEnabled", typeRule(feature, participant.getParticipantType()));
+		auditEventPublisher.publish(event);
 	}
 
 	@Override
@@ -268,12 +307,31 @@ public class ClientFeatureServiceImpl implements ClientFeatureService {
 			return;
 		}
 
+		// Null when the cell had no row at all — which resolves to OFF, but is not the same thing as a
+		// row that says OFF, and the trail should not claim otherwise.
+		Boolean previouslyEnabled = existing.map(ClientFeatureSetting::isEnabled).orElse(null);
+
 		var setting = existing.orElseGet(() -> ClientFeatureSetting.builder()
 				.feature(feature)
 				.participantType(type)
 				.build());
 		setting.setEnabled(enabled);
 		repository.saveAndFlush(setting);
+
+		// One record per changed cell, not one per save: this withdraws or restores a capability for every
+		// client of a type at once, and "who turned batch payments off for corporates" must be answerable
+		// by searching that feature — not by reading a list buried in a single lump record.
+		var event = AuditEvent.builder()
+				.action(AuditAction.CLIENT_FEATURE_CHANGED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(setting.getId())
+				.build();
+		event.with("feature", feature.name());
+		event.with("clientType", type.name());
+		event.with("previouslyEnabled", previouslyEnabled);
+		event.with("enabled", enabled);
+		auditEventPublisher.publish(event);
 
 		changes.add(String.format("%s/%s -> %s", feature, type, enabled));
 	}

@@ -18,12 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - You approve your own instructions — there is no second approver to wait for. Back office can decide whether you confirm each transaction with a one-time code, or complete it without one
   - You get the everyday banking you'd expect: your balances and statements, transfers (RTGS, ZIPIT, internal and between your own accounts), airtime and utility payments, saved beneficiaries and standing orders
   - Back office get an Individuals area to find a client, link and unlink their accounts, edit their profile, send a fresh password link, and deactivate a login or block a profile
+  - Onboarding a client is recorded in the audit trail — who admitted them and when — and so is an onboarding that was turned down, with the reason
 - Client Features — back office can switch a feature on or off for company or individual clients, without waiting for a software release
   - A single Client Features screen lists every switchable feature with a toggle for each client type, and changes take effect straight away
   - Switching a feature off hides it from that client's menu and refuses any new request for it, including one sent directly, so it can't be reached by the back door
   - Standing orders a client already has keep running when the feature is switched off — only new ones are blocked. Cancel or pause the client's existing orders first if they should stop
   - Some features can also be granted to one client as an exception — for example a single individual who is allowed to raise cash requests — from the Feature exceptions card on their profile
   - Company clients keep everything they have today; nothing is switched off by this change
+  - Every switch is recorded in the audit trail — who changed it, what it was before, and whether it was for a whole client type or one client as an exception
 - Audit trail — a permanent, searchable record of who did what, when, and from where
   - Back office can search the trail from Admin → Audit Trail: filter by date range, category, action and result, or search by user, resource or IP address
   - Every record opens to show the full picture — the person, their client, the device and IP they used, and exactly what changed

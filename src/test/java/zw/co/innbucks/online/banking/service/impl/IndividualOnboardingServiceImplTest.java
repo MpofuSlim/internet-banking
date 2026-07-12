@@ -7,7 +7,10 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.dto.IndividualOnboardingDto;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
@@ -18,7 +21,10 @@ import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -32,14 +38,15 @@ import static org.mockito.Mockito.when;
 @ExtendWith({MockitoExtension.class, MockSecurityContextExtension.class})
 class IndividualOnboardingServiceImplTest {
 
-	@Mock private ParticipantService participantService;
-	@Mock private UserService        userService;
+	@Mock private ParticipantService  participantService;
+	@Mock private UserService         userService;
+	@Mock private AuditEventPublisher auditEventPublisher;
 
 	private IndividualOnboardingServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
-		service = new IndividualOnboardingServiceImpl(participantService, userService);
+		service = new IndividualOnboardingServiceImpl(participantService, userService, auditEventPublisher);
 	}
 
 	private IndividualOnboardingDto request(boolean transactionConfirmation) {
@@ -149,5 +156,48 @@ class IndividualOnboardingServiceImplTest {
 		assertThatThrownBy(() -> service.onboardIndividual(request(true)))
 				.isInstanceOf(ValidationException.class)
 				.hasMessageContaining("Username already exists");
+	}
+
+	/**
+	 * Admitting a client to the bank creates a profile AND a login that can move money. The login is
+	 * recorded by UserService.post as USER_CREATED; without this record nothing says who admitted the
+	 * client itself.
+	 */
+	@Test
+	void onboardingIsRecordedInTheAuditTrail() {
+		participantIsCreated();
+
+		service.onboardIndividual(request(true));
+
+		ArgumentCaptor<AuditEvent> captor = ArgumentCaptor.forClass(AuditEvent.class);
+		verify(auditEventPublisher).publish(captor.capture());
+
+		AuditEvent event = captor.getValue();
+		assertThat(event.getAction()).isEqualTo(AuditAction.CLIENT_ONBOARDED);
+		assertThat(event.getResourceId()).isEqualTo("individual-1");
+		assertThat(event.getDetails()).containsEntry("clientName", "John Moyo");
+		assertThat(event.getDetails()).containsEntry("username", "john.moyo");
+		assertThat(event.getDetails()).containsEntry("clientType", ParticipantType.INDIVIDUAL.name());
+	}
+
+	/**
+	 * A refused onboarding must leave a FAILURE record. It is published BEFORE the throw on purpose: the
+	 * rollback is already coming, and a SUCCESS event would wait for a commit that never happens. Publish
+	 * it after the throw and the attempts most worth seeing are the ones that vanish.
+	 */
+	@Test
+	void aRejectedOnboardingIsRecordedAsAFailure() {
+		participantIsCreated();
+		when(userService.post(any(User.class))).thenAnswer(invocation -> {
+			throw new ValidationException("Username already exists");
+		});
+
+		assertThatThrownBy(() -> service.onboardIndividual(request(true)))
+				.isInstanceOf(ValidationException.class);
+
+		verify(auditEventPublisher).publishFailure(
+				eq(AuditAction.CLIENT_ONBOARDED), eq("Username already exists"), anyMap());
+		// and no success record for a client that does not exist
+		verify(auditEventPublisher, never()).publish(any(AuditEvent.class));
 	}
 }
