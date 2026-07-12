@@ -89,9 +89,13 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
 	// ZIPIT reconciliation: ZIPIT sends still PROCESSING (async 009 / timeout / unknown code) past the
 	// grace window, oldest first, so the poller settles them via ENQUIRY. Covers single transfers and
-	// batch / standing-order children alike (no batchId filter).
-	List<Transaction> findAllByStatusAndExtendedTypeAndUpdatedBeforeOrderByUpdatedAsc(
-			TranStatus status, ExtendedType extendedType, LocalDateTime updatedBefore, Pageable pageable);
+	// batch / standing-order children alike (no batchId filter). Rows that have exhausted their enquiries
+	// are excluded — parked for manual back-office reconciliation — so an unresolvable send (zimswitch
+	// answers 009 forever for DEBIT_FAILED) cannot hold the head of this oldest-first, page-limited queue
+	// and starve newer PROCESSING sends.
+	List<Transaction> findAllByStatusAndExtendedTypeAndUpdatedBeforeAndReconciliationAttemptsLessThanOrderByUpdatedAsc(
+			TranStatus status, ExtendedType extendedType, LocalDateTime updatedBefore, int maxAttempts,
+			Pageable pageable);
 
 	@Query(" SELECT new zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary(" +
 			"COALESCE(COUNT(t), 0), " +

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -65,6 +66,8 @@ class ServiceRequestServiceImplTest {
 	@Mock private FileExportService fileExportService;
 	@Mock private ClientFeatureService clientFeatureService;
 
+	@Mock private AuditEventPublisher auditEventPublisher;
+
 	private ServiceRequestServiceImpl service;
 
 	@BeforeEach
@@ -72,7 +75,8 @@ class ServiceRequestServiceImplTest {
 		// real delegator on purpose — the characterization stays end-to-end through the flow
 		service = new ServiceRequestServiceImpl(repository, serviceConfig, userService, actionService,
 				accountService, participantService, clientFeatureService, notificationService, authorizationService,
-				fileExportService, new ApprovalDelegator(actionService, authorizationService));
+				fileExportService, new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
+				auditEventPublisher);
 		// Service requests are on for this client unless a test says otherwise — a bare mock would
 		// return false and trip the feature gate before any behaviour under test runs.
 		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.SERVICE_REQUESTS), any(Participant.class)))

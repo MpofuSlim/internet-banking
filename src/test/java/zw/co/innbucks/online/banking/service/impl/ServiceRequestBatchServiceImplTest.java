@@ -9,6 +9,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -77,13 +78,15 @@ class ServiceRequestBatchServiceImplTest {
 	@Mock private FileExportService fileExportService;
 	@Mock private ClientFeatureService clientFeatureService;
 
+	@Mock private AuditEventPublisher auditEventPublisher;
+
 	private ServiceRequestBatchServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
 		service = new ServiceRequestBatchServiceImpl(repository, serviceRequestRepository, serviceConfig,
 				userService, actionService, accountService, notificationService, authorizationService,
-				fileExportService, new ApprovalDelegator(actionService, authorizationService),
+				fileExportService, new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
 				clientFeatureService);
 		// Cash request batches are on for this client unless a test says otherwise — a bare mock would
 		// return false and trip the feature gate before any behaviour under test runs.

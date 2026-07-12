@@ -227,6 +227,11 @@ public class ReportsProcessor {
 										tran.getBeneficiaryAccount(),
 										tran.getNarration(),
 										tran.getReference(),
+										// An entry of a bulk-debited basket carries its own system_reference AND
+										// the shared reference of the one debit that funded it — recon needs both
+										// to tie N payments back to a single line on the customer's statement.
+										// Blank for anything not debited as part of a basket.
+										StringUtils.defaultString(tran.getDebitReference()),
 										tran.getResponseCode(),
 										tran.getResponseDescription()
 								);

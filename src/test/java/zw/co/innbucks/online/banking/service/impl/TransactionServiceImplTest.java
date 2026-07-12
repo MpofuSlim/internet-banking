@@ -11,6 +11,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.dto.enums.ExtendedTypeDto;
 import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
@@ -27,7 +31,9 @@ import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
@@ -109,6 +115,8 @@ class TransactionServiceImplTest {
 	@Mock private BackOfficeReviewService reviewService;
 	@Mock private PlatformTransactionManager transactionManager;
 
+	@Mock private AuditEventPublisher auditEventPublisher;
+
 	private TransactionServiceImpl service;
 
 	@BeforeEach
@@ -123,8 +131,8 @@ class TransactionServiceImplTest {
 				clientFeatureService, notificationService,
 				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService,
 				telegraphicTransferRequestRepository, attachmentService, reviewService,
-				new ApprovalDelegator(actionService, authorizationService),
-				new TransactionTemplate(transactionManager));
+				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
+				new TransactionTemplate(transactionManager), auditEventPublisher);
 		// Gated transfer types (telegraphic, utility payments) are on for this client unless a test says
 		// otherwise — a bare mock returns false and would trip the feature gate before initiate() runs.
 		org.mockito.Mockito.lenient()
@@ -528,16 +536,91 @@ class TransactionServiceImplTest {
 		}
 
 		@Test
-		@DisplayName("reconcile: ENQUIRY 009 leaves the send PROCESSING and does not persist")
+		@DisplayName("reconcile: ENQUIRY 009 leaves the send PROCESSING and counts the attempt")
 		void reconcileStillProcessing() {
 			Transaction tx = zipitTx();
 			tx.setProcessed(java.time.LocalDateTime.now());
 			when(zimSwitchClient.postTransaction(any())).thenReturn(response("009"));
+			when(serviceConfig.getZipitReconciliationMaxAttempts()).thenReturn(1440);
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 
 			Transaction result = service.reconcileZipitTransaction(tx);
 
 			assertThat(result.getStatus()).isEqualTo(TranStatus.PROCESSING);
-			verify(repository, never()).saveAndFlush(any(Transaction.class));
+			// The attempt MUST be persisted, not just held in memory — it is the only thing that stops an
+			// unresolvable row (zimswitch answers 009 forever for DEBIT_FAILED) being enquired for eternity.
+			assertThat(result.getReconciliationAttempts()).isEqualTo(1);
+			verify(repository).saveAndFlush(any(Transaction.class));
+		}
+
+		// REGRESSION: zimswitch answers 009 indefinitely for a DEBIT_FAILED send, and the poller query is
+		// oldest-first with a page limit — so an unresolvable row used to sit at the head of the queue for
+		// ever, re-enquired every cycle, and would eventually starve newer PROCESSING sends. Once the row
+		// exhausts its attempts it is parked: still PROCESSING (that IS the truth — money may have moved),
+		// but out of the poller's query so back office can settle it by hand.
+		@Test
+		@DisplayName("reconcile: an unresolvable send is parked once it exhausts its enquiry attempts")
+		void reconcileParksAfterMaxAttempts() {
+			Transaction tx = zipitTx();
+			tx.setProcessed(java.time.LocalDateTime.now());
+			tx.setReconciliationAttempts(9);
+			when(zimSwitchClient.postTransaction(any())).thenReturn(response("009"));
+			when(serviceConfig.getZipitReconciliationMaxAttempts()).thenReturn(10);
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+
+			Transaction result = service.reconcileZipitTransaction(tx);
+
+			assertThat(result.getReconciliationAttempts()).isEqualTo(10);
+			// Parked, NOT failed — the outcome is genuinely unknown, so we must not tell the customer it failed.
+			assertThat(result.getStatus()).isEqualTo(TranStatus.PROCESSING);
+		}
+
+		@Test
+		@DisplayName("poller query: parked rows (attempts at the cap) are excluded")
+		void pollerQueryExcludesParkedRows() {
+			when(serviceConfig.getZipitReconciliationMaxAttempts()).thenReturn(1440);
+
+			service.getProcessingZipitTransactions(java.time.LocalDateTime.now(), 200);
+
+			verify(repository).findAllByStatusAndExtendedTypeAndUpdatedBeforeAndReconciliationAttemptsLessThanOrderByUpdatedAsc(
+					eq(TranStatus.PROCESSING), eq(ExtendedType.ZIPIT), any(java.time.LocalDateTime.class), eq(1440),
+					any());
+		}
+
+		// REGRESSION: a send that timed out never got an RRN back, so the ENQUIRY response is the only place
+		// the switch reference can be captured. Without this, a poller-settled ZIPIT lands COMPLETED with no
+		// reference at all and treasury has nothing to reconcile the leg against.
+		@Test
+		@DisplayName("reconcile: ENQUIRY 000 persists the switch reference returned by zimswitch")
+		void reconcilePersistsUpstreamReference() {
+			Transaction tx = zipitTx();
+			when(zimSwitchClient.postTransaction(any()))
+					.thenReturn(TransactionDto.builder().responseCode("000").upstreamReference("RRN-9911").build());
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(userService.get(any())).thenReturn(Optional.empty());   // skip confirmation email
+
+			Transaction result = service.reconcileZipitTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getUpstreamReference()).isEqualTo("RRN-9911");
+		}
+
+		@Test
+		@DisplayName("reconcile: a reference-less ENQUIRY response never blanks a reference we already hold")
+		void reconcileKeepsExistingUpstreamReference() {
+			Transaction tx = zipitTx();
+			tx.setUpstreamReference("RRN-FROM-SEND");
+			when(zimSwitchClient.postTransaction(any())).thenReturn(response("000"));
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(userService.get(any())).thenReturn(Optional.empty());
+
+			Transaction result = service.reconcileZipitTransaction(tx);
+
+			assertThat(result.getUpstreamReference()).isEqualTo("RRN-FROM-SEND");
 		}
 
 		// REGRESSION: a Feign timeout on the send is the ambiguous case the reconciliation poller exists
@@ -570,6 +653,193 @@ class TransactionServiceImplTest {
 					.as("the poller's ENQUIRY is matched by zimswitch on this reference — it cannot be null")
 					.isNotNull()
 					.isEqualTo(sent.getValue().getReference());
+		}
+
+		private Transaction zipitBulkChild() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.ZIPIT);
+			tx.setStatus(TranStatus.BULK_DEBIT_APPROVED);
+			tx.setDebitMode(DebitMode.BULK);
+			tx.setBatchId("batch-1");
+			tx.setDebitReference("BULK-DEBIT-REF");   // stamped on every child when the basket debit lands
+			tx.setReference(null);
+			return tx;
+		}
+
+		private TransactionDto captureSentZipit(Transaction tx) {
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(zimSwitchClient.postTransaction(any())).thenReturn(response("000"));
+			when(userService.get(any())).thenReturn(Optional.empty());
+
+			service.processApprovedTransaction(tx);
+
+			var sent = org.mockito.ArgumentCaptor.forClass(TransactionDto.class);
+			verify(zimSwitchClient).postTransaction(sent.capture());
+			return sent.getValue();
+		}
+
+		// REGRESSION — the trap that would silently lose money. Non-ZIPIT bulk children all share the ONE
+		// bulk-debit reference. ZIPIT must NOT: zimswitch deduplicates preApproved sends on the reference we
+		// give it, so a shared reference would make every child after the first look like a duplicate of the
+		// first, and only ONE beneficiary in the whole basket would ever be credited.
+		@Test
+		@DisplayName("bulk child: each ZIPIT child sends its OWN reference, never the shared bulk-debit one")
+		void zipitBulkChildGetsItsOwnReference() {
+			Transaction tx = zipitBulkChild();
+
+			TransactionDto sent = captureSentZipit(tx);
+
+			assertThat(sent.getReference())
+					.as("a shared reference would be deduped by zimswitch — only the first child would pay")
+					.isNotNull()
+					.isNotEqualTo("BULK-DEBIT-REF");
+			assertThat(sent.getUpstreamReference())
+					.as("zimswitch dedups preApproved sends on this — it must be the child's own reference")
+					.isEqualTo(sent.getReference());
+		}
+
+		@Test
+		@DisplayName("bulk child: sent preApproved, carrying the basket debit as the additional reference")
+		void zipitBulkChildIsPreApproved() {
+			Transaction tx = zipitBulkChild();
+
+			TransactionDto sent = captureSentZipit(tx);
+
+			// The basket was already debited to the ZimSwitch suspense — zimswitch must credit only, or the
+			// customer is debited a second time.
+			assertThat(sent.isPreApproved()).isTrue();
+			assertThat(sent.getAdditionalUpstreamReference()).isEqualTo("BULK-DEBIT-REF");
+		}
+
+		@Test
+		@DisplayName("individual child: NOT preApproved — zimswitch still owns both legs")
+		void zipitIndividualChildIsNotPreApproved() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.ZIPIT);
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			tx.setDebitMode(DebitMode.INDIVIDUAL);
+			tx.setBatchId("batch-1");
+
+			TransactionDto sent = captureSentZipit(tx);
+
+			assertThat(sent.isPreApproved())
+					.as("an INDIVIDUAL child has NOT been debited yet — zimswitch must run the debit leg")
+					.isFalse();
+		}
+
+		// The rule: a basket's children may share the ONE bulk-debit reference only while the movement stays
+		// INTERNAL. INTERNAL is the only bulk batch type reachable today (the UI shows the bulk-debit switch
+		// for INTERNAL_TRANSFER alone), so this pins the existing behaviour unchanged.
+		@Test
+		@DisplayName("bulk child: an INTERNAL child still sends the shared bulk-debit reference")
+		void internalBulkChildStillSharesTheBulkReference() {
+			Transaction tx = bulkChild(ExtendedType.INTERNAL);
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(bankClient.postTransaction(any())).thenReturn(response("000"));
+
+			service.processApprovedTransaction(tx);
+
+			var sent = org.mockito.ArgumentCaptor.forClass(TransactionDto.class);
+			verify(bankClient).postTransaction(sent.capture());
+			assertThat(sent.getValue().getReference()).isEqualTo("BULK-DEBIT-REF");
+		}
+
+		// ...but anything leaving us for ANOTHER bank must carry its OWN reference: every downstream keys
+		// duplicate detection off the reference we send, so a shared reference across an outbound basket
+		// makes each child after the first look like a retry of the first — and only ONE beneficiary in the
+		// basket is ever paid. Holds for RTGS exactly as it does for ZIPIT.
+		// An RTGS bulk child never posts to the bank (it is already funded), so its reference goes upstream
+		// later, on the Trustlink notification — which is built from the PERSISTED reference
+		// (TransactionProcessor.processPendingSwiftTransactions). That persisted value is therefore what has
+		// to be unique: share it across the basket and the other bank sees every child after the first as a
+		// duplicate of the first.
+		@Test
+		@DisplayName("bulk child: an RTGS child keeps its OWN reference, never the shared bulk-debit one")
+		void rtgsBulkChildGetsItsOwnReference() {
+			Transaction tx = bulkChild(ExtendedType.RTGS);
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(serviceConfig.isRtgsNotificationsEnabled()).thenReturn(true);
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getReference())
+					.as("a shared reference would be deduped upstream — only the first child would be paid")
+					.isNotNull()
+					.isNotEqualTo("BULK-DEBIT-REF");
+			assertThat(result.getDebitReference())
+					.as("the basket debit stays linked to the child for reconciliation")
+					.isEqualTo("BULK-DEBIT-REF");
+		}
+
+		// THE double-debit guard. An RTGS bulk child is already funded — the basket total was debited to the
+		// RTGS suspense in one go — so it must NOT be posted to bankers-realm, which would debit the customer
+		// a second time. Only the debit lives at the bank; the credit to the other bank is a Trustlink
+		// notification, sent per child by processPendingSwiftTransactions off its own reference. So the child
+		// must come back successful (000) and PENDING notification, having touched no bank client at all.
+		@Test
+		@DisplayName("bulk child: an RTGS child skips the bank debit — the basket already paid for it")
+		void rtgsBulkChildIsNotDebitedAgain() {
+			Transaction tx = bulkChild(ExtendedType.RTGS);
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(serviceConfig.isRtgsNotificationsEnabled()).thenReturn(true);
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			verify(bankClient, never()).postTransaction(any(TransactionDto.class));
+			verify(zimSwitchClient, never()).postTransaction(any(TransactionDto.class));
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("000");
+			// PENDING is what puts it in front of the Trustlink poller — without it the beneficiary at the
+			// other bank is never credited and the money simply sits in the RTGS suspense.
+			assertThat(result.getNotificationStatus()).isEqualTo(NotificationStatus.PENDING);
+		}
+
+		@Test
+		@DisplayName("individual child: an RTGS child IS debited at the bank, as always")
+		void rtgsIndividualChildIsStillDebited() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.RTGS);
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			tx.setDebitMode(DebitMode.INDIVIDUAL);
+			tx.setBatchId("batch-1");
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(bankClient.postTransaction(any())).thenReturn(response("000"));
+
+			service.processApprovedTransaction(tx);
+
+			verify(bankClient).postTransaction(any(TransactionDto.class));
+		}
+
+		private Transaction bulkChild(ExtendedType extendedType) {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(extendedType);
+			tx.setStatus(TranStatus.BULK_DEBIT_APPROVED);
+			tx.setDebitMode(DebitMode.BULK);
+			tx.setBatchId("batch-1");
+			tx.setDebitReference("BULK-DEBIT-REF");
+			return tx;
+		}
+
+		@Test
+		@DisplayName("basket debit: goes to bankers-realm (the suspense), never to zimswitch")
+		void zipitBulkDebitGoesToBankersRealm() {
+			var request = TransactionDto.builder()
+					.transactionType(TransactionTypeDto.TRANSFER)
+					.extendedType(ExtendedTypeDto.ZIPIT)
+					.build();
+			when(bankClient.postTransaction(any())).thenReturn(response("000"));
+
+			service.postZipitBulkDebit(request);
+
+			// processRequest would have routed this ZIPIT to zimswitch — correct for a child send, wrong for
+			// the basket debit, which must fund the ZimSwitch suspense on the bank side.
+			verify(bankClient).postTransaction(any(TransactionDto.class));
+			verify(zimSwitchClient, never()).postTransaction(any(TransactionDto.class));
 		}
 	}
 
@@ -1118,6 +1388,79 @@ class TransactionServiceImplTest {
 				verify(reviewService).openReview(any(), any(), any(), any(), any());
 				verifyNoInteractions(notificationService);
 			}
+		}
+	}
+
+	/**
+	 * COMPLETED means "finished", not "worked".
+	 *
+	 * processApprovedTransaction sets COMPLETED on every non-ZIPIT dispatch that did not throw — a
+	 * bank DECLINE lands here as COMPLETED with a non-"000" response code, which is why the UI paints
+	 * it red as "TRAN FAILED". An audit trail that reads the status alone calls that a successful
+	 * payment: the one question it exists to answer, answered wrongly and invisibly.
+	 */
+	@Nested
+	@DisplayName("Audited transaction outcome")
+	class TransactionOutcomeAudit {
+
+		private AuditEvent recordOutcome(TranStatus status, String responseCode) {
+
+			var transaction = TestFixtures.transferTransaction();
+			transaction.setStatus(status);
+			transaction.setResponseCode(responseCode);
+			transaction.setResponseDescription("Insufficient funds");
+
+			ReflectionTestUtils.invokeMethod(service, "recordTransactionOutcome", transaction);
+
+			var captor = org.mockito.ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(captor.capture());
+			return captor.getValue();
+		}
+
+		@Test
+		@DisplayName("a DECLINED payment that finished as COMPLETED is audited as FAILED, not SUCCESS")
+		void aDeclinedPaymentIsAuditedAsFailed() {
+
+			var event = recordOutcome(TranStatus.COMPLETED, "116");
+
+			assertThat(event.getAction()).isEqualTo(AuditAction.TRANSACTION_FAILED);
+			assertThat(event.getResult()).isEqualTo(AuditResult.FAILURE);
+			assertThat(event.getFailureReason())
+					.as("a failure with no reason tells the investigator nothing")
+					.isEqualTo("Insufficient funds");
+		}
+
+		@Test
+		@DisplayName("a payment the bank actually made is audited as COMPLETED / SUCCESS")
+		void aSuccessfulPaymentIsAuditedAsCompleted() {
+
+			var event = recordOutcome(TranStatus.COMPLETED, "000");
+
+			assertThat(event.getAction()).isEqualTo(AuditAction.TRANSACTION_COMPLETED);
+			assertThat(event.getResult()).isEqualTo(AuditResult.SUCCESS);
+			assertThat(event.getFailureReason()).isNull();
+		}
+
+		@Test
+		@DisplayName("an ERROR transaction is audited as FAILED")
+		void anErroredPaymentIsAuditedAsFailed() {
+
+			var event = recordOutcome(TranStatus.ERROR, "009");
+
+			assertThat(event.getAction()).isEqualTo(AuditAction.TRANSACTION_FAILED);
+			assertThat(event.getResult()).isEqualTo(AuditResult.FAILURE);
+		}
+
+		@Test
+		@DisplayName("a transaction still in flight is not an outcome — nothing is recorded")
+		void doesNotRecordATransactionStillInFlight() {
+
+			var transaction = TestFixtures.transferTransaction();
+			transaction.setStatus(TranStatus.PROCESSING);
+
+			ReflectionTestUtils.invokeMethod(service, "recordTransactionOutcome", transaction);
+
+			verifyNoInteractions(auditEventPublisher);
 		}
 	}
 }

@@ -117,6 +117,14 @@ public class Transaction extends AbstractEntity {
 	private String               provider;
 	private String               providerProduct;
 	private String               responseCode;
+	// ENQUIRY count for a ZIPIT left PROCESSING. The reconciliation poller increments it every cycle and
+	// stops polling a row once it reaches serviceConfig.zipitReconciliationMaxAttempts — zimswitch answers
+	// 009 ("still processing") forever for a DEBIT_FAILED row, and the poller query is oldest-first with a
+	// page limit, so without a cap an unresolvable row sits at the head of the queue and starves newer sends.
+	@Builder.Default
+	@Column(nullable = false)
+	@ColumnDefault("0")
+	private int                  reconciliationAttempts        = 0;
 	private String               debitResponseCode;
 	private String               creditResponseCode;
 	private boolean              debitReversed;

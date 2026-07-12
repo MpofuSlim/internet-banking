@@ -26,7 +26,10 @@ class SystemPermissionTest {
 	@Test
 	void backOfficePermissionNamesUseTheBusinessActionVerbSet() {
 
-		List<String> verbs = List.of("_VIEW", "_INITIATE", "_APPROVE", "_MANAGE", "_PROCESS");
+		// _EXPORT joined the set for the audit trail. Neither existing verb fits: audit records are
+		// immutable so nothing is "managed", and taking a COPY of them out of the system is a distinct
+		// capability from reading them on screen — worth its own permission, not a euphemism.
+		List<String> verbs = List.of("_VIEW", "_INITIATE", "_APPROVE", "_MANAGE", "_PROCESS", "_EXPORT");
 
 		SystemPermission.backOfficePermissions()
 				.forEach(p -> assertThat(verbs.stream().anyMatch(v -> p.name().endsWith(v)))

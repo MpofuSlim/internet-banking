@@ -24,8 +24,15 @@ import org.springframework.security.web.savedrequest.RequestCache;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.session.InvalidSessionStrategy;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
+import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
+import org.springframework.security.web.session.SessionInformationExpiredEvent;
 import zw.co.innbucks.online.banking.security.handlers.AccessDeniedHandlerImpl;
 import zw.co.innbucks.online.banking.security.handlers.AjaxAwareAuthenticationEntryPoint;
+import zw.co.innbucks.online.banking.security.handlers.AuditLogoutHandler;
 import zw.co.innbucks.online.banking.security.handlers.CustomAuthenticationSuccessHandler;
 
 import java.util.ArrayList;
@@ -42,6 +49,8 @@ public class SecurityConfig {
 	private final UserDetailsService                 userDetailsService;
 	private final CustomAuthenticationSuccessHandler authenticationSuccessHandler;
 	private final RequestCache                       requestCache;
+	private final AuditEventPublisher                auditEventPublisher;
+	private final AuditLogoutHandler                 auditLogoutHandler;
 
 	private static final RedirectStrategy REDIRECT           = new DefaultRedirectStrategy();
 	private static final String           LOGIN_INVALID_URL  = "/auth/login?expired=invalid";
@@ -87,6 +96,14 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_VIEW")
 						.requestMatchers("/api/admin/client-features/**")
 							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_MANAGE")
+
+						// ---- audit trail. Taking a COPY away is a separate permission from reading on
+						// screen, so the export rule must precede the search rule — a plain AUDIT_VIEW
+						// holder can search but cannot walk out with the file. ----
+						.requestMatchers(HttpMethod.GET, "/api/admin/audit/export")
+							.hasAnyAuthority("ROLE_ADMIN", "AUDIT_EXPORT")
+						.requestMatchers(HttpMethod.GET, "/admin/audit/**", "/api/admin/audit/**")
+							.hasAnyAuthority("ROLE_ADMIN", "AUDIT_VIEW")
 
 						// ---- RTGS review queue (client-submitted; must precede /back-office/transactions) ----
 						.requestMatchers(HttpMethod.GET, "/back-office/transactions/rtgs/**", "/api/back-office/transactions/rtgs/**")
@@ -233,6 +250,9 @@ public class SecurityConfig {
 								.permitAll())
 				.logout(config -> config
 						.logoutUrl("/auth/logout")
+						// Records LOGOUT while the principal is still in hand — Spring's own handler clears
+						// the context, and the session-destroyed event cannot tell a sign-out from a timeout.
+						.addLogoutHandler(auditLogoutHandler)
 						.clearAuthentication(true)
 						.invalidateHttpSession(true)
 						.logoutSuccessUrl("/auth/login?logout=success")
@@ -247,8 +267,15 @@ public class SecurityConfig {
 						.sessionFixation().newSession() // SECURITY: Use newSession() to prevent session attribute poisoning
 						.maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
 						.sessionRegistry(sessionRegistry())
-						.expiredSessionStrategy(event -> saveTargetThenRedirect(LOGIN_EXPIRED_URL)
-								.onInvalidSessionDetected(event.getRequest(), event.getResponse())))
+						// The ONLY place a concurrent-login eviction is knowable. The session-destroyed
+						// listener sees a dead session and cannot tell why it died; here we still hold the
+						// victim — who they were, and which session was taken from them — so this is where
+						// it gets recorded, before the redirect.
+						.expiredSessionStrategy(event -> {
+							recordConcurrentSessionTermination(event);
+							saveTargetThenRedirect(LOGIN_EXPIRED_URL)
+									.onInvalidSessionDetected(event.getRequest(), event.getResponse());
+						}))
 					.exceptionHandling(config -> config
 						.accessDeniedHandler(accessDeniedHandler())
 						.authenticationEntryPoint(new AjaxAwareAuthenticationEntryPoint("/auth/login?error=unauth"))
@@ -276,6 +303,37 @@ public class SecurityConfig {
 			request.getSession(true);
 			REDIRECT.sendRedirect(request, response, loginUrl);
 		};
+	}
+
+	/**
+	 * Somebody's session was taken from them because they (or someone using their credentials) signed in
+	 * elsewhere. Recorded as its own action, not as a plain session end: "you were signed out because
+	 * your account was used on another device" is a security signal — the same account in two places —
+	 * while an ordinary timeout is not, and a trail that renders them identically hides exactly the one
+	 * an investigator is looking for.
+	 *
+	 * The victim is still in hand here, which is the whole reason this lives at the eviction point: by
+	 * the time the session-destroyed event fires, all that is left is a dead session id.
+	 */
+	private void recordConcurrentSessionTermination(SessionInformationExpiredEvent event) {
+
+		var information = event.getSessionInformation();
+
+		var auditEvent = AuditEvent.builder()
+				.action(AuditAction.CONCURRENT_SESSION_TERMINATED)
+				.result(AuditResult.SUCCESS)
+				.sessionId(information.getSessionId())
+				.build();
+
+		if (information.getPrincipal() instanceof AuthenticatedUser user) {
+			auditEvent.setUserId(user.getId());
+			auditEvent.setUsername(user.getUsername());
+			auditEvent.setUserFullName(user.getFullName());
+			auditEvent.setParticipantId(user.getParticipantId());
+			auditEvent.setParticipantName(user.getParticipantName());
+		}
+
+		auditEventPublisher.publish(auditEvent);
 	}
 
 	/**
@@ -327,7 +385,7 @@ public class SecurityConfig {
 	}
 	@Bean
 	public AccessDeniedHandler accessDeniedHandler(){
-		return new AccessDeniedHandlerImpl();
+		return new AccessDeniedHandlerImpl(auditEventPublisher);
 	}
 
 	@Bean

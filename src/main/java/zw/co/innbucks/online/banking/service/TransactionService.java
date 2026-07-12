@@ -59,6 +59,20 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	TransactionDto processRequest(TransactionDto transactionDto, Optional<Transaction> persistedTransOptional);
 
+	/**
+	 * Posts the basket debit for a BULK ZIPIT batch straight to bankers-realm, which routes TRANSFER+ZIPIT
+	 * to the ZimSwitch suspense GL — the account zimswitch then credits each beneficiary from.
+	 * <p>
+	 * Deliberately bypasses {@link #processRequest}: that dispatches every ZIPIT to zimswitch-integration,
+	 * which is right for a child send (zimswitch orchestrates debit + credit) but wrong for the basket
+	 * debit, which is a bank-side movement only — routing it to zimswitch would send a transfer to the
+	 * switch instead of funding the suspense.
+	 * <p>
+	 * Precondition: the batch is ZIPIT_TRANSFER in DebitMode.BULK.
+	 * Called by: TransactionProcessor.processPendingBulkDebitBatches(), once per batch, after the claim.
+	 */
+	TransactionDto postZipitBulkDebit(TransactionDto transactionDto);
+
 	Page<Transaction> getClientTransactions(String clientId, Pageable pageable);
 
 	Page<Transaction> searchClientTransactions(String clientId, String search, Pageable pageable);

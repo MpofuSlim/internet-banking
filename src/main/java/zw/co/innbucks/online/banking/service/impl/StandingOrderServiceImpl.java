@@ -21,10 +21,12 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.RecurringFrequency;
@@ -77,6 +79,9 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 
 	private static final ZoneId  HARARE                = ZoneId.of("Africa/Harare");
 
+	/** Every audit record about a standing order names it the same way. */
+	private static final String AUDIT_RESOURCE_TYPE = "StandingOrder";
+
 	private static final List<StandingOrderStatus> ACTIVE_STATUSES = List.of(
 			StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING);
 
@@ -95,6 +100,7 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	final SystemSettingService       systemSettingService;
 	final TransactionTemplate        transactionTemplate;
 	final ApprovalDelegator          approvalDelegator;
+	final AuditEventPublisher        auditEventPublisher;
 
 	// REQUIRES_NEW template so the direct-execution transaction commits before it is dispatched (see
 	// executeOrderLocked). Built lazily from the injected template's manager rather than a @Bean /
@@ -151,6 +157,11 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			put(order);
 			return actionResponse;
 		}
+
+		// Recorded here, BEFORE the SIMPLE branch dispatches it for approval — otherwise a directly
+		// approved order would appear in the trail as approved by someone who never set it up.
+		auditEventPublisher.publishSuccess(AuditAction.STANDING_ORDER_INITIATED, AUDIT_RESOURCE_TYPE,
+				order.getId(), standingOrderDetails(order));
 
 		// Per-execution approval ON: standing order activates on client's own 2FA only;
 		// per-execution approvers will be invoked at each monthly run.
@@ -291,6 +302,29 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 					action.setStatus(ActionStatus.CANCELLED);
 					actionService.put(action);
 				});
+
+		auditEventPublisher.publishSuccess(AuditAction.STANDING_ORDER_CANCELLED, AUDIT_RESOURCE_TYPE,
+				order.getId(), standingOrderDetails(order));
+	}
+
+	/**
+	 * What a reader needs to recognise the order without opening it: what it pays, to whom, how often.
+	 * The sanitizer masks the account numbers down to their last four digits on the way in.
+	 */
+	private java.util.Map<String, Object> standingOrderDetails(StandingOrder order) {
+
+		var details = new java.util.HashMap<String, Object>();
+		details.put("amount", order.getAmount());
+		details.put("currency", order.getCurrency());
+		details.put("frequency", order.getFrequency());
+		details.put("extendedType", order.getExtendedType());
+		details.put("sourceAccount", order.getSourceAccount());
+		details.put("beneficiaryAccount", order.getBeneficiaryAccount());
+		details.put("beneficiaryName", order.getBeneficiaryName());
+		details.put("startDate", order.getStartDate());
+		details.put("endDate", order.getEndDate());
+		details.put("requireAuthPerExecution", order.isRequireAuthPerExecution());
+		return details;
 	}
 
 	@Override

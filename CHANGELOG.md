@@ -24,6 +24,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Standing orders a client already has keep running when the feature is switched off — only new ones are blocked. Cancel or pause the client's existing orders first if they should stop
   - Some features can also be granted to one client as an exception — for example a single individual who is allowed to raise cash requests — from the Feature exceptions card on their profile
   - Company clients keep everything they have today; nothing is switched off by this change
+- Audit trail — a permanent, searchable record of who did what, when, and from where
+  - Back office can search the trail from Admin → Audit Trail: filter by date range, category, action and result, or search by user, resource or IP address
+  - Every record opens to show the full picture — the person, their client, the device and IP they used, and exactly what changed
+  - Sign-ins, failed sign-ins, sign-outs, two-step codes, account lockouts and blocked pages are all recorded
+  - Payments, batches, beneficiaries, standing orders, service requests and account changes are recorded from the moment they're started, through every approval, to the outcome — including how a batch finally settled, which used to be the one part the record went quiet on
+  - Changes to the system's own settings are recorded — who changed a switch, what it was before and what it is now. Switching the audit trail itself off is recorded too, so the trail can always say who silenced it
+  - Being signed out because your account was used somewhere else is recorded as its own event, and no longer looks the same as an ordinary session ending
+  - Accepting the terms and conditions is recorded
+  - User changes are recorded too — who created, edited, enabled, disabled or deleted a user, and who changed someone's roles
+  - Account numbers are always partly hidden in the record (shown as ****1234), and passwords and one-time codes are never recorded at all
+  - A dashboard shows today at a glance: failed sign-ins, refused actions, payments started, approvals granted, the busiest actions, who is failing to sign in, and a chart of how activity is spread across the day
+  - The dashboard says, in plain words, whether the trail is actually recording right now — and tells you if it has stopped, if records are being held back during a database problem, or if its storage is running out, so a broken trail can never be mistaken for a quiet day
+  - The latest records appear on the dashboard as they happen; open any one of them to see the full detail
+  - The counts on the dashboard are a way in, not a dead end — click "View records" and the trail opens already filtered to exactly what you clicked, for the same day the count covers
+  - Open a corporate client and go to its Audit Trail tab to see that client's history on its own, without hunting through everyone else's
+  - Anyone who searches, opens or exports audit records is themselves recorded — the people watching everyone else are not exempt
+  - Export what you're looking at to a spreadsheet (CSV); exporting is a separate permission from viewing, so it can be granted only to those who need it
+  - Records are never edited or deleted, and if the system can't write one straight away it keeps it safe and files it as soon as it can
+  - A payment the bank turned down is recorded as failed, with the reason — it is never filed as if the money had gone
+  - Audit history is kept for six months
+  - Nothing about a person's sign-in can be used to impersonate them, even by someone allowed to read the trail
+  - An exported spreadsheet can't be turned into an attack on the person who opens it, whatever was typed into the sign-in box
+  - Records already waiting to be written are still written when the system is restarted or updated, rather than being lost
+  - One unwritable record can no longer hold up everyone else's — it's set aside, reported, and the rest are filed as normal
 - Send instant ZIPIT transfers to other banks
   - Pay any account at a ZIPIT-participating bank in real time — pick the beneficiary bank, enter the account and name, amount and narration, and send
   - Choose from the ZIPIT-eligible bank list; only banks that accept ZIPIT are shown
@@ -33,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Available from bank accounts only; wallet accounts aren't offered as the source
   - Approvals, two-step codes and your bank's approval tiers work exactly as they do for other transfers
   - If a transfer needs a moment to settle, it stays "Processing" and finishes on its own once confirmed — you're never charged twice, and a failed transfer is reversed for you
+  - Once confirmed, the transfer records the reference the switch gave it, so it can always be traced and reconciled
+  - In the rare case a transfer can't be confirmed either way, it is flagged for back office to settle by hand rather than being left to check itself forever
 - Telegraphic Transfer — send money abroad online instead of filling in the paper form at a branch
   - A guided step-by-step form captures everything the paper application asks for: who you're paying, their bank and account abroad, the amount and currency, and why you're sending it
   - Pick the beneficiary's bank from a searchable international bank directory — search by bank name, SWIFT/BIC code or country, and the SWIFT code fills in for you
@@ -47,6 +73,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Two different people are always required to release a payment — whoever processes a request can never be the one who approves it
   - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
 
+- Pay any batch with a single debit — tick "Debit source account once for total batch amount" and your statement shows one tidy line for the whole batch instead of one entry per beneficiary
+  - Now available for RTGS and ZIPIT batches, not just internal transfers
+  - Each payment still reaches its beneficiary on its own, under its own reference, so every one can be traced and queried individually
+  - Reconciliation reports show, for every payment made this way, both its own reference and the reference of the single debit that funded it
+  - Batches paid from several different source accounts are still debited entry by entry — there's no single account to take the total from
+
 - Copy buttons on details — a one-tap copy control next to the values you most often need to reuse, so you don't have to retype them
   - Account numbers (account details), beneficiary account numbers (beneficiary details), and the reference, source account and beneficiary account on a transaction's details page
   - The telegraphic transfer review page (back office) adds copy for the SWIFT code, IBAN and intermediary bank details
@@ -57,6 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Action buttons that used to be plain white (Back, Download, Add Note) now carry colour so they stand out instead of blending into the page
 
 ### Fixed
+- Drop-down filters no longer show your choice stuck to their own placeholder — a filter set to "Denied" read as "DeniedAll results". Affects every drop-down that has no search box, across the app
 - Attention labels and buttons are now clearly legible — the old pale-amber "warning" style was hard to read on a light background; it now uses a clear orange (readable in both light and dark) everywhere it appears, including pending status badges (like "Pending Processing"), "Request Info"-style buttons and warning pop-ups
 - When two approvers action the same request at the same moment, the second person now sees a clear "this request was just actioned by someone else — refresh the page" message instead of a generic error
 - Amounts shown next to a currency no longer carry a stray dollar sign — a transfer in pounds now reads "GBP 150.00" instead of "GBP $150.00", on the transfer summary, transaction details, batch payment summary and back office screens alike

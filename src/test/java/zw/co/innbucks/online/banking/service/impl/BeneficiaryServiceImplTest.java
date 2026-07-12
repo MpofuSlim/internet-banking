@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
@@ -59,13 +60,16 @@ class BeneficiaryServiceImplTest {
 	@Mock private AuthorizationService authorizationService;
 	@Mock private TransactionService transactionService;
 
+	@Mock private AuditEventPublisher auditEventPublisher;
+
 	private BeneficiaryServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
 		service = new BeneficiaryServiceImpl(repository, userService, actionService, serviceConfig,
 				participantService, authProfileService, notificationService, authorizationService,
-				transactionService, new ApprovalDelegator(actionService, authorizationService));
+				transactionService, new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
+				auditEventPublisher);
 	}
 
 	@Nested

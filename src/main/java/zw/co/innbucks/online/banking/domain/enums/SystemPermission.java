@@ -82,6 +82,8 @@ public enum SystemPermission {
 	ROLES_MANAGE("Create, update and delete roles", BACK_OFFICE, "Roles"),
 	DEPARTMENTS_VIEW("View back office departments", BACK_OFFICE, "Departments"),
 	DEPARTMENTS_MANAGE("Create, update and delete back office departments", BACK_OFFICE, "Departments"),
+	AUDIT_VIEW("Search and view the audit trail", BACK_OFFICE, "Audit trail"),
+	AUDIT_EXPORT("Export audit trail records to CSV", BACK_OFFICE, "Audit trail"),
 
 	// ----- client (assigned directly, not via roles) -----
 	ROLE_CLIENT("ROLE_CLIENT", CLIENT, null),

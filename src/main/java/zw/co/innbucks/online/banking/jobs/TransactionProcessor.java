@@ -24,11 +24,16 @@ import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
+import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.SafType;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Batch;
@@ -93,8 +98,52 @@ public class TransactionProcessor {
 	protected final BackOfficeRtgsService backOfficeRtgsService;
 	protected final NotificationService   notificationService;
 	protected final HazelcastInstance     hazelcastInstance;
+	protected final AuditEventPublisher   auditEventPublisher;
+
+	/** Every audit record about a batch names it the same way (see BatchServiceImpl). */
+	private static final String AUDIT_RESOURCE_TYPE = "Batch";
 
 	private ExecutorService batchExecutor;
+
+	/**
+	 * How a batch ENDED. The trail already records the upload and every approval, but until now it went
+	 * quiet at the moment the money actually moved — the outcome, which is the part an investigator is
+	 * usually looking for, existed only in the log file.
+	 *
+	 * Only terminal states are recorded: the reporter also parks a batch back in INITIATED for its next
+	 * pass, and a record per pass would bury the settlements in noise. There is no user on these threads
+	 * — the poller did this, not a person — so the client is set explicitly, or the record would belong
+	 * to nobody and appear under no client.
+	 */
+	private void recordBatchSettlement(Batch batch) {
+
+		AuditAction action = switch (batch.getStatus()) {
+			case COMPLETED -> AuditAction.BATCH_PROCESSED;
+			case BULK_DEBIT_FAILED, ERROR -> AuditAction.BATCH_FAILED;
+			default -> null;   // still in flight — nothing to say yet
+		};
+
+		if (action == null) {
+			return;
+		}
+
+		var event = AuditEvent.builder()
+				.action(action)
+				.result(AuditAction.BATCH_PROCESSED == action ? AuditResult.SUCCESS : AuditResult.FAILURE)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(batch.getId())
+				.participantId(batch.getClientId())
+				.failureReason(AuditAction.BATCH_FAILED == action ? batch.getResponseDescription() : null)
+				.build();
+
+		event.with("reference", batch.getReference());
+		event.with("status", batch.getStatus());
+		event.with("currency", batch.getCurrency());
+		event.with("responseCode", batch.getResponseCode());
+		event.with("responseDescription", batch.getResponseDescription());
+
+		auditEventPublisher.publish(event);
+	}
 
 	@PostConstruct
 	void initExecutor() {
@@ -308,6 +357,7 @@ public class TransactionProcessor {
 				log.error("Error processing batch reporting for {}", batch.getId(), e);
 			} finally {
 				batchService.put(batch);
+				recordBatchSettlement(batch);
 			}
 		}, batchExecutor)).toList();
 
@@ -351,6 +401,21 @@ public class TransactionProcessor {
 				transactionService.syncInitiatedChildrenToPendingBulkDebit(batch.getId(), batch.getApprovedBy());
 
 				var batchSummary = transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId());
+
+				// The basket debit must land in the SAME suspense the children are later paid out of, and
+				// bankers-realm picks that suspense off the envelope — so the basket carries the batch's own
+				// transfer type, not a generic bulk-debit one:
+				//   ZIPIT    → ZimSwitch suspense; zimswitch credits each child from it (sent preApproved).
+				//   RTGS     → RTGS suspense; the credit to the other bank is a Trustlink notification per child.
+				//   INTERNAL → the bulk disbursement pool; bankers-realm pays each child out of it
+				//              (BULK_DISBURSEMENT).
+				var zipitBasket = BatchType.ZIPIT_TRANSFER == batch.getType();
+				var rtgsBasket = BatchType.RTGS_TRANSFER == batch.getType();
+
+				var basketExtendedType = zipitBasket ? ExtendedTypeDto.ZIPIT
+						: rtgsBasket ? ExtendedTypeDto.RTGS
+						: ExtendedTypeDto.INTERNAL_BULK_DEBIT;
+
 				var tranRequest = TransactionDto.builder()
 						.currency(batch.getCurrency())
 						// Debit only the fundable (PENDING_BULK_DEBIT) sum, not the full original total —
@@ -363,7 +428,7 @@ public class TransactionProcessor {
 						.reference(TransactionUtil.getStan())
 						.narration(String.format("Bulk Debit - %s", batch.getReference()))
 						.transactionType(TransactionTypeDto.TRANSFER)
-						.extendedType(ExtendedTypeDto.INTERNAL_BULK_DEBIT)
+						.extendedType(basketExtendedType)
 						.additionalData(new HashMap<>())
 						.build();
 
@@ -376,7 +441,11 @@ public class TransactionProcessor {
 
 				batch.setDebitReference(tranRequest.getReference());
 
-				var tranResponse = transactionService.processRequest(tranRequest, Optional.empty());
+				// processRequest routes every ZIPIT to zimswitch — correct for a child send, wrong for the
+				// basket debit, which must reach bankers-realm to fund the suspense.
+				var tranResponse = zipitBasket
+						? transactionService.postZipitBulkDebit(tranRequest)
+						: transactionService.processRequest(tranRequest, Optional.empty());
 				batch.setUpstreamReference(tranResponse.getUpstreamReference());
 
 				if (TransactionUtil.isSuccessful(tranResponse)) {
@@ -393,6 +462,7 @@ public class TransactionProcessor {
 				log.error("Error processing bulk debit transaction for: {}", batch.getReference(), e);
 			} finally {
 				batchService.put(batch);
+				recordBatchSettlement(batch);
 				transactionService.syncBatchApproval(batch);
 			}
 		}, batchExecutor)).toList();

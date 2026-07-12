@@ -241,7 +241,7 @@
             </div>
           </section>
 
-          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'USERS_VIEW', 'ROLES_VIEW', 'DEPARTMENTS_VIEW', 'SYSTEM_SETTINGS_VIEW')">
+          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'USERS_VIEW', 'ROLES_VIEW', 'DEPARTMENTS_VIEW', 'SYSTEM_SETTINGS_VIEW', 'AUDIT_VIEW')">
             <span class="dropdown-header mt-4">Admin</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
@@ -285,6 +285,13 @@
                  th:classappend="${servletPath == '/admin/system-settings' ? 'active':''}">
                 <i class="bi bi-gear nav-icon"></i>
                 <span class="nav-link-title">System Settings</span>
+              </a>
+            </div>
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'AUDIT_VIEW')">
+              <a class="nav-link" th:href="@{/admin/audit}" data-placement="left"
+                 th:classappend="${servletPath == '/admin/audit' ? 'active':''}">
+                <i class="bi bi-clipboard-check nav-icon"></i>
+                <span class="nav-link-title">Audit Trail</span>
               </a>
             </div>
           </section>

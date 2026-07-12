@@ -830,6 +830,39 @@ The system uses **Hazelcast** for distributed caching:
 
 
 
+## AuditLog
+
+`audit_logs` — the audit trail. **The only entity in the schema that is neither soft-deletable nor
+updatable**, and the only one that is partitioned.
+
+| Column | Notes |
+|--------|-------|
+| `id` | UUID |
+| `user_id`, `username`, `user_full_name`, `participant_id`, `participant_name` | WHO — copied onto the record, never joined; a user renamed later must not rewrite history |
+| `action`, `category` | WHAT (`AuditAction` carries its own `AuditCategory`) |
+| `resource_type`, `resource_id` | ON WHAT |
+| `ip_address`, `user_agent`, `session_id` | FROM WHERE |
+| `result`, `failure_reason` | HOW IT WENT (`SUCCESS` / `FAILURE` / `DENIED`) |
+| `details` | TEXT — sanitised JSON; before/after diffs nest under a `changes` key |
+| `created` | When the event HAPPENED (not when the row was written) |
+
+**Deliberately does NOT extend `AbstractEntity`.** No `updated`, no `deleted`, no `@Where` — an audit
+record is written once and never touched. The entity is `@Immutable`, and every delete method on
+`AuditLogRepository` throws.
+
+**Partitioned monthly by `created` (PostgreSQL RANGE).** The production table is created by
+`docs/db/audit-trail.sql`, NOT by Hibernate:
+
+- The table's primary key is `(id, created)` — PostgreSQL requires the partition key in the PK — while
+  the entity maps a single `@Id`. They coexist because `ddl-auto=update` never alters a primary key.
+- **Indexes are declared in the SQL, not on the entity.** PostgreSQL does not report indexes on a
+  partitioned parent the way Hibernate's schema check expects, so a mapped `@Index` is re-issued as
+  `CREATE INDEX` on every boot.
+- **Every query must be date-bounded** or it scans every partition ever written.
+- H2 (repository tests) gets a plain, single-PK table. That difference is invisible to JPA.
+
+See [audit-trail.md](audit-trail.md).
+
 ## Query Patterns
 
 ### Scheduled Job Queries
