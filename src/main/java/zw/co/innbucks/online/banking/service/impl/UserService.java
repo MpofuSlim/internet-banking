@@ -175,16 +175,34 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findAllById(ids);
 	}
 
+	/**
+	 * Everyone who can act at this profile — its own users PLUS anyone holding active profile access to it.
+	 *
+	 * This backs the back office "users of this client" list AND the approval-tier member picker, so it must
+	 * be the truthful set: a linked approver who cannot be seen here cannot be made a tier member, and at a
+	 * TIERED client tier membership is what makes an approval eligible. They would be notified and then
+	 * refused.
+	 */
 	@Transactional(readOnly = true)
 	public Page<User> getClientUsersPaged(String clientId, Pageable pageable) {
 
-		return userRepository.findAllByParticipantId(clientId, pageable);
+		return userRepository.findProfileMembers(clientId, pageable);
 	}
 
 	@Transactional(readOnly = true)
 	public Page<User> searchClientUsers(String clientId, String search, Pageable pageable) {
 
-		return userRepository.searchClientUsers(clientId, ServiceUtils.escapeLikeWildcards(search), pageable);
+		return userRepository.searchProfileMembers(clientId, ServiceUtils.escapeLikeWildcards(search), pageable);
+	}
+
+	/**
+	 * One user, IF they can act at this profile — natively or through active profile access. Approval-tier
+	 * membership resolves through this, so a linked approver can be given an authority level.
+	 */
+	@Transactional(readOnly = true)
+	public Optional<User> getProfileMember(String clientId, String userId) {
+
+		return userRepository.findProfileMember(clientId, userId);
 	}
 
 	@Transactional(readOnly = true)
@@ -205,10 +223,12 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findUsersByParticipantIdAndPermissionAndGroupId(clientId, permission, groupId);
 	}
 
+	// Counts everyone who can act at the profile, not merely its own users — the number beside a corporate
+	// answers "how many people can move this client's money", and a linked signatory is one of them.
 	@Transactional(readOnly = true)
 	public long getNumberOfUsers(String client) {
 
-		return userRepository.countAllByParticipantId(client);
+		return userRepository.countProfileMembers(client);
 	}
 
 	public User assignRoleToUser(String userId, String role) {

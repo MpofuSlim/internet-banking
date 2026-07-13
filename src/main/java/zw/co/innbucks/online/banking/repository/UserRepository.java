@@ -19,9 +19,54 @@ public interface UserRepository extends JpaCrudRepository<User> {
 
 	User findFirstByEmail(String email);
 
+	// NATIVE members only — the users whose own record names this participant. Keep it that way: duplicate
+	// detection asks "who is already a user AT the target profile", and a profile-access holder is precisely
+	// the person we are linking, not a duplicate of them.
 	List<User> findAllByParticipantId(String participantId);
 
 	Page<User> findAllByParticipantId(String participantId, Pageable pageable);
+
+	// ---- "who can act at this profile" — native members ∪ active profile-access holders ----
+	//
+	// This is the truthful answer to the back office question "who can act here?", and it is NOT optional
+	// dressing. The approval-tier member picker is fed by this list: a linked approver who cannot be SEEN
+	// here cannot be added to a tier, and at a TIERED participant tier membership is what makes an approval
+	// eligible. They would be notified (approver discovery unions them) and then refused. Notified-then-
+	// refused is worse than never notified.
+	//
+	// Deliberately separate methods rather than widening findAllByParticipantId: that one still has callers
+	// (duplicate detection) that genuinely want native-only.
+	@Query("SELECT DISTINCT u FROM User u WHERE u.participantId = :participantId " +
+			"OR EXISTS (SELECT 1 FROM UserProfileAccess a WHERE a.userId = u.id " +
+			"           AND a.participantId = :participantId AND a.active = true AND a.deleted IS NULL)")
+	Page<User> findProfileMembers(@Param("participantId") String participantId, Pageable pageable);
+
+	@Query("SELECT DISTINCT u FROM User u WHERE (u.participantId = :participantId " +
+			"OR EXISTS (SELECT 1 FROM UserProfileAccess a WHERE a.userId = u.id " +
+			"           AND a.participantId = :participantId AND a.active = true AND a.deleted IS NULL)) " +
+			"AND (LOWER(u.firstName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
+			"LOWER(u.lastName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
+			"LOWER(u.email) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
+			"LOWER(u.msisdn) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\')")
+	Page<User> searchProfileMembers(@Param("participantId") String participantId,
+	                                @Param("search") String search,
+	                                Pageable pageable);
+
+	@Query("SELECT count(DISTINCT u) FROM User u WHERE u.participantId = :participantId " +
+			"OR EXISTS (SELECT 1 FROM UserProfileAccess a WHERE a.userId = u.id " +
+			"           AND a.participantId = :participantId AND a.active = true AND a.deleted IS NULL)")
+	long countProfileMembers(@Param("participantId") String participantId);
+
+	/**
+	 * One user, IF they can act at this profile — natively or through active profile access.
+	 * The lookup approval-tier membership is resolved through: a tier member is "someone who may approve
+	 * here", and that set is now a superset of the participant's own users.
+	 */
+	@Query("SELECT u FROM User u WHERE u.id = :userId AND u.active = true AND (u.participantId = :participantId " +
+			"OR EXISTS (SELECT 1 FROM UserProfileAccess a WHERE a.userId = u.id " +
+			"           AND a.participantId = :participantId AND a.active = true AND a.deleted IS NULL))")
+	Optional<User> findProfileMember(@Param("participantId") String participantId,
+	                                 @Param("userId") String userId);
 
 	// Everyone who can exercise :permission AT :participantId — the query behind every approval
 	// notification, so a user missing from it is a user who never learns there is anything to approve.
