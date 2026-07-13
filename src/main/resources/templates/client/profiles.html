@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>My Profiles</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <!-- Page Header -->
+    <div class="page-header accounts-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8">My Profiles</h1>
+            </div>
+        </div>
+    </div>
+    <!-- End Page Header -->
+
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-11">
+            <p class="text-muted">
+                Every profile you can sign in to, what you can do at each, and where work is waiting.
+            </p>
+
+            <!-- One card per profile, default first. Everything here is rendered server-side: it is all
+                 cheap database reads, so there is nothing to wait for and no spinner to show. -->
+            <div class="row row-cols-1 row-cols-lg-2 g-3">
+                <div class="col" th:each="profile : ${profiles}">
+                    <div class="card h-100">
+                        <div class="card-header">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <h4 class="card-header-title mb-0" th:text="${profile.participantName}">Profile</h4>
+                                <span class="badge bg-soft-secondary text-secondary"
+                                      th:text="${#strings.replace(profile.participantType, '_', ' ')}">CORPORATE</span>
+                                <span class="badge bg-soft-primary text-primary" th:if="${profile.home}">Default</span>
+                                <span class="badge bg-soft-success text-success"
+                                      th:if="${profile.participantId == activeParticipantId}">Currently active</span>
+                            </div>
+                        </div>
+
+                        <div class="card-body">
+                            <!-- The mandate the user holds AT this profile — it differs per profile, which is
+                                 the whole reason this page exists. -->
+                            <h6 class="text-cap">Your access</h6>
+                            <div class="mb-4">
+                                <span class="text-muted" th:if="${#lists.isEmpty(profile.permissions)}">
+                                    Sign-in only — no permissions granted here yet.
+                                </span>
+                                <span class="badge bg-soft-info text-info me-1 mb-1"
+                                      th:each="permission : ${profile.permissions}"
+                                      th:text="${#strings.replace(permission, '_', ' ')}">ACCOUNT BALANCE</span>
+                            </div>
+
+                            <div class="row">
+                                <div class="col-6">
+                                    <h6 class="text-cap">Accounts</h6>
+                                    <span class="d-block" th:text="${profile.accountCount}">0</span>
+                                </div>
+                                <!-- Only for approvers. Telling someone how much work is waiting where they
+                                     have no authority to act is noise. -->
+                                <div class="col-6" th:if="${profile.canApprove}">
+                                    <h6 class="text-cap">Waiting for approval</h6>
+                                    <span class="d-block text-muted" th:if="${profile.pendingApprovals == 0}">Nothing waiting</span>
+                                    <span class="badge bg-soft-warning text-warning"
+                                          th:if="${profile.pendingApprovals > 0}"
+                                          th:text="${profile.pendingApprovals + ' awaiting a decision'}">0 awaiting a decision</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card-footer">
+                            <div class="d-flex flex-wrap gap-2 account-actions">
+                                <button class="btn btn-soft-success switch-profile-btn"
+                                        th:unless="${profile.participantId == activeParticipantId}"
+                                        th:attr="data-participant-id=${profile.participantId},
+                                                 data-participant-name=${profile.participantName}"
+                                        type="button">
+                                    <i class="bi-arrow-left-right me-1"></i> Switch
+                                </button>
+                                <!-- Switch-and-jump: the point of the page is to get an approver to the work. -->
+                                <button class="btn btn-soft-warning review-approvals-btn"
+                                        th:if="${profile.canApprove and profile.pendingApprovals > 0}"
+                                        th:attr="data-participant-id=${profile.participantId},
+                                                 data-participant-name=${profile.participantName}"
+                                        type="button">
+                                    <i class="bi-clipboard-check me-1"></i> Review approvals
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        const activeProfileId = /*[[${activeParticipantId}]]*/ '';
+        /*]]>*/
+    </script>
+    <script th:src="@{/js/controllers/client/profiles.js}"></script>
+</section>
+</body>
+</html>
