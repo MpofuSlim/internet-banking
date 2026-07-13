@@ -28,13 +28,23 @@
 --     exactly the dark-ship default. Turn it on from Admin > System Settings when
 --     business says go (STEP 4 below shows how, if you prefer to pre-create it OFF).
 --
--- DEPLOY ORDER:
+-- DEPLOY ORDER (fresh environment — UAT, production):
 --   STEP 1 (constraint)  : run ONCE, BEFORE the new build starts.
---   -> deploy + restart  : ddl-auto creates the link tables; startup seeds the two
+--   -> deploy + restart  : ddl-auto creates the access tables; startup seeds the two
 --                          new permission rows into `permissions`.
 --   STEP 2 (grants)      : run AFTER the restart — it needs the permission rows to exist.
---   STEP 3 (index)       : run AFTER the restart — needs the table to exist.
---   STEP 4 (verification): read-only.
+--   STEP 3 (indexes)     : run AFTER the restart — needs the table to exist.
+--   STEP 4 (verification): read-only. 4.2 MUST return five rows.
+--
+-- DEPLOY ORDER (a dev/QA database that already ran the PRE-RENAME build):
+--   STEP 1               : as above.
+--   APPENDIX             : ← at the BOTTOM of this file, but it runs HERE, second.
+--                          Renames the old flag key and the old permission rows in place.
+--                          Do NOT run the file top-to-bottom on such a database: STEP 2
+--                          would look for PROFILE_ACCESS_* rows that do not exist yet.
+--   -> rebuild + restart
+--   STEP 2, STEP 3, STEP 4 : as above.
+--
 -- Every step is idempotent; safe to re-run.
 -- ---------------------------------------------------------------------------
 
