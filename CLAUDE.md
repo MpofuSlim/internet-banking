@@ -62,6 +62,7 @@ Beyond core transactions/batches, these live under the same layered structure (e
 - **Back-office departments** - `AdminDepartmentApiController` + `Group`/`GroupService`; scopes approval + list visibility by team when `serviceConfig.departmentSegregationEnabled`.
 - **Standing orders** - recurring payments (`SCHEDULED` status, per-occurrence emission).
 - **File exports** - `FileExportService` for PDF/CSV report downloads.
+- **Multi-profile access** - `UserProfileAccess` + `UserProfileAccessService` + `ProfileSwitchService`; one login reaching several companies (topbar profile switcher + My Profiles). The home company stays on `users.participant_id`; extra companies are links carrying their **own client `Permission` set** (`Role` is back-office-only — never put roles on a link). A switch re-issues the `AuthenticatedUser` principal for the target company, so all downstream scoping/approval/mandate code is unchanged. Gated by `MULTI_PROFILE_ACCESS_ENABLED`. ⚠️ **`UserRepository`'s two participant+permission queries are UNIONED over active links** — any new "users of this participant" read used for notifications MUST do the same, or linked approvers are never told there is anything to approve (a silent failure). See [docs/flows/multi-profile-access-flow.md](docs/flows/multi-profile-access-flow.md).
 - **Audit trail** - `AuditLog` (append-only, monthly-partitioned) + the `audit/` package. Publish through `AuditEventPublisher`; NEVER touch the entity or repository directly. Approvals are audited CENTRALLY in `ApprovalDelegator` — do not publish approve/reject from a service. Back office reads it at `/admin/audit`, gated on `AUDIT_VIEW` (export needs `AUDIT_EXPORT`). See [docs/guides/audit-trail.md](docs/guides/audit-trail.md).
 </file_map>
 
@@ -566,6 +567,7 @@ Comprehensive documentation available in `docs/`:
 - **[Authentication Flow](docs/flows/authentication-flow.md)** - Login, 2FA, session management
 - **[Transaction Flow](docs/flows/transaction-flow.md)** - Transaction lifecycle
 - **[Approval Workflow](docs/flows/approval-workflow.md)** - Multi-level approvals (SIMPLE/BASIC/EXTENDED/TIERED)
+- **[Multi-Profile Access](docs/flows/multi-profile-access-flow.md)** - One login, several companies: switching, per-company mandates, approver-discovery union
 - **[Batch Payment Flow](docs/flows/batch-payment-flow.md)** - CSV upload processing
 - **[Standing Order Flow](docs/flows/standing-order-flow.md)** - Recurring payment scheduling
 - **[Service Request Flow](docs/flows/service-request-flow.md)** - Client service requests

@@ -1091,6 +1091,45 @@ Drives the approval-progress panel on the transaction details page (required aut
 
 ---
 
+### Multi-Profile Access
+
+One login reaching several companies. A user's **home** company stays on `users.participant_id`; additional
+companies are links carrying their **own** client permission set. Switching re-issues the session principal
+for the target company. Gated by the runtime flag `MULTI_PROFILE_ACCESS_ENABLED` — every endpoint below
+**refuses** (not merely hides) when it is off. See [Multi-Profile Access flow](../flows/multi-profile-access-flow.md).
+
+#### Back-office link management
+
+**Required Permission:** `PROFILE_ACCESS_VIEW` (reads) / `PROFILE_ACCESS_MANAGE` (writes) — matched
+*before* the generic `/api/back-office/client/*/user/**` rules.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/back-office/client/{clientId}/user/{userId}/profile-access` | Home company (first, `home=true`, no `linkId`) plus every link — **including suspended ones**, so the card can offer to restore them. |
+| `GET` | `.../profile-access/linkable-companies` | Companies still grantable: **active** participants of any client type (corporate **or individual**), minus the home company and anything already linked. |
+| `GET` | `.../profile-access/duplicates?participantId=` | Users at the target company sharing this user's email or mobile — the separate per-company login this feature retires. A warning only; nothing is auto-merged. |
+| `POST` | `.../profile-access` | Grant access. Body: `{"participantId": "...", "permissions": ["APPROVE_TRANSACTION", ...]}` (the five client suffixes). Refuses back-office users/targets, the home company, and an existing link (restore it instead). |
+| `PUT` | `.../profile-access/{linkId}/permissions` | Change the mandate at ONE company. Body: `{"permissions": [...]}`. |
+| `PUT` | `.../profile-access/{linkId}/status` | Suspend or restore. Body: `{"active": true\|false}`. A suspended link blocks the next switch and every cross-company read. |
+| `DELETE` | `.../profile-access/{linkId}` | Soft-delete the link. The audit trail keeps the record that the access existed. |
+
+**Location:** `BackOfficeProfileAccessApiController.java`
+
+#### Client switching & My Profiles
+
+**Required Permission:** `ROLE_CLIENT`. Both are scoped to the **caller** — the user id comes from the
+principal, never the request. There is deliberately **no** endpoint that takes a company id and reads it: the
+My Profiles page is rendered server-side from the caller's own links, so there is no IDOR surface.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/client/profiles` | The companies the caller can switch into right now (home first). Read live, so a link granted or suspended mid-session shows up without a re-login. A single-company user gets exactly one entry. |
+| `POST` | `/api/client/profiles/switch` | Make `{"participantId": "..."}` the session's active company. Re-validates an **ACTIVE link (or home)** against the database on every call, rebuilds the principal from **that company's** permissions, and audits `PROFILE_SWITCHED`. No re-authentication; 2FA is not re-prompted. |
+
+**Location:** `ClientProfileApiController.java`
+
+---
+
 
 
 ## Web UI Routes

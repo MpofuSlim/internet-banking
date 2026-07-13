@@ -10,6 +10,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Manage all your profiles with one login — if you sign for more than one business, you no longer need a separate login for each
+  - Back office can grant an existing login access to another profile; nobody has to be set up again from scratch
+  - Switch between your profiles from the top of any page — one click, no signing in again
+  - "My Profiles" shows every profile you can act for side by side — what you can do at each, and how many things are waiting for your approval — so you can see where the work is without signing in twice to find out
+  - Go straight from that list to the profile that needs you, already switched and on the right page
+  - Each profile keeps its own rules — its own approval limits, its own approvers, its own mandate. Nothing is shared or combined
+  - Your access can differ from profile to profile: you might sign for payments at the parent company and only view the accounts at a subsidiary
+  - You are only ever acting for one profile at a time, and the one you are acting for is always shown at the top of the page
+  - Approval requests now reach the right people even when an approver signs in under another profile — previously a payment could sit waiting while the person who could approve it was never told
+  - Back office can pause someone's access to a profile without deleting it, and restore it later
+  - When someone already has a separate login at the profile being added, back office is warned so the old duplicate can be retired
+  - Every switch, and every change to who can act for which profile, is recorded in the audit trail
+  - A profile can be a business or a personal one, so a business owner can keep their own accounts and their companies behind one login
+  - Off by default — Business Banking switches it on when they're ready
+
 ## [1.1.6] - 2026-07-12
 
 ### Added
