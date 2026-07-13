@@ -34,6 +34,8 @@ public enum SystemPermission {
 	CORPORATE_AUTHORIZATIONS_VIEW("View a corporate's pending authorizations", BACK_OFFICE, "Corporates"),
 	CORPORATE_USERS_VIEW("View a corporate's users", BACK_OFFICE, "Corporates"),
 	CORPORATE_USERS_MANAGE("Create and update a corporate's users and their permissions", BACK_OFFICE, "Corporates"),
+	PROFILE_ACCESS_VIEW("View which additional profiles a user can access", BACK_OFFICE, "Corporates"),
+	PROFILE_ACCESS_MANAGE("Grant, suspend and remove a user's access to additional profiles", BACK_OFFICE, "Corporates"),
 	CORPORATE_BENEFICIARIES_VIEW("View a corporate's saved beneficiaries", BACK_OFFICE, "Corporates"),
 	CORPORATE_STANDING_ORDERS_VIEW("View a corporate's standing orders", BACK_OFFICE, "Corporates"),
 	CORPORATE_ZIMRA_VIEW("View a corporate's ZIMRA payments", BACK_OFFICE, "Corporates"),
@@ -81,6 +83,8 @@ public enum SystemPermission {
 	ROLES_MANAGE("Create, update and delete roles", BACK_OFFICE, "Roles"),
 	DEPARTMENTS_VIEW("View back office departments", BACK_OFFICE, "Departments"),
 	DEPARTMENTS_MANAGE("Create, update and delete back office departments", BACK_OFFICE, "Departments"),
+	AUDIT_VIEW("Search and view the audit trail", BACK_OFFICE, "Audit trail"),
+	AUDIT_EXPORT("Export audit trail records to CSV", BACK_OFFICE, "Audit trail"),
 
 	// ----- client (assigned directly, not via roles) -----
 	ROLE_CLIENT("ROLE_CLIENT", CLIENT, null),

@@ -28,6 +28,7 @@ import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSF
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_INITIATE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.USERS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.PROFILE_ACCESS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_PROCESS;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_VIEW;
 
@@ -93,7 +94,9 @@ public enum SeededRole {
 	SYSTEM_SUPPORT("System Support",
 			"Read access everywhere plus corporate and back office user administration",
 			SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT,
-			plus(allViews(), CORPORATE_USERS_MANAGE, CORPORATE_DETAILS_MANAGE,
+			// Granting a user access to a second profile is corporate user administration, so it rides with
+			// CORPORATE_USERS_MANAGE. (PROFILE_ACCESS_VIEW arrives via allViews() — it ends in _VIEW.)
+			plus(allViews(), CORPORATE_USERS_MANAGE, PROFILE_ACCESS_MANAGE, CORPORATE_DETAILS_MANAGE,
 					CORPORATE_ACCOUNTS_MANAGE, USERS_MANAGE, ZIMRA_PROCESS)),
 
 	SYSTEM_SUPPORT_SUPERVISOR("System Support Supervisor",

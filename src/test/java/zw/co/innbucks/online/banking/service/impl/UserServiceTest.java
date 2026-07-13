@@ -9,6 +9,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
 import zw.co.innbucks.online.banking.domain.model.ApprovalTier;
@@ -55,6 +56,7 @@ class UserServiceTest {
 	@Mock private BCryptPasswordEncoder bCryptPasswordEncoder;
 	@Mock private ApprovalTierRepository approvalTierRepository;
 	@Mock private GroupRepository groupRepository;
+	@Mock private AuditEventPublisher auditEventPublisher;
 
 	private UserService service;
 
@@ -63,7 +65,7 @@ class UserServiceTest {
 		service = new UserService(userRepository, permissionService, roleService, credentialService,
 				credentialRepository, notificationService, participantService,
 				resetTokenRepository, serviceConfig, bCryptPasswordEncoder, approvalTierRepository,
-				groupRepository);
+				groupRepository, auditEventPublisher);
 		MockSecurityContext.setDefaultUser();
 	}
 

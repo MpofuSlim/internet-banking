@@ -130,7 +130,7 @@
             <i class="bi-search"></i>
           </div>
           <input type="text" class="form-control" id="beneficiarySearchInput"
-                 th:placeholder="${transferType eq 'RTGS' ? 'Search by name, account or bank...' : 'Search by name or account...'}"
+                 th:placeholder="${(transferType eq 'RTGS' or transferType eq 'ZIPIT') ? 'Search by name, account or bank...' : 'Search by name or account...'}"
                  autocomplete="off">
         </div>
         <div id="beneficiaryResultsList" class="list-group list-group-flush"

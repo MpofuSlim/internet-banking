@@ -10,6 +10,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
@@ -17,9 +18,13 @@ import zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
 import zw.co.innbucks.online.banking.service.BackOfficeTelegraphicTransferService;
 
+import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
 import java.util.List;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -27,6 +32,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -39,6 +46,7 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 	private MockMvc mockMvc;
 
 	private BackOfficeReview review;
+	private BackOfficeReviewDto reviewRow;
 
 	@BeforeEach
 	void setUp() {
@@ -54,6 +62,16 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 				.status(BackOfficeReviewStatus.PENDING_PROCESSING)
 				.build();
 		review.setId("review-1");
+
+		reviewRow = BackOfficeReviewDto.builder()
+				.resourceId("tx-1")
+				.participantName("Acme Ltd")
+				.reference("TT-0001")
+				.amount(new BigDecimal("1500"))
+				.currency("USD")
+				.status(BackOfficeReviewStatus.PENDING_PROCESSING)
+				.build();
+		reviewRow.setId("review-1");
 	}
 
 	@Test
@@ -61,6 +79,7 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 		when(service.findReviews(eq(EnumSet.of(BackOfficeReviewStatus.PENDING_PROCESSING)),
 				isNull(), isNull(), isNull(), isNull(), any(Pageable.class)))
 				.thenReturn(new PageImpl<>(List.of(review)));
+		when(service.toDisplayRows(List.of(review))).thenReturn(List.of(reviewRow));
 
 		mockMvc.perform(get("/api/back-office/transactions/telegraphic-transfer")
 						.param("draw", "1").param("start", "0").param("length", "10")
@@ -69,6 +88,8 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 				.andExpect(jsonPath("$.data[0].reference").value("TT-0001"))
 				.andExpect(jsonPath("$.data[0].participantName").value("Acme Ltd"))
 				.andExpect(jsonPath("$.data[0].resourceId").value("tx-1"))
+				.andExpect(jsonPath("$.data[0].amount").value(1500))
+				.andExpect(jsonPath("$.data[0].currency").value("USD"))
 				.andExpect(jsonPath("$.recordsTotal").value(1));
 	}
 
@@ -78,12 +99,28 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 				.thenReturn(new PageImpl<>(List.of()));
 		when(service.findReviews(isNull(), isNull(), eq("acme"), isNull(), isNull(), any(Pageable.class)))
 				.thenReturn(new PageImpl<>(List.of(review)));
+		when(service.toDisplayRows(List.of(review))).thenReturn(List.of(reviewRow));
 
 		mockMvc.perform(get("/api/back-office/transactions/telegraphic-transfer")
 						.param("draw", "1").param("start", "0").param("length", "10")
 						.param("search", "acme"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data[0].participantName").value("Acme Ltd"));
+	}
+
+	@Test
+	void downloadsTheApplicationPdfWithAReferenceBasedFilename() throws Exception {
+		when(service.reviewFor("tx-1")).thenReturn(review);
+		when(service.generateApplicationPdf("tx-1"))
+				.thenReturn(new ByteArrayInputStream("PDF".getBytes(StandardCharsets.UTF_8)));
+
+		mockMvc.perform(get("/api/back-office/transactions/telegraphic-transfer/tx-1/telegraphic-transfer-application"))
+				.andExpect(status().isOk())
+				.andExpect(content().contentType(MediaType.APPLICATION_PDF))
+				.andExpect(header().string("Content-Disposition",
+						containsString("Telegraphic-Transfer-Application-TT-0001.pdf")));
+
+		verify(service).generateApplicationPdf("tx-1");
 	}
 
 	@Test

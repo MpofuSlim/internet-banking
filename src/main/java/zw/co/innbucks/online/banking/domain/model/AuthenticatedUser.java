@@ -29,8 +29,16 @@ public class AuthenticatedUser implements UserDetails {
 	private String                       msisdn;
 	private String                       password;
 	private String                       username;
+	// The ACTIVE profile. For a single-profile user this never changes; for a multi-profile user it is
+	// whatever they last switched into, and it is what every downstream scope (accounts, transactions,
+	// approvals, mandate, audit) reads. Switching re-issues the principal rather than mutating this alone,
+	// because the AUTHORITIES must move with it.
 	private String                       participantId;
 	private String                       participantName;
+	// The profile on the user's own record — where they always land at login, and the one profile whose
+	// mandate comes from User.permissions rather than a link. Lets the switcher badge "Home" and lets a
+	// switch back home rebuild authorities from the user row instead of hunting for a link that isn't there.
+	private String                       homeParticipantId;
 	// Department context carried on the principal so filtering, tagging and segregation
 	// avoid a DB lookup per request. Null for cross-department / non-back-office users.
 	private String                       groupId;

@@ -11,6 +11,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Manage all your profiles with one login — if you sign for more than one business, you no longer need a separate login for each
+  - Back office can grant an existing login access to another profile; nobody has to be set up again from scratch
+  - Switch between your profiles from the top of any page — one click, no signing in again
+  - "My Profiles" shows every profile you can act for side by side — what you can do at each, and how many things are waiting for your approval — so you can see where the work is without signing in twice to find out
+  - Go straight from that list to the profile that needs you, already switched and on the right page
+  - Each profile keeps its own rules — its own approval limits, its own approvers, its own mandate. Nothing is shared or combined
+  - Your access can differ from profile to profile: you might sign for payments at the parent company and only view the accounts at a subsidiary
+  - You are only ever acting for one profile at a time, and the one you are acting for is always shown at the top of the page
+  - Approval requests now reach the right people even when an approver signs in under another profile — previously a payment could sit waiting while the person who could approve it was never told
+  - Back office can pause someone's access to a profile without deleting it, and restore it later — pausing or removing access takes effect straight away, even if the person is signed in and using that profile at the time; they are simply returned to their own
+  - Someone who reaches a profile through granted access appears in that profile's user list, marked "Granted access", and can be given an approval level like anyone else — so they can actually approve the work they're told about
+  - When someone already has a separate login at the profile being added, back office is warned so the old duplicate can be retired
+  - Every switch, and every change to who can act for which profile, is recorded in the audit trail
+  - A profile can be a business or a personal one, so a business owner can keep their own accounts and their companies behind one login
+  - Off by default — Business Banking switches it on when they're ready
+
+### Changed
+- Changes to what someone is allowed to do now take effect straight away, instead of waiting for them to sign in again
+  - Turning off or deleting a user signs them out immediately, rather than letting them carry on until they happen to sign out
+  - Taking a permission away — the ability to approve payments, say — applies on their very next click
+  - Previously any of these could sit unapplied for the rest of the working day
+
+## [1.1.6] - 2026-07-12
+
+### Added
+- Audit trail — a permanent, searchable record of who did what, when, and from where
+  - Back office can search the trail from Admin → Audit Trail: filter by date range, category, action and result, or search by user, resource or IP address
+  - Every record opens to show the full picture — the person, their client, the device and IP they used, and exactly what changed
+  - Sign-ins, failed sign-ins, sign-outs, two-step codes, account lockouts and blocked pages are all recorded
+  - Payments, batches, beneficiaries, standing orders, service requests and account changes are recorded from the moment they're started, through every approval, to the outcome — including how a batch finally settled, which used to be the one part the record went quiet on
+  - Changes to the system's own settings are recorded — who changed a switch, what it was before and what it is now. Switching the audit trail itself off is recorded too, so the trail can always say who silenced it
+  - Being signed out because your account was used somewhere else is recorded as its own event, and no longer looks the same as an ordinary session ending
+  - Accepting the terms and conditions is recorded
+  - User changes are recorded too — who created, edited, enabled, disabled or deleted a user, and who changed someone's roles
+  - Account numbers are always partly hidden in the record (shown as ****1234), and passwords and one-time codes are never recorded at all
+  - A dashboard shows today at a glance: failed sign-ins, refused actions, payments started, approvals granted, the busiest actions, who is failing to sign in, and a chart of how activity is spread across the day
+  - The dashboard says, in plain words, whether the trail is actually recording right now — and tells you if it has stopped, if records are being held back during a database problem, or if its storage is running out, so a broken trail can never be mistaken for a quiet day
+  - The latest records appear on the dashboard as they happen; open any one of them to see the full detail
+  - The counts on the dashboard are a way in, not a dead end — click "View records" and the trail opens already filtered to exactly what you clicked, for the same day the count covers
+  - Open a corporate client and go to its Audit Trail tab to see that client's history on its own, without hunting through everyone else's
+  - Anyone who searches, opens or exports audit records is themselves recorded — the people watching everyone else are not exempt
+  - Export what you're looking at to a spreadsheet (CSV); exporting is a separate permission from viewing, so it can be granted only to those who need it
+  - Records are never edited or deleted, and if the system can't write one straight away it keeps it safe and files it as soon as it can
+  - A payment the bank turned down is recorded as failed, with the reason — it is never filed as if the money had gone
+  - Audit history is kept for six months
+  - Nothing about a person's sign-in can be used to impersonate them, even by someone allowed to read the trail
+  - An exported spreadsheet can't be turned into an attack on the person who opens it, whatever was typed into the sign-in box
+  - Records already waiting to be written are still written when the system is restarted or updated, rather than being lost
+  - One unwritable record can no longer hold up everyone else's — it's set aside, reported, and the rest are filed as normal
+- Send instant ZIPIT transfers to other banks
+  - Pay any account at a ZIPIT-participating bank in real time — pick the beneficiary bank, enter the account and name, amount and narration, and send
+  - Choose from the ZIPIT-eligible bank list; only banks that accept ZIPIT are shown
+  - Save ZIPIT beneficiaries and reuse them next time — the same picker, chip and "Pay This Beneficiary" flow as your other transfers
+  - Set up recurring ZIPIT payments as a standing order
+  - Upload a batch of ZIPIT payments from a CSV, using the downloadable ZIPIT sample
+  - Available from bank accounts only; wallet accounts aren't offered as the source
+  - Approvals, two-step codes and your bank's approval tiers work exactly as they do for other transfers
+  - If a transfer needs a moment to settle, it stays "Processing" and finishes on its own once confirmed — you're never charged twice, and a failed transfer is reversed for you
+  - Once confirmed, the transfer records the reference the switch gave it, so it can always be traced and reconciled
+  - In the rare case a transfer can't be confirmed either way, it is flagged for back office to settle by hand rather than being left to check itself forever
 - Telegraphic Transfer — send money abroad online instead of filling in the paper form at a branch
   - A guided step-by-step form captures everything the paper application asks for: who you're paying, their bank and account abroad, the amount and currency, and why you're sending it
   - Pick the beneficiary's bank from a searchable international bank directory — search by bank name, SWIFT/BIC code or country, and the SWIFT code fills in for you
@@ -18,13 +78,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Attach your supporting documents (invoice, bill of entry and the like) right on the form — at least one is required, and the system checks each file is a genuine PDF or image
   - Your usual approval steps apply before it's sent — single, dual or tiered approval depending on how your company is set up, each confirmed with a one-time code
   - Track progress in plain language on the transaction details page — "Submitted for Processing", "Action Required" (when the bank needs more from you), "Bank Approved", or "Rejected" with the reason — and read any messages the International Banking team leaves for you
-  - International Banking team get a dedicated back office area to work the requests: review the form and documents, process for a supervisor's approval, ask the client for more information, approve or reject with a reason, leave internal or client-visible notes, and download a date-range report
+  - International Banking team get a dedicated back office area to work the requests: review the form and documents, process for a supervisor's approval, ask the client for more information (including asking them to send extra documents), approve or reject with a reason, leave internal or client-visible notes, download a printable copy of the application (PDF), and download a date-range report
+  - The back office queue shows each request's amount, currency and how long it has been waiting at a glance, and can be filtered by status and by date range — the same date range also scopes the downloadable report — so staff can prioritise without opening every one
+  - A request opens as a key-facts summary (amount, beneficiary, how long it has been waiting) above the full detail, which is now grouped into clear sections — Request, Beneficiary, Payment, References & compliance
+  - On a request, the review actions stay in view while staff scroll through the details, supporting documents are listed compactly for quick scanning, and the SWIFT code, account/IBAN and reference (including the intermediary bank and source account) each have a one-tap copy button to avoid re-keying mistakes
   - Two different people are always required to release a payment — whoever processes a request can never be the one who approves it
   - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
+  - The bank switches telegraphic transfers on when it is ready for them — until then the option simply isn't offered, and it can be switched back off at any time without an update
+
+- Pay any batch with a single debit — tick "Debit source account once for total batch amount" and your statement shows one tidy line for the whole batch instead of one entry per beneficiary
+  - Now available for RTGS and ZIPIT batches, not just internal transfers
+  - Each payment still reaches its beneficiary on its own, under its own reference, so every one can be traced and queried individually
+  - Reconciliation reports show, for every payment made this way, both its own reference and the reference of the single debit that funded it
+  - Batches paid from several different source accounts are still debited entry by entry — there's no single account to take the total from
+  - RTGS and ZIPIT batches are paid from a bank account, not a wallet — a wallet can still send a single RTGS payment as before
+
+- Copy buttons on details — a one-tap copy control next to the values you most often need to reuse, so you don't have to retype them
+  - Account numbers (account details), beneficiary account numbers (beneficiary details), and the reference, source account and beneficiary account on a transaction's details page
+  - The telegraphic transfer review page (back office) adds copy for the SWIFT code, IBAN and intermediary bank details
+
+### Changed
+- Pop-up notifications have a cleaner, easier-to-read look — a coloured icon alongside a clear title and message, replacing the old solid colour block
+- Every details page now has a clear "Back to …" link to return to its list (transactions, accounts, beneficiaries, service requests, batch payments, standing orders), so you're never stuck using the browser back button
+- Action buttons that used to be plain white (Back, Download, Add Note) now carry colour so they stand out instead of blending into the page
 
 ### Fixed
+- Drop-down filters no longer show your choice stuck to their own placeholder — a filter set to "Denied" read as "DeniedAll results". Affects every drop-down that has no search box, across the app
+- Attention labels and buttons are now clearly legible — the old pale-amber "warning" style was hard to read on a light background; it now uses a clear orange (readable in both light and dark) everywhere it appears, including pending status badges (like "Pending Processing"), "Request Info"-style buttons and warning pop-ups
 - When two approvers action the same request at the same moment, the second person now sees a clear "this request was just actioned by someone else — refresh the page" message instead of a generic error
-- Amounts shown next to a currency no longer carry a stray dollar sign — a transfer in pounds now reads "GBP 150.00" instead of "GBP $150.00", on the transfer summary, transaction details and back office screens alike
+- Amounts shown next to a currency no longer carry a stray dollar sign — a transfer in pounds now reads "GBP 150.00" instead of "GBP $150.00", on the transfer summary, transaction details, batch payment summary and back office screens alike
+- "Authorize Later" can no longer be tapped while a transfer is being processed, so a payment already on its way can't also be set aside for later
+- The batch type list now reads "RTGS Transfer" instead of "Rtgs Transfer"
+- Signing back in returns you to the page you were on, instead of dropping you on the home page
+  - If your session times out, or you're signed out because your account was used on another device, the page you were trying to reach is remembered while you sign in — including while you enter your one-time code
+  - The login page now tells you what happened and that you'll pick up where you left off, rather than bouncing you back with no explanation
+  - A part-finished payment is never resubmitted for you: if your session ends midway through a transfer, signing back in takes you to your pages, never to a repeat of the transfer
+- Login page messages now match what actually happened — "You have been logged out successfully!" was showing in alarming error red, alongside genuine problems like a wrong password. A clean sign-out now reads as a success, a timed-out session as a calm note, being signed out by a login elsewhere as something worth noticing, and only real failures stay red
 
 ## [1.1.5] - 2026-07-05
 
@@ -631,19 +720,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.5...HEAD
-[1.1.5]: https://github.com/innbucks/online-banking/compare/v1.1.4...v1.1.5
-[1.1.4]: https://github.com/innbucks/online-banking/compare/v1.1.3...v1.1.4
-[1.1.3]: https://github.com/innbucks/online-banking/compare/v1.1.2...v1.1.3
-[1.1.2]: https://github.com/innbucks/online-banking/compare/v1.1.1...v1.1.2
-[1.1.1]: https://github.com/innbucks/online-banking/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/innbucks/online-banking/compare/v1.0.9...v1.1.0
-[1.0.9]: https://github.com/innbucks/online-banking/compare/v1.0.7...v1.0.9
-[1.0.7]: https://github.com/innbucks/online-banking/compare/v1.0.6...v1.0.7
-[1.0.6]: https://github.com/innbucks/online-banking/compare/v1.0.5...v1.0.6
-[1.0.5]: https://github.com/innbucks/online-banking/compare/v1.0.4...v1.0.5
-[1.0.4]: https://github.com/innbucks/online-banking/compare/v1.0.3...v1.0.4
-[1.0.3]: https://github.com/innbucks/online-banking/compare/v1.0.2...v1.0.3
-[1.0.2]: https://github.com/innbucks/online-banking/compare/v1.0.1...v1.0.2
-[1.0.1]: https://github.com/innbucks/online-banking/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/innbucks/online-banking/releases/tag/v1.0.0
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.1.6...HEAD
+[1.1.6]: https://github.com/innbucks/online-banking/compare/1.1.5...1.1.6
+[1.1.5]: https://github.com/innbucks/online-banking/compare/1.1.4...1.1.5
+[1.1.4]: https://github.com/innbucks/online-banking/compare/1.1.3...1.1.4
+[1.1.3]: https://github.com/innbucks/online-banking/compare/1.1.2...1.1.3
+[1.1.2]: https://github.com/innbucks/online-banking/compare/1.1.1...1.1.2
+[1.1.1]: https://github.com/innbucks/online-banking/compare/1.1.0...1.1.1
+[1.1.0]: https://github.com/innbucks/online-banking/compare/1.0.9...1.1.0
+[1.0.9]: https://github.com/innbucks/online-banking/compare/1.0.7...1.0.9
+[1.0.7]: https://github.com/innbucks/online-banking/compare/1.0.6...1.0.7
+[1.0.6]: https://github.com/innbucks/online-banking/compare/1.0.5...1.0.6
+[1.0.5]: https://github.com/innbucks/online-banking/compare/1.0.4...1.0.5
+[1.0.4]: https://github.com/innbucks/online-banking/compare/1.0.3...1.0.4
+[1.0.3]: https://github.com/innbucks/online-banking/compare/1.0.2...1.0.3
+[1.0.2]: https://github.com/innbucks/online-banking/compare/1.0.1...1.0.2
+[1.0.1]: https://github.com/innbucks/online-banking/compare/1.0.0...1.0.1
+[1.0.0]: https://github.com/innbucks/online-banking/releases/tag/1.0.0

@@ -27,13 +27,19 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateUserPermissionsDto;
 import zw.co.innbucks.online.banking.domain.dto.UserRoleMatrix;
+import zw.co.innbucks.online.banking.audit.AuditDiffUtil;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.dto.StatusUpdateDto;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.PermissionScope;
 import zw.co.innbucks.online.banking.domain.enums.SeededRole;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.online.banking.domain.enums.Status;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
+import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.PasswordResetToken;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Role;
@@ -57,7 +63,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -82,20 +90,14 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	final BCryptPasswordEncoder        bCryptPasswordEncoder;
 	final ApprovalTierRepository       approvalTierRepository;
 	final GroupRepository              groupRepository;
+	final AuditEventPublisher          auditEventPublisher;
+
+	private static final String AUDIT_RESOURCE_TYPE = "User";
 
 	// Pre-computed BCrypt hash for timing normalization (prevents username enumeration)
 	// Uses strength 12 to match SecurityConfig.bCryptPasswordEncoder()
 	private static final String DUMMY_PASSWORD_HASH = "$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/X4.G" +
 			"gHgHqGQ2e6Oy";
-
-	// Valid client permission suffixes for permission update
-	private static final Set<String> VALID_CLIENT_PERMISSIONS = Set.of(
-			"ACCOUNT_BALANCE",
-			"ACCOUNT_STATEMENT",
-			"INITIATE_TRANSACTION",
-			"APPROVE_TRANSACTION",
-			"VIEW_TRANSACTIONS"
-	);
 
 	public UserService(UserRepository userRepository,
 	                   PermissionService permissionService, RoleService roleService,
@@ -106,7 +108,8 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	                   PasswordResetTokenRepository resetTokenRepository, ServiceConfig serviceConfig,
 	                   @Lazy BCryptPasswordEncoder bCryptPasswordEncoder,
 	                   ApprovalTierRepository approvalTierRepository,
-	                   GroupRepository groupRepository) {
+	                   GroupRepository groupRepository,
+	                   AuditEventPublisher auditEventPublisher) {
 
 		this.userRepository = userRepository;
 		this.permissionService = permissionService;
@@ -120,6 +123,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		this.bCryptPasswordEncoder = bCryptPasswordEncoder;
 		this.approvalTierRepository = approvalTierRepository;
 		this.groupRepository = groupRepository;
+		this.auditEventPublisher = auditEventPublisher;
 	}
 
 	public void acceptTerms(String clientId, String userId) {
@@ -136,6 +140,10 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		user.setTermsAccepted(true);
 		user.setTermsAcceptedDate(LocalDateTime.now());
 		user = this.put(user);
+
+		// The date is on the user row, but a row only ever shows the LAST acceptance. The trail is what
+		// can still say who accepted which terms, and when, after the row has moved on.
+		auditEventPublisher.publishSuccess(AuditAction.TERMS_ACCEPTED, AUDIT_RESOURCE_TYPE, userId, null);
 
 		var authentication = SecurityContextHolder.getContext().getAuthentication();
 		var currentUser = WebUtil.getCurrentUser();
@@ -167,16 +175,34 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findAllById(ids);
 	}
 
+	/**
+	 * Everyone who can act at this profile — its own users PLUS anyone holding active profile access to it.
+	 *
+	 * This backs the back office "users of this client" list AND the approval-tier member picker, so it must
+	 * be the truthful set: a linked approver who cannot be seen here cannot be made a tier member, and at a
+	 * TIERED client tier membership is what makes an approval eligible. They would be notified and then
+	 * refused.
+	 */
 	@Transactional(readOnly = true)
 	public Page<User> getClientUsersPaged(String clientId, Pageable pageable) {
 
-		return userRepository.findAllByParticipantId(clientId, pageable);
+		return userRepository.findProfileMembers(clientId, pageable);
 	}
 
 	@Transactional(readOnly = true)
 	public Page<User> searchClientUsers(String clientId, String search, Pageable pageable) {
 
-		return userRepository.searchClientUsers(clientId, ServiceUtils.escapeLikeWildcards(search), pageable);
+		return userRepository.searchProfileMembers(clientId, ServiceUtils.escapeLikeWildcards(search), pageable);
+	}
+
+	/**
+	 * One user, IF they can act at this profile — natively or through active profile access. Approval-tier
+	 * membership resolves through this, so a linked approver can be given an authority level.
+	 */
+	@Transactional(readOnly = true)
+	public Optional<User> getProfileMember(String clientId, String userId) {
+
+		return userRepository.findProfileMember(clientId, userId);
 	}
 
 	@Transactional(readOnly = true)
@@ -197,10 +223,12 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findUsersByParticipantIdAndPermissionAndGroupId(clientId, permission, groupId);
 	}
 
+	// Counts everyone who can act at the profile, not merely its own users — the number beside a corporate
+	// answers "how many people can move this client's money", and a linked signatory is one of them.
 	@Transactional(readOnly = true)
 	public long getNumberOfUsers(String client) {
 
-		return userRepository.countAllByParticipantId(client);
+		return userRepository.countProfileMembers(client);
 	}
 
 	public User assignRoleToUser(String userId, String role) {
@@ -267,6 +295,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		credential.setPassword(bCryptPasswordEncoder.encode(rawPassword));
 		userRepository.saveAndFlush(user);
 
+		// This is the reset-link path (AuthApiController → SecurityService.changePassword): the user is
+		// NOT signed in, so the record has to name them explicitly — there is no security context.
+		var event = AuditEvent.builder()
+				.action(AuditAction.PASSWORD_RESET_COMPLETED)
+				.result(AuditResult.SUCCESS)
+				.userId(user.getId())
+				.username(credential.getUsername())
+				.participantId(user.getParticipantId())
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(user.getId())
+				.build();
+		auditEventPublisher.publish(event);
 	}
 
 	/**
@@ -301,6 +341,12 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		if (!bCryptPasswordEncoder.matches(currentPassword, credential.getPassword())) {
 			log.info("Password change failed - incorrect current password for user: {} ({})",
 					user.getEmail(), user.getParticipantId());
+
+			// Worth a record of its own: repeated failures here are someone working on a session they
+			// have already got hold of, which no LOGIN_FAILED would ever show.
+			auditEventPublisher.publishFailure(AuditAction.PASSWORD_CHANGED,
+					"Incorrect current password", null);
+
 			throw new ValidationException("Unable to change password. Please verify your current password.");
 		}
 
@@ -317,6 +363,8 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				user.getParticipantId(),
 				WebUtil.getDeviceDetails(),
 				WebUtil.getClientIpAddress());
+
+		auditEventPublisher.publishSuccess(AuditAction.PASSWORD_CHANGED, AUDIT_RESOURCE_TYPE, userId, null);
 	}
 
 	@Transactional
@@ -342,10 +390,11 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		log.info("Updating user status: userId={}, clientId={}, status={} -> {}, modifiedBy={}",
 				requestDto.getId(), clientId, previousStatus, newStatus, modifiedBy);
 
-		user.setActive(Status.ACTIVE == requestDto.getStatus());
+		boolean activating = Status.ACTIVE == requestDto.getStatus();
+		user.setActive(activating);
 
 		if (Objects.nonNull(user.getCredential())) {
-			user.getCredential().setActive(Status.ACTIVE == requestDto.getStatus());
+			user.getCredential().setActive(activating);
 		}
 
 		userRepository.saveAndFlush(user);
@@ -353,6 +402,14 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		log.info("Updated user status: userId={}, userName={} {}, status={}, modifiedBy={}",
 				user.getId(), user.getFirstName(), user.getLastName(), newStatus, modifiedBy);
 
+		var event = AuditEvent.builder()
+				.action(activating ? AuditAction.USER_ENABLED : AuditAction.USER_DISABLED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(user.getId())
+				.build();
+		event.with("changes", Map.of("active", change(previousStatus, newStatus)));
+		auditEventPublisher.publish(event);
 	}
 
 	@SneakyThrows
@@ -369,25 +426,27 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		var user = userOptional.get();
 		var formattedMsisdn = Util.getFormattedMsisdn(request.getMsisdn());
 
-		// Track changed fields for audit logging
-		var changes = new StringBuilder();
+		// Changed fields, before -> after. Feeds BOTH the log line and the audit record, so the two can
+		// never disagree; the audit sanitizer masks the sensitive ones (msisdn) on the way in.
+		Map<String, Object> changes = new LinkedHashMap<>();
+
 		if (!Objects.equals(user.getFirstName(), request.getFirstName())) {
-			changes.append(String.format("firstName: %s -> %s, ", user.getFirstName(), request.getFirstName()));
+			changes.put("firstName", change(user.getFirstName(), request.getFirstName()));
 			user.setFirstName(request.getFirstName());
 		}
 
 		if (!Objects.equals(user.getLastName(), request.getLastName())) {
-			changes.append(String.format("lastName: %s -> %s, ", user.getLastName(), request.getLastName()));
+			changes.put("lastName", change(user.getLastName(), request.getLastName()));
 			user.setLastName(request.getLastName());
 		}
 
 		if (!Objects.equals(user.getEmail(), request.getEmail())) {
-			changes.append(String.format("email: %s -> %s, ", user.getEmail(), request.getEmail()));
+			changes.put("email", change(user.getEmail(), request.getEmail()));
 			user.setEmail(request.getEmail());
 		}
 
 		if (!Objects.equals(user.getMsisdn(), formattedMsisdn)) {
-			changes.append(String.format("msisdn: %s -> %s, ", user.getMsisdn(), formattedMsisdn));
+			changes.put("msisdn", change(user.getMsisdn(), formattedMsisdn));
 			user.setMsisdn(formattedMsisdn);
 		}
 
@@ -397,7 +456,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				? request.getGroupId() : null;
 		if (!Objects.equals(user.getGroupId(), requestedGroupId)) {
 			validateGroupExists(requestedGroupId, user.getParticipantId());
-			changes.append(String.format("groupId: %s -> %s, ", user.getGroupId(), requestedGroupId));
+			changes.put("groupId", change(user.getGroupId(), requestedGroupId));
 			user.setGroupId(requestedGroupId);
 		}
 
@@ -415,7 +474,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				if (existingCredential != null && !existingCredential.getId().equals(user.getCredential().getId())) {
 					throw new ValidationException("Username already exists");
 				}
-				changes.append(String.format("username: %s -> %s, ", oldUsername, newUsername));
+				changes.put("username", change(oldUsername, newUsername));
 				user.getCredential().setUsername(newUsername);
 				usernameChanged = true;
 			}
@@ -426,13 +485,20 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 			throw new ValidationException("No changes detected");
 		}
 
-		// Remove trailing comma and space
-		var changeLog = changes.substring(0, changes.length() - 2);
-		log.info("Updating user details for userId={}, clientId={}, changes=[{}]", userId, clientId, changeLog);
+		log.info("Updating user details for userId={}, clientId={}, changes={}", userId, clientId, changes);
 
 		var savedUser = userRepository.saveAndFlush(user);
 
 		log.info("Updated user details for userId={}", userId);
+
+		var event = AuditEvent.builder()
+				.action(AuditAction.USER_UPDATED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(userId)
+				.build();
+		event.with("changes", changes);
+		auditEventPublisher.publish(event);
 
 		// Send notification if username changed
 		if (usernameChanged) {
@@ -440,6 +506,15 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		}
 
 		return savedUser;
+	}
+
+	/** One field's before/after, in the shape AuditDiffUtil produces so records read the same everywhere. */
+	private Map<String, Object> change(Object before, Object after) {
+
+		Map<String, Object> change = new LinkedHashMap<>();
+		change.put(AuditDiffUtil.BEFORE, before);
+		change.put(AuditDiffUtil.AFTER, after);
+		return change;
 	}
 
 	@SneakyThrows
@@ -451,34 +526,14 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
 						String.format("Failed to locate requested user with id: %s", userId)));
 
-		// 2. Validate all permission names
-		for (String perm : request.getPermissions()) {
-			if (!VALID_CLIENT_PERMISSIONS.contains(perm)) {
-				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-						"Invalid permission for client user: " + perm);
-			}
-		}
-
-		// 3. Build new permission set - always include ROLE_CLIENT
-		Set<Permission> newPermissions = new HashSet<>();
-
-		// Add base ROLE_CLIENT
-		permissionService.getPermissionByName(SystemPermission.ROLE_CLIENT)
-				.ifPresent(newPermissions::add);
-
-		// 4. Add requested permissions with ROLE_CLIENT_ prefix
-		Set<String> requestedPermissions = new HashSet<>(request.getPermissions());
-
-		// 5. Auto-include VIEW_TRANSACTIONS if INITIATE or APPROVE selected
-		if (requestedPermissions.contains("INITIATE_TRANSACTION") ||
-				requestedPermissions.contains("APPROVE_TRANSACTION")) {
-			requestedPermissions.add("VIEW_TRANSACTIONS");
-		}
-
-		for (String perm : requestedPermissions) {
-			SystemPermission systemPerm = SystemPermission.valueOf("ROLE_CLIENT_" + perm);
-			permissionService.getPermissionByName(systemPerm)
-					.ifPresent(newPermissions::add);
+		// 2-5. Validate the suffixes and resolve them to Permission rows. Shared with a user's profile
+		// links (UserProfileAccessService) so the same ticked boxes can never grant different things
+		// here and there. Re-thrown as a 400 to keep this endpoint's long-standing response contract.
+		Set<Permission> newPermissions;
+		try {
+			newPermissions = permissionService.resolveClientPermissions(new HashSet<>(request.getPermissions()));
+		} catch (ValidationException e) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
 		}
 
 		// 6. Check if any changes
@@ -601,6 +656,8 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		var user = userRepository.findFirstByParticipantIdAndId(participantId, userId)
 				.orElseThrow(() -> new ValidationException("User not found"));
 
+		var previousRoles = roleNames(user.getRoles());
+
 		var roles = new HashSet<Role>();
 		for (String roleId : roleIds) {
 			var role = roleService.get(roleId)
@@ -609,7 +666,53 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		}
 
 		user.setRoles(roles);
-		return userRepository.saveAndFlush(user);
+		var saved = userRepository.saveAndFlush(user);
+
+		recordRoleChange(userId, previousRoles, roleNames(roles));
+
+		return saved;
+	}
+
+	private List<String> roleNames(Set<Role> roles) {
+
+		return CollectionUtils.isEmpty(roles)
+				? List.of()
+				: roles.stream().map(Role::getName).sorted().toList();
+	}
+
+	/**
+	 * A role change is what someone is now ALLOWED to do, so both directions matter: an addition is a
+	 * grant, a removal is a revocation, and one edit can be both at once. Publishing two records
+	 * rather than a single "roles updated" keeps a search for ROLE_ASSIGNED honest.
+	 */
+	private void recordRoleChange(String userId, List<String> before, List<String> after) {
+
+		var granted = after.stream().filter(role -> !before.contains(role)).toList();
+		var revoked = before.stream().filter(role -> !after.contains(role)).toList();
+
+		if (!granted.isEmpty()) {
+			var event = AuditEvent.builder()
+					.action(AuditAction.ROLE_ASSIGNED)
+					.result(AuditResult.SUCCESS)
+					.resourceType(AUDIT_RESOURCE_TYPE)
+					.resourceId(userId)
+					.build();
+			event.with("roles", granted);
+			event.with("changes", change(before, after));
+			auditEventPublisher.publish(event);
+		}
+
+		if (!revoked.isEmpty()) {
+			var event = AuditEvent.builder()
+					.action(AuditAction.ROLE_REVOKED)
+					.result(AuditResult.SUCCESS)
+					.resourceType(AUDIT_RESOURCE_TYPE)
+					.resourceId(userId)
+					.build();
+			event.with("roles", revoked);
+			event.with("changes", change(before, after));
+			auditEventPublisher.publish(event);
+		}
 	}
 
 	/** Users still carrying retired ROLE_BACK_OFFICE_* permission rows. */
@@ -722,6 +825,25 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 			throw new UsernameNotFoundException("Invalid client");
 		}
 
+		// Login always lands on the user's HOME profile, with the mandate on their own row.
+		return buildPrincipal(user, participantOptional.get(), user.getPermissions(), user.getRoles());
+	}
+
+	/**
+	 * Builds the session principal for a user AT a given profile.
+	 *
+	 * Login calls this with the default profile and the user's own permissions/roles. A profile switch calls it
+	 * with the target profile and THAT link's permissions, which is the whole mechanism: the principal is the
+	 * single source of the active profile, and everything downstream — account scoping, the approval engine,
+	 * the participant's own authType, tiered limits, audit capture — already reads it and needs no change.
+	 *
+	 * The permissions/roles are passed in rather than read off the user precisely so the two callers can
+	 * differ: a view-only link must yield view-only authorities even for someone who is a full signatory at
+	 * home. Nothing is ever unioned across profiles.
+	 */
+	public AuthenticatedUser buildPrincipal(User user, Participant participant,
+	                                        Set<Permission> permissions, Set<Role> roles) {
+
 		var credential = user.getCredential();
 		var preferredTokenDeliveryChannel = TokenDeliveryChannel.EMAIL;
 
@@ -740,8 +862,11 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return AuthenticatedUser.builder()
 				.id(user.getId())
 				.created(user.getCreated())
-				.participantId(user.getParticipantId())
-				.participantName(participantOptional.get().getName())
+				.participantId(participant.getId())
+				.participantName(participant.getName())
+				// Always the user's OWN profile, never the one being switched into — this is what a switch
+				// back home is resolved against.
+				.homeParticipantId(user.getParticipantId())
 				.groupId(user.getGroupId())
 				.groupName(groupName)
 				.firstName(user.getFirstName())
@@ -757,8 +882,11 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.termsAcceptedDate(user.getTermsAcceptedDate())
 				.isTwoFactorAuthEnabled(user.isTwoFactorAuthEnabled())
 				.isAccountNonExpired(user.isActive())
-				.invoiceDiscountingSupplierEnabled(participantOptional.get().isInvoiceDiscountingSupplierEnabled())
-				.authorities(getAuthorities(user.getPermissions(), user.getRoles()))
+				// Reads the flag off the profile being entered, not the user's home one, so a switch into
+				// a supplier-enabled company lights up invoice discounting there — and a switch back out
+				// of one takes it away again.
+				.invoiceDiscountingSupplierEnabled(participant.isInvoiceDiscountingSupplierEnabled())
+				.authorities(getAuthorities(permissions, roles))
 				.preferedTokenDeliveryChannel(preferredTokenDeliveryChannel)
 				.build();
 	}
@@ -774,6 +902,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 		user = super.post(user);
 		sendPasswordResetNotification(user, true);
+
+		var event = AuditEvent.builder()
+				.action(AuditAction.USER_CREATED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(user.getId())
+				.build();
+		event.with("createdUsername", user.getCredential() == null ? null : user.getCredential().getUsername());
+		event.with("email", user.getEmail());
+		event.with("participantId", user.getParticipantId());
+		event.with("roles", roleNames(user.getRoles()));
+		auditEventPublisher.publish(event);
 
 		return user;
 	}
@@ -794,6 +934,22 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.build();
 
 		resetTokenRepository.saveAndFlush(passwordResetToken);
+
+		// Only a genuine reset request — the same method also mails a brand new user their welcome link,
+		// which is part of USER_CREATED, not a password reset.
+		if (!isNewUser) {
+			// Runs on an async thread with no security context (a forgotten password has no session
+			// either), so the user is named from the argument rather than looked up.
+			var event = AuditEvent.builder()
+					.action(AuditAction.PASSWORD_RESET_REQUESTED)
+					.result(AuditResult.SUCCESS)
+					.userId(user.getId())
+					.participantId(user.getParticipantId())
+					.resourceType(AUDIT_RESOURCE_TYPE)
+					.resourceId(user.getId())
+					.build();
+			auditEventPublisher.publish(event);
+		}
 
 		var messageBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;" +
 				"padding-bottom:20px;width:75%;padding-top:20px;font-family:Verdana'>");
@@ -848,7 +1004,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	@SneakyThrows
 	private void validateUser(User user) {
 
-//the below is no longer needed because of multiple companies under same people
+//the below is no longer needed because of multiple profiles under same people
 //		var existingUser = userRepository.findFirstByEmail(user.getEmail());
 //
 //		if (existingUser != null) {
@@ -949,6 +1105,18 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		// 6. Audit log
 		log.info("Permanently deleted user: userId={}, fullName={}, email={}, loginUsername={}, clientId={}, deletedBy={}",
 			userId, fullName, user.getEmail(), loginUsername, clientId, deletedBy);
+
+		// The deleted user's own name and login, NOT the deleter's — the publisher stamps who did it.
+		var event = AuditEvent.builder()
+				.action(AuditAction.USER_DELETED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(userId)
+				.build();
+		event.with("deletedUserFullName", fullName);
+		event.with("deletedUsername", loginUsername);
+		event.with("email", user.getEmail());
+		auditEventPublisher.publish(event);
 	}
 
 	@Override

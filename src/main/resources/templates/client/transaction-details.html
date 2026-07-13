@@ -36,6 +36,10 @@
                             <span class="legend-indicator bg-primary"></span>PARTIALLY APPROVED
                         </span>
                         <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'PROCESSING'}">
+                            <span class="legend-indicator bg-info"></span>TRAN PROCESSING
+                        </span>
+                        <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
                                       th:if="${transaction.status.name() eq 'COMPLETED'
                                       and transaction.approvedBy != null and !transaction.approvedBy.isEmpty()
                                       and transaction.extendedType.name() ne 'TELEGRAPHIC'}">
@@ -136,7 +140,12 @@
                                                           th:text="'Beneficiary Mobile Number'"></span>
                                                     <span th:if="${transaction.type.name() != 'UTILITY'}"
                                                           th:text="'Beneficiary Account'"></span>
-                                                    <span th:text="${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"></span>
+                                                    <span class="text-end">
+                                                        <span th:text="${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"></span>
+                                                        <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                                           th:attr="data-copy-value=${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"
+                                                           title="Copy beneficiary account" aria-label="Copy beneficiary account"><i class="bi-clipboard"></i></a>
+                                                    </span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
@@ -298,7 +307,12 @@
                                                 th:if="${transaction.reference != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Reference</span>
-                                                    <span th:text="${transaction.reference}"></span>
+                                                    <span class="text-end">
+                                                        <span th:text="${transaction.reference}"></span>
+                                                        <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                                           th:attr="data-copy-value=${transaction.reference}" title="Copy reference"
+                                                           aria-label="Copy reference"><i class="bi-clipboard"></i></a>
+                                                    </span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
@@ -309,7 +323,7 @@
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
-                                                th:if="${transaction.processed != null}">
+                                                th:if="${transaction.processed != null and transaction.status.name() != 'PROCESSING'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Processed On</span>
                                                     <span
@@ -364,6 +378,12 @@
                                    "endPoint": "#stickyBlockEndPoint",
                                    "stickyOffsetTop": 20
                                  }'>
+                                <!-- Back to Transactions -->
+                                <div class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3">
+                                    <a class="btn btn-soft-primary" th:href="@{/transactions}">
+                                        <i class="bi bi-arrow-left me-1"></i>Back to Transactions
+                                    </a>
+                                </div>
                                 <div id="tranOptionsDiv">
                                     <div id="popDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
                                          th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}">
@@ -603,7 +623,7 @@
                             </div>
                         </li>
                         <li class="list-group-item text-dark"
-                            th:if="${transaction.extendedType.name() eq 'RTGS'}">
+                            th:if="${transaction.extendedType.name() eq 'RTGS' or transaction.extendedType.name() eq 'ZIPIT'}">
                             <div class="d-flex justify-content-between align-items-center">
                                 <span>Beneficiary Bank</span>
                                 <span th:text="${transaction.beneficiaryBankName}"></span>
@@ -628,7 +648,7 @@
                             </div>
                         </li>
                         <li class="list-group-item text-dark"
-                            th:if="${transaction.type.name() != 'UTILITY'}">
+                            th:if="${transaction.type.name() != 'UTILITY' and transaction.extendedType.name() != 'ZIPIT'}">
                             <div class="d-flex justify-content-between align-items-center">
                                 <span>Beneficiary Name</span>
                                 <span th:text="${transaction.beneficiaryName}"></span>

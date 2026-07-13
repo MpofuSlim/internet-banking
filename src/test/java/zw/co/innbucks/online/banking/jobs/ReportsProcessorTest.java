@@ -14,8 +14,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.support.TestFixtures;
 
 import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -110,6 +112,60 @@ class ReportsProcessorTest {
 			assertThat(attachmentName.getValue())
 					.startsWith("Payroll-Monthly-" + monthYear)
 					.endsWith(".csv");
+		}
+	}
+
+	@Nested
+	@DisplayName("dailyTransactionsExtract() — the recon report")
+	class DailyTransactionsExtract {
+
+		// Recon reconciles N individual payments against the ONE bulk debit that funded them, so every row
+		// must carry BOTH references: the entry's own system_reference and the basket's bulk_debit_reference.
+		// Asserted on the emitted CSV, not the model, because the header enum and the printRecord() argument
+		// order are two separate lists — a column added to one and not the other silently shifts every value
+		// in the file one place to the left.
+		@Test
+		void everyRowCarriesItsOwnReferenceAndTheBulkDebitThatFundedIt() {
+			processor = new ReportsProcessor(notificationService, transactionService, serviceConfig);
+
+			var child = TestFixtures.transferTransaction();
+			child.setProcessed(LocalDateTime.of(2026, 7, 10, 9, 30));
+			child.setReference("CHILD-REF-1");
+			child.setDebitReference("BULK-DEBIT-REF");
+			child.setBatchId("batch-1");
+
+			var standalone = TestFixtures.transferTransaction();
+			standalone.setProcessed(LocalDateTime.of(2026, 7, 10, 9, 31));
+			standalone.setReference("SOLO-REF-1");
+			standalone.setDebitReference(null);   // not part of a basket
+
+			when(transactionService.getProcessedTransactions(any(), any()))
+					.thenReturn(List.of(child, standalone));
+			when(serviceConfig.getTransactionsReportRecipients()).thenReturn(List.of("recon@innbucks.co.zw"));
+			when(serviceConfig.getTransactionsReportCcRecipients()).thenReturn(Collections.emptyList());
+
+			processor.dailyTransactionsExtract();
+
+			ArgumentCaptor<ByteArrayInputStream> csv = ArgumentCaptor.forClass(ByteArrayInputStream.class);
+			verify(notificationService).sendEmail(any(String[].class), any(String[].class), any(String[].class),
+					anyString(), anyString(), csv.capture(), anyString());
+
+			String[] lines = new String(csv.getValue().readAllBytes(), StandardCharsets.UTF_8).split("\\R");
+			List<String> header = List.of(lines[0].split(","));
+			int systemRef = header.indexOf("system_reference");
+			int bulkRef = header.indexOf("bulk_debit_reference");
+
+			assertThat(bulkRef).as("recon needs the bulk reference in the file").isNotNegative();
+
+			String[] childRow = lines[1].split(",");
+			assertThat(childRow[systemRef]).isEqualTo("CHILD-REF-1");
+			assertThat(childRow[bulkRef]).isEqualTo("BULK-DEBIT-REF");
+
+			// A standalone payment has no basket: the column must be empty, never absent — an absent value
+			// would shift response_code and response_description across on that row alone.
+			String[] standaloneRow = lines[2].split(",", -1);
+			assertThat(standaloneRow[bulkRef]).isEmpty();
+			assertThat(standaloneRow[systemRef]).isEqualTo("SOLO-REF-1");
 		}
 	}
 }

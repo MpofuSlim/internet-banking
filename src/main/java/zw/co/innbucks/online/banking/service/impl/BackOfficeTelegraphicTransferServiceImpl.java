@@ -12,8 +12,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewActorType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
@@ -21,12 +24,14 @@ import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TelegraphicTransferReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
+import zw.co.innbucks.online.banking.domain.model.TelegraphicTransferRequest;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.repository.TelegraphicTransferRequestRepository;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.BackOfficeTelegraphicTransferService;
+import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -67,6 +72,7 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 	private final NotificationService     notificationService;
 	private final UserService             userService;
 	private final AttachmentService       attachmentService;
+	private final FileExportService       fileExportService;
 	private final ServiceConfig           serviceConfig;
 
 	@Override
@@ -82,6 +88,59 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 	public BackOfficeReview reviewFor(String transactionId) {
 		return reviewService.findByResource(ReviewResourceType.TELEGRAPHIC_TRANSFER, transactionId)
 				.orElseThrow(() -> new ResourceNotFoundException("No review found for this transaction"));
+	}
+
+	@Override
+	public List<BackOfficeReviewDto> toDisplayRows(List<BackOfficeReview> reviews) {
+
+		if (reviews.isEmpty()) {
+			return List.of();
+		}
+
+		Map<String, Transaction> transactionsById = transactionRepository
+				.findAllById(reviews.stream().map(BackOfficeReview::getResourceId).toList())
+				.stream()
+				.collect(Collectors.toMap(Transaction::getId, Function.identity()));
+
+		// The TT form data is not a JPA association — bulk-attach it so the queue can show the
+		// destination currency (the amount's real currency) without a per-row query.
+		telegraphicTransferRequestRepository.findByTransactionIdIn(transactionsById.keySet())
+				.forEach(request -> {
+					var transaction = transactionsById.get(request.getTransactionId());
+					if (transaction != null) {
+						transaction.setTelegraphicTransferRequest(request);
+					}
+				});
+
+		return reviews.stream().map(review -> {
+			var transaction = transactionsById.get(review.getResourceId());
+			var telegraphicTransferRequest = transaction != null ? transaction.getTelegraphicTransferRequest() : null;
+			var row = BackOfficeReviewDto.builder()
+					.resourceType(review.getResourceType())
+					.resourceId(review.getResourceId())
+					.participantId(review.getParticipantId())
+					.participantName(review.getParticipantName())
+					.reference(review.getReference())
+					.amount(transaction != null ? transaction.getAmount() : null)
+					.currency(displayCurrency(transaction, telegraphicTransferRequest))
+					.status(review.getStatus())
+					.build();
+			row.setId(review.getId());
+			row.setCreated(review.getCreated());
+			return row;
+		}).toList();
+	}
+
+	/**
+	 * The wire's own currency is the TT destination currency; transaction.currency can be the
+	 * funding-account currency. Prefer the destination and fall back to the transaction currency
+	 * code (never null, so the list never renders the legacy stray "$" for a code-less amount).
+	 */
+	private String displayCurrency(Transaction transaction, TelegraphicTransferRequest telegraphicTransferRequest) {
+		if (telegraphicTransferRequest != null && StringUtils.isNotBlank(telegraphicTransferRequest.getDestinationCurrency())) {
+			return telegraphicTransferRequest.getDestinationCurrency();
+		}
+		return transaction != null && transaction.getCurrency() != null ? transaction.getCurrency().name() : null;
 	}
 
 	@Override
@@ -232,6 +291,19 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 		}
 
 		return new ByteArrayInputStream(csvOut.toByteArray());
+	}
+
+	@Override
+	@SneakyThrows
+	public InputStream generateApplicationPdf(String transactionId) {
+
+		var transaction = transaction(transactionId);   // loads + attaches the TT form details the PDF needs
+		// Type guard — mirrors the client endpoint; without it any transaction id could mint a
+		// bank-branded TT application document.
+		if (ExtendedType.TELEGRAPHIC != transaction.getExtendedType()) {
+			throw new ValidationException("This document is only available for telegraphic transfers");
+		}
+		return fileExportService.generateTelegraphicTransferApplication(transaction);
 	}
 
 	@SneakyThrows

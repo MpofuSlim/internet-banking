@@ -295,6 +295,7 @@ const events = {
                 data: JSON.stringify(approveTranRequest),
                 beforeSend: function (msg) {
                     disableFormSubmit(true, $('#transferAuthorizeBtn'));
+                    disableFormSubmit(true, $('#tranDeferAuthBtn'));
                 },
                 success: function (response) {
                     // Telegraphic transfers never settle on the portal — a successful client
@@ -327,6 +328,7 @@ const events = {
                 },
                 complete: function () {
                     disableFormSubmit(false, $('#transferAuthorizeBtn'));
+                    disableFormSubmit(false, $('#tranDeferAuthBtn'));
                 }
             });
         }
@@ -444,6 +446,11 @@ const helper = {
             case 'Internal':
                 events.getAccountDetails(destinationAccountInput.val());
                 break;
+            case 'ZIPIT':
+                // ZIPIT needs no beneficiary name — the destination bank resolves the account holder.
+                destinationBankSpan.text(destinationBankInput.find('option:selected').text());
+                toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
+                break;
             case 'RTGS':
                 destinationBankSpan.text(destinationBankInput.find('option:selected').text());
                 beneficiaryNameSpan.text(beneficiaryNameInput.val());
@@ -537,6 +544,14 @@ const helper = {
                     beneficiaryBankName: destinationBankInput.find('option:selected').text(),
                     beneficiaryName: beneficiaryNameInput.val()
                 }
+            case 'ZIPIT':
+                // No beneficiaryName — the destination bank resolves the account holder on the switch.
+                return {
+                    ...commonProperties,
+                    extendedType: "ZIPIT",
+                    beneficiaryBankId: destinationBankInput.val(),
+                    beneficiaryBankName: destinationBankInput.find('option:selected').text()
+                }
             case 'Telegraphic':
                 return {
                     ...commonProperties,
@@ -565,6 +580,10 @@ const helper = {
         switch (transferType) {
             case 'Internal':
                 return areInputsValid([sourceAccountInput, destinationAccountInput, tranNarrationInput,
+                    tranAmountInput, tranConfirmationSwitch]);
+            case 'ZIPIT':
+                // ZIPIT needs no beneficiary name (resolved by the destination bank).
+                return areInputsValid([sourceAccountInput, destinationBankInput, destinationAccountInput, tranNarrationInput,
                     tranAmountInput, tranConfirmationSwitch]);
             case 'RTGS':
                 return areInputsValid([sourceAccountInput, destinationBankInput, destinationAccountInput, beneficiaryNameInput, tranNarrationInput,
@@ -790,7 +809,7 @@ const beneficiaryPicker = {
         destinationAccountInput.val(beneficiary.accountNumber);
         destinationAccountInput.prop('readonly', true);
 
-        if (transferType === 'RTGS') {
+        if (transferType === 'RTGS' || transferType === 'ZIPIT') {
             if (beneficiary.bankId && destinationBankInput.length) {
                 var tomSelectInstance = destinationBankInput[0].tomselect;
                 if (tomSelectInstance) {
@@ -835,7 +854,7 @@ const beneficiaryPicker = {
         destinationAccountInput.val('');
         destinationAccountInput.prop('readonly', false);
 
-        if (transferType === 'RTGS') {
+        if (transferType === 'RTGS' || transferType === 'ZIPIT') {
             if (destinationBankInput.length) {
                 var tomSelectInstance = destinationBankInput[0].tomselect;
                 if (tomSelectInstance) {

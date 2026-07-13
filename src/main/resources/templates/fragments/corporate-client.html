@@ -116,6 +116,16 @@
           Details
         </a>
       </li>
+      <!-- Opens the audit trail on THIS client. Only shown to someone who may read the trail — the
+           server enforces AUDIT_VIEW on /admin/audit regardless, this just avoids offering a door that
+           will not open. scopeLabel is display text only; the filtering is done on participantId, so a
+           doctored label cannot widen what comes back. -->
+      <li class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'AUDIT_VIEW')">
+        <a class="nav-link"
+           th:href="@{/admin/audit(participantId=${client.id}, scopeLabel=${client.name})}">
+          Audit Trail
+        </a>
+      </li>
     </ul>
   </div>
 </div>

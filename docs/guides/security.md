@@ -440,6 +440,32 @@ A session's authorities are the union of the user's direct permissions (client
 model) and the permissions of every assigned role (back office model), built once
 at login. Role edits therefore take effect at the user's **next** sign-in.
 
+### Authorities are scoped to the ACTIVE company (multi-profile access)
+
+A user may hold access to more than one company (CR-04). The session principal carries exactly one
+**active** company, and its authorities are the mandate **at that company**:
+
+- **home company** → the user's own `users.permissions` (unchanged behaviour, and what every
+  single-company user has always had).
+- **a linked company** → the permissions on that `user_profile_access` row, **alone**.
+
+The two are **never unioned**. A full signatory at the parent who holds a view-only link at a subsidiary gets
+view-only authorities the instant they switch — this is the asymmetric-mandate promise, and it is the reason
+the switch re-issues the whole principal rather than swapping the participant id on it.
+
+Switching (`POST /api/client/profiles/switch`) is an **authorisation** decision, not an identity one — login
+already proved identity with password + 2FA — so it re-validates an **ACTIVE link, read fresh from the
+database, on every single call** and audits `PROFILE_SWITCHED`. A suspended link, a soft-deleted link, or an
+invented `participantId` are all refused and audited as DENIED.
+
+**Switching is the only endpoint that accepts a company id from the client.** The My Profiles page is rendered
+server-side from the caller's own links, so there is no cross-company *read* endpoint to probe — the IDOR
+surface was removed rather than guarded.
+
+Known limit: a principal already issued for a company survives until the next switch or logout, so revoking a
+link takes effect on the **next** switch (it does immediately block further switches and cross-company reads).
+See [Multi-Profile Access flow](../flows/multi-profile-access-flow.md).
+
 ### Permission catalog rules
 
 - Verbs are business actions: `VIEW` / `INITIATE` / `APPROVE` / `MANAGE` / `PROCESS`.

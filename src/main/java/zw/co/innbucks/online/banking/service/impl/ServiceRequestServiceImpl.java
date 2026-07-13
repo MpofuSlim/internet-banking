@@ -13,10 +13,12 @@ import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.RequestType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
@@ -38,7 +40,9 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getServiceRequestApprovedEmailNotification;
@@ -60,6 +64,10 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 	protected final AuthorizationService     authorizationService;
 	protected final FileExportService        fileExportService;
 	protected final ApprovalDelegator        approvalDelegator;
+	protected final AuditEventPublisher      auditEventPublisher;
+
+	/** Every audit record about a service request names it the same way. */
+	protected static final String AUDIT_RESOURCE_TYPE = "ServiceRequest";
 
 	@Override
 	public JpaCrudRepository<ServiceRequest> getRepository() {
@@ -166,6 +174,9 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 			return actionResponse;
 		}
 
+		auditEventPublisher.publishSuccess(AuditAction.SERVICE_REQUEST_INITIATED, AUDIT_RESOURCE_TYPE,
+				serviceRequest.getId(), serviceRequestDetails(serviceRequest));
+
 		//notify approvers
 		var approvers = userService.getClientUsersByPermission(participant.getId(),
 				SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
@@ -252,7 +263,24 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 					actionService.put(action);
 				});
 
+		auditEventPublisher.publishSuccess(AuditAction.SERVICE_REQUEST_CANCELLED, AUDIT_RESOURCE_TYPE,
+				serviceRequest.getId(), serviceRequestDetails(serviceRequest));
+
 		return put(serviceRequest);
+	}
+
+	/** What the request was for, in the terms a reader would recognise it by. */
+	protected Map<String, Object> serviceRequestDetails(ServiceRequest serviceRequest) {
+
+		var details = new HashMap<String, Object>();
+		details.put("reference", serviceRequest.getReference());
+		details.put("type", serviceRequest.getType());
+		details.put("amount", serviceRequest.getAmount());
+		details.put("currency", serviceRequest.getCurrency());
+		details.put("sourceAccount", serviceRequest.getSourceAccount());
+		details.put("narration", serviceRequest.getNarration());
+		details.put("batchId", serviceRequest.getBatchId());
+		return details;
 	}
 
 	@Override

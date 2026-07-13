@@ -141,8 +141,12 @@
                                         Internal Transfer
                                     </option>
                                     <option value="RTGS_TRANSFER"
-                                            data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-box-arrow-up-right"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Rtgs Transfer</span><span class="tom-select-custom-hide small">Transfers to accounts outside InnBucks</span></div></div>'>
-                                        Rtgs Transfer
+                                            data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-box-arrow-up-right"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">RTGS Transfer</span><span class="tom-select-custom-hide small">Transfers to accounts outside InnBucks</span></div></div>'>
+                                        RTGS Transfer
+                                    </option>
+                                    <option value="ZIPIT_TRANSFER" th:if="${zipitEnabled}"
+                                            data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-lightning-charge"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">ZIPIT Transfer</span><span class="tom-select-custom-hide small">Instant transfers to other banks</span></div></div>'>
+                                        ZIPIT Transfer
                                     </option>
                                 </select>
                                 <span class="invalid-feedback">Please select batch type</span>
@@ -337,6 +341,10 @@
                                                 <li class="list-checked-item">
                                                     <a th:href="@{~/samples/rtgsTransferBatchPaymentSample.csv}"
                                                        class="text-info">RTGS Transfer</a>
+                                                </li>
+                                                <li class="list-checked-item" th:if="${zipitEnabled}">
+                                                    <a th:href="@{~/samples/zipitTransferBatchPaymentSample.csv}"
+                                                       class="text-info">ZIPIT Transfer</a>
                                                 </li>
                                                 <li class="list-checked-item">
                                                     <a th:href="@{~/samples/rtgsBanks.csv}"

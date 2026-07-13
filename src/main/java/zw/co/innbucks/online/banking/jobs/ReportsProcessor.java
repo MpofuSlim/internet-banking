@@ -98,7 +98,7 @@ public class ReportsProcessor {
 				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
 				transactions.stream()
 						.forEach(tran -> {
-							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ? tran.getBeneficiaryBankName() : "InnBucks";
+							var beneficiaryBank = isExternalBankTransfer(tran) ? tran.getBeneficiaryBankName() : "InnBucks";
 
 							try {
 								csvPrinter.printRecord(
@@ -155,7 +155,7 @@ public class ReportsProcessor {
 				var formatter = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm:ss");
 				transactions.stream()
 						.forEach(tran -> {
-							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ? tran.getBeneficiaryBankName() : "InnBucks";
+							var beneficiaryBank = isExternalBankTransfer(tran) ? tran.getBeneficiaryBankName() : "InnBucks";
 
 							try {
 								csvPrinter.printRecord(
@@ -213,7 +213,7 @@ public class ReportsProcessor {
 				transactions.stream()
 						.forEach(tran -> {
 
-							var beneficiaryBank = tran.getExtendedType() == ExtendedType.RTGS ?
+							var beneficiaryBank = isExternalBankTransfer(tran) ?
 									tran.getBeneficiaryBankName() : "InnBucks";
 
 							try {
@@ -227,6 +227,11 @@ public class ReportsProcessor {
 										tran.getBeneficiaryAccount(),
 										tran.getNarration(),
 										tran.getReference(),
+										// An entry of a bulk-debited basket carries its own system_reference AND
+										// the shared reference of the one debit that funded it — recon needs both
+										// to tie N payments back to a single line on the customer's statement.
+										// Blank for anything not debited as part of a basket.
+										StringUtils.defaultString(tran.getDebitReference()),
 										tran.getResponseCode(),
 										tran.getResponseDescription()
 								);
@@ -426,5 +431,13 @@ public class ReportsProcessor {
 		}
 
 		log.info("Monthly transaction summary report generation has completed");
+	}
+
+	/**
+	 * True for transfers that leave InnBucks to another bank (RTGS, ZIPIT) — their beneficiary bank is
+	 * a real external institution and is reported as such; all other types settle within InnBucks.
+	 */
+	private static boolean isExternalBankTransfer(zw.co.innbucks.online.banking.domain.model.Transaction tran) {
+		return tran.getExtendedType() == ExtendedType.RTGS || tran.getExtendedType() == ExtendedType.ZIPIT;
 	}
 }

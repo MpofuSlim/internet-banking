@@ -1,0 +1,143 @@
+package zw.co.innbucks.online.banking.domain.enums;
+
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.ACCOUNT;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.AUTHENTICATION;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.AUTHORIZATION;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.BENEFICIARY;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.SESSION;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.SYSTEM;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.TRANSACTION;
+import static zw.co.innbucks.online.banking.domain.enums.AuditCategory.USER_MANAGEMENT;
+
+/**
+ * Every action the audit trail records. Each value carries its {@link AuditCategory}, so a
+ * publisher never has to pass the two separately and they cannot drift apart.
+ *
+ * The database stores these names in audit_logs.action. The production table is created by
+ * deploy SQL WITHOUT an enum CHECK constraint (deliberate — new values must not need a DDL
+ * change). On a dev database where Hibernate created the table itself, ddl-auto adds a CHECK
+ * that new values will violate: drop the dev table and re-run docs/db/audit-trail.sql.
+ *
+ * Domains that shipped after the first cut (standing orders, service requests, telegraphic
+ * transfers, departments, approval tiers) get their actions in a later phase. Approval-tier
+ * changes already persist to ApprovalTierAuditLog — do not double-audit them.
+ */
+public enum AuditAction {
+
+	// ----- authentication -----
+	LOGIN_SUCCESS(AUTHENTICATION),
+	LOGIN_FAILED(AUTHENTICATION),
+	LOGOUT(AUTHENTICATION),
+	MFA_REQUESTED(AUTHENTICATION),
+	MFA_VALIDATED(AUTHENTICATION),
+	MFA_FAILED(AUTHENTICATION),
+	PASSWORD_CHANGED(AUTHENTICATION),
+	PASSWORD_RESET_REQUESTED(AUTHENTICATION),
+	PASSWORD_RESET_COMPLETED(AUTHENTICATION),
+	ACCOUNT_LOCKED(AUTHENTICATION),
+	ACCOUNT_UNLOCKED(AUTHENTICATION),
+
+	// ----- authorization -----
+	ACCESS_DENIED(AUTHORIZATION),
+
+	// ----- session -----
+	SESSION_CREATED(SESSION),
+	SESSION_DESTROYED(SESSION),
+	SESSION_EXPIRED(SESSION),
+	CONCURRENT_SESSION_TERMINATED(SESSION),
+	/**
+	 * A multi-profile user swapped the session's active profile. Every record after it carries the NEW
+	 * participant, so these events are what stitch a multi-profile session back into one timeline.
+	 */
+	PROFILE_SWITCHED(SESSION),
+
+	// ----- user management -----
+	USER_CREATED(USER_MANAGEMENT),
+	USER_UPDATED(USER_MANAGEMENT),
+	USER_ENABLED(USER_MANAGEMENT),
+	USER_DISABLED(USER_MANAGEMENT),
+	USER_DELETED(USER_MANAGEMENT),
+	ROLE_ASSIGNED(USER_MANAGEMENT),
+	ROLE_REVOKED(USER_MANAGEMENT),
+
+	// ----- multi-profile access -----
+	// Who can act at which profile, and with what mandate. Granting a user access to a second
+	// profile is a change to who can move that profile's money — it belongs beside USER_CREATED.
+	PROFILE_ACCESS_GRANTED(USER_MANAGEMENT),
+	PROFILE_ACCESS_REMOVED(USER_MANAGEMENT),
+	PROFILE_ACCESS_SUSPENDED(USER_MANAGEMENT),
+	PROFILE_ACCESS_RESTORED(USER_MANAGEMENT),
+	PROFILE_ACCESS_CHANGED(USER_MANAGEMENT),
+
+	// ----- transactions -----
+	TRANSACTION_INITIATED(TRANSACTION),
+	TRANSACTION_APPROVED(TRANSACTION),
+	TRANSACTION_REJECTED(TRANSACTION),
+	TRANSACTION_VERIFIED(TRANSACTION),
+	TRANSACTION_CANCELLED(TRANSACTION),
+	TRANSACTION_COMPLETED(TRANSACTION),
+	TRANSACTION_FAILED(TRANSACTION),
+
+	// ----- batches -----
+	BATCH_UPLOADED(TRANSACTION),
+	BATCH_APPROVED(TRANSACTION),
+	BATCH_REJECTED(TRANSACTION),
+	BATCH_VERIFIED(TRANSACTION),
+	BATCH_CANCELLED(TRANSACTION),
+	BATCH_PROCESSED(TRANSACTION),
+	BATCH_FAILED(TRANSACTION),
+
+	// ----- beneficiaries -----
+	BENEFICIARY_CREATED(BENEFICIARY),
+	BENEFICIARY_UPDATED(BENEFICIARY),
+	BENEFICIARY_APPROVED(BENEFICIARY),
+	BENEFICIARY_VERIFIED(BENEFICIARY),
+	BENEFICIARY_REJECTED(BENEFICIARY),
+	BENEFICIARY_DELETED(BENEFICIARY),
+
+	// ----- standing orders -----
+	STANDING_ORDER_INITIATED(TRANSACTION),
+	STANDING_ORDER_APPROVED(TRANSACTION),
+	STANDING_ORDER_VERIFIED(TRANSACTION),
+	STANDING_ORDER_REJECTED(TRANSACTION),
+	STANDING_ORDER_CANCELLED(TRANSACTION),
+
+	// ----- service requests -----
+	SERVICE_REQUEST_INITIATED(AuditCategory.SERVICE_REQUEST),
+	SERVICE_REQUEST_APPROVED(AuditCategory.SERVICE_REQUEST),
+	SERVICE_REQUEST_VERIFIED(AuditCategory.SERVICE_REQUEST),
+	SERVICE_REQUEST_REJECTED(AuditCategory.SERVICE_REQUEST),
+	SERVICE_REQUEST_CANCELLED(AuditCategory.SERVICE_REQUEST),
+	/** One CSV upload of service requests — the basket, not its children. */
+	SERVICE_REQUEST_BATCH_UPLOADED(AuditCategory.SERVICE_REQUEST),
+
+	// ----- client accounts (linking / unlinking) -----
+	ACCOUNT_LINK_APPROVED(ACCOUNT),
+	ACCOUNT_LINK_VERIFIED(ACCOUNT),
+	ACCOUNT_LINK_REJECTED(ACCOUNT),
+	ACCOUNT_UNLINK_APPROVED(ACCOUNT),
+	ACCOUNT_UNLINK_VERIFIED(ACCOUNT),
+	ACCOUNT_UNLINK_REJECTED(ACCOUNT),
+
+	// ----- system -----
+	/** A system setting created or changed — the runtime switches, including the audit kill switch. */
+	CONFIG_CHANGED(SYSTEM),
+	TERMS_ACCEPTED(SYSTEM),
+
+	// ----- audit of the auditors -----
+	AUDIT_LOG_SEARCHED(SYSTEM),
+	AUDIT_LOG_VIEWED(SYSTEM),
+	AUDIT_LOG_EXPORTED(SYSTEM);
+
+	private final AuditCategory category;
+
+	AuditAction(AuditCategory category) {
+
+		this.category = category;
+	}
+
+	public AuditCategory getCategory() {
+
+		return category;
+	}
+}

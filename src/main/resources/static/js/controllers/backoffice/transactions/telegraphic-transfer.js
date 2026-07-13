@@ -1,14 +1,58 @@
 let telegraphicTransferDataTable;
-let currentStatusFilter = '';
+// Date range drives both the list filter and the CSV export scope. Populated by the
+// daterangepicker's apply/cancel events; null when no range is selected.
+let fromDate = null;
+let toDate = null;
 
 const setup = {
+    initFilters: () => {
+        // Single date range for list filtering + CSV export. Cap at 92 days so a selected
+        // range is always valid for the CSV endpoint (which rejects > 92 days).
+        $('#dateRangeFilter').daterangepicker({
+            autoUpdateInput: false,
+            maxSpan: {days: 92},
+            locale: {cancelLabel: 'Clear', format: 'YYYY-MM-DD'},
+            ranges: {
+                'Today': [moment(), moment()],
+                'Yesterday': [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
+                'Last 7 Days': [moment().subtract(6, 'days'), moment()],
+                'Last 30 Days': [moment().subtract(29, 'days'), moment()]
+            }
+        });
+        $('#dateRangeFilter').on('apply.daterangepicker', function (ev, picker) {
+            $(this).val(picker.startDate.format('YYYY-MM-DD') + ' - ' + picker.endDate.format('YYYY-MM-DD'));
+            fromDate = picker.startDate.format('YYYY-MM-DD');
+            toDate = picker.endDate.format('YYYY-MM-DD');
+        });
+        $('#dateRangeFilter').on('cancel.daterangepicker', function () {
+            $(this).val('');
+            fromDate = null;
+            toDate = null;
+        });
+    },
     bindEvents: () => {
-        // Status filter tabs
-        $('#statusTabs .nav-link').on('click', function () {
-            $('#statusTabs .nav-link').removeClass('active');
-            $(this).addClass('active');
-            currentStatusFilter = $(this).data('status') || '';
+        $('#filterBtn').on('click', function () {
             telegraphicTransferDataTable.ajax.reload();
+        });
+
+        $('#clearFilterBtn').on('click', function () {
+            const statusSelect = document.getElementById('statusFilter');
+            if (statusSelect && statusSelect.tomselect) {
+                statusSelect.tomselect.setValue('ALL');
+            }
+            $('#searchFilter').val('');
+            $('#dateRangeFilter').val('');
+            fromDate = null;
+            toDate = null;
+            telegraphicTransferDataTable.ajax.reload();
+        });
+
+        // Enter in the search box applies the filters (matches the Filter button).
+        $('#searchFilter').on('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                telegraphicTransferDataTable.ajax.reload();
+            }
         });
 
         $('#downloadCsvBtn').on('click', function () {
@@ -27,7 +71,10 @@ const events = {
                 data: "created",
                 render: function (data, type) {
                     if (type === "sort" || type === "type") return data;
-                    return moment(data).format("DD MMM YYYY HH:mm");
+                    // Absolute timestamp + relative age — the age helps triage how long a
+                    // request has been waiting without doing the arithmetic.
+                    return moment(data).format("DD MMM YYYY HH:mm") +
+                        '<span class="d-block text-muted small">' + moment(data).fromNow() + '</span>';
                 }
             },
             {
@@ -41,6 +88,13 @@ const events = {
                 render: function (data) {
                     // Client-derived text rendered to back-office staff — always escape.
                     return data ? escapeHtml(data) : '<span class="text-muted">-</span>';
+                }
+            },
+            {
+                data: "amount",
+                render: function (data, type, row) {
+                    // formatAmount renders the currency code prefix (destination currency); no stray "$".
+                    return isNullOrUndefined(data) ? '<span class="text-muted">-</span>' : formatAmount(data, row.currency);
                 }
             },
             {
@@ -65,24 +119,28 @@ const events = {
             columns,
             {
                 ordering: false,
+                // Search is applied via the Filter button (not live), so let extraData own it.
+                searching: false,
                 pagination: "datatablePagination",
                 info: {
                     totalQty: "#datatableWithPaginationInfoTotalQty"
                 },
                 extraData: function () {
                     const params = {};
-                    if (currentStatusFilter) params.status = currentStatusFilter;
+                    const status = $('#statusFilter').val();
+                    const search = $('#searchFilter').val();
+                    if (status && status !== 'ALL') params.status = status;
+                    if (search && search.trim()) params.search = search.trim();
+                    if (fromDate) params.fromDate = fromDate;
+                    if (toDate) params.toDate = toDate;
                     return params;
                 }
             }
         );
     },
     downloadCsvReport: () => {
-        const fromDate = $('#reportFromDate').val();
-        const toDate = $('#reportToDate').val();
-
         if (!fromDate || !toDate) {
-            displayToaster('Request failed', 'Please select both report dates', 'error');
+            displayToaster('Select a date range', 'Choose a date range (up to 92 days) to download the report', 'warning');
             return;
         }
 
@@ -97,6 +155,7 @@ const events = {
 };
 
 $(document).ready(function () {
+    setup.initFilters();
     setup.bindEvents();
     initializeCsrf();
     setup.loadData();

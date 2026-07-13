@@ -97,7 +97,7 @@ public class StandingOrder extends AbstractEntity {
 	@Column(nullable = false)
 	private String                beneficiaryAccount;
 
-	@Column(nullable = false)
+	@Column
 	private String                beneficiaryName;
 
 	private String                beneficiaryBankName;

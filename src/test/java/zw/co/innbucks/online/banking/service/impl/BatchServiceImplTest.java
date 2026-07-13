@@ -9,6 +9,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockMultipartFile;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.dto.AccountBranchDto;
@@ -66,14 +67,16 @@ class BatchServiceImplTest {
 	@Mock private NotificationService notificationService;
 	@Mock private ServiceConfig serviceConfig;
 
+	@Mock private AuditEventPublisher auditEventPublisher;
+
 	private BatchServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
 		service = new BatchServiceImpl(repository, actionService, accountService, transactionService,
 				authorizationService, systemSettingService,
-				new ApprovalDelegator(actionService, authorizationService),
-				userService, notificationService, serviceConfig);
+				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
+				userService, notificationService, serviceConfig, auditEventPublisher);
 	}
 
 	private Batch batchWithStatus(TranStatus status, DebitMode debitMode) {
@@ -382,6 +385,125 @@ class BatchServiceImplTest {
 					Optional.of(Currency.ZWG), true);
 
 			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.INDIVIDUAL));
+		}
+
+		private void uploadZipitBatch() {
+			MockMultipartFile csv = csvFile(
+					"beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ "607995,2000000002,Jane Doe,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+
+			when(repository.saveAndFlush(any(Batch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)).thenReturn(true);
+
+			service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.ZIPIT_TRANSFER, "BANK", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false",
+					Optional.of(Currency.USD), false);
+		}
+
+		// Bulk debit is available to every transfer type. The ZIPIT rollout flag gates the FEATURE, never the
+		// debit mode — so a ZIPIT batch uploaded as BULK stays BULK.
+		@Test
+		void zipitBatchKeepsBulkDebit() {
+			uploadZipitBatch();
+
+			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.BULK));
+		}
+
+		private void uploadRtgsBatch() {
+			MockMultipartFile csv = csvFile(
+					"beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ "607995,2000000002,Jane Doe,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+
+			when(repository.saveAndFlush(any(Batch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.RTGS_TRANSFER, "BANK", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false",
+					Optional.of(Currency.USD), false);
+		}
+
+		@Test
+		void rtgsBatchKeepsBulkDebit() {
+			uploadRtgsBatch();
+
+			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.BULK));
+		}
+
+		// Multi-source still wins over BULK for every type: with many source accounts there is no single
+		// account to debit the basket total from.
+		@Test
+		void multiSourceStillForcesIndividualDebitOnAnRtgsBatch() {
+			MockMultipartFile csv = csvFile(
+					"source_account,beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ "1000000001,607995,2000000002,Jane Doe,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_BACK_OFFICE);
+			when(repository.saveAndFlush(any(Batch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
+					BatchType.RTGS_TRANSFER, "BANK", DebitMode.BULK,
+					BatchEntryValidationMode.PRE_APPROVAL, "false",
+					Optional.of(Currency.USD), true);
+
+			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.INDIVIDUAL));
+		}
+
+		// A wallet source is debited by walletClient, which has no bulk path and cannot mark a child
+		// already-funded: the basket debit AND every child would each hit the wallet, charging the customer
+		// twice. So an RTGS batch from a wallet is refused outright — in BOTH debit modes, so that the guard
+		// can't be sidestepped by unticking bulk and can't silently reappear if the dispatch path changes.
+		private ActionResponseDto uploadRtgsBatchFromWallet(DebitMode debitMode) {
+			MockMultipartFile csv = csvFile(
+					"beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ "607995,2000000002,Jane Doe,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_CLIENT);
+			var wallet = TestFixtures.clientAccount("2630000000001", Currency.USD);
+			wallet.setAccountType("WALLET");
+			when(accountService.getClientAccount(anyString(), anyString())).thenReturn(Optional.of(wallet));
+
+			return service.processBatchUpload(csv, "REF", wallet.getId(), "Main", null,
+					BatchType.RTGS_TRANSFER, "None", debitMode,
+					BatchEntryValidationMode.PRE_APPROVAL, "false",
+					Optional.of(Currency.USD), false);
+		}
+
+		@Test
+		void walletSourcedRtgsBulkBatchIsRejectedAndNeverPersisted() {
+			ActionResponseDto result = uploadRtgsBatchFromWallet(DebitMode.BULK);
+
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(result.getResponseDescription()).contains("bank accounts only");
+			// The decisive assertion: no batch is persisted, so nothing ever reaches the double-debit path.
+			verify(repository, never()).saveAndFlush(any(Batch.class));
+			verify(transactionService, never()).postBatchTransactions(any(), anyString(), any());
+		}
+
+		@Test
+		void walletSourcedRtgsIndividualBatchIsRejectedToo() {
+			ActionResponseDto result = uploadRtgsBatchFromWallet(DebitMode.INDIVIDUAL);
+
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(result.getResponseDescription()).contains("bank accounts only");
+			verify(repository, never()).saveAndFlush(any(Batch.class));
+		}
+
+		@Test
+		void bankSourcedRtgsBulkBatchStillUploads() {
+			// The guard is about the SOURCE, not the type: a bank-sourced RTGS bulk batch is untouched.
+			uploadRtgsBatch();
+
+			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.BULK));
 		}
 
 		@Test

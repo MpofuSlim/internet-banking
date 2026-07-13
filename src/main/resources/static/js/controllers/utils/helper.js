@@ -1,3 +1,17 @@
+// Dark mode swaps stylesheets without marking <html>, so custom.css has no selector to hang
+// per-theme overrides on. Mirror the active HS appearance onto a global `theme-dark` class and
+// keep it in sync with the theme switcher — lets CSS carry theme-specific tweaks app-wide
+// (e.g. the legible status-badge amber, which differs between light and dark).
+(function mirrorThemeAppearance() {
+    var apply = function (theme) {
+        document.documentElement.classList.toggle('theme-dark', theme === 'dark');
+    };
+    if (typeof HSThemeAppearance !== 'undefined') {
+        apply(HSThemeAppearance.getAppearance());
+    }
+    window.addEventListener('on-hs-appearance-change', function (e) { apply(e.detail); });
+})();
+
 function isNullOrUndefined(value) {
     return value === null || value === '' || value === undefined;
 }
@@ -333,17 +347,23 @@ function toTitleCase(text) {
 }
 
 // Acronyms that toTitleCase would wrongly render as words (e.g. "RTGS" -> "Rtgs").
-const TRANSACTION_TYPE_ACRONYMS = ['RTGS'];
+const TRANSACTION_TYPE_ACRONYMS = ['RTGS', 'ZIPIT'];
+
+// Humanise an enum-ish value ("ZIPIT_TRANSFER" -> "ZIPIT Transfer"): underscores to spaces,
+// title-cased, with known acronyms (RTGS, ZIPIT) kept uppercase.
+function humanizeWithAcronyms(value) {
+    let label = toTitleCase(`${value || ''}`.replaceAll('_', ' ').trim());
+    TRANSACTION_TYPE_ACRONYMS.forEach(acronym => {
+        label = label.replace(new RegExp(`\\b${acronym}\\b`, 'gi'), acronym);
+    });
+    return label;
+}
 
 // Build a display label for a transaction type ("<extendedType> <type>") — underscores
 // humanised and title-cased for readability (OWN_ACCOUNT -> "Own Account"), but with
 // known acronyms kept uppercase so RTGS stays "RTGS Transfer".
 function formatTransactionType(extendedType, type) {
-    let label = toTitleCase(`${extendedType || ''} ${type || ''}`.replaceAll('_', ' ').trim());
-    TRANSACTION_TYPE_ACRONYMS.forEach(acronym => {
-        label = label.replace(new RegExp(`\\b${acronym}\\b`, 'gi'), acronym);
-    });
-    return label;
+    return humanizeWithAcronyms(`${extendedType || ''} ${type || ''}`);
 }
 
 function getStatementAmountDisplay(amount, type) {
@@ -462,44 +482,53 @@ function displayToaster(heading, message, toastType) {
         message = 'There was a problem processing your request, please try again later';
     }
 
-    if (!isNullOrUndefined(heading) && !isNullOrUndefined(message)
-        && !isNullOrUndefined(toastType)) {
-
-        const appToastElement = document.getElementById('appToast');
-        if (!appToastElement) {
-            console.warn('Toast element not found. Message:', heading, message);
-            return;
-        }
-        appToastElement.querySelector('.toast-title').textContent = heading;
-        appToastElement.querySelector('.toast-body').textContent = message;
-        appToastElement.classList.remove('bg-primary', 'bg-success', 'bg-danger', "bg-warning", 'text-white', 'text-dark');
-        const visibleToast = new bootstrap.Toast(appToastElement, {'autohide': true, 'delay': 5000});
-
-        switch (toastType) {
-            case 'success':
-                appToastElement.classList.add('bg-success');
-                appToastElement.classList.add('text-white');
-                visibleToast.show();
-                break;
-            case 'info':
-                appToastElement.classList.add('bg-primary');
-                appToastElement.classList.add('text-white');
-                visibleToast.show();
-                break;
-            case 'warning':
-                appToastElement.classList.add('bg-warning');
-                appToastElement.classList.add('text-dark');
-                visibleToast.show();
-                break;
-            case 'error':
-                appToastElement.classList.add('bg-danger');
-                appToastElement.classList.add('text-white');
-                visibleToast.show();
-                break;
-            default:
-                console.log(`Invalid toast type ${toastType}`);
-        }
+    if (isNullOrUndefined(heading) || isNullOrUndefined(toastType)) {
+        return;
     }
+
+    const appToastElement = document.getElementById('appToast');
+    if (!appToastElement) {
+        console.warn('Toast element not found. Message:', heading, message);
+        return;
+    }
+
+    // Icon-forward soft toast: a coloured leading icon + a tinted background per type,
+    // instead of a solid colour slab. Tints/icon colours are theme-aware (styled in custom.css).
+    // Own `app-toast-*` classes (styled in custom.css) — NOT the theme's translucent bg-soft-*,
+    // which made the toast look like frosted glass with the page showing through.
+    const TOAST_TYPES = {
+        success: {cls: 'app-toast-success', icon: 'bi-check-circle-fill'},
+        info:    {cls: 'app-toast-info',    icon: 'bi-info-circle-fill'},
+        warning: {cls: 'app-toast-warning', icon: 'bi-exclamation-triangle-fill'},
+        error:   {cls: 'app-toast-danger',  icon: 'bi-x-circle-fill'}
+    };
+    const type = TOAST_TYPES[toastType];
+    if (!type) {
+        console.log(`Invalid toast type ${toastType}`);
+        return;
+    }
+
+    appToastElement.querySelector('.toast-title').textContent = heading;
+    const messageElement = appToastElement.querySelector('.toast-message');
+    messageElement.textContent = isNullOrUndefined(message) ? '' : message;
+    messageElement.classList.toggle('d-none', isNullOrUndefined(message));
+
+    appToastElement.querySelector('.app-toast-icon').className =
+        'app-toast-icon bi flex-shrink-0 ' + type.icon;
+
+    appToastElement.classList.remove('app-toast-success', 'app-toast-info', 'app-toast-warning', 'app-toast-danger');
+    appToastElement.classList.add(type.cls);
+
+    // Restart the slide-in + progress-bar CSS animations on every toast (the element is reused,
+    // so the animation must be re-triggered: drop the class, force a reflow, re-add it).
+    appToastElement.classList.remove('app-toast-animate');
+    void appToastElement.offsetWidth;
+    appToastElement.classList.add('app-toast-animate');
+
+    // animation:false — Bootstrap's fade-in leaves the toast stuck at opacity 0 when the
+    // transitionend never fires (reduced-motion / suppressed transitions); showing instantly
+    // matches the previous toast and is robust everywhere.
+    bootstrap.Toast.getOrCreateInstance(appToastElement, {autohide: true, delay: 5000, animation: false}).show();
 }
 
 /**
@@ -1327,3 +1356,44 @@ function initCharacterCounters(root) {
         update();
     });
 }
+
+// ============================================
+// Copy-to-clipboard (app-wide)
+// ============================================
+
+/**
+ * Copy text to the clipboard. Returns a Promise. Uses the async Clipboard API in secure
+ * contexts and falls back to a hidden textarea + execCommand elsewhere. Mirrors the
+ * web-console util so both apps share one copy convention.
+ */
+function copyToClipboard(text) {
+    if (isNullOrUndefined(text)) return Promise.reject(new Error('Nothing to copy'));
+    if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try {
+            document.execCommand('copy') ? resolve() : reject(new Error('execCommand copy failed'));
+        } catch (e) {
+            reject(e);
+        } finally {
+            document.body.removeChild(ta);
+        }
+    });
+}
+
+// One delegated handler for every copy button anywhere on the page. Any element with
+// class `copy-id-btn` and a `data-copy-value` copies that value and confirms with a toast.
+$(document).on('click', '.copy-id-btn', function () {
+    var value = $(this).attr('data-copy-value');
+    copyToClipboard(value)
+        .then(function () { displayToaster('Copied', value, 'success'); })
+        .catch(function () { displayToaster('Copy failed', 'Could not copy to the clipboard', 'error'); });
+});

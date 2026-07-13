@@ -20,6 +20,7 @@ import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.PermissionService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
 import zw.co.innbucks.online.banking.service.impl.UserService;
@@ -40,6 +41,7 @@ public class BackOfficeClientController {
 	protected final     BeneficiaryMapper  beneficiaryMapper;
 	protected final     StandingOrderMapper standingOrderMapper;
 	protected final     ClientAccountService    clientAccountService;
+	protected final     SystemSettingService    systemSettingService;
 	protected final     ClientAccountMapper     clientAccountMapper;
 	protected final     ClientAccountRepository clientAccountRepository;
 	public static final String             NUMBER_OF_CORPORATES_TAG = "numberOfCorporates";
@@ -180,6 +182,11 @@ public class BackOfficeClientController {
 		var userRolesMatrix = permissionService.getUserRoleMatrix(user.getPermissions());
 		modelView.addObject("user", userMapper.mapFromDomain(user));
 		modelView.addObject("userRolesMatrix", userRolesMatrix);
+
+		// Gates the Profile Access card server-side, so the feature being off means the card never renders —
+		// rather than rendering and then vanishing when its first API call comes back 403.
+		modelView.addObject("multiProfileAccessEnabled",
+				systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY));
 
 		return modelView;
 	}

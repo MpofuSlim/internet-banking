@@ -32,6 +32,54 @@ class WebUtilTest {
 	}
 
 	@Nested
+	@DisplayName("getDeviceDetails()")
+	class GetDeviceDetails {
+
+		@Test
+		@DisplayName("a request with no User-Agent reads as Unknown — it used to NPE inside the login listener")
+		void requestWithoutAUserAgentIsUnknown() {
+			RequestContextHolder.setRequestAttributes(
+					new ServletRequestAttributes(new MockHttpServletRequest()));
+
+			assertThat(WebUtil.getDeviceDetails()).isEqualTo("Unknown");
+		}
+
+		@Test
+		@DisplayName("a real User-Agent is parsed into browser and OS")
+		void parsesARealUserAgent() {
+			MockHttpServletRequest request = new MockHttpServletRequest();
+			request.addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+					+ "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+			RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+			assertThat(WebUtil.getDeviceDetails()).contains("Chrome").contains("Windows");
+		}
+
+		@Test
+		@DisplayName("no request at all reads as Unknown")
+		void noRequestIsUnknown() {
+			assertThat(WebUtil.getDeviceDetails()).isEqualTo("Unknown");
+		}
+
+		@Test
+		@DisplayName("a stored User-Agent string is humanised without touching the request — audit runs off-thread")
+		void parsesAStoredUserAgentString() {
+			// The audit trail humanises a device from the STORED header, on a thread with no bound request.
+			String stored = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+					+ "(KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36";
+
+			assertThat(WebUtil.getDeviceDetails(stored)).contains("Chrome").contains("Windows");
+		}
+
+		@Test
+		@DisplayName("a null or blank stored User-Agent reads as Unknown, never NPEs")
+		void blankStoredUserAgentIsUnknown() {
+			assertThat(WebUtil.getDeviceDetails((String) null)).isEqualTo("Unknown");
+			assertThat(WebUtil.getDeviceDetails("")).isEqualTo("Unknown");
+		}
+	}
+
+	@Nested
 	@DisplayName("hasPermission(String)")
 	class HasPermissionString {
 
@@ -152,6 +200,13 @@ class WebUtilTest {
 		@Test
 		void replacesUnderscoresAndCapitalises() {
 			assertThat(WebUtil.getDisplayText("PARTIALLY_APPROVED")).isEqualTo("Partially Approved");
+		}
+
+		@Test
+		void keepsKnownAcronymsUppercase() {
+			// RTGS and ZIPIT are acronyms — capitalizeFully would mangle them to "Rtgs"/"Zipit"
+			assertThat(WebUtil.getDisplayText("ZIPIT TRANSFER")).isEqualTo("ZIPIT Transfer");
+			assertThat(WebUtil.getDisplayText("RTGS TRANSFER")).isEqualTo("RTGS Transfer");
 		}
 
 		@Test

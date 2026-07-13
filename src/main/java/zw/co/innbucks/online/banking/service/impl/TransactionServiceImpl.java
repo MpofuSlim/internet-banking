@@ -36,9 +36,14 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.UtilityAggregatorClient;
 import zw.co.innbucks.core.rest.client.VeenguClient;
+import zw.co.innbucks.core.rest.client.ZimSwitchClient;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
@@ -95,12 +100,16 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVED;
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVER_REASON;
+import static zw.co.innbucks.core.util.AdditionalDataTags.RECEIVER_BANK_NAME;
+import static zw.co.innbucks.core.util.AdditionalDataTags.SENDER_FIRSTNAME;
+import static zw.co.innbucks.core.util.AdditionalDataTags.SENDER_LASTNAME;
 import static zw.co.innbucks.core.util.AdditionalDataTags.SENDER_FULL_NAME;
 import static zw.co.innbucks.core.util.TransactionUtil.isSuccessful;
 import static zw.co.innbucks.core.util.TransactionUtil.isWalletAccount;
@@ -110,6 +119,7 @@ import static zw.co.innbucks.core.util.Util.isMsisdn;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.TELEGRAPHIC;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.ZIPIT;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.AUTH_APPROVED;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.BULK_DEBIT_APPROVED;
@@ -130,10 +140,15 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.mapTransferType;
 @RequiredArgsConstructor
 public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> implements TransactionService {
 
+	// Once a ZIPIT is past its escalation window, warn on every Nth enquiry rather than every one. Enquiries
+	// are gated by the reconciliation grace window (2 min by default), so this is roughly hourly.
+	private static final int ESCALATION_LOG_EVERY_N_ATTEMPTS = 30;
+
 	protected final BankersRealmClient    bankClient;
 	protected final TransactionRepository repository;
 	protected final UserService           userService;
 	protected final VeenguClient          walletClient;
+	protected final ZimSwitchClient       zimSwitchClient;
 	protected final ServiceConfig         serviceConfig;
 	protected final ActionService         actionService;
 	protected final ClientAccountService  accountService;
@@ -149,6 +164,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final BackOfficeReviewService   reviewService;
 	protected final ApprovalDelegator         approvalDelegator;
 	protected final TransactionTemplate       transactionTemplate;
+	protected final AuditEventPublisher       auditEventPublisher;
+
+	private static final String AUDIT_RESOURCE_TYPE = "Transaction";
+
+	/** Core banking's "the money moved". Any other code on a COMPLETED transaction is a decline. */
+	private static final String SUCCESS_RESPONSE_CODE = "000";
 
 	@Override
 	@SneakyThrows
@@ -187,8 +208,79 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					actionService.put(action);
 				});
 
-		return put(transaction);
+		var cancelled = put(transaction);
 
+		var event = AuditEvent.builder()
+				.action(AuditAction.TRANSACTION_CANCELLED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(transactionId)
+				.build();
+		event.with("amount", transaction.getAmount());
+		event.with("currency", transaction.getCurrency());
+		auditEventPublisher.publish(event);
+
+		return cancelled;
+	}
+
+	/**
+	 * The money details worth keeping on a transaction record. Beneficiary account is masked by the
+	 * sanitizer on the way in — the audit trail identifies an account, it does not reproduce it.
+	 */
+	private Map<String, Object> transactionDetails(Transaction transaction) {
+
+		Map<String, Object> details = new HashMap<>();
+		details.put("amount", transaction.getAmount());
+		details.put("currency", transaction.getCurrency());
+		details.put("type", transaction.getType());
+		details.put("extendedType", transaction.getExtendedType());
+		details.put("sourceAccount", transaction.getSourceAccount());
+		details.put("beneficiaryAccount", transaction.getBeneficiaryAccount());
+		details.put("beneficiaryName", transaction.getBeneficiaryName());
+		details.put("batchId", transaction.getBatchId());
+		return details;
+	}
+
+	/**
+	 * Records where a dispatched transaction came to rest. Called from the one place every dispatch
+	 * lands (the finally block of the core-banking call) and from the ZIPIT reconciliation settle, so
+	 * a transfer is recorded exactly once however it finished.
+	 *
+	 * PROCESSING is deliberately NOT recorded as an outcome — it is not one. A ZIPIT parked awaiting
+	 * settlement gets its COMPLETED/FAILED record later, from the reconciliation path.
+	 */
+	private void recordTransactionOutcome(Transaction transaction) {
+
+		if (TranStatus.COMPLETED != transaction.getStatus() && TranStatus.ERROR != transaction.getStatus()) {
+			return;
+		}
+
+		// COMPLETED IS "FINISHED", NOT "WORKED". processApprovedTransaction sets COMPLETED on every
+		// non-ZIPIT dispatch that did not throw — including one the bank DECLINED. What separates a
+		// payment that moved money from one that did not is the response code, which is why the very
+		// next thing that method does is ask isSuccessful() before sending a confirmation, and why the
+		// UI paints COMPLETED-with-a-bad-code as a red "TRAN FAILED".
+		//
+		// Read the status alone and the audit trail calls a declined payment a successful one — the
+		// single question this trail exists to answer, answered wrongly, and invisibly: a search for
+		// FAILUREs would come back clean.
+		//
+		// Same rule StandingOrderServiceImpl applies to a processed payment, and the same one the UI
+		// paints with. (TransactionUtil.isSuccessful takes a response, not a persisted transaction.)
+		boolean succeeded = TranStatus.COMPLETED == transaction.getStatus()
+				&& SUCCESS_RESPONSE_CODE.equalsIgnoreCase(transaction.getResponseCode());
+
+		var event = AuditEvent.builder()
+				.action(succeeded ? AuditAction.TRANSACTION_COMPLETED : AuditAction.TRANSACTION_FAILED)
+				.result(succeeded ? AuditResult.SUCCESS : AuditResult.FAILURE)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(transaction.getId())
+				.failureReason(succeeded ? null : transaction.getResponseDescription())
+				.details(transactionDetails(transaction))
+				.build();
+		event.with("responseCode", transaction.getResponseCode());
+		event.with("reference", transaction.getReference());
+		auditEventPublisher.publish(event);
 	}
 
 	@Override
@@ -281,6 +373,16 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setSourceAccount(transaction.getSourceAccountId());
 		}
 
+		// ZIPIT v1: gated by the rollout flag, and bank-account sources only. The wallet block
+		// is a server-side belt (the UI also hides wallet sources) so a forged API request can't
+		// route a wallet-sourced ZIPIT — that path stays available to other channels via
+		// zimswitch-integration, but is NOT exposed here.
+		validateZipitSource(transaction, accountType);
+
+		// Telegraphic Transfer is likewise gated by its rollout flag (its DETAILS are validated separately,
+		// further down, by validateTelegraphicTransfer).
+		validateTelegraphicTransferEnabled(transaction);
+
 		validateTransaction(transaction);
 
 		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
@@ -357,8 +459,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			try {
 				var beneficiary = Beneficiary.builder()
 						.name(transaction.getBeneficiaryAlias())
-						.type(transaction.getExtendedType() == RTGS
-								? BeneficiaryType.RTGS_TRANSFER : BeneficiaryType.INTERNAL_TRANSFER)
+						.type(switch (transaction.getExtendedType()) {
+								case RTGS -> BeneficiaryType.RTGS_TRANSFER;
+								case ZIPIT -> BeneficiaryType.ZIPIT_TRANSFER;
+								default -> BeneficiaryType.INTERNAL_TRANSFER;
+							})
 						.accountNumber(transaction.getBeneficiaryAccount())
 						.accountName(transaction.getBeneficiaryName())
 						.bankId(transaction.getBeneficiaryBankId())
@@ -392,6 +497,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			transaction.setStatus(TranStatus.INITIATED);
 			transaction.setResponseDescription("Request initiated and now pending authorization");
+
+			// Recorded once the action is queued, and BEFORE the SIMPLE-auth path dives straight into
+			// approval + dispatch — otherwise a same-breath auto-approval would be audited as approved
+			// and completed with no record of anyone ever having asked for it.
+			auditEventPublisher.publishSuccess(AuditAction.TRANSACTION_INITIATED, AUDIT_RESOURCE_TYPE,
+					transaction.getId(), transactionDetails(transaction));
 
 			if (AuthType.SIMPLE == participant.getAuthType()) {
 				return authorizationService.initiateActionApproval(queuedAction);
@@ -626,6 +737,41 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 	private static final BigDecimal PAYMENT_MIN_AMOUNT = new BigDecimal("0.50");
 	private static final BigDecimal PAYMENT_MAX_AMOUNT = new BigDecimal("500");
+
+	/**
+	 * ZIPIT v1 source guard: the rollout flag must be on, and the source MUST be a bank account —
+	 * wallet-sourced ZIPIT stays available to other channels via zimswitch-integration but is not
+	 * exposed here. Server-side belt to the UI (which also hides wallet sources) so a forged API
+	 * request cannot slip a wallet-sourced ZIPIT through. @SneakyThrows mirrors validateTransaction
+	 * so the checked ValidationException surfaces to the global handler without a throws clause.
+	 */
+	@SneakyThrows
+	private void validateZipitSource(Transaction transaction, String accountType) {
+		if (ZIPIT != transaction.getExtendedType()) {
+			return;
+		}
+		if (!systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)) {
+			throw new ValidationException("ZIPIT transfers are not available at the moment");
+		}
+		if ("WALLET".equalsIgnoreCase(accountType)) {
+			throw new ValidationException("ZIPIT transfers are available from bank accounts only");
+		}
+	}
+
+	/**
+	 * Telegraphic Transfer rollout guard: the flag must be on. Server-side belt to the UI (which hides the
+	 * nav link and blocks the view) so a forged API request cannot initiate an outbound international payment
+	 * in an environment where the feature has not been switched on.
+	 */
+	@SneakyThrows
+	private void validateTelegraphicTransferEnabled(Transaction transaction) {
+		if (ExtendedType.TELEGRAPHIC != transaction.getExtendedType()) {
+			return;
+		}
+		if (!systemSettingService.isFeatureEnabled(SystemSettingService.TELEGRAPHIC_TRANSFER_ENABLED_KEY)) {
+			throw new ValidationException("Telegraphic transfers are not available at the moment");
+		}
+	}
 
 	@SneakyThrows
 	private void validateTransaction(Transaction transaction) {
@@ -908,6 +1054,107 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 	@Override
 	@Transactional(readOnly = true)
+	public List<Transaction> getProcessingZipitTransactions(LocalDateTime olderThan, int limit) {
+		return repository.findAllByStatusAndExtendedTypeAndUpdatedBeforeAndReconciliationAttemptsLessThanOrderByUpdatedAsc(
+				TranStatus.PROCESSING, ZIPIT, olderThan, serviceConfig.getZipitReconciliationMaxAttempts(),
+				PageRequest.of(0, limit));
+	}
+
+	@Override
+	public Transaction reconcileZipitTransaction(Transaction transaction) {
+		// Poll zimswitch-integration for the definitive outcome of a ZIPIT send left PROCESSING (async
+		// 009, a Feign timeout, or an unknown code). ENQUIRY is read-only and safe to REPEAT — we NEVER
+		// re-send the transfer (a resend duplicates to 094). Contract: ENQUIRY / TRANSACTION /
+		// originalReference → 000 settled, 006 failed, 004 never received (safe to fail), 009 still
+		// processing (leave for a later cycle).
+		var enquiry = TransactionDto.builder()
+				.currency(transaction.getCurrency())
+				.messageType(MessageType.REQUEST)
+				.transactionType(TransactionTypeDto.ENQUIRY)
+				.extendedType(ExtendedTypeDto.TRANSACTION)
+				.reference(transaction.getReference())
+				.originalReference(transaction.getReference())
+				.additionalData(new HashMap<>())
+				.build();
+
+		var response = zimSwitchClient.postTransaction(enquiry);
+		var code = response.getResponseCode();
+
+		if (ResponseCodes.TRAN_SUCCESS.equals(code)) {
+			transaction.setStatus(TranStatus.COMPLETED);
+			transaction.setResponseCode(code);
+			transaction.setResponseDescription(response.getResponseDescription());
+			// The switch RRN is the only handle treasury has on this leg, and a send that timed out never
+			// got one back — the ENQUIRY response is our single chance to capture it. Guarded so a response
+			// without a reference can never blank one we already hold from the original send.
+			if (StringUtils.hasText(response.getUpstreamReference())) {
+				transaction.setUpstreamReference(response.getUpstreamReference());
+			}
+			transaction.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
+			transaction.setProcessed(LocalDateTime.now());
+			var settled = put(transaction);
+			recordTransactionOutcome(settled);      // the outcome the dispatch could not know
+			sendTransactionConfirmation(settled);   // customer receipt, same as the synchronous path
+			return settled;
+		}
+
+		if (ResponseCodes.TRAN_PROCESSING_ERROR.equals(code)) {
+			transaction.setStatus(TranStatus.ERROR);
+			transaction.setResponseCode(code);
+			transaction.setResponseDescription(StringUtils.hasText(response.getResponseDescription())
+					? response.getResponseDescription() : "ZIPIT transfer failed");
+			transaction.setProcessed(LocalDateTime.now());
+			var failed = put(transaction);
+			recordTransactionOutcome(failed);
+			return failed;
+		}
+
+		if (ResponseCodes.TRAN_INVALID.equals(code)) {
+			// 004 — zimswitch has no record of the reference, so the send never reached it: safe to fail.
+			transaction.setStatus(TranStatus.ERROR);
+			transaction.setResponseCode(code);
+			transaction.setResponseDescription("ZIPIT transfer was not received by the switch");
+			transaction.setProcessed(LocalDateTime.now());
+			var failed = put(transaction);
+			recordTransactionOutcome(failed);
+			return failed;
+		}
+
+		// 009 / 096 / unknown — still in flight. Leave PROCESSING (the outcome is genuinely unknown and money
+		// may have moved) and re-check on a later cycle, but COUNT the attempt and persist it: zimswitch
+		// answers 009 forever for a DEBIT_FAILED row, so without a cap that row is enquired for eternity at
+		// the head of the oldest-first, page-limited queue and eventually starves newer PROCESSING sends.
+		var attempts = transaction.getReconciliationAttempts() + 1;
+		transaction.setReconciliationAttempts(attempts);
+
+		if (attempts >= serviceConfig.getZipitReconciliationMaxAttempts()) {
+			// Parked. The poller query filters on the attempt count, so this is the last enquiry this row
+			// will ever get — which is also what makes this alert fire exactly once instead of every cycle.
+			// The status stays PROCESSING because that is still the truth: only back office can settle it,
+			// by hand, against the switch.
+			log.error("ZIPIT transaction {} still unresolved (code {}) after {} enquiries — parked and no longer "
+							+ "polled; back office must reconcile it against the switch",
+					transaction.getReference(), code, attempts);
+			return put(transaction);
+		}
+
+		var escalateAfter = LocalDateTime.now().minusHours(serviceConfig.getZipitReconciliationEscalationHours());
+		var age = transaction.getProcessed() != null ? transaction.getProcessed() : transaction.getUpdated();
+		// Past the escalation window, warn back office — but throttled, not on every cycle, or one stuck
+		// transfer buries the log for the two days it takes to reach the attempt cap.
+		if (age != null && age.isBefore(escalateAfter) && attempts % ESCALATION_LOG_EVERY_N_ATTEMPTS == 0) {
+			log.error("ZIPIT transaction {} still unresolved (code {}) after {}h and {} enquiries — back office "
+							+ "reconciliation required",
+					transaction.getReference(), code, serviceConfig.getZipitReconciliationEscalationHours(), attempts);
+		} else {
+			log.info("ZIPIT transaction {} still processing (code {}, enquiry {}) — will re-check",
+					transaction.getReference(), code, attempts);
+		}
+		return put(transaction);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
 	public BatchTransactionSummary getBatchTransactionSummary(String clientId, String batchId) {
 
 		return repository.getBatchTransactionSummary(clientId, batchId);
@@ -962,7 +1209,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			saveBatchTransactions(transactions);
 
-		} else if (BatchType.RTGS_TRANSFER == batch.getType()) {
+		} else if (BatchType.RTGS_TRANSFER == batch.getType() || BatchType.ZIPIT_TRANSFER == batch.getType()) {
+			// RTGS and ZIPIT batches share the same CSV shape (RtgsCsvLine) and child structure —
+			// only the extendedType differs, which routes the child to the right rails at dispatch.
+			var childExtendedType = BatchType.ZIPIT_TRANSFER == batch.getType() ? ZIPIT : RTGS;
 			var batchEntries = batch.getRtgsTransferEntries();
 			var tranStatus = needsVerification ? TranStatus.PENDING_VERIFICATION : TranStatus.INITIATED;
 
@@ -989,7 +1239,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						.imttWaiverReason(batch.getImttWaiverReason())
 						.beneficiaryDetailsOnStatement(batch.isBeneficiaryDetailsOnStatement())
 						.type(TranType.TRANSFER)
-						.extendedType(RTGS)
+						.extendedType(childExtendedType)
 						.build();
 
 				BeanUtils.copyProperties(batchEntry, transaction, "sourceAccount");
@@ -1172,6 +1422,23 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						return walletClient.postTransaction(request);
 					}
 
+					// A BULK child is ALREADY funded: the basket total was debited to the RTGS suspense in one
+					// go (processPendingBulkDebitBatches), so posting this child to bankers-realm would debit
+					// the customer a SECOND time. Only the debit leg lives at the bank — the credit to the
+					// other bank is a Trustlink NOTIFICATION, sent per child off its own reference by
+					// processPendingSwiftTransactions. So report success and let the child fall through to
+					// that notification exactly as an INDIVIDUAL RTGS transfer does.
+					if (persistedTransOptional.isPresent()) {
+						var persistedTransaction = persistedTransOptional.get();
+						if (DebitMode.BULK == persistedTransaction.getDebitMode()
+								&& Objects.nonNull(persistedTransaction.getBatchId())) {
+							persistedTransaction.setDebitResponseCode(ResponseCodes.TRAN_SUCCESS);
+							persistedTransaction.setDebitResponseDescription("Funded by the bulk debit");
+							TransactionUtil.setResponse(tranRequest, ResponseCodes.TRAN_SUCCESS,
+									"Bulk debit approved");
+							return tranRequest;
+						}
+					}
 
 				} else if (ExtendedTypeDto.INTERNAL == tranRequest.getExtendedType()) {
 					if (isWalletTransaction(tranRequest.getSourceAccount(), tranRequest.getCurrency())) {
@@ -1190,6 +1457,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 						}
 					}
 
+				} else if (ExtendedTypeDto.ZIPIT == tranRequest.getExtendedType()) {
+					// zimswitch-integration orchestrates BOTH legs (debit + credit) and owns all
+					// reversals — online-banking stays thin like RTGS and sends ONE TRANSFER+ZIPIT
+					// request. zimswitch (and bankers-realm on the debit leg) route on TRANSFER+ZIPIT
+					// so the shape stays identical to every other transfer across all three services'
+					// reports and logs. Wallet sources are blocked upstream (validateTransaction),
+					// so this is always a bank-sourced send — NEVER fall through to bankClient below.
+					return zimSwitchClient.postTransaction(tranRequest);
 				} else if (ExtendedTypeDto.BANK_TO_WALLET == tranRequest.getExtendedType()) {
 					return processBankToWallet(tranRequest, persistedTransOptional);
 				} else if (ExtendedTypeDto.WALLET_TO_BANK == tranRequest.getExtendedType()) {
@@ -1202,6 +1477,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		return bankClient.postTransaction(tranRequest);
+	}
+
+	@Override
+	public TransactionDto postZipitBulkDebit(TransactionDto transactionDto) {
+		// Straight to bankers-realm on purpose — see the interface javadoc. processRequest would route this
+		// to zimswitch (every ZIPIT goes there), but the basket debit is a bank-side movement: customer →
+		// ZimSwitch suspense GL, which bankers-realm maps from TRANSFER + ZIPIT.
+		return bankClient.postTransaction(transactionDto);
 	}
 
 	private TransactionDto processBankToWallet(TransactionDto transactionDto,
@@ -1441,6 +1724,30 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			return transaction;
 		}
 
+		// Resolve the outgoing reference ONCE, up front — getReference() mints a FRESH STAN on every
+		// call, so it must not be re-derived later. ZIPIT settles asynchronously and the reconciliation
+		// poller enquires zimswitch by this exact value (zimswitch persists our reference verbatim and
+		// matches its ENQUIRY on it). The dispatch below only writes the reference back on the SUCCESS
+		// path, so a Feign timeout — the very case the poller exists for — would otherwise strand the row
+		// with a null reference and it could never be settled. Persist it before we dispatch.
+		// Anything leaving us for ANOTHER bank must carry its OWN reference — a reference is only allowed to
+		// be shared across a basket's children when the movement stays INTERNAL. Every downstream keys its
+		// duplicate detection off the reference we send, so a shared reference on an outbound basket means
+		// the second and every later child looks like a retry of the first, and only ONE beneficiary in the
+		// whole basket is ever paid. That applies to ZIPIT (zimswitch dedups preApproved sends on it) and
+		// equally to RTGS. The basket debit is still carried with each child — as debitReference on our row,
+		// and as additionalUpstreamReference on a ZIPIT send (below) — so the entry and its funding are
+		// never disconnected.
+		final String outgoingReference =
+				(DebitMode.BULK == transaction.getDebitMode() && Objects.nonNull(transaction.getBatchId())
+						&& ExtendedType.INTERNAL == transaction.getExtendedType())
+						? transaction.getDebitReference()
+						: getReference(transaction);
+
+		if (ZIPIT == transaction.getExtendedType()) {
+			transaction.setReference(outgoingReference);
+		}
+
 		// CLAIM — the user-approval path (processApproval) runs WITHOUT a wrapping
 		// transaction, so this put commits PROCESSING before the core-banking call:
 		// the row is visibly in-flight, the approval/cancellation eligibility gates
@@ -1461,16 +1768,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					.destinationAccount(tran.getBeneficiaryAccount())
 					.messageType(MessageType.REQUEST)
 					.paymentType(PaymentTypeDto.ACCOUNT)
-					.reference(getReference(tran))
+					.reference(outgoingReference)
 					.narration(tran.getNarration())
 					.transactionType(TransactionTypeDto.valueOf(tran.getType().name()))
 					.extendedType(ExtendedTypeDto.valueOf(tran.getExtendedType().name()))
 					.additionalData(new HashMap<>())
 					.build();
-
-			if (DebitMode.BULK == tran.getDebitMode() && Objects.nonNull(tran.getBatchId())) {
-				tranRequest.setReference(tran.getDebitReference());
-			}
 
 			if (tran.isImttWaived()) {
 				tranRequest.getAdditionalData().put(IMTT_WAIVED, "TRUE");
@@ -1491,14 +1794,73 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				tranRequest.setPreApproved(false);
 			}
 
+			if (ZIPIT == tran.getExtendedType()) {
+				// Fields zimswitch-integration reads to build BOTH legs of the ZIPIT send:
+				//  • debit leg  — sourceAccount + RECEIVER_BANK_NAME (used in the debit narration).
+				//  • credit leg — destinationAccount (already set), destinationInstitution = bank BIN,
+				//                 narration, and the SENDER identity: msisdn (→ senderPan/senderMobile)
+				//                 plus SENDER_FIRSTNAME/SENDER_LASTNAME KYC tags.
+				// The bank select stores the bin as beneficiaryBankId.
+				tranRequest.setDestinationInstitution(tran.getBeneficiaryBankId());
+
+				// A BULK child's funds are ALREADY in the ZimSwitch suspense — the basket was debited once,
+				// up front (processPendingBulkDebitBatches). Tell zimswitch to skip its own debit leg and
+				// credit only, or the customer pays twice. upstreamReference is the child's own STAN and is
+				// what zimswitch dedups preApproved sends on (it lands in zimswitch's debitReference);
+				// additionalUpstreamReference carries the basket debit so the two can be tied together in
+				// reconciliation. INDIVIDUAL children stay preApproved=false — zimswitch owns both legs.
+				if (DebitMode.BULK == tran.getDebitMode() && Objects.nonNull(tran.getBatchId())) {
+					tranRequest.setPreApproved(true);
+					tranRequest.setUpstreamReference(outgoingReference);
+					tranRequest.setAdditionalUpstreamReference(tran.getDebitReference());
+				}
+
+				if (StringUtils.hasText(tran.getBeneficiaryBankName())) {
+					tranRequest.getAdditionalData().put(RECEIVER_BANK_NAME, tran.getBeneficiaryBankName());
+				}
+				// Sender identity from the initiating user (a real person with a mobile + name — the
+				// authorising KYC subject). NOTE (V3, product + zimswitch, RESIDUAL): zimswitch derives
+				// senderPan = "606423"+msisdn — the InnBucks WALLET BIN — and assumes an individual
+				// first/last/national-id. A corporate/bank sender does not map cleanly, so zimswitch will
+				// need a bank-source variant of getZipitSendRequest; OB holds no national ID. This wires
+				// the best-available data so the individual path is functional end-to-end.
+				userService.get(tran.getInitiatedBy()).ifPresent(initiator -> {
+					if (StringUtils.hasText(initiator.getMsisdn())) {
+						tranRequest.setMsisdn(initiator.getMsisdn());
+					}
+					tranRequest.getAdditionalData().put(SENDER_FIRSTNAME, initiator.getFirstName());
+					tranRequest.getAdditionalData().put(SENDER_LASTNAME, initiator.getLastName());
+				});
+			}
+
 			var tranResponse = processRequest(tranRequest, Optional.of(tran));
 
-			tran.setStatus(TranStatus.COMPLETED);
+			// ZIPIT is orchestrated by zimswitch-integration across two legs, so its response
+			// code — not a blanket COMPLETED — decides the status (see resolveZipitStatus).
+			// Every other transfer type keeps the existing behaviour: success here, and any
+			// core-banking failure surfaces as a Feign error handled by the outer catch.
+			tran.setStatus(ZIPIT == tran.getExtendedType()
+					? resolveZipitStatus(tranResponse.getResponseCode())
+					: TranStatus.COMPLETED);
 			tran.setProcessed(LocalDateTime.now());
 			tran.setReference(tranRequest.getReference());
 			tran.setUpstreamReference(tranResponse.getUpstreamReference());
 			tran.setResponseCode(tranResponse.getResponseCode());
 			tran.setResponseDescription(tranResponse.getResponseDescription());
+
+			// A declined child of a BULK ZIPIT basket is NOT refunded automatically: the basket was debited
+			// as one sum, and a partial refund out of the ZimSwitch suspense does not exist yet (bulk debit
+			// reversals are disabled — processFailedTransactions marks them ABORTED). The customer's money
+			// for THIS child is sitting in the suspense GL until someone moves it back, so say so loudly
+			// rather than let it fail quietly. Removing this log means removing the only trace.
+			if (ZIPIT == tran.getExtendedType() && DebitMode.BULK == tran.getDebitMode()
+					&& Objects.nonNull(tran.getBatchId()) && TranStatus.ERROR == tran.getStatus()) {
+				log.error("ZIPIT bulk child {} in batch {} was declined ({} {}) AFTER the basket debit — {} {} "
+								+ "remains in the ZimSwitch suspense and must be refunded to {} by hand",
+						tran.getReference(), tran.getBatchId(), tran.getResponseCode(),
+						tran.getResponseDescription(), tran.getCurrency(), tran.getAmount(),
+						tran.getSourceAccount());
+			}
 
 			if (isSuccessful(tranResponse)) {
 
@@ -1508,75 +1870,118 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 					tran.setNotificationStatus(NotificationStatus.NOT_REQUIRED);
 				}
 
-				//only notify non batch transactions — isolated so notification
-				//failures never affect the transaction status
-				if (!StringUtils.hasText(tran.getBatchId())) {
-					try {
-						// templated: action.getActionEvents() is LAZY and the user-approval
-						// path runs with no wrapping transaction — the events must be read
-						// inside an open session
-						transactionTemplate.executeWithoutResult(status -> {
-							// Resolve the recipient FIRST. On scheduled / job-driven paths (recurring
-							// standing orders) there is no security context, so WebUtil.getCurrentUser()
-							// is null. The eager .orElse + requireNonNull here previously NPE'd and the
-							// swallowing catch below silently dropped the customer's receipt for every
-							// job-driven payment. current is optional; the initiator is the real TO.
-							var current = WebUtil.getCurrentUser();
-							var initiator = userService.get(tran.getInitiatedBy());
-							var toEmail = initiator.map(User::getEmail)
-									.orElseGet(() -> current != null ? current.getEmail() : null);
-							if (!StringUtils.hasText(toEmail)) {
-								log.warn("No recipient resolved for transaction {} confirmation; skipping send",
-										tran.getId());
-								return;
-							}
-
-							var subject = String.format(
-									"Online Banking Payment Confirmation - Reference: %s | %s",
-									tranResponse.getReference(), WebUtil.getParticipantName());
-							var attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
-							var attachmentData = fileExportService.generateTransactionConfirmation(tran);
-							var notificationContent = getTranEmailNotification(tran.getInitiatorName());
-
-							// CC the acting approver (when on-session) + all approvers who participated
-							var ccEmails = new java.util.LinkedHashSet<String>();
-							if (current != null) {
-								ccEmails.add(current.getEmail());
-							}
-							actionService.getActionByResource(tran.getId(), tran.getClientId())
-									.ifPresent(action -> {
-										// Batch-fetch the approvers in one query instead of a userService.get()
-										// per event (N+1 over the action's events).
-										var approverIds = action.getActionEvents().stream()
-												.map(QueuedActionEvent::getCreatedBy)
-												.filter(StringUtils::hasText)
-												.distinct().toList();
-										userService.getByIds(approverIds)
-												.forEach(approver -> ccEmails.add(approver.getEmail()));
-									});
-							ccEmails.remove(toEmail);
-
-							notificationService.sendEmail(new String[]{toEmail},
-									ccEmails.toArray(new String[0]), new String[]{},
-									subject, notificationContent, attachmentData, attachmentName);
-						});
-					} catch (Exception e) {
-						log.error("Failed to send payment confirmation for transaction {}", tran.getId(), e);
-					}
-				}
+				sendTransactionConfirmation(tran);
 			}
 
 		} catch (Exception e) {
 			log.error("Error occurred processing request", e);
-			tran.setStatus(TranStatus.ERROR);
-			tran.setResponseCode(ResponseCodes.SYSTEM_ERROR);
-			tran.setResponseDescription("Unexpected error occurred processing request");
+			if (ZIPIT == tran.getExtendedType()) {
+				// Ambiguous outcome (Feign timeout / transport error): the send may have reached
+				// zimswitch and moved money. Park in PROCESSING — NEVER ERROR, and NEVER blind-retry
+				// (a resend duplicates to 094). The reconciliation job resolves it via ENQUIRY.
+				tran.setStatus(TranStatus.PROCESSING);
+				tran.setResponseDescription("ZIPIT transfer submitted; awaiting settlement confirmation");
+			} else {
+				tran.setStatus(TranStatus.ERROR);
+				tran.setResponseCode(ResponseCodes.SYSTEM_ERROR);
+				tran.setResponseDescription("Unexpected error occurred processing request");
+			}
 		} finally {
 			tran.setProcessed(LocalDateTime.now());
 			syncVersion(tran, put(tran));
+			// Every dispatch — success, failure or parked — funnels through here, so this is the single
+			// place a transfer's outcome is recorded, rather than one publish per branch above.
+			recordTransactionOutcome(tran);
 		}
 
 		return tran;
+	}
+
+	/**
+	 * Sends the customer payment-confirmation email (initiator TO, participating approvers CC) with
+	 * the PDF receipt attached, for a COMPLETED non-batch transaction. Extracted so BOTH the
+	 * synchronous approval path and the ZIPIT reconciliation job settle with an identical receipt.
+	 * Runs in its own template transaction because action.getActionEvents() is LAZY and the
+	 * user-approval path has no wrapping transaction; safe with no security context (job-driven),
+	 * where the initiator — not the acting user — is the recipient. Notification failures are
+	 * swallowed so they never affect the transaction status. No-op for batch children.
+	 */
+	private void sendTransactionConfirmation(Transaction tran) {
+		if (StringUtils.hasText(tran.getBatchId())) {
+			return;
+		}
+		try {
+			transactionTemplate.executeWithoutResult(status -> {
+				var current = WebUtil.getCurrentUser();
+				var initiator = userService.get(tran.getInitiatedBy());
+				var toEmail = initiator.map(User::getEmail)
+						.orElseGet(() -> current != null ? current.getEmail() : null);
+				if (!StringUtils.hasText(toEmail)) {
+					log.warn("No recipient resolved for transaction {} confirmation; skipping send",
+							tran.getId());
+					return;
+				}
+
+				var subject = String.format(
+						"Online Banking Payment Confirmation - Reference: %s | %s",
+						tran.getReference(), WebUtil.getParticipantName());
+				var attachmentName = String.format("Payment-Confirmation-%s.pdf", LocalDateTime.now());
+				var attachmentData = fileExportService.generateTransactionConfirmation(tran);
+				var notificationContent = getTranEmailNotification(tran.getInitiatorName());
+
+				// CC the acting approver (when on-session) + all approvers who participated
+				var ccEmails = new java.util.LinkedHashSet<String>();
+				if (current != null) {
+					ccEmails.add(current.getEmail());
+				}
+				actionService.getActionByResource(tran.getId(), tran.getClientId())
+						.ifPresent(action -> {
+							// Batch-fetch the approvers in one query instead of a userService.get()
+							// per event (N+1 over the action's events).
+							var approverIds = action.getActionEvents().stream()
+									.map(QueuedActionEvent::getCreatedBy)
+									.filter(StringUtils::hasText)
+									.distinct().toList();
+							userService.getByIds(approverIds)
+									.forEach(approver -> ccEmails.add(approver.getEmail()));
+						});
+				ccEmails.remove(toEmail);
+
+				notificationService.sendEmail(new String[]{toEmail},
+						ccEmails.toArray(new String[0]), new String[]{},
+						subject, notificationContent, attachmentData, attachmentName);
+			});
+		} catch (Exception e) {
+			log.error("Failed to send payment confirmation for transaction {}", tran.getId(), e);
+		}
+	}
+
+	/**
+	 * Maps a ZIPIT send response code (from zimswitch-integration) to the local transaction
+	 * status. zimswitch owns both legs and all reversals, so only a definitive outcome is
+	 * terminal here: {@code 000} settled → COMPLETED, {@code 006} definitive failure (zimswitch
+	 * reverses its own debit) → ERROR. Everything else — {@code 009} still processing,
+	 * {@code 096} system error, {@code 094} duplicate reference, or any unknown code — stays
+	 * PROCESSING for the reconciliation job to settle via ENQUIRY. NEVER mark an unknown ZIPIT
+	 * outcome terminal: the customer's money may already have moved.
+	 */
+	private TranStatus resolveZipitStatus(String responseCode) {
+		if (ResponseCodes.TRAN_SUCCESS.equals(responseCode)) {       // 000 — both legs settled
+			return TranStatus.COMPLETED;
+		}
+		// Only genuinely AMBIGUOUS outcomes stay PROCESSING for the reconciliation job to settle via
+		// ENQUIRY: 009 still processing, 096 system error, 094 duplicate reference, or a missing code.
+		// EVERYTHING ELSE is a definitive failure and must be ERROR, not stuck in PROCESSING — this
+		// includes 006 (definitive failure, zimswitch owns the reversal) AND pass-through debit declines
+		// like 051 (insufficient funds), where no money moved. Marking those PROCESSING left them badge-less
+		// and permanently "in flight" in the UI.
+		if (!StringUtils.hasText(responseCode)
+				|| "009".equals(responseCode)
+				|| "096".equals(responseCode)
+				|| "094".equals(responseCode)) {
+			return TranStatus.PROCESSING;
+		}
+		return TranStatus.ERROR;
 	}
 
 	/**

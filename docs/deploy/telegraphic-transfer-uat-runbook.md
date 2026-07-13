@@ -32,21 +32,21 @@ baseline; invoice discounting carry-over stripped — it ships separately).
 
 ## 1. Pre-boot DB steps — run BEFORE the new build starts
 
-Run against the UAT DB **while the old build (or nothing) is running**, before booting the TT build.
-
-### 1a. Enum CHECK constraints — `docs/db/telegraphic-transfer-constraints.sql`
-Rebuilds `transactions.extended_type` (+`TELEGRAPHIC`) and `permissions.name` (+ the six granular
-`TELEGRAPHIC_TRANSFER_*` / `INVOICE_DISCOUNTING_*` values), and **purges retired permission rows**
-(`ROLE_BACK_OFFICE_TT_*` / `CREDIT_*`).
-- The reconciler now self-heals both CHECKs at boot, so STEP 1 / 2b are belt-and-suspenders — **but
-  STEP 2a (the row purge) is NOT covered by the reconciler and must run pre-boot.** Simplest: run
-  the whole script (idempotent, transactional, self-verifying).
-
-### 1b. Table rename clean-slate — `docs/db/telegraphic-transfer-rename.sql`
-TT has never shipped, so `tt_requests` only held throwaway data. This drops it (ddl-auto recreates
-`telegraphic_transfer_requests` empty) and clears the two renamed attachment-category rows
-(`TT_SUPPORTING` / `TT_RESPONSE`). Safe/idempotent. **On a fresh UAT DB that never ran a TT branch,
-this is a harmless no-op.**
+> ⚠️ **SUPERSEDED BY RELEASE 1.1.6.** Telegraphic Transfer has now **shipped** (tag `1.1.6`), which
+> invalidates the two SQL steps this section used to carry. **Both scripts have been DELETED** —
+> `telegraphic-transfer-constraints.sql` (it aborted on any database that already had the
+> `DEPARTMENTS_*` permission rows, and was redundant anyway — `EnumCheckConstraintReconciler` rebuilds
+> every enum CHECK from its enum at boot, widen-only) and `telegraphic-transfer-rename.sql` (it does
+> `DROP TABLE telegraphic_transfer_requests` + `DELETE FROM attachments …`; harmless when TT had never
+> shipped, **destructive now that it has** — it would wipe live TT applications and their documents).
+>
+> **There are no pre-boot SQL steps for TT any more.** The enum CHECKs self-heal at boot. If you find
+> either script in an old checkout or worktree, **do not run it.**
+>
+> For a deploy, follow **[`release-1.1.6-runbook.md`](release-1.1.6-runbook.md)**, which is the single
+> consolidated checklist. TT now ships **dark** behind the `TELEGRAPHIC_TRANSFER_ENABLED` system
+> setting (seeded OFF by `docs/db/telegraphic-transfer-enabled-setting.sql`); its go-live checklist is
+> §7a of that runbook. The config keys in §2 below are still correct.
 
 ---
 
@@ -128,7 +128,11 @@ Route reference:
    summary), authorises (2FA if applicable). Expect success "submitted for processing" and the tx in
    the client list with badge **SUBMITTED FOR PROCESSING**.
 2. **Client detail** — TT rows render, docs card lists the upload, "Processing Status" timeline shows.
-3. **BO queue (Officer)** — request appears; open details, timeline + docs visible; **Process**.
+3. **BO queue (Officer)** — request appears with its **amount + destination currency + age** in the
+   list; the **status dropdown + date-range** filter the list (same range scopes the CSV);
+   open details — timeline + docs visible, **actions stay in view while scrolling**, and the
+   **copy buttons** on SWIFT / IBAN / reference work; **Download Application (PDF)** returns
+   `application/pdf`; **Process**.
 4. **Maker-checker negative** — as the SAME officer, attempt **Approve** → blocked ("You processed
    this request and cannot also approve it").
 5. **BO approve (Supervisor)** — different user approves → status **APPROVED / Bank Approved**;

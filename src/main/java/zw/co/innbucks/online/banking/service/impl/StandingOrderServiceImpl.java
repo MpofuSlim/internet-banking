@@ -21,9 +21,11 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.RecurringFrequency;
@@ -43,6 +45,7 @@ import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -74,6 +77,9 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 
 	private static final ZoneId  HARARE                = ZoneId.of("Africa/Harare");
 
+	/** Every audit record about a standing order names it the same way. */
+	private static final String AUDIT_RESOURCE_TYPE = "StandingOrder";
+
 	private static final List<StandingOrderStatus> ACTIVE_STATUSES = List.of(
 			StandingOrderStatus.ACTIVE, StandingOrderStatus.RETRYING);
 
@@ -88,8 +94,10 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	final TransactionService         transactionService;
 	final HazelcastInstance          hazelcastInstance;
 	final ServiceConfig              serviceConfig;
+	final SystemSettingService       systemSettingService;
 	final TransactionTemplate        transactionTemplate;
 	final ApprovalDelegator          approvalDelegator;
+	final AuditEventPublisher        auditEventPublisher;
 
 	// REQUIRES_NEW template so the direct-execution transaction commits before it is dispatched (see
 	// executeOrderLocked). Built lazily from the injected template's manager rather than a @Bean /
@@ -134,6 +142,11 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			put(order);
 			return actionResponse;
 		}
+
+		// Recorded here, BEFORE the SIMPLE branch dispatches it for approval — otherwise a directly
+		// approved order would appear in the trail as approved by someone who never set it up.
+		auditEventPublisher.publishSuccess(AuditAction.STANDING_ORDER_INITIATED, AUDIT_RESOURCE_TYPE,
+				order.getId(), standingOrderDetails(order));
 
 		// Per-execution approval ON: standing order activates on client's own 2FA only;
 		// per-execution approvers will be invoked at each monthly run.
@@ -274,6 +287,29 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 					action.setStatus(ActionStatus.CANCELLED);
 					actionService.put(action);
 				});
+
+		auditEventPublisher.publishSuccess(AuditAction.STANDING_ORDER_CANCELLED, AUDIT_RESOURCE_TYPE,
+				order.getId(), standingOrderDetails(order));
+	}
+
+	/**
+	 * What a reader needs to recognise the order without opening it: what it pays, to whom, how often.
+	 * The sanitizer masks the account numbers down to their last four digits on the way in.
+	 */
+	private java.util.Map<String, Object> standingOrderDetails(StandingOrder order) {
+
+		var details = new java.util.HashMap<String, Object>();
+		details.put("amount", order.getAmount());
+		details.put("currency", order.getCurrency());
+		details.put("frequency", order.getFrequency());
+		details.put("extendedType", order.getExtendedType());
+		details.put("sourceAccount", order.getSourceAccount());
+		details.put("beneficiaryAccount", order.getBeneficiaryAccount());
+		details.put("beneficiaryName", order.getBeneficiaryName());
+		details.put("startDate", order.getStartDate());
+		details.put("endDate", order.getEndDate());
+		details.put("requireAuthPerExecution", order.isRequireAuthPerExecution());
+		return details;
 	}
 
 	@Override
@@ -582,16 +618,32 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 		// Server-side whitelist mirroring the form's options. Without it a crafted request could
 		// schedule a type the emitted transactions can't carry — e.g. TELEGRAPHIC, whose occurrences
 		// would persist without the mandatory TT form data and fail at every execution.
-		if (order.getExtendedType() != ExtendedType.INTERNAL && order.getExtendedType() != ExtendedType.RTGS) {
-			throw new ValidationException("Standing orders support internal and RTGS transfers only");
+		if (order.getExtendedType() != ExtendedType.INTERNAL
+				&& order.getExtendedType() != ExtendedType.RTGS
+				&& order.getExtendedType() != ExtendedType.ZIPIT) {
+			throw new ValidationException("Standing orders support internal, RTGS and ZIPIT transfers only");
 		}
 
-		if (order.getExtendedType() == ExtendedType.RTGS) {
+		// RTGS and ZIPIT are external bank transfers — both require a beneficiary bank
+		if (order.getExtendedType() == ExtendedType.RTGS || order.getExtendedType() == ExtendedType.ZIPIT) {
+			var label = order.getExtendedType() == ExtendedType.ZIPIT ? "ZIPIT" : "RTGS";
 			if (order.getBeneficiaryBankId() == null || order.getBeneficiaryBankId().isBlank()) {
-				throw new ValidationException("Beneficiary bank is required for RTGS standing orders");
+				throw new ValidationException("Beneficiary bank is required for " + label + " standing orders");
 			}
-			if (order.getBeneficiaryName() == null || order.getBeneficiaryName().isBlank()) {
+			// RTGS also needs the beneficiary name; ZIPIT does not — the destination bank resolves it.
+			if (order.getExtendedType() == ExtendedType.RTGS
+					&& (order.getBeneficiaryName() == null || order.getBeneficiaryName().isBlank())) {
 				throw new ValidationException("Beneficiary name is required for RTGS standing orders");
+			}
+		}
+
+		// ZIPIT v1: gated by the rollout flag, and bank-account sources only (mirrors single transfers).
+		if (order.getExtendedType() == ExtendedType.ZIPIT) {
+			if (!systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)) {
+				throw new ValidationException("ZIPIT transfers are not available at the moment");
+			}
+			if ("WALLET".equalsIgnoreCase(account.getAccountType())) {
+				throw new ValidationException("ZIPIT standing orders are available from bank accounts only");
 			}
 		}
 	}

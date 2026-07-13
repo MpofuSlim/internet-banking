@@ -7,17 +7,22 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.env.Environment;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.rest.client.MessengerClient;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.online.banking.domain.model.AuthToken;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
@@ -47,13 +52,14 @@ class TokenServiceImplTest {
 	@Mock private MessengerClient messengerClient;
 	@Mock private BCryptPasswordEncoder passwordEncoder;
 	@Mock private Environment environment;
+	@Mock private AuditEventPublisher auditEventPublisher;
 
 	private TokenServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
 		service = new TokenServiceImpl(serviceConfig, tokenRepository, notificationService, messengerClient,
-				passwordEncoder, environment);
+				passwordEncoder, environment, auditEventPublisher);
 	}
 
 	private QueuedAction queuedAction(Action action, boolean twoFactorEnabled) {
@@ -252,6 +258,108 @@ class TokenServiceImplTest {
 					.thenReturn(stored);
 
 			assertThat(service.getAndValidateToken("action-12345", "REF001")).isSameAs(stored);
+		}
+	}
+
+	@Nested
+	@DisplayName("audit trail — MFA events")
+	class Audit {
+
+		private AuditEvent published() {
+			var captor = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(captor.capture());
+			return captor.getValue();
+		}
+
+		@Test
+		@DisplayName("a 2FA token being sent records MFA_REQUESTED — never the code itself")
+		void generatingATokenRecordsMfaRequested() {
+			QueuedAction qa = queuedAction(Action.TRANSACTION, true);
+			when(serviceConfig.getDefaultTokenExpiry()).thenReturn(10L);
+			when(environment.getActiveProfiles()).thenReturn(new String[]{"test"});
+			when(passwordEncoder.encode(anyString())).thenReturn("hashed");
+			when(tokenRepository.saveAndFlush(any(AuthToken.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.generateAndSaveToken(qa, TokenDeliveryChannel.EMAIL, 0);
+
+			AuditEvent event = published();
+			assertThat(event.getAction()).isEqualTo(AuditAction.MFA_REQUESTED);
+			assertThat(event.getResourceId()).isEqualTo("action-12345");
+			assertThat(event.getDetails()).containsEntry("deliveryChannel", TokenDeliveryChannel.EMAIL);
+			assertThat(event.getDetails().values()).doesNotContain("hashed");
+		}
+
+		@Test
+		@DisplayName("no 2FA on the action means no MFA record")
+		void twoFactorDisabledRecordsNothing() {
+			QueuedAction qa = queuedAction(Action.TRANSACTION, false);
+			when(serviceConfig.getDefaultTokenExpiry()).thenReturn(10L);
+			when(tokenRepository.saveAndFlush(any(AuthToken.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.generateAndSaveToken(qa, TokenDeliveryChannel.EMAIL, 0);
+
+			verifyNoInteractions(auditEventPublisher);
+		}
+
+		@Test
+		@DisplayName("a correct code records MFA_VALIDATED")
+		void matchingTokenRecordsMfaValidated() {
+			ActionApprovalRequest req = ActionApprovalRequest.builder()
+					.actionId("action-12345").reference("REF001").token("123456")
+					.status(ApprovalStatus.APPROVED).build();
+			AuthToken stored = storedToken("hashed", 0, LocalDateTime.now().plusMinutes(10));
+
+			when(tokenRepository.findFirstByActionIdAndUserIdAndReference(anyString(), anyString(), anyString()))
+					.thenReturn(Optional.of(stored));
+			when(tokenRepository.saveAndFlush(stored)).thenReturn(stored);
+			when(serviceConfig.getMaxTokenVerificationAttempts()).thenReturn(5);
+			when(passwordEncoder.matches("123456", "hashed")).thenReturn(true);
+
+			service.verifyAndValidateActionToken(req);
+
+			verify(auditEventPublisher).publishSuccess(AuditAction.MFA_VALIDATED, "QueuedAction",
+					"action-12345", null);
+		}
+
+		@Test
+		@DisplayName("a wrong code records MFA_FAILED with the attempt count, and still throws")
+		void mismatchedTokenRecordsMfaFailed() {
+			ActionApprovalRequest req = ActionApprovalRequest.builder()
+					.actionId("action-12345").reference("REF001").token("wrong")
+					.status(ApprovalStatus.APPROVED).build();
+			AuthToken stored = storedToken("hashed", 2, LocalDateTime.now().plusMinutes(10));
+
+			when(tokenRepository.findFirstByActionIdAndUserIdAndReference(anyString(), anyString(), anyString()))
+					.thenReturn(Optional.of(stored));
+			when(tokenRepository.saveAndFlush(stored)).thenReturn(stored);
+			when(serviceConfig.getMaxTokenVerificationAttempts()).thenReturn(5);
+			when(passwordEncoder.matches("wrong", "hashed")).thenReturn(false);
+
+			assertThatThrownBy(() -> service.verifyAndValidateActionToken(req))
+					.isInstanceOf(ValidationException.class);
+
+			AuditEvent event = published();
+			assertThat(event.getAction()).isEqualTo(AuditAction.MFA_FAILED);
+			assertThat(event.getResult()).isEqualTo(AuditResult.FAILURE);
+			assertThat(event.getDetails()).containsEntry("attemptCount", 3);
+		}
+
+		@Test
+		@DisplayName("an unknown token records MFA_FAILED even though there is no token to count attempts on")
+		void unknownTokenRecordsMfaFailed() {
+			ActionApprovalRequest req = ActionApprovalRequest.builder()
+					.actionId("action-12345").reference("REF001").token("123456")
+					.status(ApprovalStatus.APPROVED).build();
+
+			when(tokenRepository.findFirstByActionIdAndUserIdAndReference(anyString(), anyString(), anyString()))
+					.thenReturn(Optional.empty());
+
+			assertThatThrownBy(() -> service.verifyAndValidateActionToken(req))
+					.isInstanceOf(ValidationException.class);
+
+			AuditEvent event = published();
+			assertThat(event.getAction()).isEqualTo(AuditAction.MFA_FAILED);
+			assertThat(event.getDetails()).doesNotContainKey("attemptCount");
 		}
 	}
 

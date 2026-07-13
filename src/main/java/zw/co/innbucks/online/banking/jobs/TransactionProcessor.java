@@ -24,11 +24,16 @@ import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
+import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.SafType;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Batch;
@@ -68,6 +73,7 @@ import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.BANK_TO_WA
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.WALLET_TO_BANK;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.ZIPIT;
 import static zw.co.innbucks.online.banking.domain.enums.ParticipantType.BACK_OFFICE;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.AUTH_APPROVED;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.BULK_DEBIT_APPROVED;
@@ -92,8 +98,52 @@ public class TransactionProcessor {
 	protected final BackOfficeRtgsService backOfficeRtgsService;
 	protected final NotificationService   notificationService;
 	protected final HazelcastInstance     hazelcastInstance;
+	protected final AuditEventPublisher   auditEventPublisher;
+
+	/** Every audit record about a batch names it the same way (see BatchServiceImpl). */
+	private static final String AUDIT_RESOURCE_TYPE = "Batch";
 
 	private ExecutorService batchExecutor;
+
+	/**
+	 * How a batch ENDED. The trail already records the upload and every approval, but until now it went
+	 * quiet at the moment the money actually moved — the outcome, which is the part an investigator is
+	 * usually looking for, existed only in the log file.
+	 *
+	 * Only terminal states are recorded: the reporter also parks a batch back in INITIATED for its next
+	 * pass, and a record per pass would bury the settlements in noise. There is no user on these threads
+	 * — the poller did this, not a person — so the client is set explicitly, or the record would belong
+	 * to nobody and appear under no client.
+	 */
+	private void recordBatchSettlement(Batch batch) {
+
+		AuditAction action = switch (batch.getStatus()) {
+			case COMPLETED -> AuditAction.BATCH_PROCESSED;
+			case BULK_DEBIT_FAILED, ERROR -> AuditAction.BATCH_FAILED;
+			default -> null;   // still in flight — nothing to say yet
+		};
+
+		if (action == null) {
+			return;
+		}
+
+		var event = AuditEvent.builder()
+				.action(action)
+				.result(AuditAction.BATCH_PROCESSED == action ? AuditResult.SUCCESS : AuditResult.FAILURE)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(batch.getId())
+				.participantId(batch.getClientId())
+				.failureReason(AuditAction.BATCH_FAILED == action ? batch.getResponseDescription() : null)
+				.build();
+
+		event.with("reference", batch.getReference());
+		event.with("status", batch.getStatus());
+		event.with("currency", batch.getCurrency());
+		event.with("responseCode", batch.getResponseCode());
+		event.with("responseDescription", batch.getResponseDescription());
+
+		auditEventPublisher.publish(event);
+	}
 
 	@PostConstruct
 	void initExecutor() {
@@ -118,7 +168,7 @@ public class TransactionProcessor {
 		//get batch transactions still pending processing
 		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit(),
 				Arrays.asList(AUTH_APPROVED, BULK_DEBIT_APPROVED),
-				Arrays.asList(INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK, RTGS));
+				Arrays.asList(INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK, RTGS, ZIPIT));
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Processing {} pending batch transaction(s)", transactions.size());
@@ -126,8 +176,10 @@ public class TransactionProcessor {
 			log.debug("No pending batch transactions found for processing");
 		}
 
-		// Fetch RTGS bank list once per cycle to avoid repeated cache lookups per transaction
+		// Fetch RTGS + ZIPIT bank lists once per cycle to avoid repeated cache lookups per transaction.
+		// ZIPIT children validate their beneficiary bank against the ZIPIT-eligible list, RTGS against RTGS.
 		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
+		var zipitBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.ZIPIT));
 
 		var futures = transactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
 			boolean processed = false;
@@ -165,8 +217,9 @@ public class TransactionProcessor {
 						processed = true;
 					}
 				} else {
-					//process transaction
-					if (isBeneficiaryBankValid(transaction, rtgsBanks)) {
+					//process transaction — validate the beneficiary bank against the matching eligibility list
+					var banks = ExtendedType.ZIPIT == transaction.getExtendedType() ? zipitBanks : rtgsBanks;
+					if (isBeneficiaryBankValid(transaction, banks)) {
 						transactionService.processApprovedTransaction(transaction);
 						processed = true;
 					}
@@ -200,7 +253,7 @@ public class TransactionProcessor {
 		//get batch transactions still pending processing (includes RTGS for multi-source verification)
 		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit(),
 				Arrays.asList(PENDING_VERIFICATION), Arrays.asList(INTERNAL, BANK_TO_WALLET,
-						WALLET_TO_BANK, RTGS));
+						WALLET_TO_BANK, RTGS, ZIPIT));
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Processing account verification of {} pending batch transaction(s)", transactions.size());
@@ -304,6 +357,7 @@ public class TransactionProcessor {
 				log.error("Error processing batch reporting for {}", batch.getId(), e);
 			} finally {
 				batchService.put(batch);
+				recordBatchSettlement(batch);
 			}
 		}, batchExecutor)).toList();
 
@@ -347,6 +401,21 @@ public class TransactionProcessor {
 				transactionService.syncInitiatedChildrenToPendingBulkDebit(batch.getId(), batch.getApprovedBy());
 
 				var batchSummary = transactionService.getBatchTransactionSummary(batch.getClientId(), batch.getId());
+
+				// The basket debit must land in the SAME suspense the children are later paid out of, and
+				// bankers-realm picks that suspense off the envelope — so the basket carries the batch's own
+				// transfer type, not a generic bulk-debit one:
+				//   ZIPIT    → ZimSwitch suspense; zimswitch credits each child from it (sent preApproved).
+				//   RTGS     → RTGS suspense; the credit to the other bank is a Trustlink notification per child.
+				//   INTERNAL → the bulk disbursement pool; bankers-realm pays each child out of it
+				//              (BULK_DISBURSEMENT).
+				var zipitBasket = BatchType.ZIPIT_TRANSFER == batch.getType();
+				var rtgsBasket = BatchType.RTGS_TRANSFER == batch.getType();
+
+				var basketExtendedType = zipitBasket ? ExtendedTypeDto.ZIPIT
+						: rtgsBasket ? ExtendedTypeDto.RTGS
+						: ExtendedTypeDto.INTERNAL_BULK_DEBIT;
+
 				var tranRequest = TransactionDto.builder()
 						.currency(batch.getCurrency())
 						// Debit only the fundable (PENDING_BULK_DEBIT) sum, not the full original total —
@@ -359,7 +428,7 @@ public class TransactionProcessor {
 						.reference(TransactionUtil.getStan())
 						.narration(String.format("Bulk Debit - %s", batch.getReference()))
 						.transactionType(TransactionTypeDto.TRANSFER)
-						.extendedType(ExtendedTypeDto.INTERNAL_BULK_DEBIT)
+						.extendedType(basketExtendedType)
 						.additionalData(new HashMap<>())
 						.build();
 
@@ -372,7 +441,11 @@ public class TransactionProcessor {
 
 				batch.setDebitReference(tranRequest.getReference());
 
-				var tranResponse = transactionService.processRequest(tranRequest, Optional.empty());
+				// processRequest routes every ZIPIT to zimswitch — correct for a child send, wrong for the
+				// basket debit, which must reach bankers-realm to fund the suspense.
+				var tranResponse = zipitBasket
+						? transactionService.postZipitBulkDebit(tranRequest)
+						: transactionService.processRequest(tranRequest, Optional.empty());
 				batch.setUpstreamReference(tranResponse.getUpstreamReference());
 
 				if (TransactionUtil.isSuccessful(tranResponse)) {
@@ -389,6 +462,7 @@ public class TransactionProcessor {
 				log.error("Error processing bulk debit transaction for: {}", batch.getReference(), e);
 			} finally {
 				batchService.put(batch);
+				recordBatchSettlement(batch);
 				transactionService.syncBatchApproval(batch);
 			}
 		}, batchExecutor)).toList();
@@ -573,6 +647,45 @@ public class TransactionProcessor {
 				log.error("Failed to process batch reversal for {}: {}", batchId, e.getMessage(), e);
 			}
 		});
+	}
+
+	@Scheduled(fixedDelayString = "${app.job.schedule.zipit-status-check:60000}", initialDelayString = "30000")
+	public void reconcileProcessingZipitTransactions() {
+
+		// PROCESSING is already the in-flight state for ZIPIT (no distinct claim status like the batch
+		// dispatch path), so guard the whole run with a cluster-wide lock — only one node sends ENQUIRYs
+		// and writes status per cycle. A node that misses the lock skips and retries next cycle.
+		FencedLock lock = hazelcastInstance.getCPSubsystem().getLock("zipit-reconciliation-poller");
+		if (!lock.tryLock()) {
+			log.debug("ZIPIT reconciliation poller is running on another instance — skipping this cycle");
+			return;
+		}
+		try {
+			// Only re-check sends past the grace window — the synchronous two-leg call needs time to land
+			// before an ENQUIRY is meaningful.
+			var olderThan = LocalDateTime.now().minusMinutes(serviceConfig.getZipitReconciliationGraceMinutes());
+			var transactions = transactionService.getProcessingZipitTransactions(olderThan,
+					serviceConfig.getTranPollerLimit());
+
+			if (CollectionUtils.isEmpty(transactions)) {
+				log.debug("No processing ZIPIT transactions found for reconciliation");
+				return;
+			}
+
+			log.info("Reconciling {} processing ZIPIT transaction(s)", transactions.size());
+
+			// Sequential under the single lock — reconciliation is low-volume and each ENQUIRY is a quick
+			// read; the service settles/persists each row atomically (ENQUIRY is safe to repeat).
+			transactions.forEach(transaction -> {
+				try {
+					transactionService.reconcileZipitTransaction(transaction);
+				} catch (Exception e) {
+					log.error("Error reconciling ZIPIT transaction {}", transaction.getReference(), e);
+				}
+			});
+		} finally {
+			lock.unlock();
+		}
 	}
 
 	@Schedules({

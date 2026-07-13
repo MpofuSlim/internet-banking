@@ -30,6 +30,11 @@ import java.util.Set;
 @Slf4j
 public class WebUtil {
 
+    // Loading ua_parser's regex set is expensive, so share ONE parser rather than build one per call.
+    // The audit list humanises a device per row (up to 50 a page); a fresh Parser each time would
+    // re-read the whole regex file every row. Parser.parse is stateless and safe to share.
+    private static final Parser UA_PARSER = new Parser();
+
     private WebUtil() {
 
     }
@@ -139,25 +144,34 @@ public class WebUtil {
 
     public static String getDeviceDetails() {
 
-        String deviceDetails = "Unknown";
         var request = getHttpServletRequest();
+        return Objects.isNull(request) ? "Unknown" : getDeviceDetails(request.getHeader("User-Agent"));
+    }
 
-        if (Objects.nonNull(request)) {
+    /**
+     * Humanises a raw User-Agent into "Chrome 150.0 - Windows 10". The audit trail stores the raw
+     * header (a forensic record shows exactly what the client sent), but a raw UA is not something to
+     * make an auditor read — so the screen shows this instead.
+     */
+    public static String getDeviceDetails(String userAgent) {
 
-            var userAgent = request.getHeader("User-Agent");
-
-            var parser = new Parser();
-            var client = parser.parse(userAgent);
-
-            if (Objects.nonNull(client)) {
-                deviceDetails = client.userAgent.family
-                        + " " + client.userAgent.major + "."
-                        + client.userAgent.minor + " - "
-                        + client.os.family + " " + client.os.major;
-            }
+        // A client is free to send no User-Agent at all, and the parser answers a header-less request
+        // with a client whose userAgent/os fields are null rather than throwing. Dereferencing those
+        // blindly turned such a request into an NPE inside the authentication failure listener.
+        if (!StringUtils.hasText(userAgent)) {
+            return "Unknown";
         }
 
-        return deviceDetails;
+        var client = UA_PARSER.parse(userAgent);
+
+        if (Objects.nonNull(client) && Objects.nonNull(client.userAgent) && Objects.nonNull(client.os)) {
+            return client.userAgent.family
+                    + " " + client.userAgent.major + "."
+                    + client.userAgent.minor + " - "
+                    + client.os.family + " " + client.os.major;
+        }
+
+        return "Unknown";
     }
 
     public static AuthenticatedUser getCurrentUser() {
@@ -358,7 +372,15 @@ public class WebUtil {
 
         value = org.apache.commons.lang3.StringUtils.replace(value, "_", " ");
 
-        return WordUtils.capitalizeFully(value);
+        String result = WordUtils.capitalizeFully(value);
+
+        // Keep known acronyms uppercase — capitalizeFully mangles them (RTGS -> Rtgs, ZIPIT -> Zipit).
+        // Mirrors TRANSACTION_TYPE_ACRONYMS in helper.js so the details page and the list agree.
+        for (String acronym : new String[]{"RTGS", "ZIPIT"}) {
+            result = result.replaceAll("(?i)\\b" + acronym + "\\b", acronym);
+        }
+
+        return result;
     }
 
     private static final DateTimeFormatter EMAIL_DATE_FORMAT =

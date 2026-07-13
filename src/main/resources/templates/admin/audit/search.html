@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Audit Trail</title>
+    <link rel="stylesheet" th:href="@{/vendor/daterangepicker/daterangepicker.css}">
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" href="#">Admin</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">Audit Trail</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">Audit Trail</h1>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Card -->
+        <div class="card">
+            <!-- Header -->
+            <div class="card-header card-header-content-md-between">
+                <div class="mb-2 mb-md-0">
+                    <form>
+                        <!-- Search -->
+                        <div class="input-group input-group-merge input-group-flush">
+                            <div class="input-group-prepend input-group-text">
+                                <i class="bi-search"></i>
+                            </div>
+                            <input id="datatableSearch" type="search" class="form-control"
+                                   placeholder="Search by user, resource or IP address"
+                                   aria-label="Search by user, resource or IP address">
+                        </div>
+                        <!-- End Search -->
+                    </form>
+                </div>
+
+                <div class="d-grid d-sm-flex gap-2">
+                    <a class="btn btn-sm btn-soft-primary" th:href="@{/admin/audit/dashboard}">
+                        <i class="bi-bar-chart me-2"></i> Dashboard
+                    </a>
+                    <a id="exportCsvBtn" th:if="${canExport}" class="btn btn-sm btn-soft-secondary" href="javascript:;">
+                        <i class="bi-download me-2"></i> Export CSV
+                    </a>
+                </div>
+            </div>
+            <!-- End Header -->
+
+            <!-- The subject of the investigation, when the trail was opened on ONE client, user or
+                 resource (e.g. from a corporate's back-office page). A filtered list that does not say
+                 it is filtered will eventually be read as "this is everything". Cleared from its own
+                 button, not by "Clear" — changing the date range should not lose the subject. -->
+            <div class="card-body border-bottom d-none" id="auditScopeBar">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="icon icon-sm icon-soft-primary icon-circle flex-shrink-0">
+                        <i class="bi-person-badge"></i>
+                    </span>
+                    <span class="fw-semibold" id="auditScopeText"></span>
+                    <button type="button" class="btn btn-sm btn-white ms-auto" id="clearScopeBtn">
+                        <i class="bi-x-lg me-1"></i> Show all records
+                    </button>
+                </div>
+            </div>
+
+            <!-- Filters -->
+            <div class="card-body border-bottom">
+                <!-- Labels are visually hidden, not absent: each control's placeholder already names it
+                     ("All categories", "Select date range"), and visible labels above controls of
+                     differing heights (a tom-select is taller than an input) leave the row ragged. The
+                     labels stay in the markup for screen readers. Mirrors the RTGS queue's filter row.
+                     Each filter takes the full width on a phone — side by side they fall below 44px. -->
+                <div class="row gx-2 gy-2 align-items-center">
+                    <div class="col-md-3 col-12">
+                        <label class="form-label visually-hidden" for="dateRangeFilter">Date range</label>
+                        <!-- Same date-range control as the RTGS and telegraphic-transfer queues. maxSpan
+                             is the 30-day search cap: the picker will not let a user select a window the
+                             server is going to reject. -->
+                        <input type="text" id="dateRangeFilter" class="form-control form-control-sm"
+                               placeholder="Select date range">
+                    </div>
+                    <div class="col-md-2 col-12">
+                        <label class="form-label visually-hidden" for="categoryFilter">Category</label>
+                        <div class="tom-select-custom">
+                            <select id="categoryFilter" class="js-select form-select form-select-sm" autocomplete="off"
+                                    data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true, "placeholder": "All categories"}'>
+                                <option value="">All categories</option>
+                                <option th:each="category : ${auditCategories}"
+                                        th:value="${category}"
+                                        th:text="${#strings.replace(category, '_', ' ')}"></option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-3 col-12">
+                        <label class="form-label visually-hidden" for="actionFilter">Action</label>
+                        <!-- The action list is long and still growing, so this one keeps its search box. -->
+                        <div class="tom-select-custom">
+                            <select id="actionFilter" class="js-select form-select form-select-sm" autocomplete="off"
+                                    data-hs-tom-select-options='{"placeholder": "All actions"}'>
+                                <option value="">All actions</option>
+                                <option th:each="action : ${auditActions}"
+                                        th:value="${action}"
+                                        th:text="${#strings.replace(action, '_', ' ')}"></option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-2 col-12">
+                        <label class="form-label visually-hidden" for="resultFilter">Result</label>
+                        <div class="tom-select-custom">
+                            <select id="resultFilter" class="js-select form-select form-select-sm" autocomplete="off"
+                                    data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true, "placeholder": "All results"}'>
+                                <option value="">All results</option>
+                                <option th:each="result : ${auditResults}"
+                                        th:value="${result}"
+                                        th:text="${result}"></option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-1 col-12 d-grid">
+                        <button type="button" id="clearFiltersBtn" class="btn btn-sm btn-white">Clear</button>
+                    </div>
+                </div>
+                <p class="form-text mt-2 mb-0">
+                    Searches cover up to <span th:text="${maxRangeDays}">30</span> days at a time. With no range
+                    chosen, the last week is shown.
+                </p>
+            </div>
+            <!-- End Filters -->
+
+            <!-- Table -->
+            <div class="table-responsive datatable-custom">
+                <table id="auditLogsDataTable"
+                       class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <th>When</th>
+                        <th>User</th>
+                        <th>Action</th>
+                        <th>Category</th>
+                        <th>Result</th>
+                        <th>Resource</th>
+                        <th>IP Address</th>
+                        <th>Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+            <!-- End Table -->
+
+            <!-- Footer -->
+            <div class="card-footer">
+                <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                            <span class="me-2">Showing:</span>
+                            <div class="tom-select-custom">
+                                <select id="datatableEntries"
+                                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                                        data-hs-tom-select-options='{
+                                            "searchInDropdown": false,
+                                            "hideSearch": true
+                                          }'>
+                                    <option value="10">10</option>
+                                    <option value="25">25</option>
+                                    <option value="50" selected>50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                            <span class="text-secondary me-2">of</span>
+                            <span id="datatableWithPaginationInfoTotalQty"></span>
+                        </div>
+                    </div>
+
+                    <div class="col-sm-auto">
+                        <div class="d-flex justify-content-center justify-content-sm-end">
+                            <nav id="datatablePagination" aria-label="Audit trail pagination"></nav>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- End Footer -->
+        </div>
+        <!-- End Card -->
+    </div>
+
+    <div th:replace="~{admin/audit/fragments/audit-details-modal :: auditDetailsModal}"></div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/daterangepicker.js}"></script>
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
+    <script th:src="@{/js/controllers/admin/audit-details.js}"></script>
+    <script th:src="@{/js/controllers/admin/audit-search.js}"></script>
+</section>
+</body>
+</html>

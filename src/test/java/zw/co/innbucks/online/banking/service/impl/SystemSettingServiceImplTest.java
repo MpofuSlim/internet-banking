@@ -5,10 +5,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.model.SystemSetting;
 import zw.co.innbucks.online.banking.repository.SystemSettingRepository;
 
@@ -27,6 +31,9 @@ class SystemSettingServiceImplTest {
 
 	@Mock
 	private SystemSettingRepository repository;
+
+	@Mock
+	private AuditEventPublisher auditEventPublisher;
 
 	@InjectMocks
 	private SystemSettingServiceImpl service;
@@ -139,6 +146,30 @@ class SystemSettingServiceImplTest {
 			assertThat(result.getValue()).isEqualTo("new");
 			assertThat(result.isEnabled()).isFalse();
 			verify(repository, times(1)).save(existing);
+		}
+
+		@Test
+		@DisplayName("a settings change is recorded with what it WAS as well as what it now is")
+		void recordsTheChangeWithItsBeforeAndAfter() {
+			// These are the bank's runtime switches — ZIPIT_ENABLED, AUDIT_ENABLED, the RTGS thresholds.
+			// "Someone changed a setting" is useless on its own; the before value is what makes the
+			// record able to answer what actually changed.
+			SystemSetting existing = setting("ZIPIT_ENABLED", "true", true);
+			when(repository.findByKey("ZIPIT_ENABLED")).thenReturn(Optional.of(existing));
+			when(repository.save(existing)).thenReturn(existing);
+
+			service.update("ZIPIT_ENABLED", "false", false);
+
+			var event = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(event.capture());
+
+			assertThat(event.getValue().getAction()).isEqualTo(AuditAction.CONFIG_CHANGED);
+			assertThat(event.getValue().getDetails())
+					.containsEntry("key", "ZIPIT_ENABLED")
+					.containsEntry("previousValue", "true")
+					.containsEntry("newValue", "false")
+					.containsEntry("previouslyEnabled", true)
+					.containsEntry("enabled", false);
 		}
 
 		@Test

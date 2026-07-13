@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.SeededRole;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
@@ -54,6 +55,7 @@ class UserServiceLegacyMigrationTest {
 	@Mock private BCryptPasswordEncoder bCryptPasswordEncoder;
 	@Mock private ApprovalTierRepository approvalTierRepository;
 	@Mock private GroupRepository groupRepository;
+	@Mock private AuditEventPublisher auditEventPublisher;
 
 	private UserService service;
 
@@ -66,7 +68,7 @@ class UserServiceLegacyMigrationTest {
 		service = new UserService(userRepository, permissionService, roleService, credentialService,
 				credentialRepository, notificationService, participantService,
 				resetTokenRepository, serviceConfig, bCryptPasswordEncoder, approvalTierRepository,
-				groupRepository);
+				groupRepository, auditEventPublisher);
 
 		tellerRole.setId("role-teller");
 		auditorRole.setId("role-auditor");

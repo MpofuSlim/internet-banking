@@ -4,5 +4,6 @@ public enum BatchType {
 
 	INTERNAL_TRANSFER,
 	RTGS_TRANSFER,
+	ZIPIT_TRANSFER,
 
 }

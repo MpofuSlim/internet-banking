@@ -33,23 +33,63 @@
 
         <div class="row">
             <div class="col-lg-8 mb-3 mb-lg-0">
+                <!-- Key facts — the essentials a reviewer needs at a glance, above the full detail. -->
+                <div class="card mb-3">
+                    <div class="card-body py-3">
+                        <div class="row gx-3 gy-3 align-items-start">
+                            <div class="col-6 col-md-4">
+                                <span class="text-cap mb-1">Amount</span>
+                                <span class="h3 text-dark d-block mb-0"
+                                      th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount,
+                                            transaction.telegraphicTransferRequest != null ? transaction.telegraphicTransferRequest.destinationCurrency : transaction.currency)}"></span>
+                            </div>
+                            <div class="col-6 col-md-4">
+                                <span class="text-cap mb-1">Beneficiary</span>
+                                <span class="d-block text-dark fw-semibold text-truncate"
+                                      th:text="${transaction.beneficiaryName}" th:title="${transaction.beneficiaryName}"></span>
+                                <small class="text-muted d-block text-truncate"
+                                       th:text="${transaction.beneficiaryBankName}" th:title="${transaction.beneficiaryBankName}"></small>
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <span class="text-cap mb-1">Waiting</span>
+                                <span class="d-block text-dark fw-semibold" id="keyFactAge">&mdash;</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Request details -->
                 <div class="card mb-3 mb-lg-5">
-                    <div class="card-header">
+                    <div class="card-header card-header-content-between">
                         <h4 class="card-header-title">Request Details</h4>
+                        <button type="button" class="btn btn-soft-primary btn-sm" id="downloadApplicationBtn">
+                            <i class="bi-file-earmark-arrow-down-fill me-1"></i> Download Application (PDF)
+                        </button>
                     </div>
                     <div class="card-body">
-                        <ul class="list-group mb-2">
+                        <!-- Request meta -->
+                        <small class="text-cap mb-2">Request</small>
+                        <ul class="list-group mb-4">
                             <li class="list-group-item text-dark">
                                 <div class="d-flex justify-content-between align-items-center">
                                     <span>Reference</span>
-                                    <span th:text="${transaction.reference}"></span>
+                                    <span class="text-end">
+                                        <span th:text="${transaction.reference}"></span>
+                                        <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                           th:attr="data-copy-value=${transaction.reference}" title="Copy reference"
+                                           aria-label="Copy reference">
+                                            <i class="bi-clipboard"></i>
+                                        </a>
+                                    </span>
                                 </div>
                             </li>
                             <li class="list-group-item text-dark">
                                 <div class="d-flex justify-content-between align-items-center">
                                     <span>Submitted On</span>
-                                    <span th:text="${#temporals.format(transaction.created,'dd MMM yyyy HH:mm')}"></span>
+                                    <span>
+                                        <span th:text="${#temporals.format(transaction.created,'dd MMM yyyy HH:mm')}"></span>
+                                        <small class="text-muted ms-1" id="submittedAge"></small>
+                                    </span>
                                 </div>
                             </li>
                             <li class="list-group-item text-dark">
@@ -64,75 +104,119 @@
                                     <span th:text="${transaction.sourceAccountName + ' · ' + transaction.sourceAccount}"></span>
                                 </div>
                             </li>
+                        </ul>
+
+                        <!-- Beneficiary — ordered bank → account → branch/sort → name → address
+                             so a reviewer reads the routing details (what the wire needs) first. -->
+                        <small class="text-cap mb-2">Beneficiary</small>
+                        <ul class="list-group mb-4">
                             <li class="list-group-item text-dark">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <span>Beneficiary Name</span>
-                                    <span th:text="${transaction.beneficiaryName}"></span>
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <span>Bank</span>
+                                    <span class="text-end">
+                                        <span class="d-block" th:text="${transaction.beneficiaryBankName}"></span>
+                                        <small class="text-muted">
+                                            <span th:text="${transaction.beneficiaryBankSwiftCode
+                                                   + (transaction.telegraphicTransferRequest != null and transaction.telegraphicTransferRequest.beneficiaryBankCountry != null ? ' · ' + transaction.telegraphicTransferRequest.beneficiaryBankCountry : '')}"></span>
+                                            <a href="javascript:;" class="copy-id-btn link-secondary ms-1"
+                                               th:attr="data-copy-value=${transaction.beneficiaryBankSwiftCode}" title="Copy SWIFT code"
+                                               aria-label="Copy SWIFT code">
+                                                <i class="bi-clipboard"></i>
+                                            </a>
+                                        </small>
+                                    </span>
                                 </div>
                             </li>
                             <li class="list-group-item text-dark">
                                 <div class="d-flex justify-content-between align-items-center">
                                     <span>Account / IBAN</span>
-                                    <span th:text="${transaction.beneficiaryAccount}"></span>
-                                </div>
-                            </li>
-                            <li class="list-group-item text-dark">
-                                <div class="d-flex justify-content-between align-items-start">
-                                    <span>Beneficiary Bank</span>
                                     <span class="text-end">
-                                        <span class="d-block" th:text="${transaction.beneficiaryBankName}"></span>
-                                        <small class="text-muted"
-                                               th:text="${transaction.beneficiaryBankSwiftCode
-                                                   + (transaction.telegraphicTransferRequest != null and transaction.telegraphicTransferRequest.beneficiaryBankCountry != null ? ' · ' + transaction.telegraphicTransferRequest.beneficiaryBankCountry : '')}"></small>
+                                        <span th:text="${transaction.beneficiaryAccount}"></span>
+                                        <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                           th:attr="data-copy-value=${transaction.beneficiaryAccount}" title="Copy account / IBAN"
+                                           aria-label="Copy account or IBAN">
+                                            <i class="bi-clipboard"></i>
+                                        </a>
                                     </span>
                                 </div>
                             </li>
-                            <th:block th:if="${transaction.telegraphicTransferRequest != null}">
-                                <li class="list-group-item text-dark">
-                                    <!-- Stacked: a full address can be long and would overspill a right-aligned value -->
-                                    <span class="text-muted small d-block mb-1">Beneficiary Address</span>
-                                    <span th:text="${(transaction.telegraphicTransferRequest.beneficiaryStreet != null ? transaction.telegraphicTransferRequest.beneficiaryStreet + ', ' : '')
-                                        + (transaction.telegraphicTransferRequest.beneficiarySuburb != null ? transaction.telegraphicTransferRequest.beneficiarySuburb + ', ' : '')
-                                        + transaction.telegraphicTransferRequest.beneficiaryTown + ', ' + transaction.telegraphicTransferRequest.beneficiaryCountryName}"></span>
-                                </li>
-                                <li class="list-group-item text-dark"
-                                    th:if="${transaction.telegraphicTransferRequest.branchCode != null or transaction.telegraphicTransferRequest.sortCode != null}">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <span>Branch / Sort Code</span>
-                                        <span th:text="${(transaction.telegraphicTransferRequest.branchCode ?: '—') + ' / ' + (transaction.telegraphicTransferRequest.sortCode ?: '—')}"></span>
+                            <li class="list-group-item text-dark"
+                                th:if="${transaction.telegraphicTransferRequest != null and (transaction.telegraphicTransferRequest.branchCode != null or transaction.telegraphicTransferRequest.sortCode != null)}">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Branch / Sort Code</span>
+                                    <span th:text="${(transaction.telegraphicTransferRequest.branchCode ?: '—') + ' / ' + (transaction.telegraphicTransferRequest.sortCode ?: '—')}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Name</span>
+                                    <span th:text="${transaction.beneficiaryName}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark"
+                                th:if="${transaction.telegraphicTransferRequest != null}">
+                                <!-- Stacked: a full address can be long and would overspill a right-aligned value -->
+                                <span class="text-muted small d-block mb-1">Address</span>
+                                <span th:text="${(transaction.telegraphicTransferRequest.beneficiaryStreet != null ? transaction.telegraphicTransferRequest.beneficiaryStreet + ', ' : '')
+                                    + (transaction.telegraphicTransferRequest.beneficiarySuburb != null ? transaction.telegraphicTransferRequest.beneficiarySuburb + ', ' : '')
+                                    + transaction.telegraphicTransferRequest.beneficiaryTown + ', ' + transaction.telegraphicTransferRequest.beneficiaryCountryName}"></span>
+                            </li>
+                        </ul>
+
+                        <!-- Payment -->
+                        <small class="text-cap mb-2">Payment</small>
+                        <ul class="list-group mb-4">
+                            <li class="list-group-item text-dark"
+                                th:if="${transaction.telegraphicTransferRequest != null}">
+                                <div class="row gy-3">
+                                    <div class="col-6">
+                                        <span class="text-muted small d-block mb-1">Charge Type</span>
+                                        <span th:text="${transaction.telegraphicTransferRequest.chargeType}"></span>
                                     </div>
-                                </li>
-                                <li class="list-group-item text-dark"
-                                    th:if="${transaction.telegraphicTransferRequest.hasIntermediaryBank}">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <span>Intermediary Bank</span>
-                                        <span th:text="${transaction.telegraphicTransferRequest.intermediaryBankName + ' (' + transaction.telegraphicTransferRequest.intermediaryBankSwiftCode + ')'
-                                            + (transaction.telegraphicTransferRequest.intermediaryBankIban != null ? ' · ' + transaction.telegraphicTransferRequest.intermediaryBankIban : '')}"></span>
+                                    <div class="col-6">
+                                        <span class="text-muted small d-block mb-1">Payment Type</span>
+                                        <span th:text="${transaction.telegraphicTransferRequest.paymentType.name() eq 'PART' ? 'Part payment' : 'Full payment'}"></span>
                                     </div>
-                                </li>
-                                <li class="list-group-item text-dark">
-                                    <span class="text-muted small d-block mb-1">Purpose of Payment</span>
-                                    <span th:text="${transaction.telegraphicTransferRequest.purposeOfPayment}"></span>
-                                </li>
-                                <li class="list-group-item text-dark"
-                                    th:if="${transaction.telegraphicTransferRequest.purposeCode != null}">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <span>Purpose Code</span>
-                                        <span th:text="${transaction.telegraphicTransferRequest.purposeCode}"></span>
-                                    </div>
-                                </li>
-                                <li class="list-group-item text-dark">
-                                    <div class="row gy-3">
-                                        <div class="col-6">
-                                            <span class="text-muted small d-block mb-1">Charge Type</span>
-                                            <span th:text="${transaction.telegraphicTransferRequest.chargeType}"></span>
-                                        </div>
-                                        <div class="col-6">
-                                            <span class="text-muted small d-block mb-1">Payment Type</span>
-                                            <span th:text="${transaction.telegraphicTransferRequest.paymentType.name() eq 'PART' ? 'Part payment' : 'Full payment'}"></span>
-                                        </div>
-                                    </div>
-                                </li>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark"
+                                th:if="${transaction.telegraphicTransferRequest != null}">
+                                <span class="text-muted small d-block mb-1">Purpose of Payment</span>
+                                <span th:text="${transaction.telegraphicTransferRequest.purposeOfPayment}"></span>
+                            </li>
+                            <li class="list-group-item text-dark"
+                                th:if="${transaction.telegraphicTransferRequest != null and transaction.telegraphicTransferRequest.purposeCode != null}">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Purpose Code</span>
+                                    <span th:text="${transaction.telegraphicTransferRequest.purposeCode}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark"
+                                th:if="${transaction.narration != null}">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Narration</span>
+                                    <span th:text="${transaction.narration}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item list-group-item-light text-dark">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <strong>Amount</strong>
+                                    <strong>
+                                        <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount,
+                                                transaction.telegraphicTransferRequest != null ? transaction.telegraphicTransferRequest.destinationCurrency : transaction.currency)}"></span>
+                                    </strong>
+                                </div>
+                            </li>
+                        </ul>
+
+                        <!-- References & compliance (only shown when the request carries any) -->
+                        <th:block th:if="${transaction.telegraphicTransferRequest != null and (
+                                transaction.telegraphicTransferRequest.invoiceNo != null or
+                                transaction.telegraphicTransferRequest.billOfEntryNo != null or
+                                transaction.telegraphicTransferRequest.deliveryPeriodDays != null or
+                                transaction.telegraphicTransferRequest.hasIntermediaryBank)}">
+                            <small class="text-cap mb-2">References &amp; compliance</small>
+                            <ul class="list-group">
                                 <li class="list-group-item text-dark"
                                     th:if="${transaction.telegraphicTransferRequest.invoiceNo != null or transaction.telegraphicTransferRequest.billOfEntryNo != null}">
                                     <div class="row gy-3">
@@ -153,24 +237,33 @@
                                         <span th:text="${transaction.telegraphicTransferRequest.deliveryPeriodDays + ' days'}"></span>
                                     </div>
                                 </li>
-                            </th:block>
-                            <li class="list-group-item text-dark"
-                                th:if="${transaction.narration != null}">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <span>Narration</span>
-                                    <span th:text="${transaction.narration}"></span>
-                                </div>
-                            </li>
-                            <li class="list-group-item list-group-item-light text-dark">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <strong>Amount</strong>
-                                    <strong>
-                                        <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount,
-                                                transaction.telegraphicTransferRequest != null ? transaction.telegraphicTransferRequest.destinationCurrency : transaction.currency)}"></span>
-                                    </strong>
-                                </div>
-                            </li>
-                        </ul>
+                                <li class="list-group-item text-dark"
+                                    th:if="${transaction.telegraphicTransferRequest.hasIntermediaryBank}">
+                                    <div class="d-flex justify-content-between align-items-start">
+                                        <span>Intermediary Bank</span>
+                                        <span class="text-end">
+                                            <span class="d-block" th:text="${transaction.telegraphicTransferRequest.intermediaryBankName}"></span>
+                                            <small class="text-muted">
+                                                <span th:text="${transaction.telegraphicTransferRequest.intermediaryBankSwiftCode}"></span>
+                                                <a href="javascript:;" class="copy-id-btn link-secondary ms-1"
+                                                   th:attr="data-copy-value=${transaction.telegraphicTransferRequest.intermediaryBankSwiftCode}"
+                                                   title="Copy intermediary SWIFT" aria-label="Copy intermediary SWIFT">
+                                                    <i class="bi-clipboard"></i>
+                                                </a>
+                                                <th:block th:if="${transaction.telegraphicTransferRequest.intermediaryBankIban != null}">
+                                                    <span th:text="${' · ' + transaction.telegraphicTransferRequest.intermediaryBankIban}"></span>
+                                                    <a href="javascript:;" class="copy-id-btn link-secondary ms-1"
+                                                       th:attr="data-copy-value=${transaction.telegraphicTransferRequest.intermediaryBankIban}"
+                                                       title="Copy intermediary IBAN" aria-label="Copy intermediary IBAN">
+                                                        <i class="bi-clipboard"></i>
+                                                    </a>
+                                                </th:block>
+                                            </small>
+                                        </span>
+                                    </div>
+                                </li>
+                            </ul>
+                        </th:block>
                     </div>
                 </div>
                 <!-- End Request details -->
@@ -179,7 +272,7 @@
                 <div class="card mb-3 mb-lg-5">
                     <div class="card-header card-header-content-between">
                         <h4 class="card-header-title">Review Timeline &amp; Notes</h4>
-                        <button type="button" class="btn btn-white btn-sm" data-bs-toggle="modal"
+                        <button type="button" class="btn btn-soft-primary btn-sm" data-bs-toggle="modal"
                                 data-bs-target="#noteModal">
                             <i class="bi-journal-plus me-1"></i> Add Note
                         </button>
@@ -195,6 +288,23 @@
             </div>
 
             <div class="col-lg-4">
+              <div id="stickyBlockStartPoint">
+                <!-- Actions + documents stay in view while the reviewer scrolls the request
+                     detail and timeline (desktop only; stacks normally below lg). -->
+                <div class="js-sticky-block" data-hs-sticky-block-options='{
+                       "parentSelector": "#stickyBlockStartPoint",
+                       "breakpoint": "lg",
+                       "startPoint": "#stickyBlockStartPoint",
+                       "endPoint": "#stickyBlockEndPoint",
+                       "stickyOffsetTop": 20
+                     }'>
+                <!-- Back to queue -->
+                <div class="d-grid mb-3">
+                    <a class="btn btn-soft-primary" th:href="@{/back-office/transactions/telegraphic-transfer}">
+                        <i class="bi bi-arrow-left me-1"></i> Back to queue
+                    </a>
+                </div>
+
                 <!-- Actions (revealed per review status once it loads) -->
                 <div class="card mb-3 mb-lg-5">
                     <div class="card-header">
@@ -248,9 +358,12 @@
                     </div>
                 </div>
                 <!-- End Supporting documents -->
-            </div>
-        </div>
-    </div>
+              </div><!-- /.js-sticky-block -->
+            </div><!-- /#stickyBlockStartPoint -->
+            </div><!-- /.col-lg-4 -->
+        </div><!-- /.row -->
+        <div id="stickyBlockEndPoint"></div>
+    </div><!-- /.content.container-fluid -->
 
     <!-- Process Modal -->
     <div class="modal fade" id="processModal" tabindex="-1" role="dialog" aria-hidden="true">
@@ -430,6 +543,7 @@
         /*]]>*/
     </script>
     <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
     <script th:src="@{/js/controllers/backoffice/transactions/telegraphic-transfer-details.js}"></script>
 </section>
 </body>

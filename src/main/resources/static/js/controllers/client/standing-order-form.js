@@ -1,4 +1,16 @@
 let standingOrderForm;
+
+// Swap the beneficiary-bank tom-select to the eligible list for the selected external type (RTGS/ZIPIT).
+function populateSoBankOptions(banks) {
+    const instance = soBeneficiaryBank && soBeneficiaryBank[0] && soBeneficiaryBank[0].tomselect;
+    if (!instance) return;
+    instance.clear(true);
+    instance.clearOptions();
+    (banks || []).forEach(function (bank) {
+        instance.addOption({value: bank.bin, text: bank.name});
+    });
+    instance.refreshOptions(false);
+}
 let soSourceAccount, soAmount, soAmountCurrencyAddon;
 let soBeneficiaryType, soBeneficiaryBank, soBeneficiaryBankDiv;
 let soBeneficiaryAccount, soBeneficiaryName, soBeneficiaryNameDiv, soBeneficiaryNameHidden;
@@ -125,14 +137,23 @@ const setup = {
             soAmountCurrencyAddon.text(currency);
         });
 
-        // Beneficiary type → bank + name fields for RTGS; name auto-resolved by inquiry for INTERNAL
+        // Beneficiary type → bank + name fields for RTGS/ZIPIT; name auto-resolved by inquiry for INTERNAL
         soBeneficiaryType.on('change', function () {
             const type = $(this).val();
-            if (type === 'RTGS') {
+            if (type === 'RTGS' || type === 'ZIPIT') {
+                // RTGS and ZIPIT share the external-bank form; only the eligible bank list differs.
+                populateSoBankOptions(type === 'ZIPIT' ? window.zipitBanksData : window.rtgsBanksData);
                 toggleElementVisibility('soBeneficiaryBankDiv', true);
-                toggleElementVisibility('soBeneficiaryNameDiv', true);
                 soBeneficiaryBank.attr('required', true);
-                soBeneficiaryName.attr('required', true);
+                // RTGS needs a beneficiary name; ZIPIT does not (the destination bank resolves it).
+                if (type === 'RTGS') {
+                    toggleElementVisibility('soBeneficiaryNameDiv', true);
+                    soBeneficiaryName.attr('required', true);
+                } else {
+                    toggleElementVisibility('soBeneficiaryNameDiv');
+                    soBeneficiaryName.attr('required', false);
+                    soBeneficiaryName.val('');
+                }
             } else {
                 toggleElementVisibility('soBeneficiaryBankDiv');
                 toggleElementVisibility('soBeneficiaryNameDiv');
@@ -407,9 +428,10 @@ const helper = {
         soSourceAccountSpan.text(sourceOption.text());
 
         const type = soBeneficiaryType.val();
-        soBeneficiaryTypeSpan.text(type === 'RTGS' ? 'RTGS Transfer' : 'Internal Transfer');
+        soBeneficiaryTypeSpan.text(type === 'ZIPIT' ? 'ZIPIT Transfer'
+            : (type === 'RTGS' ? 'RTGS Transfer' : 'Internal Transfer'));
 
-        if (type === 'RTGS') {
+        if (type === 'RTGS' || type === 'ZIPIT') {
             const bankText = soBeneficiaryBank.find('option:selected').text();
             soBeneficiaryBankSpan.text(bankText || '—');
             toggleElementVisibility('soBeneficiaryBankSpanDiv', true);
@@ -418,7 +440,9 @@ const helper = {
         }
 
         soBeneficiaryAccountSpan.text(soBeneficiaryAccount.val());
-        // For RTGS the user types the name; for INTERNAL it's filled in by the inquiry below.
+        // RTGS: the user types the name. ZIPIT: no name (destination bank resolves it) — hide the row.
+        // INTERNAL: inquiry fills it.
+        toggleElementVisibility('soBeneficiaryNameSpanDiv', type !== 'ZIPIT');
         soBeneficiaryNameSpan.text(type === 'RTGS' ? soBeneficiaryName.val() : '');
 
         const startDate = soStartDate.val();
@@ -454,7 +478,8 @@ const helper = {
         }
 
         soCurrencySpan.text(sourceOption.data('currency') || '');
-        soAmountSpan.text(formatAmount(soAmount.val()));
+        // soCurrencySpan already shows the code — pass '' so the amount renders bare and avoids "GBP $150.00"
+        soAmountSpan.text(formatAmount(soAmount.val(), ''));
 
         // "What to expect" — execution day-of-month (capped at 28 to mirror the server)
         // and a friendly date range derived from the chosen end condition.
@@ -514,9 +539,9 @@ const helper = {
             amount: Number(soAmount.val()),
             extendedType: type,
             beneficiaryAccount: soBeneficiaryAccount.val(),
-            beneficiaryName: type === 'RTGS' ? soBeneficiaryName.val() : soBeneficiaryNameHidden.val(),
-            beneficiaryBankId: type === 'RTGS' ? soBeneficiaryBank.val() : null,
-            beneficiaryBankName: type === 'RTGS' ? soBeneficiaryBank.find('option:selected').text() : null,
+            beneficiaryName: type === 'RTGS' ? soBeneficiaryName.val() : (type === 'INTERNAL' ? soBeneficiaryNameHidden.val() : null),
+            beneficiaryBankId: (type === 'RTGS' || type === 'ZIPIT') ? soBeneficiaryBank.val() : null,
+            beneficiaryBankName: (type === 'RTGS' || type === 'ZIPIT') ? soBeneficiaryBank.find('option:selected').text() : null,
             frequency: 'MONTHLY',
             startDate: soStartDate.val(),
             endDate: endValue === 'DATE' ? soEndDate.val() : null,
@@ -544,9 +569,12 @@ const helper = {
         const fields = [soSourceAccount, soAmount, soBeneficiaryType, soBeneficiaryAccount,
             soStartDate, soEndCondition, soConfirmationSwitch];
 
-        if (soBeneficiaryType.val() === 'RTGS') {
+        if (soBeneficiaryType.val() === 'RTGS' || soBeneficiaryType.val() === 'ZIPIT') {
             fields.push(soBeneficiaryBank);
-            fields.push(soBeneficiaryName);
+            // RTGS requires a beneficiary name; ZIPIT does not (destination bank resolves it).
+            if (soBeneficiaryType.val() === 'RTGS') {
+                fields.push(soBeneficiaryName);
+            }
         } else {
             // INTERNAL: name comes from inquiry — only ready if hidden value is populated
             if (!soBeneficiaryNameHidden.val()) return false;

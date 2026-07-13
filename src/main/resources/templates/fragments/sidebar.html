@@ -62,7 +62,11 @@
                    th:href="@{/transfer/rtgs}">RTGS Transfer</a>
                 <a class="nav-link " th:classappend="${servletPath == '/transfer/internal' ? 'active':''}"
                    th:href="@{/transfer/internal}">Internal Transfer</a>
-                <a class="nav-link " th:classappend="${servletPath == '/transfer/telegraphic' ? 'active':''}"
+                <a class="nav-link " th:if="${zipitEnabled}"
+                   th:classappend="${servletPath == '/transfer/zipit' ? 'active':''}"
+                   th:href="@{/transfer/zipit}">ZIPIT Transfer</a>
+                <a class="nav-link " th:if="${telegraphicTransferEnabled}"
+                   th:classappend="${servletPath == '/transfer/telegraphic' ? 'active':''}"
                    th:href="@{/transfer/telegraphic}">Telegraphic Transfer</a>
               </div>
             </div>
@@ -139,6 +143,19 @@
                  th:classappend="${servletPath == '/exchange-rates' ? 'active':''}">
                 <i class="bi bi-currency-exchange nav-icon"></i>
                 <span class="nav-link-title">Exchange Rates</span>
+              </a>
+            </div>
+            <!-- Only for users who actually have a second profile: the page redirects everyone else back to
+                 the dashboard, so showing them the link would just be a door onto a wall. -->
+            <div class="nav-item" th:if="${hasMultipleProfiles}">
+              <!-- Same flag idiom as the ZIPIT link above. The sidebar has no cheap way to know how many
+                   profiles this user holds, so the link shows for every client while the feature is on;
+                   /profiles sends a single-profile user straight back home rather than showing them a
+                   page about a choice they do not have. -->
+              <a class="nav-link" th:href="@{/profiles}" data-placement="left"
+                 th:classappend="${#strings.startsWith(servletPath, '/profiles') ? 'active':''}">
+                <i class="bi bi-buildings nav-icon"></i>
+                <span class="nav-link-title">My Profiles</span>
               </a>
             </div>
           </section>
@@ -242,7 +259,7 @@
             </div>
           </section>
 
-          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'USERS_VIEW', 'ROLES_VIEW', 'DEPARTMENTS_VIEW', 'SYSTEM_SETTINGS_VIEW')">
+          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'USERS_VIEW', 'ROLES_VIEW', 'DEPARTMENTS_VIEW', 'SYSTEM_SETTINGS_VIEW', 'AUDIT_VIEW')">
             <span class="dropdown-header mt-4">Admin</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
@@ -281,13 +298,20 @@
                 <span class="nav-link-title">System Settings</span>
               </a>
             </div>
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'AUDIT_VIEW')">
+              <a class="nav-link" th:href="@{/admin/audit}" data-placement="left"
+                 th:classappend="${servletPath == '/admin/audit' ? 'active':''}">
+                <i class="bi bi-clipboard-check nav-icon"></i>
+                <span class="nav-link-title">Audit Trail</span>
+              </a>
+            </div>
           </section>
 
           <div class="nav-item">
             <a class="nav-link" th:href="@{/user/profile}" data-placement="left"
                th:classappend="${servletPath == '/user/profile' ? 'active':''}">
               <i class="bi bi-person nav-icon"></i>
-              <span class="nav-link-title">My Profile</span>
+              <span class="nav-link-title">My Details</span>
             </a>
           </div>
 

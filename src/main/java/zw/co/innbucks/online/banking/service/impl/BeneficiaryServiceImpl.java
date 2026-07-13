@@ -12,7 +12,11 @@ import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
@@ -66,12 +70,16 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	final AuthorizationService     authorizationService;
 	final TransactionService       transactionService;
 	final ApprovalDelegator        approvalDelegator;
+	final AuditEventPublisher      auditEventPublisher;
+
+	private static final String AUDIT_RESOURCE_TYPE = "Beneficiary";
 
 	public BeneficiaryServiceImpl(BeneficiaryRepository repository, UserService userService,
 	                              ActionService actionService, ServiceConfig serviceConfig,
 	                              ParticipantService participantService, AuthProfileService authProfileService,
 	                              NotificationService notificationService, AuthorizationService authorizationService,
-	                              @Lazy TransactionService transactionService, ApprovalDelegator approvalDelegator) {
+	                              @Lazy TransactionService transactionService, ApprovalDelegator approvalDelegator,
+                              AuditEventPublisher auditEventPublisher) {
 
 		this.repository = repository;
 		this.userService = userService;
@@ -83,6 +91,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		this.authorizationService = authorizationService;
 		this.transactionService = transactionService;
 		this.approvalDelegator = approvalDelegator;
+		this.auditEventPublisher = auditEventPublisher;
 	}
 
 	@Override
@@ -92,7 +101,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		var participant = validateAndGetParticipant(beneficiary);
 
 		validateBeneficiaryFields(beneficiary);
-		enrichRtgsBankDetails(beneficiary);
+		enrichBankDetails(beneficiary);
 		beneficiary = post(beneficiary);
 
 		// Initiate approval workflow
@@ -107,6 +116,8 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		var actionResponse = authorizationService.initiateAction(queuedAction);
 
 		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+
+			recordBeneficiaryCreated(beneficiary, "Beneficiaries page");
 
 			if (AuthType.SIMPLE == participant.getAuthType()) {
 				// SIMPLE auth: immediately trigger 2FA approval
@@ -146,7 +157,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		var participant = participantService.get(WebUtil.getParticipantId())
 				.orElseThrow(() -> new ValidationException("Invalid participant"));
 
-		enrichRtgsBankDetails(beneficiary);
+		enrichBankDetails(beneficiary);
 		beneficiary = post(beneficiary);
 
 		// Initiate approval workflow
@@ -161,6 +172,8 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		var actionResponse = authorizationService.initiateAction(queuedAction);
 
 		if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+			recordBeneficiaryCreated(beneficiary, "Transfer form");
+
 			// NEVER trigger immediate 2FA - always wait for separate approval
 			beneficiary.setResponseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION);
 			beneficiary.setResponseDescription("Beneficiary saved from transfer and pending authorization");
@@ -314,6 +327,8 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 					action.setStatus(ActionStatus.CANCELLED);
 					actionService.put(action);
 				});
+
+		recordBeneficiaryRemoved(beneficiary, "Cancelled by initiator before approval");
 	}
 
 	@Override
@@ -341,6 +356,42 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 
 		beneficiary.setDeleted(LocalDateTime.now());
 		put(beneficiary);
+
+		recordBeneficiaryRemoved(beneficiary, "Deleted from the beneficiaries list");
+	}
+
+	/**
+	 * A beneficiary is who the client's money can be sent to, so both ends of its life are recorded.
+	 * The account number is masked by the sanitizer on the way in — enough to recognise, not to reuse.
+	 */
+	private void recordBeneficiaryCreated(Beneficiary beneficiary, String source) {
+
+		var event = AuditEvent.builder()
+				.action(AuditAction.BENEFICIARY_CREATED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(beneficiary.getId())
+				.build();
+		event.with("beneficiaryName", beneficiary.getName());
+		event.with("beneficiaryAccount", beneficiary.getAccountNumber());
+		event.with("type", beneficiary.getType());
+		event.with("bankName", beneficiary.getBankName());
+		event.with("source", source);
+		auditEventPublisher.publish(event);
+	}
+
+	private void recordBeneficiaryRemoved(Beneficiary beneficiary, String reason) {
+
+		var event = AuditEvent.builder()
+				.action(AuditAction.BENEFICIARY_DELETED)
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(beneficiary.getId())
+				.build();
+		event.with("beneficiaryName", beneficiary.getName());
+		event.with("beneficiaryAccount", beneficiary.getAccountNumber());
+		event.with("reason", reason);
+		auditEventPublisher.publish(event);
 	}
 
 	@Override
@@ -465,19 +516,26 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 			}
 		}
 
-		// Validate RTGS required fields
-		if (beneficiary.getType() == BeneficiaryType.RTGS_TRANSFER) {
+		// Validate external bank-transfer required fields — RTGS and ZIPIT both carry a beneficiary bank
+		if (beneficiary.getType() == BeneficiaryType.RTGS_TRANSFER
+				|| beneficiary.getType() == BeneficiaryType.ZIPIT_TRANSFER) {
+			var label = beneficiary.getType() == BeneficiaryType.ZIPIT_TRANSFER ? "ZIPIT" : "RTGS";
 			if (!StringUtils.hasText(beneficiary.getBankId())) {
-				throw new ValidationException("Bank is required for RTGS beneficiary");
+				throw new ValidationException("Bank is required for " + label + " beneficiary");
 			}
-			if (!StringUtils.hasText(beneficiary.getAccountName())) {
+			// RTGS also requires an account name; ZIPIT does not — the destination bank resolves it.
+			if (beneficiary.getType() == BeneficiaryType.RTGS_TRANSFER
+					&& !StringUtils.hasText(beneficiary.getAccountName())) {
 				throw new ValidationException("Account name is required for RTGS beneficiary");
 			}
 		}
 	}
 
-	private void enrichRtgsBankDetails(Beneficiary beneficiary) {
-		if (beneficiary.getType() == BeneficiaryType.RTGS_TRANSFER
+	// Resolves bank name + swift code for external bank-transfer beneficiaries (RTGS, ZIPIT) from the
+	// full bank list; a no-op for internal beneficiaries.
+	private void enrichBankDetails(Beneficiary beneficiary) {
+		if ((beneficiary.getType() == BeneficiaryType.RTGS_TRANSFER
+				|| beneficiary.getType() == BeneficiaryType.ZIPIT_TRANSFER)
 				&& StringUtils.hasText(beneficiary.getBankId())) {
 			var banks = authProfileService.getBanksByTranType(Optional.empty());
 			if (banks != null) {
