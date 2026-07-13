@@ -10,6 +10,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,11 +26,13 @@ import zw.co.innbucks.online.banking.domain.dto.AttachmentDto;
 import zw.co.innbucks.online.banking.domain.dto.AttachmentSessionRequest;
 import zw.co.innbucks.online.banking.domain.dto.AttachmentSessionResponse;
 import zw.co.innbucks.online.banking.domain.dto.AttachmentSessionStatusDto;
+import zw.co.innbucks.online.banking.domain.enums.AttachmentCategory;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.UploadedRole;
 import zw.co.innbucks.online.banking.domain.model.Attachment;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.attachment.AttachmentAccessLogger;
+import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.io.InputStream;
 import java.net.URLEncoder;
@@ -85,7 +88,9 @@ public class BackOfficeAttachmentApiController {
 	@GetMapping
 	ResponseEntity<List<AttachmentDto>> list(@RequestParam OwnerType ownerType,
 	                                         @RequestParam String ownerId) {
-		return ResponseEntity.ok(service.listFor(ownerType, ownerId, java.util.Optional.empty()));
+		List<AttachmentDto> attachments = service.listFor(ownerType, ownerId, java.util.Optional.empty());
+		attachments.forEach(a -> assertCanAccess(a.getCategory()));
+		return ResponseEntity.ok(attachments);
 	}
 
 	@GetMapping("/{attachmentId}/download")
@@ -96,6 +101,7 @@ public class BackOfficeAttachmentApiController {
 	                                             HttpServletResponse response) {
 
 		Attachment a = service.getForDownload(attachmentId, java.util.Optional.empty());
+		assertCanAccess(a.getCategory());
 		accessLogger.log(a, preview ? AttachmentAccessLogger.Kind.PREVIEW
 				: AttachmentAccessLogger.Kind.DOWNLOAD);
 
@@ -118,5 +124,22 @@ public class BackOfficeAttachmentApiController {
 	ResponseEntity<Void> softDelete(@PathVariable String attachmentId) {
 		service.softDelete(attachmentId);
 		return ResponseEntity.noContent().build();
+	}
+
+	// Back-office attachment access is scoped by FEATURE permission, not by participant — back office
+	// legitimately sees every client, but a Teller must not pull a Telegraphic Transfer's documents and a
+	// TT officer must not pull invoice-discounting documents. This generic endpoint otherwise falls to the
+	// any-_VIEW back-office backstop in SecurityConfig, which doesn't segregate by feature. Gate the
+	// categories whose owning feature has a dedicated permission; the rest (POP, KYC, info-request,
+	// generic) keep the existing back-office-view default until their owning features grow their own.
+	private void assertCanAccess(AttachmentCategory category) {
+		String required = switch (category) {
+			case TELEGRAPHIC_TRANSFER_SUPPORTING, TELEGRAPHIC_TRANSFER_RESPONSE -> "TELEGRAPHIC_TRANSFER_VIEW";
+			case INVOICE, BILL_OF_ENTRY -> "INVOICE_DISCOUNTING_VIEW";
+			default -> null;
+		};
+		if (required != null && !WebUtil.hasPermission("ROLE_ADMIN") && !WebUtil.hasPermission(required)) {
+			throw new AccessDeniedException("You do not have permission to access this document");
+		}
 	}
 }

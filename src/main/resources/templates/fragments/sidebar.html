@@ -46,9 +46,9 @@
             <div class="nav-item" sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')">
               <a class="nav-link dropdown-toggle" href="#navbarVerticalMenuPagesTransactionsMenu" role="button"
                  data-bs-toggle="collapse" data-bs-target="#navbarVerticalMenuPagesTransactionsMenu"
-                 th:attr="aria-expanded=${servletPath == '/transfer/rtgs' ||  servletPath == '/transfer/internal'
+                 th:attr="aria-expanded=${#strings.startsWith(servletPath, '/transfer/')
                  ? 'true' : 'false'}"
-                 th:classappend="${servletPath == '/transfer/rtgs' ||  servletPath == '/transfer/internal'
+                 th:classappend="${#strings.startsWith(servletPath, '/transfer/')
                     ? 'active':'collapsed'}"
                  aria-controls="navbarVerticalMenuPagesTransactionsMenu">
                 <i class="bi bi-send-plus nav-icon"></i>
@@ -56,32 +56,24 @@
               </a>
               <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenu"
                    id="navbarVerticalMenuPagesTransactionsMenu"
-                   th:classappend="${servletPath == '/transfer/rtgs' ||  servletPath == '/transfer/internal'
+                   th:classappend="${#strings.startsWith(servletPath, '/transfer/')
                     ? 'show':''}">
                 <a class="nav-link " th:classappend="${servletPath == '/transfer/rtgs' ? 'active':''}"
                    th:href="@{/transfer/rtgs}">RTGS Transfer</a>
                 <a class="nav-link " th:classappend="${servletPath == '/transfer/internal' ? 'active':''}"
                    th:href="@{/transfer/internal}">Internal Transfer</a>
+                <a class="nav-link " th:classappend="${servletPath == '/transfer/telegraphic' ? 'active':''}"
+                   th:href="@{/transfer/telegraphic}">Telegraphic Transfer</a>
               </div>
             </div>
             <div class="nav-item" sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')">
-              <a class="nav-link dropdown-toggle" href="#navbarClientPaymentsMenu" role="button"
-                 data-bs-toggle="collapse" data-bs-target="#navbarClientPaymentsMenu"
-                 th:attr="aria-expanded=${#strings.contains(servletPath, '/payment/')
-                 ? 'true' : 'false'}"
-                 th:classappend="${#strings.contains(servletPath, '/payment/')
-                    ? 'active':'collapsed'}"
-                 aria-controls="navbarClientPaymentsMenu">
+              <!-- Buy Airtime is the only payment type today, so show it as a single top-level link rather
+                   than a one-item dropdown. Restore the collapsible Payments group if more types are added. -->
+              <a class="nav-link" th:href="@{/payment/airtime}" data-placement="left"
+                 th:classappend="${#strings.contains(servletPath, '/payment/') ? 'active':''}">
                 <i class="bi bi-wallet2 nav-icon"></i>
-                <span class="nav-link-title">Payments</span>
+                <span class="nav-link-title">Buy Airtime</span>
               </a>
-              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenu"
-                   id="navbarClientPaymentsMenu"
-                   th:classappend="${#strings.contains(servletPath, '/payment/') ? 'show':''}">
-                <a class="nav-link "
-                   th:classappend="${servletPath == '/payment/airtime' ? 'active':''}"
-                   th:href="@{/payment/airtime}">Buy Airtime</a>
-              </div>
             </div>
             <div class="nav-item">
               <a class="nav-link" th:href="@{/transactions}" data-placement="left"
@@ -91,7 +83,11 @@
               </a>
             </div>
             <div class="nav-item">
-              <a class="nav-link dropdown-toggle" href="#navbarClientBatchProcessingMenu" role="button"
+              <!-- Cash Requests only exists for clients with read-only accounts. With it, Batch Processing
+                   has two sub-items so we show the collapsible group; without it there is only Payments,
+                   so collapse to a single top-level Batch Payments link. -->
+              <a class="nav-link dropdown-toggle" th:if="${hasReadOnlyAccounts}"
+                 href="#navbarClientBatchProcessingMenu" role="button"
                  data-bs-toggle="collapse" data-bs-target="#navbarClientBatchProcessingMenu"
                  th:attr="aria-expanded=${#strings.contains(servletPath, '/batch-payments') || #strings.contains(servletPath, '/service-request-batches')
                  ? 'true' : 'false'}"
@@ -101,16 +97,21 @@
                 <i class="bi bi-journals nav-icon"></i>
                 <span class="nav-link-title">Batch Processing</span>
               </a>
-              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenu"
+              <div class="nav-collapse collapse" th:if="${hasReadOnlyAccounts}" data-bs-parent="#navbarVerticalMenu"
                    id="navbarClientBatchProcessingMenu"
                    th:classappend="${#strings.contains(servletPath, '/batch-payments') || #strings.contains(servletPath, '/service-request-batches') ? 'show':''}">
                 <a class="nav-link "
                    th:classappend="${servletPath == '/batch-payments' ? 'active':''}"
                    th:href="@{/batch-payments}">Payments</a>
-                <a class="nav-link " th:if="${hasReadOnlyAccounts}"
+                <a class="nav-link"
                    th:classappend="${#strings.contains(servletPath, '/service-request-batches') ? 'active':''}"
                    th:href="@{/service-request-batches}">Cash Requests</a>
               </div>
+              <a class="nav-link" th:unless="${hasReadOnlyAccounts}" th:href="@{/batch-payments}" data-placement="left"
+                 th:classappend="${#strings.contains(servletPath, '/batch-payments') ? 'active':''}">
+                <i class="bi bi-journals nav-icon"></i>
+                <span class="nav-link-title">Batch Payments</span>
+              </a>
             </div>
             <div class="nav-item">
               <a class="nav-link" th:href="@{/beneficiaries}" data-placement="left"
@@ -133,14 +134,6 @@
                 <span class="nav-link-title">Service Requests</span>
               </a>
             </div>
-            <div class="nav-item" th:if="${#authentication?.principal?.invoiceDiscountingSupplierEnabled}"
-                 sec:authorize="hasAnyRole('ROLE_CLIENT_INITIATE_TRANSACTION', 'ROLE_CLIENT_APPROVE_TRANSACTION')">
-              <a class="nav-link" th:href="@{/invoice-discounting}" data-placement="left"
-                 th:classappend="${#strings.startsWith(servletPath, '/invoice-discounting') ? 'active':''}">
-                <i class="bi bi-receipt nav-icon"></i>
-                <span class="nav-link-title">Invoice Discounting</span>
-              </a>
-            </div>
             <div class="nav-item">
               <a class="nav-link" th:href="@{/exchange-rates}" data-placement="left"
                  th:classappend="${servletPath == '/exchange-rates' ? 'active':''}">
@@ -150,7 +143,7 @@
             </div>
           </section>
 
-          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'ZIMRA_VIEW', 'INVOICE_DISCOUNTING_VIEW')">
+          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'ZIMRA_VIEW', 'INVOICE_DISCOUNTING_VIEW', 'TELEGRAPHIC_TRANSFER_VIEW')">
             <span class="dropdown-header mt-4">Back Office</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
@@ -199,6 +192,13 @@
                  th:classappend="${#strings.contains(servletPath, '/back-office/transactions/rtgs') ? 'active':''}">
                 <i class="bi bi-bank nav-icon"></i>
                 <span class="nav-link-title">RTGS Review</span>
+              </a>
+            </div>
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_VIEW')">
+              <a class="nav-link" th:href="@{/back-office/transactions/telegraphic-transfer}" data-placement="left"
+                 th:classappend="${#strings.contains(servletPath, '/back-office/transactions/telegraphic-transfer') ? 'active':''}">
+                <i class="bi bi-globe2 nav-icon"></i>
+                <span class="nav-link-title">Telegraphic Transfers</span>
               </a>
             </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'ZIMRA_VIEW')">

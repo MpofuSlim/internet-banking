@@ -22,7 +22,7 @@ const setup = {
     initializeComponents: () => {
         HSCore.components.HSTomSelect.init('.js-select');
         HSBsValidation.init('.js-validate');
-        new HSCountCharacters('.js-count-characters')
+        initCharacterCounters();   // "N characters remaining" (helper.js) — consistent with the wizard
     },
     onSourceAccountChange: () => {
         const addon = $('#amountCurrencyAddon');

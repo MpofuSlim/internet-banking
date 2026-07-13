@@ -47,7 +47,10 @@ public class SecurityConfig {
 		// domain's _VIEW permission; mutations map to the matching act permission. Rule order
 		// matters: specific paths MUST precede their catch-alls.
 			http.authorizeHttpRequests(authorizeRequests -> authorizeRequests
-						.requestMatchers("/auth/**",  "/api/auth/**", "/actuator/**","/css/**", "/js/**",
+						// NOTE: /actuator/** is deliberately NOT permitAll — if the actuator starter is ever
+						// added, env/heapdump/loggers must not be world-readable. Permit only health/info
+						// here (and authenticate the rest) if probes are needed later.
+						.requestMatchers("/auth/**",  "/api/auth/**", "/css/**", "/js/**",
 								"/img/**","/svg/**", "/vendor/**")
 							.permitAll()
 
@@ -89,6 +92,19 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_APPROVE")
 						.requestMatchers("/api/back-office/invoice-discounting/**")
 							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_PROCESS")
+
+						// ---- telegraphic transfer review queue (client-submitted, international;
+						// must precede /back-office/transactions). Maker (process/request-info/
+						// resume/notes) needs PROCESS; the supervisor decision needs APPROVE; reject
+						// stays open to either, mirroring the review subsystem's reject gate. ----
+						.requestMatchers(HttpMethod.GET, "/back-office/transactions/telegraphic-transfer/**", "/api/back-office/transactions/telegraphic-transfer/**")
+							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_VIEW")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/telegraphic-transfer/*/approve")
+							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_APPROVE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/transactions/telegraphic-transfer/*/reject")
+							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_PROCESS", "TELEGRAPHIC_TRANSFER_APPROVE")
+						.requestMatchers("/api/back-office/transactions/telegraphic-transfer/**")
+							.hasAnyAuthority("ROLE_ADMIN", "TELEGRAPHIC_TRANSFER_PROCESS")
 
 						// ---- back office initiated transfers ----
 						.requestMatchers("/back-office/transfer/**")

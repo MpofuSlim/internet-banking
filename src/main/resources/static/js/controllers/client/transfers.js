@@ -12,6 +12,11 @@ let beneficiaryNameHiddenInput, beneficiaryAccountHiddenInput;
 let twoStepCodeInput1, authCodeInput;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
 let authHeader, deliveryChannelSpan;
+let telegraphicTransferDestinationCurrencyInput, telegraphicTransferSwiftCodeInput, telegraphicTransferBeneficiaryCountryInput, telegraphicTransferBeneficiaryTownInput;
+let telegraphicTransferStreetInput, telegraphicTransferSuburbInput, telegraphicTransferBranchCodeInput, telegraphicTransferSortCodeInput;
+let telegraphicTransferIntermediarySwitch, telegraphicTransferIntermediarySwiftInput, telegraphicTransferIntermediaryIbanInput;
+let telegraphicTransferPurposeInput, telegraphicTransferPurposeCodeInput, telegraphicTransferInvoiceNoInput, telegraphicTransferBillOfEntryNoInput;
+let telegraphicTransferDeliveryPeriodInput, telegraphicTransferDocumentsInput, telegraphicTransferDocumentsList, telegraphicTransferDocumentsError;
 
 const setup = {
     bindUI: () => {
@@ -67,6 +72,25 @@ const setup = {
         tranAlertText = $('#tranAlertText');
         tranAlertHeader = $('#tranAlertHeader');
         deliveryChannelSpan = $('#deliveryChannelSpan');
+        telegraphicTransferDestinationCurrencyInput = $('#telegraphicTransferDestinationCurrency');
+        telegraphicTransferSwiftCodeInput = $('#telegraphicTransferSwiftCodeInput');
+        telegraphicTransferBeneficiaryCountryInput = $('#telegraphicTransferBeneficiaryCountry');
+        telegraphicTransferBeneficiaryTownInput = $('#telegraphicTransferBeneficiaryTown');
+        telegraphicTransferStreetInput = $('#telegraphicTransferStreet');
+        telegraphicTransferSuburbInput = $('#telegraphicTransferSuburb');
+        telegraphicTransferBranchCodeInput = $('#telegraphicTransferBranchCode');
+        telegraphicTransferSortCodeInput = $('#telegraphicTransferSortCode');
+        telegraphicTransferIntermediarySwitch = $('#telegraphicTransferIntermediarySwitch');
+        telegraphicTransferIntermediarySwiftInput = $('#telegraphicTransferIntermediarySwiftInput');
+        telegraphicTransferIntermediaryIbanInput = $('#telegraphicTransferIntermediaryIban');
+        telegraphicTransferPurposeInput = $('#telegraphicTransferPurposeInput');
+        telegraphicTransferPurposeCodeInput = $('#telegraphicTransferPurposeCode');
+        telegraphicTransferInvoiceNoInput = $('#telegraphicTransferInvoiceNo');
+        telegraphicTransferBillOfEntryNoInput = $('#telegraphicTransferBillOfEntryNo');
+        telegraphicTransferDeliveryPeriodInput = $('#telegraphicTransferDeliveryPeriod');
+        telegraphicTransferDocumentsInput = $('#telegraphicTransferDocumentsInput');
+        telegraphicTransferDocumentsList = $('#telegraphicTransferDocumentsList');
+        telegraphicTransferDocumentsError = $('#telegraphicTransferDocumentsError');
     },
     initializeComponents: () => {
         HSBsDropdown.init();
@@ -96,7 +120,11 @@ const setup = {
                 toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter', 'imttWaiverReasonDiv', 'imttWaiverReasonSpanDiv']);
                 toggleElementsVisibility(['transferFinishBtn', 'tranDeferAuthBtn', 'transferAuthorizeBtn', 'transferAuthorizeDiv']);
                 toggleElementVisibility('authProcessingDisplayDiv', true);
-                toggleElementsVisibility(['tranAlertDiv', 'tranSummaryContinueBtn', 'tranConfirmationSwitchDiv', 'saveAsBeneficiaryDiv', 'beneficiaryAliasDiv']);
+                toggleElementsVisibility(['tranAlertDiv', 'tranSummaryContinueBtn', 'tranConfirmationSwitchDiv']);
+                // save-as-beneficiary block is only rendered for RTGS/Internal — Telegraphic omits it
+                if (saveAsBeneficiarySwitch.length) {
+                    toggleElementsVisibility(['saveAsBeneficiaryDiv', 'beneficiaryAliasDiv']);
+                }
                 saveAsBeneficiarySwitch.prop('checked', false);
                 beneficiaryAliasInput.val('').attr('required', false);
                 toggleElementVisibility('authSpinnerDiv', true);
@@ -120,6 +148,12 @@ const setup = {
         // Currency prefix on amount, derived from selected source account
         const tranAmountCurrencyAddon = $('#tranAmountCurrencyAddon');
         const updateAmountCurrency = function () {
+            // Telegraphic wires are denominated in the DESTINATION currency — that handler
+            // owns the addon; re-deriving from the source account here would silently flip
+            // the label back when the user changes source after picking the wire currency.
+            if (transferType === 'Telegraphic') {
+                return;
+            }
             const account = helper.getSelectedAccount(sourceAccountInput.val());
             tranAmountCurrencyAddon.text(account && account.currency ? account.currency : '—');
         };
@@ -133,6 +167,11 @@ const setup = {
 
         if (beneficiarySearchInput.length) {
             beneficiaryPicker.init();
+        }
+
+        if (transferType === 'Telegraphic') {
+            telegraphicTransfer.init();
+            initCharacterCounters();   // "N characters remaining" hints on maxlength fields (helper.js)
         }
 
         if (saveAsBeneficiarySwitch.length) {
@@ -164,9 +203,33 @@ const setup = {
 
 const events = {
     initiateTransaction: () => {
+        const tranRequest = helper.getTransactionRequest();
+
+        if (isNullOrUndefined(tranRequest)) {
+            return;
+        }
+
+        // Telegraphic: chunk-upload the supporting documents first (upload-first flow);
+        // the initiate request then carries the session ids and the server binds them
+        // atomically with the transaction.
+        if (transferType === 'Telegraphic') {
+            telegraphicTransfer.uploadDocuments().then(function (staged) {
+                tranRequest.attachmentSessionIds = staged.map(function (s) { return s.sessionId; });
+                events.submitInitiate(tranRequest, staged);
+            }, function (error) {
+                authHeader.text("Document upload failed");
+                toggleElementVisibility('authSpinnerDiv');
+                manageElementClass(authSpinnerText, 'text-primary');
+                manageElementClass(authSpinnerText, 'text-danger', true);
+                authSpinnerText.text(getSafeErrorMessage(error, 'Failed to upload documents. Please go back and try again.'));
+            });
+        } else {
+            events.submitInitiate(tranRequest, []);
+        }
+    },
+    submitInitiate: (tranRequest, stagedUploads) => {
         let URL = '/api/client/transaction/initiate';
         let httpMethod = 'POST';
-        const tranRequest = helper.getTransactionRequest();
 
         if (!isNullOrUndefined(tranRequest)) {
             $.ajax({
@@ -175,6 +238,9 @@ const events = {
                 contentType: "application/json; charset=utf-8",
                 data: JSON.stringify(tranRequest),
                 success: function (response) {
+                    stagedUploads.forEach(function (s) {
+                        if (s.fingerprint) localStorage.removeItem(s.fingerprint);
+                    });
                     if (isSuccessfulResponse(response)) {
                         actionIdHiddenInput.val(response.actionId);
                         tranIdHiddenInput.val(response.resourceId);
@@ -231,10 +297,21 @@ const events = {
                     disableFormSubmit(true, $('#transferAuthorizeBtn'));
                 },
                 success: function (response) {
-                    if (isSuccessfulResponse(response)) {
+                    // Telegraphic transfers never settle on the portal — a successful client
+                    // authorization moves them to AUTH_APPROVED (responseCode "003") for back-office
+                    // processing, so treat that as success rather than the generic "000" payment success.
+                    var telegraphicSubmitted = transferType === 'Telegraphic'
+                        && !isNullOrUndefined(response) && response.responseCode === '003';
+                    if (isSuccessfulResponse(response) || telegraphicSubmitted) {
                         tranReferenceHeader.text(`Reference: ${response.reference}`);
-                        tranResponseMessageHeader.text("Your transfer was successful!")
-                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
+                        tranResponseMessageHeader.text(telegraphicSubmitted
+                            ? "Your transfer has been submitted for processing"
+                            : "Your transfer was successful!");
+                        toggleElementsVisibility(['tranResponseDisplayDiv', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
+                        // Proof of payment only applies to settled transfers, not pending bank processing.
+                        if (!telegraphicSubmitted) {
+                            toggleElementVisibility('tranProofOfPaymentParagraph', true);
+                        }
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
                     } else {
                         tranResponseMessageHeader.text(`Request failed: ${response.responseDescription}`)
@@ -371,6 +448,10 @@ const helper = {
                 destinationBankSpan.text(destinationBankInput.find('option:selected').text());
                 beneficiaryNameSpan.text(beneficiaryNameInput.val());
                 toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
+                break;
+            case 'Telegraphic':
+                telegraphicTransfer.populateSummary();
+                toggleElementsVisibility(['tranConfirmationSwitchDiv', 'tranSummaryContinueBtn'], true);
         }
 
         const selectedAccount = helper.getSelectedAccount(sourceAccountInput.val());
@@ -378,7 +459,13 @@ const helper = {
         destinationAccountSpan.text(destinationAccountInput.val());
         narrationSpan.text(tranNarrationInput.val());
         currencySpan.text(selectedAccount.currency);
-        amountSpan.text(formatAmount(tranAmountInput.val()));
+        // currencySpan already shows the code — bare number avoids "GBP $150.00"
+        amountSpan.text(formatAmount(tranAmountInput.val(), ''));
+
+        // The wire amount is in the destination currency, not the source account's
+        if (transferType === 'Telegraphic') {
+            currencySpan.text(telegraphicTransferDestinationCurrencyInput.val());
+        }
 
         if (imttWaiverSwitch.is(':checked')) {
             imttWaiverReasonSpan.text(imttWaiverReasonInput.find('option:selected').text());
@@ -450,6 +537,20 @@ const helper = {
                     beneficiaryBankName: destinationBankInput.find('option:selected').text(),
                     beneficiaryName: beneficiaryNameInput.val()
                 }
+            case 'Telegraphic':
+                return {
+                    ...commonProperties,
+                    extendedType: "TELEGRAPHIC",
+                    // TT has no narration field — use the Purpose of Payment as the transaction
+                    // description (capped to the narration column length).
+                    narration: (telegraphicTransferPurposeInput.val() || '').substring(0, 255),
+                    // the wire amount is denominated in the destination currency
+                    currency: telegraphicTransferDestinationCurrencyInput.val(),
+                    beneficiaryName: beneficiaryNameInput.val(),
+                    beneficiaryBankName: telegraphicTransfer.selectedBankName(),
+                    beneficiaryBankSwiftCode: telegraphicTransferSwiftCodeInput.val(),
+                    telegraphicTransferRequest: telegraphicTransfer.getTelegraphicTransferRequest()
+                }
         }
     },
     getTransactionApprovalRequest: () => {
@@ -468,6 +569,8 @@ const helper = {
             case 'RTGS':
                 return areInputsValid([sourceAccountInput, destinationBankInput, destinationAccountInput, beneficiaryNameInput, tranNarrationInput,
                     tranAmountInput, tranConfirmationSwitch]);
+            case 'Telegraphic':
+                return telegraphicTransfer.isReady();
             default:
                 return false;
         }
@@ -833,6 +936,320 @@ const beneficiaryPicker = {
         }
     }
 }
+
+const telegraphicTransfer = {
+    _files: [],
+    _beneficiaryBank: null,
+    _intermediaryBank: null,
+    _maxFiles: 10,
+    _maxFileBytes: 50 * 1024 * 1024,
+
+    init: function () {
+        telegraphicTransfer._populateCountrySelect();
+        telegraphicTransfer._initBankSelect('#telegraphicTransferBeneficiaryBankSelect', function (bank) {
+            telegraphicTransfer._beneficiaryBank = bank;
+            telegraphicTransferSwiftCodeInput.val(bank ? bank.swiftCode : '');
+            // Reveal the derived SWIFT/BIC as read-only text under the picker (value lives in the hidden input).
+            if (bank && bank.swiftCode) {
+                $('#telegraphicTransferSwiftDisplayValue').text(bank.swiftCode);
+                toggleElementVisibility('telegraphicTransferSwiftDisplay', true);
+            } else {
+                toggleElementVisibility('telegraphicTransferSwiftDisplay', false);
+            }
+            telegraphicTransfer._prefillBeneficiaryLocation(bank);
+        });
+        telegraphicTransfer._initBankSelect('#telegraphicTransferIntermediaryBankSelect', function (bank) {
+            if (bank && telegraphicTransfer._beneficiaryBank
+                && bank.swiftCode === telegraphicTransfer._beneficiaryBank.swiftCode) {
+                displayToaster('Request failed', 'Intermediary bank must differ from the beneficiary bank', 'error');
+                document.querySelector('#telegraphicTransferIntermediaryBankSelect').tomselect.clear();
+                return;
+            }
+            telegraphicTransfer._intermediaryBank = bank;
+            telegraphicTransferIntermediarySwiftInput.val(bank ? bank.swiftCode : '');
+            if (bank && bank.swiftCode) {
+                $('#telegraphicTransferIntermediarySwiftDisplayValue').text(bank.swiftCode);
+                toggleElementVisibility('telegraphicTransferIntermediarySwiftDisplay', true);
+            } else {
+                toggleElementVisibility('telegraphicTransferIntermediarySwiftDisplay', false);
+            }
+        });
+
+        // Optional branch / sort code — collapsed by default to keep the beneficiary step short.
+        $('#telegraphicTransferBankRoutingSwitch').on('change', function () {
+            toggleElementVisibility('telegraphicTransferBankRoutingDiv', this.checked);
+            if (!this.checked) {
+                telegraphicTransferBranchCodeInput.val('');
+                telegraphicTransferSortCodeInput.val('');
+            }
+        });
+
+        telegraphicTransferIntermediarySwitch.on('change', function () {
+            toggleElementVisibility('telegraphicTransferIntermediaryDiv', this.checked);
+            if (!this.checked) {
+                var ts = document.querySelector('#telegraphicTransferIntermediaryBankSelect').tomselect;
+                if (ts) ts.clear();
+                telegraphicTransfer._intermediaryBank = null;
+                telegraphicTransferIntermediarySwiftInput.val('');
+                telegraphicTransferIntermediaryIbanInput.val('');
+            }
+        });
+
+        // Amount is denominated in the destination currency for wires
+        var currencyAddon = $('#tranAmountCurrencyAddon');
+        telegraphicTransferDestinationCurrencyInput.on('change', function () {
+            currencyAddon.text(telegraphicTransferDestinationCurrencyInput.val() || '—');
+        });
+
+        telegraphicTransferDocumentsInput.on('change', function () {
+            telegraphicTransfer._addFiles(this.files);
+            // allow re-selecting the same file after a remove
+            this.value = '';
+        });
+
+        telegraphicTransferDocumentsList.on('click', '.telegraphic-transfer-doc-remove', function () {
+            telegraphicTransfer._files.splice($(this).data('index'), 1);
+            telegraphicTransfer._renderFileList();
+        });
+    },
+
+    // Build the searchable ISO-country dropdown. Names are resolved from the alpha-2 codes via
+    // Intl.DisplayNames so we don't hand-maintain a 250-row name table (falls back to the code
+    // if the browser lacks the API).
+    _populateCountrySelect: function () {
+        var element = document.querySelector('#telegraphicTransferBeneficiaryCountry');
+        if (!element || element.tomselect) return;
+
+        var codes = ('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN '
+            + 'BO BQ BR BS BT BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM '
+            + 'DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT '
+            + 'GU GW GY HK HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW '
+            + 'KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU '
+            + 'MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW '
+            + 'PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF '
+            + 'TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW').split(' ');
+        var namer = null;
+        try { namer = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) { /* older browser */ }
+        var options = codes.map(function (c) {
+            return { code: c, name: (namer && namer.of(c)) || c };
+        }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+
+        new TomSelect(element, {
+            valueField: 'code',
+            labelField: 'name',
+            searchField: ['name', 'code'],
+            options: options,
+            maxOptions: 300,
+            placeholder: 'Search country...'
+        });
+    },
+
+    // Default the beneficiary's country + town from the chosen bank when the user hasn't set them.
+    // The ISO country code is chars 5-6 of the BIC (BARCGB22 -> GB); the stored bank.country is a
+    // display name so it can't fill the code field. Editable afterwards — the beneficiary may sit
+    // in a different country than their bank.
+    _prefillBeneficiaryLocation: function (bank) {
+        if (!bank) return;
+        var countrySelect = document.querySelector('#telegraphicTransferBeneficiaryCountry');
+        if (countrySelect && countrySelect.tomselect && !countrySelect.tomselect.getValue()
+            && bank.swiftCode && bank.swiftCode.length >= 6) {
+            countrySelect.tomselect.setValue(bank.swiftCode.substring(4, 6).toUpperCase(), true); // silent
+        }
+        if (!telegraphicTransferBeneficiaryTownInput.val() && bank.city) {
+            telegraphicTransferBeneficiaryTownInput.val(bank.city);
+        }
+    },
+
+    _initBankSelect: function (selector, onSelect) {
+        var element = document.querySelector(selector);
+        if (!element) return;
+
+        var tomSelect = new TomSelect(element, {
+            valueField: 'swiftCode',
+            labelField: 'bankName',
+            searchField: [],   // server-side search — don't re-filter locally
+            maxItems: 1,
+            loadThrottle: 300,
+            placeholder: 'Search bank name, SWIFT code or country...',
+            load: function (query, callback) {
+                var self = this;
+                $.get('/api/client/international-banks', {q: query, limit: 10})
+                    .done(function (banks) {
+                        // Server-side search returns only matches; drop options from previous
+                        // searches so stale banks don't linger (searchField:[] = no local filter).
+                        // Default clearOptions() keeps the currently-selected item.
+                        self.clearOptions();
+                        callback(banks);
+                    })
+                    .fail(function () { callback(); });
+            },
+            render: {
+                option: function (bank, escape) {
+                    var location = [bank.city, bank.country].filter(Boolean).join(', ');
+                    return '<div>' +
+                        '<div>' + escape(bank.bankName) + '</div>' +
+                        '<small class="text-muted">' + escape(bank.swiftCode) +
+                        (location ? ' · ' + escape(location) : '') + '</small>' +
+                        '</div>';
+                },
+                item: function (bank, escape) {
+                    return '<div>' + escape(bank.bankName) + ' (' + escape(bank.swiftCode) + ')</div>';
+                }
+            }
+        });
+
+        tomSelect.on('change', function (value) {
+            onSelect(value ? tomSelect.options[value] : null);
+        });
+    },
+
+    _addFiles: function (fileList) {
+        var allowed = ['application/pdf', 'image/jpeg', 'image/png'];
+        var errors = [];
+
+        Array.prototype.forEach.call(fileList, function (file) {
+            if (telegraphicTransfer._files.length >= telegraphicTransfer._maxFiles) {
+                errors.push('A maximum of ' + telegraphicTransfer._maxFiles + ' documents is allowed');
+                return;
+            }
+            if (allowed.indexOf(file.type) === -1) {
+                errors.push(file.name + ': only PDF, JPG and PNG files are accepted');
+                return;
+            }
+            if (file.size > telegraphicTransfer._maxFileBytes) {
+                errors.push(file.name + ': exceeds the 50 MB per-file limit');
+                return;
+            }
+            var duplicate = telegraphicTransfer._files.some(function (f) {
+                return f.name === file.name && f.size === file.size;
+            });
+            if (!duplicate) {
+                telegraphicTransfer._files.push(file);
+            }
+        });
+
+        if (errors.length) {
+            telegraphicTransferDocumentsError.text(errors.join('. '));
+            toggleElementVisibility('telegraphicTransferDocumentsError', true);
+        } else {
+            toggleElementVisibility('telegraphicTransferDocumentsError', false);
+        }
+        telegraphicTransfer._renderFileList();
+    },
+
+    _renderFileList: function () {
+        telegraphicTransferDocumentsList.empty();
+        telegraphicTransfer._files.forEach(function (file, index) {
+            var item = $('<li>').addClass('list-group-item d-flex align-items-center px-0 py-2');
+            item.append($('<i>').addClass('bi-file-earmark-text me-2 text-primary'));
+            item.append($('<div>').addClass('flex-grow-1')
+                .append($('<span>').addClass('d-block').text(file.name))
+                .append($('<small>').addClass('text-muted').text(formatBytes(file.size))));
+            item.append($('<button type="button">').addClass('btn btn-soft-danger btn-xs telegraphic-transfer-doc-remove')
+                .attr('data-index', index)
+                .append($('<i>').addClass('bi-trash')));
+            telegraphicTransferDocumentsList.append(item);
+        });
+    },
+
+    isReady: function () {
+        var requiredInputs = [sourceAccountInput, telegraphicTransferDestinationCurrencyInput, beneficiaryNameInput,
+            destinationAccountInput, telegraphicTransferBeneficiaryCountryInput, telegraphicTransferBeneficiaryTownInput,
+            telegraphicTransferPurposeInput, tranAmountInput, tranConfirmationSwitch];
+        if (!areInputsValid(requiredInputs)) {
+            return false;
+        }
+        if (!telegraphicTransferSwiftCodeInput.val()) {
+            return false;
+        }
+        if (telegraphicTransferIntermediarySwitch.is(':checked') && !telegraphicTransferIntermediarySwiftInput.val()) {
+            return false;
+        }
+        return telegraphicTransfer._files.length >= 1;
+    },
+
+    populateSummary: function () {
+        destinationBankSpan.text(telegraphicTransfer.selectedBankName());
+        $('#telegraphicTransferSwiftSummarySpan').text(telegraphicTransferSwiftCodeInput.val());
+        beneficiaryNameSpan.text(beneficiaryNameInput.val());
+        var countrySelectEl = document.querySelector('#telegraphicTransferBeneficiaryCountry');
+        // Show the friendly country name in the summary (the field value stays the ISO code).
+        var countryLabel = (countrySelectEl && countrySelectEl.tomselect && countrySelectEl.tomselect.getValue())
+            ? (countrySelectEl.tomselect.options[countrySelectEl.tomselect.getValue()] || {}).name
+            : telegraphicTransferBeneficiaryCountryInput.val();
+        // Full address (street, suburb, city, country) — mirrors the transaction-details page.
+        $('#telegraphicTransferLocationSummarySpan').text(
+            [telegraphicTransferStreetInput.val(), telegraphicTransferSuburbInput.val(),
+                telegraphicTransferBeneficiaryTownInput.val(), countryLabel].filter(Boolean).join(', '));
+        $('#telegraphicTransferPurposeSummarySpan').text(telegraphicTransferPurposeInput.val());
+        $('#telegraphicTransferChargeSummarySpan').text(
+            $('input[name="telegraphicTransferChargeType"]:checked').val() + ' · ' +
+            ($('input[name="telegraphicTransferPaymentType"]:checked').val() === 'PART' ? 'Part payment' : 'Full payment'));
+        $('#telegraphicTransferDocsSummarySpan').text(telegraphicTransfer._files.length + ' document'
+            + (telegraphicTransfer._files.length === 1 ? '' : 's'));
+
+        if (telegraphicTransfer._intermediaryBank) {
+            $('#telegraphicTransferIntermediarySummarySpan').text(telegraphicTransfer._intermediaryBank.bankName
+                + ' (' + telegraphicTransfer._intermediaryBank.swiftCode + ')');
+            toggleElementVisibility('telegraphicTransferIntermediarySummaryDiv', true);
+        } else {
+            toggleElementVisibility('telegraphicTransferIntermediarySummaryDiv', false);
+        }
+    },
+
+    selectedBankName: function () {
+        return telegraphicTransfer._beneficiaryBank ? telegraphicTransfer._beneficiaryBank.bankName : '';
+    },
+
+    getTelegraphicTransferRequest: function () {
+        var intermediarySelected = telegraphicTransferIntermediarySwitch.is(':checked') && telegraphicTransfer._intermediaryBank;
+        return {
+            beneficiaryCountry: telegraphicTransferBeneficiaryCountryInput.val(),
+            beneficiaryTown: telegraphicTransferBeneficiaryTownInput.val(),
+            beneficiaryStreet: telegraphicTransferStreetInput.val() || null,
+            beneficiarySuburb: telegraphicTransferSuburbInput.val() || null,
+            branchCode: telegraphicTransferBranchCodeInput.val() || null,
+            sortCode: telegraphicTransferSortCodeInput.val() || null,
+            purposeOfPayment: telegraphicTransferPurposeInput.val(),
+            purposeCode: telegraphicTransferPurposeCodeInput.length ? (telegraphicTransferPurposeCodeInput.val() || null) : null,
+            chargeType: $('input[name="telegraphicTransferChargeType"]:checked').val(),
+            paymentType: $('input[name="telegraphicTransferPaymentType"]:checked').val(),
+            invoiceNo: telegraphicTransferInvoiceNoInput.val() || null,
+            billOfEntryNo: telegraphicTransferBillOfEntryNoInput.val() || null,
+            deliveryPeriodDays: telegraphicTransferDeliveryPeriodInput.val() ? parseInt(telegraphicTransferDeliveryPeriodInput.val(), 10) : null,
+            destinationCurrency: telegraphicTransferDestinationCurrencyInput.val(),
+            beneficiaryBankCountry: telegraphicTransfer._beneficiaryBank ? telegraphicTransfer._beneficiaryBank.country : null,
+            hasIntermediaryBank: !!intermediarySelected,
+            intermediaryBankName: intermediarySelected ? telegraphicTransfer._intermediaryBank.bankName : null,
+            intermediaryBankSwiftCode: intermediarySelected ? telegraphicTransfer._intermediaryBank.swiftCode : null,
+            intermediaryBankIban: intermediarySelected ? (telegraphicTransferIntermediaryIbanInput.val() || null) : null,
+            intermediaryBankCountry: intermediarySelected ? (telegraphicTransfer._intermediaryBank.country || null) : null
+        };
+    },
+
+    /** Sequentially chunk-uploads every selected document; resolves to [{sessionId, fingerprint}]. */
+    uploadDocuments: function () {
+        var staged = [];
+        var total = telegraphicTransfer._files.length;
+
+        return telegraphicTransfer._files.reduce(function (chain, file, index) {
+            return chain.then(function () {
+                return uploadAttachment(file, 'TRANSACTION', null, 'TELEGRAPHIC_TRANSFER_SUPPORTING', {
+                    deferComplete: true,
+                    onProgress: function (percent) {
+                        authSpinnerText.text('Uploading document ' + (index + 1) + ' of ' + total
+                            + ' — ' + Math.round(percent) + '%');
+                    }
+                }).then(function (result) {
+                    staged.push(result);
+                });
+            });
+        }, Promise.resolve()).then(function () {
+            authSpinnerText.text('');
+            return staged;
+        });
+    }
+};
 
 $(document).ready(function () {
     setup.bindUI();

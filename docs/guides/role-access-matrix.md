@@ -2,7 +2,12 @@
 
 What each back-office role can see and reach. Use this as the single reference when reviewing RBAC.
 
-**Last verified:** 2026-05-26 (post sidebar fix for credit roles)
+**Last verified:** 2026-06-24 (Telegraphic Transfer / International Banking roles added after the develop merge)
+
+> **Note (2026-07-07):** the Invoice Discounting rows and the Credit Officer (C) / Credit
+> Supervisor (CS) columns describe `feature/invoice-discounting`, which ships separately — those
+> roles, permissions and pages are NOT in this build (the develop merge stripped the IDC
+> carry-over). They are kept here so the matrix doesn't need re-deriving when IDC lands.
 
 ---
 
@@ -35,6 +40,8 @@ Short codes used in the tables below.
 | **OS** | `ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR` | |
 | **C** | `ROLE_BACK_OFFICE_CREDIT_OFFICER` | Held by `malcom.InnBucks`. |
 | **CS** | `ROLE_BACK_OFFICE_CREDIT_SUPERVISOR` | Held by `beatrice.InnBucks`. |
+| **IB** | seeded role *International Banking Officer* → authorities `TELEGRAPHIC_TRANSFER_VIEW`, `TELEGRAPHIC_TRANSFER_PROCESS` | Granular (no legacy `ROLE_` bundle). Telegraphic transfers only. |
+| **IBS** | seeded role *International Banking Supervisor* → IB Officer authorities **+** `TELEGRAPHIC_TRANSFER_APPROVE` | Granular (no legacy `ROLE_` bundle). |
 
 Every back-office user *also* implicitly has the base **`ROLE_BACK_OFFICE`** — assigned automatically by `UserService.assignUserRole` for users on a `BACK_OFFICE` participant. It's not user-visible in `/user/profile` (filtered out by `PermissionServiceImpl.getUserRoleMatrix`) but matters because the `/back-office/**` URL guard accepts it. Granting `BACK_OFFICE_ADMIN` via the user creation dropdown does **not** make someone Super Admin.
 
@@ -44,21 +51,22 @@ Every back-office user *also* implicitly has the base **`ROLE_BACK_OFFICE`** —
 
 `✓` = link is rendered for this role.
 
-| Menu entry | Path | SA | SS | SSS | T | TS | O | OS | C | CS |
-|---|---|:-:|:-:|:-:|::|:-:|:-:|:-:|:-:|:-:|
-| **Back Office** (section heading) | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Corporates | `/back-office/clients/corporates` | ✓ | ✓ | ✓ |  |   |   |   | ✓ | ✓ |
-| Transfers → RTGS Transfer | `/back-office/transfer/rtgs` | ✓ |   |   | ✓ |   | ✓ |   |   |   |
-| Transactions | `/back-office/transactions` | ✓ |   |   | ✓ | ✓ | ✓ | ✓ |   |   |
-| Batch Payments | `/back-office/batch-payments` | ✓ |   |   | ✓ | ✓ | ✓ | ✓ |   |   |
-| RTGS Transactions | `/back-office/transactions/rtgs` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |   |   |
-| ZIMRA TIN Verification | `/back-office/zimra/tin-verification` | ✓ | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
-| Invoice Discounting → Suppliers / Debtors / Invoices | `/back-office/{suppliers,debtors,invoice-discounting}` | ✓ | ✓ | ✓ |   |   |   |   | ✓ | ✓ |
-| **Admin** (section heading) | — | ✓ | ✓ | ✓ |  |   |   |   |   |   |
-| Users | `/admin/users` | ✓ | ✓ | ✓ |  |   |   |   |   |   |
-| Roles | `/admin/roles` | ✓ | ✓ | ✓ |  |   |   |   |   |   |
-| Audit | `/admin/audit` | ✓ | ✓ | ✓ |  |   |   |   |   |   |
-| System Settings | `/admin/system-settings` | ✓ | ✓ | ✓ |  |   |   |   |   |   |
+| Menu entry | Path | SA | SS | SSS | T | TS | O | OS | C | CS | IB | IBS |
+|---|---|:-:|:-:|:-:|::|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **Back Office** (section heading) | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Corporates | `/back-office/clients/corporates` | ✓ | ✓ | ✓ |  |   |   |   | ✓ | ✓ |   |   |
+| Transfers → RTGS Transfer | `/back-office/transfer/rtgs` | ✓ |   |   | ✓ |   | ✓ |   |   |   |   |   |
+| Transactions | `/back-office/transactions` | ✓ |   |   | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
+| Batch Payments | `/back-office/batch-payments` | ✓ |   |   | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
+| RTGS Transactions | `/back-office/transactions/rtgs` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
+| Telegraphic Transfers | `/back-office/transactions/telegraphic-transfer` | ✓ |   |   |   |   |   |   |   |   | ✓ | ✓ |
+| ZIMRA TIN Verification | `/back-office/zimra/tin-verification` | ✓ | ✓ | ✓ | ✓ | ✓ |   |   |   |   |   |   |
+| Invoice Discounting → Suppliers / Debtors / Invoices | `/back-office/{suppliers,debtors,invoice-discounting}` | ✓ | ✓ | ✓ |   |   |   |   | ✓ | ✓ |   |   |
+| **Admin** (section heading) | — | ✓ | ✓ | ✓ |  |   |   |   |   |   |   |   |
+| Users | `/admin/users` | ✓ | ✓ | ✓ |  |   |   |   |   |   |   |   |
+| Roles | `/admin/roles` | ✓ | ✓ | ✓ |  |   |   |   |   |   |   |   |
+| Audit | `/admin/audit` | ✓ | ✓ | ✓ |  |   |   |   |   |   |   |   |
+| System Settings | `/admin/system-settings` | ✓ | ✓ | ✓ |  |   |   |   |   |   |   |   |
 
 ---
 
@@ -66,15 +74,17 @@ Every back-office user *also* implicitly has the base **`ROLE_BACK_OFFICE`** —
 
 `corporate-client.html` renders the tab strip when a back-office user opens a corporate's profile. All tabs render for every BO user *except* the IDC tab.
 
-| Tab | SA | SS | SSS | T | TS | O | OS | C | CS |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Accounts | ✓ | ✓ | ✓ |   |   |   |   |   |   |
-| Users | ✓ | ✓ | ✓ |   |   |   |   |   |   |
-| Beneficiaries | ✓ | ✓ | ✓ |   |   |   |   |   |   |
-| Standing Orders | ✓ | ✓ | ✓ |   |   |   |   |   |   |
-| **Invoice Discounting** (toggle supplier/debtor + facility limits) | ✓ |   |   |   |   |   |   | ✓ | ✓ |
-| ZIMRA Registration | ✓ | ✓ | ✓ |   |   |   |   |   |   |
-| Details | ✓ | ✓ | ✓ |   |   |   |   |   |   |
+| Tab | SA | SS | SSS | T | TS | O | OS | C | CS | IB | IBS |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Accounts | ✓ | ✓ | ✓ |   |   |   |   |   |   |   |   |
+| Users | ✓ | ✓ | ✓ |   |   |   |   |   |   |   |   |
+| Beneficiaries | ✓ | ✓ | ✓ |   |   |   |   |   |   |   |   |
+| Standing Orders | ✓ | ✓ | ✓ |   |   |   |   |   |   |   |   |
+| **Invoice Discounting** (toggle supplier/debtor + facility limits) | ✓ |   |   |   |   |   |   | ✓ | ✓ |   |   |
+| ZIMRA Registration | ✓ | ✓ | ✓ |   |   |   |   |   |   |   |   |
+| Details | ✓ | ✓ | ✓ |   |   |   |   |   |   |   |   |
+
+International Banking (IB/IBS) roles have no per-corporate access — they can't reach a corporate profile (URL guard #4 excludes them), so every tab is unavailable.
 
 ---
 
@@ -91,6 +101,10 @@ Order matters — Spring Security evaluates request matchers top-to-bottom and u
 | 3 | `/back-office/clients/corporates/*/{accounts,users,beneficiaries,standing-orders,zimra,details}/**` | SA, SS, SSS |
 | 4 | `/back-office/clients/corporates`, `/back-office/clients/corporates/*` (list + bare landing) | SA, SS, SSS, C, CS |
 | 5 | `/back-office/transactions/rtgs/**` + API | SA, T, TS, O, OS, SS, SSS |
+| 5.1 | `GET /back-office/transactions/telegraphic-transfer/**` + API GET | SA, IB, IBS — `TELEGRAPHIC_TRANSFER_VIEW` |
+| 5.2 | `POST /api/back-office/transactions/telegraphic-transfer/*/approve` | SA, IBS — `TELEGRAPHIC_TRANSFER_APPROVE` |
+| 5.3 | `POST /api/back-office/transactions/telegraphic-transfer/*/reject` | SA, IB, IBS — `TELEGRAPHIC_TRANSFER_PROCESS` or `_APPROVE` |
+| 5.4 | other `/api/back-office/transactions/telegraphic-transfer/**` | SA, IB, IBS — `TELEGRAPHIC_TRANSFER_PROCESS` |
 | 6 | `/back-office/transactions/**` + API (non-RTGS) | SA, T, TS, O, OS |
 | 7 | `/back-office/batch-payments/**` + API | SA, T, TS, O, OS |
 | 8 | `/back-office/zimra/**` + API | SA, T, TS, SS, SSS |
@@ -112,6 +126,8 @@ Order matters — Spring Security evaluates request matchers top-to-bottom and u
 3. **"Admin" is ambiguous.** The user-creation dropdown has a `BACK_OFFICE_ADMIN` option (different from `ROLE_ADMIN`). The Spring `hasRole("ADMIN")` check in `SecurityConfig` matches `ROLE_ADMIN`, which is currently held only by `admin.WebBanking`. Granting `BACK_OFFICE_ADMIN` via the dropdown does **not** give Super Admin powers.
 
 4. **Sidebar `sec:authorize` expressions list explicit role names with the `ROLE_` prefix** (e.g. `hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_CREDIT_OFFICER')`). The `SecurityConfig` URL guards use the short form without `ROLE_` (e.g. `hasAnyRole("ADMIN", "BACK_OFFICE_CREDIT_OFFICER")`). Both refer to the same `ROLE_*` permission names — Spring strips/adds the prefix automatically. Don't be misled into thinking they're different.
+
+5. **Telegraphic Transfer is gated by granular *permissions*, not role bundles.** Its sidebar entry and URL guards check authorities `TELEGRAPHIC_TRANSFER_VIEW` / `_PROCESS` / `_APPROVE` directly (`hasAnyAuthority(...)`), not a `ROLE_BACK_OFFICE_*` name. The seeded **International Banking Officer** (VIEW + PROCESS) and **International Banking Supervisor** (+ APPROVE) roles bundle those permissions, but any custom role granting them gets the same access — so reason about TT access by permission, not by the IB/IBS columns alone. Maker-checker is enforced separately (the approver must differ from the processor). The retired pre-granular `ROLE_BACK_OFFICE_TT_*` bundles are purged by `docs/db/telegraphic-transfer-constraints.sql` STEP 2a.
 
 ---
 

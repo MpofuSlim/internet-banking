@@ -27,10 +27,12 @@ const events = {
                     } else if (data === 'UTILITY' && row.provider === 'ZIMRA') {
                         label = row.providerProduct === 'DOMESTIC_TAX' ? 'ZIMRA Domestic Tax' : 'ZIMRA Customs Duty';
                     } else {
-                        label = toTitleCase(`${row.extendedType} ${data}`);
+                        label = formatTransactionType(row.extendedType, data);
                     }
                     if (row.standingOrderId) {
-                        label += ' <span class="badge bg-soft-info text-info ms-1">Standing Order</span>';
+                        // Recurring transactions get a light repeat icon rather than a text
+                        // badge, so it flags the origin without crowding/wrapping the type.
+                        label += ' <i class="bi-arrow-repeat text-info ms-1" title="Standing order" aria-label="Standing order"></i>';
                     }
                     return label;
                 }
@@ -57,7 +59,7 @@ const events = {
             {
                 data: "status",
                 render: function (data, type, row) {
-                    return getTranDisplayBadge(data, data, row.responseCode);
+                    return getTranDisplayBadge(data, data, row.responseCode, false, row.extendedType);
                 }
             },
             {

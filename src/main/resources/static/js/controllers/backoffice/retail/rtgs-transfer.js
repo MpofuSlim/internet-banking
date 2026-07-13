@@ -217,7 +217,8 @@ const helper = {
         destinationAccountSpan.text(destinationAccountInput.val());
         narrationSpan.text(tranNarrationInput.val());
         currencySpan.text(sourceAccountCurrencyHiddenInput.val());
-        amountSpan.text(formatAmount(tranAmountInput.val()));
+        // currencySpan already shows the code — bare number avoids doubling a "$" onto it
+        amountSpan.text(formatAmount(tranAmountInput.val(), ''));
 
         if (imttWaiverSwitch.is(':checked')) {
             imttWaiverReasonSpan.text(imttWaiverReasonInput.find('option:selected').text());

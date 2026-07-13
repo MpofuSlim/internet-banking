@@ -39,6 +39,16 @@ function formatDate(strDate){
     return moment(strDate).format("DD MMM YYYY HH:mm")
 }
 
+// Human-readable file size: 0 B / 243 B / 2.5 KB / 1.2 MB. Use everywhere so a small file
+// never reads as "0.0 MB". Shared by the transfer form, transaction details and back office.
+function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    var units = ['B', 'KB', 'MB', 'GB'];
+    var i = 0;
+    while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
+    return bytes.toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+}
+
 function formatAmount(amount, currency, decimalPlaces) {
 
     if (isNullOrUndefined(decimalPlaces)){
@@ -52,8 +62,13 @@ function formatAmount(amount, currency, decimalPlaces) {
         amount = isAmountNegative ? Math.abs(amount) : amount;
         amount = amount.toFixed(decimalPlaces).replace(/\d(?=(\d{3})+\.)/g, '$&,');
 
-        if (!isNullOrUndefined(currency)) {
-            return isAmountNegative ? `(${currency + amount})` : currency + amount;
+        // '' is a deliberate "no symbol" (the caller renders the currency code itself);
+        // only a missing currency falls back to the legacy "$" prefix. Trimming keeps a
+        // single space whether callers pass 'USD' or 'USD '.
+        if (currency !== null && currency !== undefined) {
+            const code = String(currency).trim();
+            const prefix = code === '' ? '' : code + ' ';
+            return isAmountNegative ? `(${prefix + amount})` : prefix + amount;
         }
 
         return isAmountNegative ? `($${amount})` : '$' + amount;
@@ -108,7 +123,7 @@ function getDisplayStatus(status) {
     }
 }
 
-function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) {
+function getTranDisplayBadge(displayText, state, responseCode, isBatch = false, extendedType = null) {
 
     if (isNullOrUndefined(displayText)) {
         displayText = '---';
@@ -125,6 +140,19 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false) 
         displayText = "BATCH DEBIT FAILED";
         legendColor = 'bg-danger';
         badgeColor = 'bg-soft-danger text-danger';
+    } else if (extendedType === 'TELEGRAPHIC' && state === 'COMPLETED') {
+        // TELEGRAPHIC is approved by International Banking (back office), not settled through
+        // core banking — it deliberately keeps a non-"000" response code, so it must NOT fall
+        // through to the generic "TRAN FAILED" branch below. Reuses the existing back-office
+        // approval label ("BANK APPROVED", as used by invoice discounting).
+        displayText = "BANK APPROVED";
+        legendColor = 'bg-success';
+        badgeColor = 'bg-soft-success text-success';
+    } else if (extendedType === 'TELEGRAPHIC' && state === 'AUTH_APPROVED') {
+        // Long-lived state for TELEGRAPHIC: client-approved, awaiting International Banking.
+        displayText = "SUBMITTED FOR PROCESSING";
+        legendColor = 'bg-info';
+        badgeColor = 'bg-soft-info text-info';
     } else if (state === 'COMPLETED' && responseCode === "000") {
         displayText = "TRAN SUCCESSFUL";
         legendColor = 'bg-success';
@@ -245,6 +273,20 @@ function getStandingOrderStatusBadge(status) {
     return getStatusBadge(standingOrderStatusMap, status);
 }
 
+// Back-office review workflow statuses (telegraphic transfers) — one map so the
+// list and details pages colour the same status identically.
+const backOfficeReviewStatusMap = {
+    'PENDING_PROCESSING':    'bg-soft-warning text-warning',
+    'PENDING_APPROVAL':      'bg-soft-info text-info',
+    'PENDING_CLIENT_ACTION': 'bg-soft-warning text-warning',
+    'APPROVED':              'bg-soft-success text-success',
+    'REJECTED':              'bg-soft-danger text-danger'
+};
+
+function getBackOfficeReviewStatusBadge(status) {
+    return getStatusBadge(backOfficeReviewStatusMap, status);
+}
+
 function getDisplayText(text) {
 
     return !isNullOrUndefined(text) ? text.replace(/_/g, ' ') : '- - -';
@@ -288,6 +330,20 @@ function toTitleCase(text) {
     return text.toLowerCase().split(' ').map(word => {
         return word.charAt(0).toUpperCase() + word.slice(1);
     }).join(' ');
+}
+
+// Acronyms that toTitleCase would wrongly render as words (e.g. "RTGS" -> "Rtgs").
+const TRANSACTION_TYPE_ACRONYMS = ['RTGS'];
+
+// Build a display label for a transaction type ("<extendedType> <type>") — underscores
+// humanised and title-cased for readability (OWN_ACCOUNT -> "Own Account"), but with
+// known acronyms kept uppercase so RTGS stays "RTGS Transfer".
+function formatTransactionType(extendedType, type) {
+    let label = toTitleCase(`${extendedType || ''} ${type || ''}`.replaceAll('_', ' ').trim());
+    TRANSACTION_TYPE_ACRONYMS.forEach(acronym => {
+        label = label.replace(new RegExp(`\\b${acronym}\\b`, 'gi'), acronym);
+    });
+    return label;
 }
 
 function getStatementAmountDisplay(amount, type) {
@@ -487,9 +543,11 @@ function getSafeErrorMessage(xhr, defaultMessage = 'We are unable to process the
             return response.errors.join('. ');
         }
     } catch (e) {
-        // Not JSON. Some backend handlers (e.g. ValidationException from JpaCrudService) return
-        // the message as a short text/plain body — surface that to the user instead of swallowing
-        // it under a generic status message. Skip HTML error pages (gateway/proxy 502/503 etc.).
+        // Not JSON. core's DefaultExceptionHandler returns ValidationException.getMessage() and
+        // TransactionNotSupportedException.getMessage() as plain-text bodies, so service-layer
+        // rejects ("No changes detected", "Insufficient funds", etc.) land here. Pass them through
+        // when the body looks like a human message; skip HTML error pages (gateway/proxy 502/503)
+        // and fall through to the status-code map.
         const body = (xhr.responseText || '').trim();
         const looksLikeHtml = body.startsWith('<');
         if (body && !looksLikeHtml && body.length <= 500) {
@@ -697,11 +755,16 @@ function getDefaultDatatableOptions() {
                 <img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">
                 <p class="mb-0">No matches found</p>
             </div>`,
-            loadingRecords: `
+            emptyTable: `<div class="text-center p-4">
+                <img class="mb-3" src="/svg/illustrations/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="default">
+                <img class="mb-3" src="/svg/illustrations-light/oc-browse.svg" alt="" style="width: 10rem;" data-hs-theme-appearance="dark">
+                <p class="mb-0">Nothing to show yet</p>
+            </div>`,
+            loadingRecords: `<div class="text-center p-4">
                 <div class="spinner-grow" style="width: 6rem; height: 6rem;" role="status">
                   <span class="visually-hidden">Loading...</span>
                 </div>
-            `
+            </div>`
         },
         destroy: true
     };
@@ -1242,5 +1305,25 @@ function cancelAttachmentUpload(sessionId, fingerprint, basePath) {
         if (fingerprint) {
             localStorage.removeItem(fingerprint);
         }
+    });
+}
+
+/**
+ * Live "N characters remaining" counter — clearer for customers than a raw current/max ratio.
+ * Add `data-char-counter="#outputId"` (pointing at a text element) plus a `maxlength` to any
+ * input/textarea, then call this once after the fields are in the DOM. Reusable across the app.
+ */
+function initCharacterCounters(root) {
+    (root || document).querySelectorAll('[data-char-counter]').forEach(function (el) {
+        var max = parseInt(el.getAttribute('maxlength'), 10);
+        var out = document.querySelector(el.getAttribute('data-char-counter'));
+        if (!max || !out || el.dataset.counterBound) return;
+        el.dataset.counterBound = '1';
+        var update = function () {
+            var left = max - (el.value ? el.value.length : 0);
+            out.textContent = left + ' character' + (left === 1 ? '' : 's') + ' remaining';
+        };
+        el.addEventListener('input', update);
+        update();
     });
 }

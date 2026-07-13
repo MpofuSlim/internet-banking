@@ -285,9 +285,10 @@ const helper = {
         msisdnSpan.text(normalizedMsisdn);
         sourceAccountSpan.text(selectedAccount ? selectedAccount.mask : '');
         currencySpan.text(selectedAccount ? selectedAccount.currency : '');
+        // currencySpan already shows the code — bare number avoids doubling a "$" onto it
         amountSpan.text(selectedProduct
-            ? formatAmount((selectedProduct.price / 100).toFixed(2))
-            : formatAmount(paymentAmountInput.val()));
+            ? formatAmount((selectedProduct.price / 100).toFixed(2), '')
+            : formatAmount(paymentAmountInput.val(), ''));
     },
     scrollToTop: (el = '.js-step-form') => {
         el = document.querySelector(el);

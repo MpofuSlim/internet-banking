@@ -36,4 +36,5 @@ build/
 /docs/plans/
 /docs/qa-evidence/
 /.claude/
+/.claude-qa/
 qa-fixtures/

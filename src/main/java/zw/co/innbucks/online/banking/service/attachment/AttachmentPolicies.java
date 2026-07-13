@@ -25,18 +25,18 @@ public final class AttachmentPolicies {
 			.allowedMimeTypes(DEFAULT_MIME_TYPES)
 			.build();
 
-	public static final CategoryPolicy TT_SUPPORTING_POLICY = CategoryPolicy.builder()
+	public static final CategoryPolicy TELEGRAPHIC_TRANSFER_SUPPORTING_POLICY = CategoryPolicy.builder()
 			.ownerType(OwnerType.TRANSACTION)
-			.category(AttachmentCategory.TT_SUPPORTING)
+			.category(AttachmentCategory.TELEGRAPHIC_TRANSFER_SUPPORTING)
 			.required(true).minCount(1).maxCount(10)
 			.maxSizeBytes(DEFAULT_FILE_CAP)
 			.maxTotalSizeBytes(DEFAULT_TOTAL_CAP)
 			.allowedMimeTypes(DEFAULT_MIME_TYPES)
 			.build();
 
-	public static final CategoryPolicy TT_RESPONSE_POLICY = CategoryPolicy.builder()
+	public static final CategoryPolicy TELEGRAPHIC_TRANSFER_RESPONSE_POLICY = CategoryPolicy.builder()
 			.ownerType(OwnerType.TRANSACTION)
-			.category(AttachmentCategory.TT_RESPONSE)
+			.category(AttachmentCategory.TELEGRAPHIC_TRANSFER_RESPONSE)
 			.required(false).maxCount(10)
 			.maxSizeBytes(DEFAULT_FILE_CAP)
 			.maxTotalSizeBytes(DEFAULT_TOTAL_CAP)
@@ -44,7 +44,7 @@ public final class AttachmentPolicies {
 			.build();
 
 	private static final List<CategoryPolicy> ALL = List.of(
-			INVOICE_POLICY, TT_SUPPORTING_POLICY, TT_RESPONSE_POLICY);
+			INVOICE_POLICY, TELEGRAPHIC_TRANSFER_SUPPORTING_POLICY, TELEGRAPHIC_TRANSFER_RESPONSE_POLICY);
 
 	private AttachmentPolicies() {}
 

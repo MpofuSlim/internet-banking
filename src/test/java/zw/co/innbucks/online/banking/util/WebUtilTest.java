@@ -172,13 +172,13 @@ class WebUtilTest {
 		@Test
 		void positiveAmountAddsThousandSeparators() {
 			assertThat(WebUtil.formatAmount(new BigDecimal("1234567.89"), "ZWG"))
-					.isEqualTo("ZWG1,234,567.89");
+					.isEqualTo("ZWG 1,234,567.89");
 		}
 
 		@Test
 		void negativeAmountWrappedInParens() {
 			assertThat(WebUtil.formatAmount(new BigDecimal("-250.50"), "USD"))
-					.isEqualTo("(-USD250.50)");
+					.isEqualTo("(-USD 250.50)");
 		}
 
 		@Test

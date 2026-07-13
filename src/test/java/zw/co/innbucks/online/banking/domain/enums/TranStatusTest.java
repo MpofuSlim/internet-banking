@@ -36,6 +36,7 @@ class TranStatusTest {
 			TranStatus.PENDING,
 			TranStatus.PENDING_VERIFICATION,
 			TranStatus.PENDING_BULK_DEBIT,
+			TranStatus.PROCESSING_BULK_DEBIT,
 			TranStatus.AUTH_APPROVED,
 			TranStatus.BULK_DEBIT_APPROVED,
 			TranStatus.BULK_DEBIT_FAILED,

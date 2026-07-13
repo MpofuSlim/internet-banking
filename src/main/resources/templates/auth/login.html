@@ -232,6 +232,12 @@
         }
       })
       new HSTogglePassword('.js-toggle-password')
+
+      // The error/expired/logout message is already rendered server-side. Strip the query string so a
+      // refresh reloads a clean /auth/login instead of re-showing the same stale message.
+      if (window.location.search) {
+        window.history.replaceState({}, document.title, window.location.pathname)
+      }
     }
   })()
 </script>

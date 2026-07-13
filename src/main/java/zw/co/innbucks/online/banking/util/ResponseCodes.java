@@ -30,6 +30,11 @@ public final class ResponseCodes {
 	// --- three-char core-banking transaction codes ---
 	public static final String TRAN_SUCCESS               = "000";
 	public static final String TRAN_PENDING_AUTHORIZATION = "003";
+	/** Same wire value as {@link #TRAN_PENDING_AUTHORIZATION} — the UI treats any "003" as
+	 *  submitted-not-settled. Distinct name so back-office-processed flows (telegraphic
+	 *  transfers, invoice discounting) read as "approved, awaiting back office" at the call
+	 *  site instead of the misleading "pending authorization". */
+	public static final String TRAN_PENDING_BACK_OFFICE_PROCESSING = "003";
 	public static final String TRAN_INVALID               = "004";
 	public static final String TRAN_PROCESSING_ERROR      = "006";
 }

@@ -21,6 +21,9 @@ import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLES_
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_APPROVE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.SYSTEM_SETTINGS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TELEGRAPHIC_TRANSFER_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TELEGRAPHIC_TRANSFER_PROCESS;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TELEGRAPHIC_TRANSFER_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_APPROVE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_INITIATE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TRANSFER_VIEW;
@@ -38,6 +41,10 @@ import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ZIMRA_
  * grant what that bundle's holders actually use today. Supervisors deliberately
  * gain the approve permissions their officer counterparts lack — the
  * officer/supervisor split URL rules never enforced below the batch endpoints.
+ *
+ * International Banking roles carry no legacy bundle: they ship on a feature
+ * branch that never reached production as ROLE_BACK_OFFICE_* rows, so there is
+ * nothing to migrate from — they are seeded fresh.
  */
 public enum SeededRole {
 
@@ -72,6 +79,16 @@ public enum SeededRole {
 			"Credit Officer capabilities plus approval of reviewed invoices",
 			null,
 			plus(CREDIT_OFFICER.permissions, INVOICE_DISCOUNTING_APPROVE)),
+
+	INTERNATIONAL_BANKING_OFFICER("International Banking Officer",
+			"Telegraphic transfer processing: process requests and request information from clients",
+			null,
+			EnumSet.of(TELEGRAPHIC_TRANSFER_VIEW, TELEGRAPHIC_TRANSFER_PROCESS)),
+
+	INTERNATIONAL_BANKING_SUPERVISOR("International Banking Supervisor",
+			"International Banking Officer capabilities plus approval of telegraphic transfers",
+			null,
+			plus(INTERNATIONAL_BANKING_OFFICER.permissions, TELEGRAPHIC_TRANSFER_APPROVE)),
 
 	SYSTEM_SUPPORT("System Support",
 			"Read access everywhere plus corporate and back office user administration",

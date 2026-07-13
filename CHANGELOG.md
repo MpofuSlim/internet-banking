@@ -10,6 +10,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Telegraphic Transfer — send money abroad online instead of filling in the paper form at a branch
+  - A guided step-by-step form captures everything the paper application asks for: who you're paying, their bank and account abroad, the amount and currency, and why you're sending it
+  - Pick the beneficiary's bank from a searchable international bank directory — search by bank name, SWIFT/BIC code or country, and the SWIFT code fills in for you
+  - Add an intermediary (correspondent) bank when your payment needs one, with a simple tick-box
+  - Attach your supporting documents (invoice, bill of entry and the like) right on the form — at least one is required, and the system checks each file is a genuine PDF or image
+  - Your usual approval steps apply before it's sent — single, dual or tiered approval depending on how your company is set up, each confirmed with a one-time code
+  - Track progress in plain language on the transaction details page — "Submitted for Processing", "Action Required" (when the bank needs more from you), "Bank Approved", or "Rejected" with the reason — and read any messages the International Banking team leaves for you
+  - International Banking team get a dedicated back office area to work the requests: review the form and documents, process for a supervisor's approval, ask the client for more information, approve or reject with a reason, leave internal or client-visible notes, and download a date-range report
+  - Two different people are always required to release a payment — whoever processes a request can never be the one who approves it
+  - Only International Banking Officers and Supervisors can see and work telegraphic transfers; other back office staff have no access
+
+### Fixed
+- When two approvers action the same request at the same moment, the second person now sees a clear "this request was just actioned by someone else — refresh the page" message instead of a generic error
+- Amounts shown next to a currency no longer carry a stray dollar sign — a transfer in pounds now reads "GBP 150.00" instead of "GBP $150.00", on the transfer summary, transaction details and back office screens alike
+
+## [1.1.5] - 2026-07-05
+
+### Changed
+- Lists across the app look clearer and easier to tap on a phone
+  - Each entry now sits in its own rounded, lightly raised card with a coloured edge, so one entry is easy to tell from the next
+  - The main action on each card — like "View" — is now a full-width, easy-to-tap button that stands out
+  - Column names read in full on the cards (for example "Source Account" instead of "Source Acc")
+  - Works in both light and dark mode
+- The side menu is tidier when a section only leads to one place
+  - "Batch Payments" now shows as a single link, unless you also use cash requests — then it stays a menu with both
+  - "Buy Airtime" now shows as a single link instead of a menu with just that one item
+
+### Fixed
+- Your account statement now reads cleanly on a phone
+  - Each entry shows as a tidy card — description and amount on top, the date and running balance below, and the reference underneath — instead of a wide table you had to scroll sideways to read
+  - Money out and money in are clearly marked with a "DR" or "CR" tag and a coloured edge on each card, so you can tell them apart at a glance without relying on colour alone
+  - The transactions inside a batch payment now show as the same tidy cards on a phone
+- The sign-in screen starts clean when you refresh it — a message like "please sign in" no longer sticks around after you refresh the page
+- Empty lists and statements now show a friendly "Nothing to show yet" message with a matching picture, and the loading spinner sits centred while data is fetched
+
+## [1.1.4] - 2026-07-03
+
 ### Changed
 - The whole app is now built for phones and small screens
   - Lists — transactions, beneficiaries, standing orders, batches, service requests and more — now show each entry as a tidy, labelled card on a phone, instead of a wide table you had to scroll sideways to read
@@ -20,10 +58,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Entering a verification code on a phone brings up the number keypad and can auto-fill the code sent to you
   - Account and list pages read more clearly, with account number and type on one line, a labelled "As at" time, and a clear "Unavailable" note when a balance can't be fetched
   - Long details like reference numbers, bank names and narrations now wrap tidily on a phone instead of overlapping their labels on detail screens
+  - Status and error messages on the verification and approval screens now read at a comfortable size on a phone, instead of appearing oversized
   - Back office works on a phone too — the dashboard, approval levels and client screens fit a narrow screen without sideways scrolling
 - Design and feature updates now reach you straight away
   - After a new release, the app shows the latest styling and scripts immediately instead of a version your browser had cached
+- Searching your transactions stays fast on large histories
+  - Finding a transaction by reference, narration, beneficiary name, bank or account number keeps up even on accounts with tens of thousands of transactions
 
+### Fixed
+- Opening a transaction, batch or request that isn't yours now takes you back to your own list with a clear "not found" message, instead of a broken page
+- The six verification-code boxes on airtime and bill payments now fill correctly when you paste or auto-fill the code from a text message, instead of putting every digit in the first box
+- Verification codes for standing orders are now sent to you by email or text
+- Standing orders that need approval on each run now go through as expected
+- Batch payments now charge only the entries that were approved — rejected entries are no longer included in the amount taken
+- Payments can no longer be taken twice when the system is busy
+  - On a busy system where the same approved payment or batch could be picked up by more than one server at the same time, it is now processed exactly once, so the money is only ever taken once
+- Money is reliably returned when a transfer can't be completed
+  - When the amount has already left the source account but the deposit to the recipient doesn't go through — including when it doesn't complete at all — it is now automatically reversed back to the source account
 
 ## [1.1.3] - 2026-07-01
 
@@ -66,7 +117,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Back office can now provide the branch for each side, so these settlements go through
 - Downloaded CSV reports now open safely in spreadsheet apps
   - Text you enter — narrations, beneficiary names, references — that happens to look like a spreadsheet formula is now kept as plain text, so it can't run when a report is opened in Excel or Google Sheets
-  - Applies everywhere reports are downloaded, including account statements and batch payment exports
+  - Applies everywhere reports are downloaded, including account statements, batch payment exports and telegraphic transfer reports
   - Genuine amounts are unaffected and still display exactly as before
 - Buying airtime that needs two-step verification now works
   - The code you enter is now picked up correctly, so airtime purchases that require a verification code no longer fail to go through
@@ -87,7 +138,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Pop-up-blocked downloads now show an in-app message instead of a plain browser pop-up
   - Empty lists show a friendly "Nothing to show yet" message
   - Smaller tidy-ups: correct menu highlighting for Users and Roles, search boxes that fit on small screens, clearer wording, and consistent icons and button styles
-
 
 ## [1.1.2] - 2026-06-22
 
@@ -581,7 +631,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.3...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.5...HEAD
+[1.1.5]: https://github.com/innbucks/online-banking/compare/v1.1.4...v1.1.5
+[1.1.4]: https://github.com/innbucks/online-banking/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/innbucks/online-banking/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/innbucks/online-banking/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/innbucks/online-banking/compare/v1.1.0...v1.1.1

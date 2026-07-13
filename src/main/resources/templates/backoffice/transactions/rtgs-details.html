@@ -172,8 +172,7 @@
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <strong>Amount</strong>
                                                 <strong>
-                                                    <span th:text="${transaction.currency}">currency</span>
-                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, transaction.currency)}">
                                                     </span>
                                                 </strong>
                                             </div>
@@ -356,8 +355,7 @@
                             <div class="d-flex justify-content-between align-items-center">
                                 <strong>Amount Sent</strong>
                                 <strong>
-                                    <span th:text="${transaction.currency}">currency</span>
-                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, '')}"></span>
+                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, transaction.currency)}"></span>
                                 </strong>
                             </div>
                         </li>

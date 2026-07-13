@@ -20,7 +20,7 @@ const CLOSED_STATES = ['REJECTED', 'CANCELLED'];
 
 // Per-card findings feeding the pulse strip. null = card absent (role) or its
 // source failed — those are simply left out of the verdict.
-const pulse = { rtgs: null, batches: null, transactions: null };
+const pulse = { rtgs: null, batches: null, transactions: null, telegraphicTransfer: null };
 
 const setup = {
     bindUI: () => {
@@ -55,6 +55,7 @@ const setup = {
             events.loadBatches(),
             events.loadTransactions(),
             events.loadCorporates(),
+            events.loadTtQueue(),
             events.loadRates()
         ];
         // allSettled-style: $.when is fail-fast on rejection, which would render
@@ -126,6 +127,45 @@ const events = {
         $card.find('.js-footnote').empty()
             .append('<span class="legend-indicator bg-info"></span>').append(document.createTextNode(pending + ' pending · '))
             .append('<span class="legend-indicator bg-success ms-1"></span>').append(document.createTextNode(submitted + ' sent to Trustlink today'));
+    },
+
+    // ---------- telegraphic transfers ----------
+
+    loadTtQueue: () => {
+        if (!$('#telegraphicTransferCard').length) return null;
+        // Same exact-count trick as RTGS: recordsTotal with a status filter. Both
+        // states are live backlogs, so their all-time counts ARE the queue.
+        const countFor = (status) => $.ajax({
+            url: '/api/back-office/transactions/telegraphic-transfer',
+            data: { draw: 1, start: 0, length: 1, status: status }
+        });
+        return $.when(countFor('PENDING_PROCESSING'), countFor('PENDING_APPROVAL'))
+            .done((processing, approval) => {
+                if (typeof processing[0].recordsTotal !== 'number') {
+                    events.markSectionUnavailable(['telegraphicTransferCard']);
+                    pulse.telegraphicTransfer = null;
+                    return;
+                }
+                events.markSectionAvailable('telegraphicTransferCard');
+                events.renderTtCard(processing[0].recordsTotal, approval[0].recordsTotal);
+                pulse.telegraphicTransfer = { awaiting: processing[0].recordsTotal + approval[0].recordsTotal };
+            })
+            .fail(() => {
+                events.markSectionUnavailable(['telegraphicTransferCard']);
+                pulse.telegraphicTransfer = null;
+            });
+    },
+
+    renderTtCard: (processing, approval) => {
+        const $card = $('#telegraphicTransferCard');
+        const total = processing + approval;
+        helper.countTo($card.find('.js-value'), total);
+        $card.find('.js-value')
+            .toggleClass('dash-num-attention', total > 0)
+            .toggleClass('text-dark', total === 0);
+        $card.find('.js-footnote').empty()
+            .append('<span class="legend-indicator bg-warning"></span>').append(document.createTextNode(processing + ' to process · '))
+            .append('<span class="legend-indicator bg-info ms-1"></span>').append(document.createTextNode(approval + ' to approve'));
     },
 
     // ---------- batch payments ----------
@@ -332,10 +372,16 @@ const events = {
                 href: '/back-office/transactions', tone: 'danger'
             });
         }
+        if (pulse.telegraphicTransfer && pulse.telegraphicTransfer.awaiting > 0) {
+            attention.push({
+                label: pulse.telegraphicTransfer.awaiting + ' telegraphic transfer(s) awaiting you',
+                href: '/back-office/transactions/telegraphic-transfer', tone: 'warning'
+            });
+        }
 
         // Roles whose gates render none of the monitored cards (e.g. a plain
         // BACK_OFFICE umbrella role) get a neutral greeting, not a false alarm.
-        if (!$('#rtgsCard, #batchCard, #tranCard').length) {
+        if (!$('#rtgsCard, #batchCard, #tranCard, #telegraphicTransferCard').length) {
             $('#pulseDot').attr('data-tone', 'ok');
             helper.setVerdict('Ready when you are');
             $('#pulseSubline').text('Nothing here needs monitoring — jump in from the quick actions.');

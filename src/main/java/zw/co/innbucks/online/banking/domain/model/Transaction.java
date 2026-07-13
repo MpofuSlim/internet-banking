@@ -59,13 +59,14 @@ import java.util.List;
 				@Index(name = "transaction_updated_index", columnList = "updated"),
 				@Index(name = "transaction_processed_index", columnList = "processed"),
 				@Index(name = "transaction_debit_mode_index", columnList = "debitMode"),
-				@Index(name = "transaction_beneficiary_account_index", columnList = "beneficiaryAccount"),
 				@Index(name = "transaction_source_account_index", columnList = "sourceAccount"),
-				@Index(name = "transaction_imtt_waiver_reason_index", columnList = "imttWaiverReason"),
-				@Index(name = "transaction_reference_index", columnList = "reference"),
-				@Index(name = "transaction_narration_index", columnList = "narration"),
-				@Index(name = "transaction_beneficiary_name_index", columnList = "beneficiaryName"),
-				@Index(name = "transaction_beneficiary_bank_name_index", columnList = "beneficiaryBankName")
+				@Index(name = "transaction_imtt_waiver_reason_index", columnList = "imttWaiverReason")
+				// The transaction-search columns (reference, narration, beneficiaryAccount, beneficiaryName,
+				// beneficiaryBankName) are deliberately NOT btree-indexed. Search is LOWER(col) LIKE '%term%'
+				// (leading wildcard) across all five in one OR'd box; a btree cannot serve a leading wildcard,
+				// so those default btrees were pure write-amplification. They are replaced by pg_trgm GIN
+				// indexes on LOWER(col) — a functional/opclass index JPA can't express — which DO serve the
+				// LIKE and turn the whole OR into a BitmapOr of index scans. See docs/db/transaction-search-trgm.sql.
 		})
 @Where(clause = "deleted is null")
 public class Transaction extends AbstractEntity {
@@ -149,6 +150,19 @@ public class Transaction extends AbstractEntity {
 	private boolean              beneficiaryDetailsOnStatement = false;
 	@OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
 	private List<SafTransaction> safTransactions;
+
+	// TELEGRAPHIC only: the one-to-one TT form data, saved via its own repository at initiation
+	// and loaded on demand through TransactionService.withTelegraphicTransferDetails on detail
+	// paths (details views, PDFs, emails, CSV report). Deliberately NOT a JPA association: an
+	// optional inverse one-to-one cannot be lazy, so mapping it cost an extra query per row on
+	// every transaction list for the overwhelming majority of rows that are not TT.
+	@Transient
+	private TelegraphicTransferRequest            telegraphicTransferRequest;
+
+	// TELEGRAPHIC only: upload-first attachment sessions the initiate path binds to this
+	// transaction atomically (same F1 pattern as invoice discounting).
+	@Transient
+	private List<String>         attachmentSessionIds;
 
 	// Optimistic locking — concurrent status writes (user cancel vs scheduled job, double
 	// submits) fail fast instead of silently last-write-winning. Mirrors QueuedAction.

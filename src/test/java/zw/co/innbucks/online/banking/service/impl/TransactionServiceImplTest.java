@@ -24,24 +24,40 @@ import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.enums.ChargeType;
+import zw.co.innbucks.online.banking.domain.enums.OwnerType;
+import zw.co.innbucks.online.banking.domain.enums.PaymentType;
+import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
+import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.ClientAccount;
+import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.domain.model.TelegraphicTransferRequest;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
+import zw.co.innbucks.online.banking.repository.TelegraphicTransferRequestRepository;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
-import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
+import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
 import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,8 +65,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -78,6 +97,9 @@ class TransactionServiceImplTest {
 	@Mock private BeneficiaryService beneficiaryService;
 	@Mock private UtilityAggregatorClient utilityAggregatorClient;
 	@Mock private SystemSettingService systemSettingService;
+	@Mock private TelegraphicTransferRequestRepository telegraphicTransferRequestRepository;
+	@Mock private AttachmentService attachmentService;
+	@Mock private BackOfficeReviewService reviewService;
 	@Mock private PlatformTransactionManager transactionManager;
 
 	private TransactionServiceImpl service;
@@ -92,6 +114,7 @@ class TransactionServiceImplTest {
 		service = new TransactionServiceImpl(bankClient, repository, userService, walletClient, serviceConfig,
 				actionService, accountService, fileExportService, participantService, notificationService,
 				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService,
+				telegraphicTransferRequestRepository, attachmentService, reviewService,
 				new ApprovalDelegator(actionService, authorizationService),
 				new TransactionTemplate(transactionManager));
 	}
@@ -481,6 +504,98 @@ class TransactionServiceImplTest {
 	}
 
 	/**
+	 * P1-1: initiate() with an id re-initiates an EXISTING transaction. The id path must be
+	 * scoped to the signed-in client AND gated to a re-initiable (PENDING draft) status —
+	 * otherwise an initiator could POST the id of a settled/terminal transaction (or another
+	 * client's) and have it reset to INITIATED and re-queued for a second money movement.
+	 */
+	@Nested
+	@DisplayName("initiate() — id re-initiation guard")
+	class InitiateReplay {
+
+		/** Builds a client-initiated transfer carrying an id (the row to be re-initiated). RTGS so
+		 *  the INTERNAL-only mapTransferType path is skipped; sourceAccountId drives the account load. */
+		private Transaction replayRequest() {
+			Transaction request = TestFixtures.transferTransaction();
+			request.setClientId(TestFixtures.PARTICIPANT_ID);   // matches the signed-in user's participant
+			request.setExtendedType(ExtendedType.RTGS);
+			request.setSourceAccountId("acct-1");
+			return request;                                     // id already stamped by the fixture
+		}
+
+		private void stubClientAndAccount() {
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.SIMPLE)));
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "acct-1"))
+					.thenReturn(Optional.of(TestFixtures.clientAccount("1000000001", Currency.ZWG)));
+		}
+
+		@Test
+		void completedTransactionCannotBeReInitiated() {
+			Transaction request = replayRequest();
+			stubClientAndAccount();
+
+			Transaction settled = TestFixtures.transferTransaction();
+			settled.setStatus(TranStatus.COMPLETED);
+			when(repository.findFirstByIdAndClientId(request.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(settled));
+			// The old unscoped get() (repository.findById) WOULD have loaded and re-initiated this
+			// settled row — stub it so the guard is proven; lenient because the fix never calls it.
+			org.mockito.Mockito.lenient().when(repository.findById(request.getId()))
+					.thenReturn(Optional.of(settled));
+
+			ActionResponseDto response = service.initiate(request);
+
+			assertThat(response.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(settled.getStatus())
+					.as("a settled transaction must not be reset to INITIATED")
+					.isEqualTo(TranStatus.COMPLETED);
+			verify(authorizationService, never()).initiateAction(any(), any(), any());
+		}
+
+		@Test
+		void foreignTransactionIdIsNotFound() {
+			Transaction request = replayRequest();
+			stubClientAndAccount();
+
+			// Scoped lookup for another client's id returns empty — no mutation, no re-queue.
+			when(repository.findFirstByIdAndClientId(request.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.empty());
+			// The old unscoped get() WOULD have resolved (and re-initiated) the foreign row — stub it
+			// so the cross-client guard is proven; lenient because the fix never calls findById.
+			Transaction foreign = TestFixtures.transferTransaction();
+			foreign.setStatus(TranStatus.PENDING);
+			org.mockito.Mockito.lenient().when(repository.findById(request.getId()))
+					.thenReturn(Optional.of(foreign));
+
+			ActionResponseDto response = service.initiate(request);
+
+			assertThat(response.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			verify(authorizationService, never()).initiateAction(any(), any(), any());
+		}
+
+		@Test
+		void pendingDraftStillInitiates() {
+			Transaction request = replayRequest();
+			stubClientAndAccount();
+
+			Transaction draft = TestFixtures.transferTransaction();
+			draft.setStatus(TranStatus.PENDING);
+			when(repository.findFirstByIdAndClientId(request.getId(), TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(draft));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(authorizationService.initiateActionApproval(any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.initiate(request);
+
+			// The PENDING draft passed the gate and was queued for authorization.
+			verify(authorizationService).initiateAction(any(), any(), any());
+		}
+	}
+
+	/**
 	 * Claim/call/record: the approval path commits a PROCESSING claim BEFORE the
 	 * core-banking dispatch. A crash mid-call therefore parks the row in PROCESSING
 	 * for back-office reconciliation (no automatic retry) instead of erasing all
@@ -607,6 +722,248 @@ class TransactionServiceImplTest {
 					.isLessThan(savedStatuses.lastIndexOf(TranStatus.COMPLETED));
 			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
 			assertThat(result.getApprovedBy()).isNotEmpty();
+		}
+	}
+
+	@Nested
+	@DisplayName("telegraphic transfers")
+	class TelegraphicTransfer {
+
+		private Transaction newTelegraphicTransaction() {
+			return Transaction.builder()
+					.type(TranType.TRANSFER)
+					.extendedType(ExtendedType.TELEGRAPHIC)
+					.amount(new BigDecimal("1500"))
+					.clientId("participant-1")
+					.sourceAccountId("ACC-001")
+					.beneficiaryName("Global Supplier Ltd")
+					.beneficiaryAccount("GB29NWBK60161331926819")
+					.beneficiaryBankName("Barclays Bank")
+					.beneficiaryBankSwiftCode("BARCGB22")
+					.telegraphicTransferRequest(TelegraphicTransferRequest.builder()
+							.beneficiaryCountry("GB")
+							.beneficiaryTown("London")
+							.purposeOfPayment("Import of machinery")
+							.chargeType(ChargeType.OUR)
+							.paymentType(PaymentType.FULL)
+							.destinationCurrency("USD")
+							.build())
+					.attachmentSessionIds(List.of("session-1", "session-2"))
+					.build();
+		}
+
+		private Participant simpleAuthParticipant() {
+			var participant = new Participant();
+			participant.setName("Acme Ltd");
+			participant.setAuthType(AuthType.SIMPLE);
+			return participant;
+		}
+
+		/** Routes initiate() down the non-client branch (no account lookup) with TT config stubbed. */
+		private void stubInitiateScaffolding() {
+			MockSecurityContext.setUserWithPermissions(); // no ROLE_CLIENT — back-office style path
+			lenient().when(participantService.get("participant-1"))
+					.thenReturn(Optional.of(simpleAuthParticipant()));
+			lenient().when(serviceConfig.getTelegraphicTransferSupportedCurrencies()).thenReturn(List.of("USD", "GBP"));
+		}
+
+		@Nested
+		@DisplayName("initiate() validation")
+		class InitiateValidation {
+
+			@Test
+			void rejectsMissingTtDetails() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.setTelegraphicTransferRequest(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("details are required");
+			}
+
+			@Test
+			void rejectsInvalidSwiftCode() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.setBeneficiaryBankSwiftCode("NOT-A-SWIFT");
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("8 or 11 characters");
+			}
+
+			@Test
+			void rejectsUnsupportedDestinationCurrency() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setDestinationCurrency("JPY");
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("currency is not supported");
+			}
+
+			@Test
+			void rejectsMissingStructuredAddress() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setBeneficiaryTown(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("country and town");
+			}
+
+			@Test
+			void rejectsMissingSupportingDocuments() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.setAttachmentSessionIds(List.of());
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("supporting document");
+			}
+
+			@Test
+			void rejectsIntermediarySameAsBeneficiaryBank() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setHasIntermediaryBank(true);
+				tx.getTelegraphicTransferRequest().setIntermediaryBankName("Barclays Bank");
+				tx.getTelegraphicTransferRequest().setIntermediaryBankSwiftCode("BARCGB22");
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("must differ");
+			}
+
+			@Test
+			void rejectsIbanWithBadCheckDigits() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.setBeneficiaryAccount("GB28NWBK60161331926819"); // valid is GB29… — tampered check digits
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("IBAN is invalid");
+			}
+
+			@Test
+			void acceptsPlainAccountNumberThatIsNotIbanShaped() {
+				// A non-IBAN account must NOT trip the mod-97 check — it should pass validation
+				// (proven by reaching the persist path rather than throwing a ValidationException).
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.setBeneficiaryAccount("0123456789");
+				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> {
+					Transaction t = i.getArgument(0);
+					if (t.getId() == null) t.setId("tx-telegraphic-plain");
+					return t;
+				});
+				when(telegraphicTransferRequestRepository.findFirstByTransactionId("tx-telegraphic-plain")).thenReturn(Optional.empty());
+				when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+				when(authorizationService.initiateActionApproval(any(QueuedAction.class)))
+						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+				service.initiate(tx); // does not throw
+
+				verify(telegraphicTransferRequestRepository).saveAndFlush(any(TelegraphicTransferRequest.class));
+			}
+		}
+
+		@Test
+		void initiatePersistsFormDataAndBindsDocumentsAtomically() {
+			stubInitiateScaffolding();
+			var tx = newTelegraphicTransaction();
+
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> {
+				Transaction t = i.getArgument(0);
+				if (t.getId() == null) {
+					t.setId("tx-telegraphic-1");
+				}
+				return t;
+			});
+			when(telegraphicTransferRequestRepository.findFirstByTransactionId("tx-telegraphic-1")).thenReturn(Optional.empty());
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(authorizationService.initiateActionApproval(any(QueuedAction.class)))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.initiate(tx);
+
+			var telegraphicTransferCaptor = org.mockito.ArgumentCaptor.forClass(TelegraphicTransferRequest.class);
+			verify(telegraphicTransferRequestRepository).saveAndFlush(telegraphicTransferCaptor.capture());
+			assertThat(telegraphicTransferCaptor.getValue().getTransactionId()).isEqualTo("tx-telegraphic-1");
+			verify(attachmentService).completeSession("session-1", OwnerType.TRANSACTION, "tx-telegraphic-1");
+			verify(attachmentService).completeSession("session-2", OwnerType.TRANSACTION, "tx-telegraphic-1");
+		}
+
+		@Nested
+		@DisplayName("processApprovedTransaction() routing")
+		class ApprovedRouting {
+
+			@Test
+			void approvedTtOpensReviewInsteadOfCoreBanking() {
+				var tx = newTelegraphicTransaction();
+				tx.setId("tx-telegraphic-9");
+				when(repository.findById("tx-telegraphic-9")).thenReturn(Optional.of(tx));
+				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+				when(participantService.get("participant-1"))
+						.thenReturn(Optional.of(simpleAuthParticipant()));
+				when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(true);
+				when(serviceConfig.getTelegraphicTransferNotificationRecipients())
+						.thenReturn(List.of("intlbanking@innbucks.co.zw"));
+				when(serviceConfig.getTelegraphicTransferNotificationCcRecipients()).thenReturn(List.of());
+
+				var result = service.processApprovedTransaction(tx);
+
+				assertThat(result.getStatus()).isEqualTo(TranStatus.AUTH_APPROVED);
+				assertThat(result.getReference()).isNotBlank();
+				verify(reviewService).openReview(eq(ReviewResourceType.TELEGRAPHIC_TRANSFER),
+						eq("tx-telegraphic-9"), eq("participant-1"), eq("Acme Ltd"), any());
+				verify(notificationService).sendEmail(any(String[].class), any(String[].class),
+						any(String.class), any(String.class), eq(true));
+				// the wire itself is manual — core banking must never be touched
+				verifyNoInteractions(bankClient, walletClient);
+			}
+
+			@Test
+			void approvedTtEmailsOnlyAfterTheReviewIsQueued() {
+				// The status write + review-open are one atomic unit; a review-open failure must
+				// bubble up with NO back-office email claiming a request that was never queued.
+				var tx = newTelegraphicTransaction();
+				tx.setId("tx-telegraphic-11");
+				when(repository.findById("tx-telegraphic-11")).thenReturn(Optional.of(tx));
+				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+				when(participantService.get("participant-1"))
+						.thenReturn(Optional.of(simpleAuthParticipant()));
+				org.mockito.Mockito.doThrow(new RuntimeException("review subsystem down"))
+						.when(reviewService).openReview(any(), any(), any(), any(), any());
+
+				assertThatThrownBy(() -> service.processApprovedTransaction(tx))
+						.isInstanceOf(RuntimeException.class);
+
+				verifyNoInteractions(notificationService);
+			}
+
+			@Test
+			void approvedTtSkipsEmailWhenNotificationsDisabled() {
+				var tx = newTelegraphicTransaction();
+				tx.setId("tx-telegraphic-10");
+				when(repository.findById("tx-telegraphic-10")).thenReturn(Optional.of(tx));
+				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+				when(participantService.get("participant-1"))
+						.thenReturn(Optional.of(simpleAuthParticipant()));
+				when(serviceConfig.isTelegraphicTransferNotificationsEnabled()).thenReturn(false);
+
+				service.processApprovedTransaction(tx);
+
+				verify(reviewService).openReview(any(), any(), any(), any(), any());
+				verifyNoInteractions(notificationService);
+			}
 		}
 	}
 }

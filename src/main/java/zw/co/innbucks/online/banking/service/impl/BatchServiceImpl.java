@@ -539,6 +539,12 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	}
 
 	@Override
+	public int claimForBulkDebit(String batchId, TranStatus from, TranStatus to) {
+
+		return repository.claimForBulkDebit(batchId, from, to);
+	}
+
+	@Override
 	public Optional<Batch> getClientBatch(String clientId, String batchId) {
 
 		return repository.findFirstByIdAndClientId(batchId, clientId);

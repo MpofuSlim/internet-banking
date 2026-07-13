@@ -54,6 +54,11 @@ public enum SystemPermission {
 	INVOICE_DISCOUNTING_PROCESS("Review, hold and release client-submitted invoices", BACK_OFFICE, "Invoice discounting"),
 	INVOICE_DISCOUNTING_APPROVE("Approve or reject reviewed invoices", BACK_OFFICE, "Invoice discounting"),
 
+	// ----- back office: telegraphic transfer review (client-submitted, international) -----
+	TELEGRAPHIC_TRANSFER_VIEW("View the telegraphic transfer queue and reports", BACK_OFFICE, "Telegraphic transfers"),
+	TELEGRAPHIC_TRANSFER_PROCESS("Process and request information on telegraphic transfers", BACK_OFFICE, "Telegraphic transfers"),
+	TELEGRAPHIC_TRANSFER_APPROVE("Approve or reject telegraphic transfers", BACK_OFFICE, "Telegraphic transfers"),
+
 	// ----- back office: batch payments -----
 	BATCH_VIEW("View batch payments", BACK_OFFICE, "Batch payments"),
 	BATCH_INITIATE("Upload batch payments", BACK_OFFICE, "Batch payments"),

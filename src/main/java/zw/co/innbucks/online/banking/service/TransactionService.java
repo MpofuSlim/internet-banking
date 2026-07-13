@@ -70,6 +70,11 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 
 	Optional<Transaction> getClientTransaction(String clientId, String transactionId);
 
+	/** Loads the TT form data onto the transaction's transient telegraphicTransferRequest field
+	 *  (no-op for non-TELEGRAPHIC or already-attached). Call on detail paths — details views,
+	 *  PDFs, emails — the field is deliberately not a JPA association so lists never pay for it. */
+	Transaction withTelegraphicTransferDetails(Transaction transaction);
+
 	List<Transaction> getTransactions(TranType type, ExtendedType extendedType,
 	                                  LocalDateTime startDateTime, LocalDateTime endDateTime);
 
@@ -78,6 +83,11 @@ public interface TransactionService extends JpaCrudService<Transaction> {
 	List<Transaction> getProcessedTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime);
 
 	List<OnlineBankingActivity> getOnlineBankingActivity(String accountType);
+
+	/** Heals children stranded in INITIATED (a lost approval-time async sync) into PENDING_BULK_DEBIT so
+	 *  they are funded by the same bulk debit and later dispatched — never disbursed unfunded. Idempotent:
+	 *  status-guarded UPDATE, a no-op when every child already advanced. Returns rows healed. */
+	int syncInitiatedChildrenToPendingBulkDebit(String batchId, List<String> approvedBy);
 
 	List<Transaction> getClientBatchTransactions(String clientId, String batchId);
 

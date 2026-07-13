@@ -58,7 +58,9 @@ import zw.co.innbucks.online.banking.domain.enums.BatchType;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
+import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
+import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
@@ -68,10 +70,14 @@ import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.QueuedActionEvent;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.domain.model.TelegraphicTransferRequest;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
+import zw.co.innbucks.online.banking.repository.TelegraphicTransferRequestRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
@@ -91,6 +97,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVED;
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVER_REASON;
@@ -102,6 +109,7 @@ import static zw.co.innbucks.core.util.Util.getFormattedMsisdn;
 import static zw.co.innbucks.core.util.Util.isMsisdn;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.INTERNAL;
 import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.RTGS;
+import static zw.co.innbucks.online.banking.domain.enums.ExtendedType.TELEGRAPHIC;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLE_CLIENT;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.AUTH_APPROVED;
 import static zw.co.innbucks.online.banking.domain.enums.TranStatus.BULK_DEBIT_APPROVED;
@@ -113,6 +121,7 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.getReference;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranApprovalRequiredEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTranRejectedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferRequestSubmittedEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.mapTransferType;
 
 @Slf4j
@@ -135,6 +144,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final BeneficiaryService        beneficiaryService;
 	protected final UtilityAggregatorClient   utilityAggregatorClient;
 	protected final SystemSettingService      systemSettingService;
+	protected final TelegraphicTransferRequestRepository       telegraphicTransferRequestRepository;
+	protected final AttachmentService         attachmentService;
+	protected final BackOfficeReviewService   reviewService;
 	protected final ApprovalDelegator         approvalDelegator;
 	protected final TransactionTemplate       transactionTemplate;
 
@@ -210,6 +222,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	public int syncInitiatedChildrenToPendingBulkDebit(String batchId, List<String> approvedBy) {
+
+		// Reuses the INITIATED-guarded approve UPDATE to advance stranded children to PENDING_BULK_DEBIT.
+		return repository.approveBatchTransactions(batchId, approvedBy, PENDING_BULK_DEBIT);
+	}
+
+	@Override
 	public ActionResponseDto initiate(Transaction transaction) {
 
 		var participantOptional = participantService.get(transaction.getClientId());
@@ -278,6 +297,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setSourceAccountName(participant.getName());
 		}
 
+		// TELEGRAPHIC: stage the TT form data + upload sessions before the persist below —
+		// the reload branch replaces the instance, and neither field is column-mapped.
+		var stagedTelegraphicTransferRequest = transaction.getTelegraphicTransferRequest();
+		var stagedTtSessionIds = transaction.getAttachmentSessionIds();
+
 		if (!StringUtils.hasText(transaction.getId())) {
 			// Stamp the initiator's department so back office transaction lists and detail/cancel/
 			// report guards can scope by department. Null for client initiators and back office
@@ -285,15 +309,36 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			transaction.setGroupId(WebUtil.getGroupId());
 			transaction = post(transaction);
 		} else {
-			var tranOptional = get(transaction.getId());
+			// Re-initiating an existing (draft) transaction by id. Scope the lookup to the signed-in
+			// client AND gate on status: an unscoped, ungated reload let an initiator POST the id of a
+			// settled/terminal transaction (or another client's) and have it reset to INITIATED and
+			// re-queued for a second money movement (replay / double-spend). Only a PENDING draft — the
+			// state the mapper stamps on a not-yet-initiated transaction — may be re-initiated.
+			var tranOptional = repository.findFirstByIdAndClientId(transaction.getId(), WebUtil.getParticipantId());
 
-			if (tranOptional.isEmpty()) {
+			if (tranOptional.isEmpty() || TranStatus.PENDING != tranOptional.get().getStatus()) {
 				return ActionResponseDto.builder()
 						.responseCode(ResponseCodes.INVALID_REQUEST)
-						.responseDescription("Failed to locate linked transaction")
+						.responseDescription("Transaction cannot be re-initiated")
 						.build();
-			} else {
-				transaction = tranOptional.get();
+			}
+
+			transaction = tranOptional.get();
+		}
+
+		// TELEGRAPHIC: persist the one-to-one form data and bind the uploaded documents in
+		// the SAME transaction as the persist above — a failure here (e.g. an expired or
+		// policy-violating attachment session) rolls the whole initiation back. The
+		// exists-guard keeps a re-initiation of an existing transaction from double-binding.
+		if (TELEGRAPHIC == transaction.getExtendedType() && stagedTelegraphicTransferRequest != null
+				&& telegraphicTransferRequestRepository.findFirstByTransactionId(transaction.getId()).isEmpty()) {
+			stagedTelegraphicTransferRequest.setTransactionId(transaction.getId());
+			telegraphicTransferRequestRepository.saveAndFlush(stagedTelegraphicTransferRequest);
+			// Re-attach the now-persistent form data so downstream reads in this same request
+			// (validation already ran; SIMPLE-auth processing + Email #1) see the TT details.
+			transaction.setTelegraphicTransferRequest(stagedTelegraphicTransferRequest);
+			for (String sessionId : stagedTtSessionIds) {
+				attachmentService.completeSession(sessionId, OwnerType.TRANSACTION, transaction.getId());
 			}
 		}
 
@@ -600,6 +645,141 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		systemSettingService.validateAccountBranch(transaction.getSourceAccountBranch());
+
+		if (TELEGRAPHIC == transaction.getExtendedType()) {
+			validateTelegraphicTransfer(transaction);
+		}
+	}
+
+	// 8 or 11 characters: 6 letters (bank + country) then alphanumeric location/branch.
+	private static final Pattern SWIFT_PATTERN =
+			Pattern.compile("^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$");
+
+	// IBAN shape: 2-letter country + 2 check digits + 11–30 alphanumerics (total 15–34).
+	// Only an account that LOOKS like an IBAN is mod-97 checked; plain account numbers pass through.
+	private static final Pattern IBAN_SHAPE =
+			Pattern.compile("^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$");
+
+	@SneakyThrows
+	private void validateTelegraphicTransfer(Transaction transaction) {
+
+		var telegraphicTransferRequest = transaction.getTelegraphicTransferRequest();
+		if (telegraphicTransferRequest == null) {
+			throw new ValidationException("Telegraphic transfer details are required");
+		}
+		if (!StringUtils.hasText(transaction.getBeneficiaryName())) {
+			throw new ValidationException("Beneficiary name is required");
+		}
+		if (!StringUtils.hasText(transaction.getBeneficiaryAccount())) {
+			throw new ValidationException("Beneficiary account or IBAN is required");
+		}
+		validateIbanIfPresent(transaction.getBeneficiaryAccount());
+		if (!StringUtils.hasText(transaction.getBeneficiaryBankName())) {
+			throw new ValidationException("Beneficiary bank is required");
+		}
+		validateSwiftCode(transaction.getBeneficiaryBankSwiftCode(), "Beneficiary bank SWIFT code");
+		if (!StringUtils.hasText(telegraphicTransferRequest.getBeneficiaryCountry())
+				|| !StringUtils.hasText(telegraphicTransferRequest.getBeneficiaryTown())) {
+			// Structured minimum per ISO 20022/FATF R16 — country + town, never one free-text blob.
+			throw new ValidationException("Beneficiary country and town are required");
+		}
+		if (!StringUtils.hasText(telegraphicTransferRequest.getPurposeOfPayment())) {
+			throw new ValidationException("Purpose of payment is required");
+		}
+		if (telegraphicTransferRequest.getChargeType() == null) {
+			throw new ValidationException("Charge type is required");
+		}
+		if (telegraphicTransferRequest.getPaymentType() == null) {
+			throw new ValidationException("Payment type is required");
+		}
+		if (!StringUtils.hasText(telegraphicTransferRequest.getDestinationCurrency())
+				|| serviceConfig.getTelegraphicTransferSupportedCurrencies().stream()
+						.noneMatch(c -> c.equalsIgnoreCase(telegraphicTransferRequest.getDestinationCurrency()))) {
+			throw new ValidationException("Destination currency is not supported for telegraphic transfers");
+		}
+		if (StringUtils.hasText(telegraphicTransferRequest.getPurposeCode())
+				&& !CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferPurposeCodes())
+				&& serviceConfig.getTelegraphicTransferPurposeCodes().stream()
+						.noneMatch(c -> c.equalsIgnoreCase(telegraphicTransferRequest.getPurposeCode()))) {
+			throw new ValidationException("Purpose code is not recognised");
+		}
+		if (telegraphicTransferRequest.isHasIntermediaryBank()) {
+			if (!StringUtils.hasText(telegraphicTransferRequest.getIntermediaryBankName())) {
+				throw new ValidationException("Intermediary bank is required");
+			}
+			validateSwiftCode(telegraphicTransferRequest.getIntermediaryBankSwiftCode(), "Intermediary bank SWIFT code");
+			if (telegraphicTransferRequest.getIntermediaryBankSwiftCode()
+					.equalsIgnoreCase(transaction.getBeneficiaryBankSwiftCode())) {
+				throw new ValidationException("Intermediary bank must differ from the beneficiary bank");
+			}
+		}
+		if (CollectionUtils.isEmpty(transaction.getAttachmentSessionIds())) {
+			throw new ValidationException("At least one supporting document is required");
+		}
+	}
+
+	@SneakyThrows
+	private void validateSwiftCode(String swiftCode, String fieldLabel) {
+		if (!StringUtils.hasText(swiftCode)) {
+			throw new ValidationException(fieldLabel + " is required");
+		}
+		if (!SWIFT_PATTERN.matcher(swiftCode.trim().toUpperCase()).matches()) {
+			throw new ValidationException(fieldLabel + " is invalid. Must be 8 or 11 characters.");
+		}
+	}
+
+	/**
+	 * Validates the beneficiary account as an IBAN only when it is IBAN-shaped (country + check digits +
+	 * body). Many corridors use plain account numbers, so a non-IBAN value passes untouched — but a value
+	 * that looks like an IBAN must have a valid mod-97 check digit, catching typos before a costly SWIFT repair.
+	 */
+	@SneakyThrows
+	private void validateIbanIfPresent(String account) {
+		var candidate = account.trim().replaceAll("\\s", "").toUpperCase();
+		if (!IBAN_SHAPE.matcher(candidate).matches()) {
+			return; // not IBAN-shaped — treat as a plain account number
+		}
+		if (!isValidIbanChecksum(candidate)) {
+			throw new ValidationException("Beneficiary IBAN is invalid — please check the account number");
+		}
+	}
+
+	/** ISO 13616 mod-97 check: move the first four characters to the end, map letters A–Z to 10–35,
+	 *  and confirm the resulting number mod 97 equals 1. Uses a running remainder (no BigInteger). */
+	private boolean isValidIbanChecksum(String iban) {
+		var rearranged = iban.substring(4) + iban.substring(0, 4);
+		long remainder = 0;
+		for (int i = 0; i < rearranged.length(); i++) {
+			char c = rearranged.charAt(i);
+			int value = Character.isLetter(c) ? c - 'A' + 10 : c - '0';
+			remainder = value > 9 ? (remainder * 100 + value) % 97 : (remainder * 10 + value) % 97;
+		}
+		return remainder == 1;
+	}
+
+	/** TT Email #1 — fires once the request lands in the back-office review queue. */
+	private void notifyBackOfficeOfTelegraphicTransfer(Transaction transaction, String participantName) {
+
+		if (!serviceConfig.isTelegraphicTransferNotificationsEnabled()
+				|| CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferNotificationRecipients())) {
+			log.warn("TT notifications disabled or no recipients configured — back office NOT emailed for {}",
+					transaction.getId());
+			return;
+		}
+
+		var subject = String.format("New Telegraphic Transfer Request - %s", transaction.getReference());
+		var content = getTelegraphicTransferRequestSubmittedEmailNotification(transaction, participantName);
+		try {
+			notificationService.sendEmail(
+					serviceConfig.getTelegraphicTransferNotificationRecipients().toArray(String[]::new),
+					serviceConfig.getTelegraphicTransferNotificationCcRecipients().toArray(String[]::new),
+					subject, content, true);
+		} catch (Exception e) {
+			// The review is already committed and queued — a mail outage must not surface as a
+			// failed approval to the client. Back office still sees the request in their list.
+			log.error("Failed to email back office about telegraphic transfer {}: {}",
+					transaction.getId(), e.getMessage());
+		}
 	}
 
 	@SneakyThrows
@@ -1198,6 +1378,18 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@Override
+	@Transactional(readOnly = true)
+	public Transaction withTelegraphicTransferDetails(Transaction transaction) {
+
+		if (transaction != null && TELEGRAPHIC == transaction.getExtendedType()
+				&& transaction.getTelegraphicTransferRequest() == null) {
+			telegraphicTransferRequestRepository.findFirstByTransactionId(transaction.getId())
+					.ifPresent(transaction::setTelegraphicTransferRequest);
+		}
+		return transaction;
+	}
+
+	@Override
 	public int claimForProcessing(String transactionId) {
 
 		// Single atomic UPDATE — the DB row's own lock is the arbiter, so only one cluster node can
@@ -1205,8 +1397,49 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		return repository.claimForProcessing(transactionId);
 	}
 
+	// NOT_SUPPORTED — the job and standing-order dispatch paths call this cross-bean (through the
+	// proxy), so without this they inherit the class-level @Transactional and hold a pooled DB
+	// connection across the core-banking Feign call (read-timeout 60s) — a large batch or slow
+	// upstream then pins the Hikari pool and times out the whole site. Suspending the transaction
+	// releases the connection for the round trip; the put()s below commit in their own short
+	// repository transactions, so the PROCESSING claim/record ordering still holds. Matches the
+	// interactive processApproval fix. (The interactive path reaches this via self-invocation, so
+	// the annotation is a no-op there — it already runs in processApproval's no-transaction scope.)
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public Transaction processApprovedTransaction(Transaction transaction) {
+
+		// TELEGRAPHIC never reaches core banking from here — the wire is executed manually
+		// by International Banking after their own review. Client approval hands the
+		// request to the back-office review queue and stops.
+		if (TELEGRAPHIC == transaction.getExtendedType()) {
+			transaction.setStatus(AUTH_APPROVED);
+			transaction.setProcessed(LocalDateTime.now());
+			transaction.setReference(getReference(transaction));
+			transaction.setResponseCode(ResponseCodes.TRAN_PENDING_BACK_OFFICE_PROCESSING);
+			transaction.setResponseDescription("Request approved and submitted for processing");
+
+			var participantName = participantService.get(transaction.getClientId())
+					.map(participant -> participant.getName())
+					.orElse(transaction.getSourceAccountName());
+
+			// One atomic unit: the approval path (processApproval) runs with NO wrapping
+			// transaction, so without this the AUTH_APPROVED write and the review-open commit
+			// separately — a crash between them leaves a wire the client believes is submitted
+			// but that never reaches the International Banking queue, and nothing reconciles
+			// it. The parked-row rationale behind the split (see processApproval) does not
+			// apply here: there is no external call whose outcome must survive a rollback.
+			final var approvedTelegraphicTransfer = transaction;
+			transactionTemplate.executeWithoutResult(status -> {
+				put(approvedTelegraphicTransfer);
+				reviewService.openReview(ReviewResourceType.TELEGRAPHIC_TRANSFER, approvedTelegraphicTransfer.getId(),
+						approvedTelegraphicTransfer.getClientId(), participantName, approvedTelegraphicTransfer.getReference());
+			});
+
+			// After the commit — an email failure must never roll back the queued review.
+			notifyBackOfficeOfTelegraphicTransfer(withTelegraphicTransferDetails(transaction), participantName);
+			return transaction;
+		}
 
 		// CLAIM — the user-approval path (processApproval) runs WITHOUT a wrapping
 		// transaction, so this put commits PROCESSING before the core-banking call:

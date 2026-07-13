@@ -13,6 +13,7 @@ public enum TranStatus {
 	INITIATED,
 	PENDING_VERIFICATION,
 	PENDING_BULK_DEBIT,
+	PROCESSING_BULK_DEBIT,   // intermediate: a node has atomically claimed the batch for bulk debit
 	SCHEDULED,
 	SUBMITTED,
 	PROCESSING,

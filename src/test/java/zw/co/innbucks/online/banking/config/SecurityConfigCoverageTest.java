@@ -45,7 +45,7 @@ class SecurityConfigCoverageTest {
 	@Test
 	void noLegacyRoleBundlesRemain() {
 		assertThat(source).doesNotContain("BACK_OFFICE_TELLER", "BACK_OFFICE_OPERATIONS",
-				"BACK_OFFICE_SYSTEM_SUPPORT", "\"BACK_OFFICE\"", "BACK_OFFICE_CREDIT_");
+				"BACK_OFFICE_SYSTEM_SUPPORT", "\"BACK_OFFICE\"", "BACK_OFFICE_TT_", "BACK_OFFICE_CREDIT_");
 	}
 
 	@Test
@@ -68,6 +68,13 @@ class SecurityConfigCoverageTest {
 		assertRule("\"/back-office/invoice-discounting/**\"", "INVOICE_DISCOUNTING_VIEW");
 		assertRule("\"/api/back-office/invoice-discounting/*/approve\"", "INVOICE_DISCOUNTING_APPROVE");
 		assertRule(".requestMatchers(\"/api/back-office/invoice-discounting/**\")", "INVOICE_DISCOUNTING_PROCESS");
+	}
+
+	@Test
+	void telegraphicTransferReviewSplitsViewProcessApprove() {
+		assertRule("HttpMethod.GET, \"/back-office/transactions/telegraphic-transfer/**\"", "TELEGRAPHIC_TRANSFER_VIEW");
+		assertRule("\"/api/back-office/transactions/telegraphic-transfer/*/approve\"", "TELEGRAPHIC_TRANSFER_APPROVE");
+		assertRule(".requestMatchers(\"/api/back-office/transactions/telegraphic-transfer/**\")", "TELEGRAPHIC_TRANSFER_PROCESS");
 	}
 
 	@Test
@@ -109,6 +116,9 @@ class SecurityConfigCoverageTest {
 	void specificRulesPrecedeTheirCatchAlls() {
 		// RTGS before the transactions catch-all (or tellers would match transfers first)
 		assertThat(positionOf("\"/back-office/transactions/rtgs/**\""))
+				.isLessThan(positionOf("HttpMethod.GET, \"/back-office/transactions/**\""));
+		// telegraphic transfers before the transactions catch-all (else TRANSFER_VIEW would match first)
+		assertThat(positionOf("\"/back-office/transactions/telegraphic-transfer/**\""))
 				.isLessThan(positionOf("HttpMethod.GET, \"/back-office/transactions/**\""));
 		// run-now before the utility catch-all
 		assertThat(positionOf("\"/api/back-office/utility/standing-orders/run-now\""))

@@ -56,7 +56,7 @@ class AttachmentRepositoryTest {
 		@Test
 		void returnsOnlyMatchingOwnerRows() {
 			Attachment mine    = persist("p1", OwnerType.INVOICE,     "owner-a", AttachmentCategory.INVOICE, 100);
-			persist("p1",                 OwnerType.TRANSACTION, "owner-a", AttachmentCategory.TT_SUPPORTING, 200);
+			persist("p1",                 OwnerType.TRANSACTION, "owner-a", AttachmentCategory.TELEGRAPHIC_TRANSFER_SUPPORTING, 200);
 			persist("p1",                 OwnerType.INVOICE,     "owner-b", AttachmentCategory.INVOICE, 300);
 
 			List<Attachment> result = repository.findAllByOwnerTypeAndOwnerIdOrderByCreatedAsc(
@@ -71,12 +71,12 @@ class AttachmentRepositoryTest {
 
 		@Test
 		void countsByOwnerAndCategory() {
-			persist("p1", OwnerType.TRANSACTION, "tx-1", AttachmentCategory.TT_SUPPORTING, 100);
-			persist("p1", OwnerType.TRANSACTION, "tx-1", AttachmentCategory.TT_SUPPORTING, 200);
-			persist("p1", OwnerType.TRANSACTION, "tx-1", AttachmentCategory.TT_RESPONSE,   300);
+			persist("p1", OwnerType.TRANSACTION, "tx-1", AttachmentCategory.TELEGRAPHIC_TRANSFER_SUPPORTING, 100);
+			persist("p1", OwnerType.TRANSACTION, "tx-1", AttachmentCategory.TELEGRAPHIC_TRANSFER_SUPPORTING, 200);
+			persist("p1", OwnerType.TRANSACTION, "tx-1", AttachmentCategory.TELEGRAPHIC_TRANSFER_RESPONSE,   300);
 
 			long count = repository.countByOwnerTypeAndOwnerIdAndCategory(
-					OwnerType.TRANSACTION, "tx-1", AttachmentCategory.TT_SUPPORTING);
+					OwnerType.TRANSACTION, "tx-1", AttachmentCategory.TELEGRAPHIC_TRANSFER_SUPPORTING);
 
 			assertThat(count).isEqualTo(2);
 		}
@@ -96,7 +96,7 @@ class AttachmentRepositoryTest {
 		@Test
 		void sumsOnlyParticipantsAttachments() {
 			persist("p1", OwnerType.INVOICE,     "owner-a", AttachmentCategory.INVOICE, 1_000);
-			persist("p1", OwnerType.TRANSACTION, "tx-1",    AttachmentCategory.TT_SUPPORTING, 2_500);
+			persist("p1", OwnerType.TRANSACTION, "tx-1",    AttachmentCategory.TELEGRAPHIC_TRANSFER_SUPPORTING, 2_500);
 			persist("p2", OwnerType.INVOICE,     "owner-b", AttachmentCategory.INVOICE, 9_999);
 
 			assertThat(repository.sumSizeBytesByParticipantId("p1")).isEqualTo(3_500L);

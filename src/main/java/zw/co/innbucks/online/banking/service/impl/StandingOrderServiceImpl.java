@@ -10,6 +10,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
@@ -89,6 +90,11 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	final ServiceConfig              serviceConfig;
 	final TransactionTemplate        transactionTemplate;
 	final ApprovalDelegator          approvalDelegator;
+
+	// REQUIRES_NEW template so the direct-execution transaction commits before it is dispatched (see
+	// executeOrderLocked). Built lazily from the injected template's manager rather than a @Bean /
+	// @PostConstruct, so unit tests that construct the service directly get it too.
+	private volatile TransactionTemplate requireNewTransactionTemplate;
 
 	@Override
 	@SneakyThrows
@@ -381,15 +387,18 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 
 		try {
 			Transaction transaction = buildTransactionFromTemplate(order);
-			transaction = transactionRepository.save(transaction);
 
 			if (order.isRequireAuthPerExecution()) {
+				transaction = transactionRepository.save(transaction);
 				QueuedAction queuedAction = QueuedAction.builder()
 						.action(Action.TRANSACTION)
 						.status(ActionStatus.PENDING)
 						.resourceId(transaction.getId())
 						.clientId(order.getClientId())
 						.createdBy(order.getInitiatedBy())
+						// Runs on the scheduler thread with no SecurityContext — flag it so initiateAction
+						// skips the interactive initiator-permission gate (which would always FORBID here).
+						.systemInitiated(true)
 						.build();
 				// Per-execution tier is determined by the actual execution amount + currency,
 				// not the standing order's setup-time tier. A $15k monthly rent payment routes
@@ -406,7 +415,16 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 							: "Standing order execution could not be queued for approval");
 				}
 			} else {
-				Transaction processed = transactionService.processApprovedTransaction(transaction);
+				// Commit the execution transaction BEFORE dispatching it. processApprovedTransaction runs
+				// with the DB connection released (@Transactional NOT_SUPPORTED, so a slow core-banking call
+				// can't pin the connection pool) and re-reads the row through put()/findById; a row still
+				// uncommitted in this standing-order transaction would be invisible and the dispatch would
+				// fail with NOT_FOUND. Persisting it in its own transaction first mirrors the interactive and
+				// scheduled-job dispatch paths, which likewise hand an already-committed row to this method.
+				final Transaction toDispatch = transaction;
+				Transaction persisted = requireNewTransactionTemplate()
+						.execute(status -> transactionRepository.save(toDispatch));
+				Transaction processed = transactionService.processApprovedTransaction(persisted);
 				// Treat upstream-rejected payments (non-"000" responseCode) as failures so
 				// the retry / auto-pause mechanism actually fires. Without this check, a
 				// failed-but-non-throwing transaction silently advances the schedule.
@@ -470,6 +488,19 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 				}
 			}
 		}
+	}
+
+	// A REQUIRES_NEW template that commits its unit of work independently of the surrounding
+	// standing-order transaction. Shares the injected template's transaction manager; built on first
+	// use so it works whether the service is Spring-wired or constructed directly in a unit test.
+	private TransactionTemplate requireNewTransactionTemplate() {
+		TransactionTemplate template = requireNewTransactionTemplate;
+		if (template == null) {
+			template = new TransactionTemplate(transactionTemplate.getTransactionManager());
+			template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+			requireNewTransactionTemplate = template;
+		}
+		return template;
 	}
 
 	// Lifecycle mutation (cancel/pause/resume) is restricted to the user who created the order.
@@ -547,6 +578,13 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 		order.setSourceAccount(account.getAccountNumber());
 		order.setSourceAccountName(account.getName());
 		order.setCurrency(account.getCurrency());
+
+		// Server-side whitelist mirroring the form's options. Without it a crafted request could
+		// schedule a type the emitted transactions can't carry — e.g. TELEGRAPHIC, whose occurrences
+		// would persist without the mandatory TT form data and fail at every execution.
+		if (order.getExtendedType() != ExtendedType.INTERNAL && order.getExtendedType() != ExtendedType.RTGS) {
+			throw new ValidationException("Standing orders support internal and RTGS transfers only");
+		}
 
 		if (order.getExtendedType() == ExtendedType.RTGS) {
 			if (order.getBeneficiaryBankId() == null || order.getBeneficiaryBankId().isBlank()) {

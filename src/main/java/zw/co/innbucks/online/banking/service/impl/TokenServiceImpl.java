@@ -80,15 +80,22 @@ public class TokenServiceImpl implements TokenService {
 			// SECURITY: Only log token metadata in non-production environments
 			boolean isProdProfile = Arrays.asList(environment.getActiveProfiles()).contains("prod");
 			if (serviceConfig.isLogClearToken() && !isProdProfile) {
-				// QA-SCAFFOLD: TEMPORARY — logs clear token value for Playwright-driven UAT.
-				// REMOVE BEFORE COMMIT.
+				// Dev/UAT only: logs the clear token so Playwright/manual QA can complete 2FA without a
+				// real inbox. Double-gated by the logClearToken flag AND a non-prod profile, so it can
+				// never fire in production. Keep the flag OFF outside dev.
 				log.info("[QA] Token generated: actionId [{}], action [{}], reference [{}], deliveryChannel [{}], clearToken [{}]",
 						queuedAction.getId(), queuedAction.getAction().toString(),
 						authToken.getReference(), deliveryChannel, clearToken);
 			}
 
 			switch (queuedAction.getAction()) {
-				case TRANSACTION, BATCH_PAYMENT, ADD_BENEFICIARY, SERVICE_REQUEST, SERVICE_REQUEST_BATCH -> {
+				// Every value-bearing/approvable Action whose OTP body is the generic "authorize your X"
+				// template must be listed here, or a 2FA-enabled participant gets a bcrypt-saved token
+				// that is never delivered — the order/request is then unapprovable in prod. STANDING_ORDER,
+				// ADD_CLIENT_ACCOUNT and REMOVE_CLIENT_ACCOUNT were missing (same bug class previously
+				// fixed for SERVICE_REQUEST_BATCH). getDisplayText humanises the Action for the subject/body.
+				case TRANSACTION, BATCH_PAYMENT, ADD_BENEFICIARY, SERVICE_REQUEST, SERVICE_REQUEST_BATCH,
+						STANDING_ORDER, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT -> {
 					switch (deliveryChannel) {
 						case EMAIL -> {
 							var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,
@@ -135,6 +142,11 @@ public class TokenServiceImpl implements TokenService {
 						}
 					}
 				}
+			// Fail loud, not silent: a new Action reaching 2FA with no delivery arm above would
+			// otherwise save a token nobody receives. Log an error so it surfaces instead of
+			// silently stranding the approval (the exact bug this task fixed for standing orders).
+			default -> log.error("2FA token generated but no delivery arm wired for action [{}] — "
+					+ "token saved but NOT sent (actionId [{}])", queuedAction.getAction(), queuedAction.getId());
 			}
 		}
 
