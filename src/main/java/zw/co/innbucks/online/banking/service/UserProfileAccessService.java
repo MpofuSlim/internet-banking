@@ -29,17 +29,22 @@ public interface UserProfileAccessService {
 	 */
 	ProfileAccessDto grantAccess(String userId, String participantId, Set<String> permissionSuffixes);
 
-	/** Changes the mandate a user holds at ONE linked profile; the others are untouched. */
-	ProfileAccessDto updateAccess(String linkId, Set<String> permissionSuffixes);
+	/**
+	 * Changes the mandate a user holds at ONE linked profile; the others are untouched.
+	 *
+	 * {@code userId} is not decoration: every mutator verifies the access row actually belongs to that user,
+	 * so a stale or mistyped linkId cannot rewrite someone else's authority to move money.
+	 */
+	ProfileAccessDto updateAccess(String userId, String linkId, Set<String> permissionSuffixes);
 
 	/**
 	 * Suspends or restores a link. A suspended link keeps its history and stays reversible but cannot be
 	 * switched into — the switch re-reads it from the database on every call.
 	 */
-	ProfileAccessDto setAccessActive(String linkId, boolean active);
+	ProfileAccessDto setAccessActive(String userId, String linkId, boolean active);
 
 	/** Soft-deletes the link. The audit trail keeps the record that the access once existed. */
-	void revokeAccess(String linkId);
+	void revokeAccess(String userId, String linkId);
 
 	/**
 	 * Default profile plus EVERY link, active or suspended — the back office Profile Access card, which must

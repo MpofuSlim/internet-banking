@@ -52,6 +52,8 @@ class UserProfileAccessServiceImplTest {
 	 * The user being granted access — deliberately NOT the logged-in operator, so linkedBy is provable.
 	 */
 	private static final String TARGET_USER_ID = "user-target";
+	/** Someone else entirely — the owner of the link a mistyped/stale linkId would otherwise reach. */
+	private static final String OTHER_USER_ID  = "someone-else";
 	private static final String HOME_ID        = "participant-home";
 	private static final String COMPANY_ID     = "participant-profile";
 	private static final String LINK_ID        = "link-1";
@@ -131,8 +133,13 @@ class UserProfileAccessServiceImplTest {
 
 	private UserProfileAccess link(String id, String participantId, boolean active) {
 
+		return link(id, TARGET_USER_ID, participantId, active);
+	}
+
+	private UserProfileAccess link(String id, String ownerUserId, String participantId, boolean active) {
+
 		UserProfileAccess link = UserProfileAccess.builder()
-				.userId(TARGET_USER_ID)
+				.userId(ownerUserId)
 				.participantId(participantId)
 				.permissions(resolvedPermissions())
 				.active(active)
@@ -330,7 +337,7 @@ class UserProfileAccessServiceImplTest {
 					SystemPermission.ROLE_CLIENT_VIEW_TRANSACTIONS);
 			when(permissionService.resolveClientPermissions(Set.of("VIEW_TRANSACTIONS"))).thenReturn(updated);
 
-			ProfileAccessDto dto = service.updateAccess(LINK_ID, Set.of("VIEW_TRANSACTIONS"));
+			ProfileAccessDto dto = service.updateAccess(TARGET_USER_ID, LINK_ID, Set.of("VIEW_TRANSACTIONS"));
 
 			assertThat(existing.getPermissions()).isEqualTo(updated);
 			verify(linkRepository).saveAndFlush(existing);
@@ -347,13 +354,35 @@ class UserProfileAccessServiceImplTest {
 
 			when(linkRepository.findById("missing")).thenReturn(Optional.empty());
 
-			assertThatThrownBy(() -> service.updateAccess("missing", Set.of()))
+			assertThatThrownBy(() -> service.updateAccess(TARGET_USER_ID, "missing", Set.of()))
 					.isInstanceOf(ValidationException.class)
-					.hasMessageContaining("Profile link not found");
+					.hasMessageContaining("Profile access not found");
 
 			verify(auditEventPublisher).publishDenied(
 					eq(AuditAction.PROFILE_ACCESS_CHANGED), anyString(), any());
 			verify(linkRepository, never()).saveAndFlush(any());
+		}
+
+		/**
+		 * Broken access control. The URL names the user whose access is being changed; the linkId is just a
+		 * row id the browser sent us. Without the ownership check a stale, mistyped or replayed linkId
+		 * silently rewrites a DIFFERENT person's authority to move money — and returns 200 while the
+		 * operator is still looking at the page of the user they thought they were editing.
+		 */
+		@Test
+		void linkBelongingToAnotherUserIsRefusedAndAudited() throws Exception {
+
+			when(linkRepository.findById(LINK_ID))
+					.thenReturn(Optional.of(link(LINK_ID, OTHER_USER_ID, COMPANY_ID, true)));
+
+			assertThatThrownBy(() -> service.updateAccess(TARGET_USER_ID, LINK_ID, Set.of("VIEW_TRANSACTIONS")))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("does not belong to this user");
+
+			verify(auditEventPublisher).publishDenied(
+					eq(AuditAction.PROFILE_ACCESS_CHANGED), anyString(), any());
+			verify(linkRepository, never()).saveAndFlush(any());
+			verify(permissionService, never()).resolveClientPermissions(any());
 		}
 	}
 
@@ -375,7 +404,7 @@ class UserProfileAccessServiceImplTest {
 
 			UserProfileAccess existing = persisted(true);
 
-			ProfileAccessDto dto = service.setAccessActive(LINK_ID, false);
+			ProfileAccessDto dto = service.setAccessActive(TARGET_USER_ID, LINK_ID, false);
 
 			assertThat(existing.isActive()).isFalse();
 			assertThat(dto.isActive()).isFalse();
@@ -390,7 +419,7 @@ class UserProfileAccessServiceImplTest {
 
 			UserProfileAccess existing = persisted(false);
 
-			ProfileAccessDto dto = service.setAccessActive(LINK_ID, true);
+			ProfileAccessDto dto = service.setAccessActive(TARGET_USER_ID, LINK_ID, true);
 
 			assertThat(existing.isActive()).isTrue();
 			assertThat(dto.isActive()).isTrue();
@@ -399,11 +428,45 @@ class UserProfileAccessServiceImplTest {
 			Map<String, Object> details = capturedSuccessDetails(AuditAction.PROFILE_ACCESS_RESTORED);
 			assertThat(details).containsEntry("active", true);
 		}
+
+		@Test
+		void unknownLinkIsRefusedAndAudited() {
+
+			when(linkRepository.findById("missing")).thenReturn(Optional.empty());
+
+			assertThatThrownBy(() -> service.setAccessActive(TARGET_USER_ID, "missing", false))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Profile access not found");
+
+			verify(auditEventPublisher).publishDenied(
+					eq(AuditAction.PROFILE_ACCESS_SUSPENDED), anyString(), any());
+			verify(linkRepository, never()).saveAndFlush(any());
+		}
+
+		/**
+		 * Broken access control — see updateAccess: suspending or restoring the WRONG person's link is the
+		 * same class of bug. A stale linkId must never reach across to another user's mandate and return 200.
+		 */
+		@Test
+		void linkBelongingToAnotherUserIsRefusedAndAudited() {
+
+			UserProfileAccess theirs = link(LINK_ID, OTHER_USER_ID, COMPANY_ID, true);
+			when(linkRepository.findById(LINK_ID)).thenReturn(Optional.of(theirs));
+
+			assertThatThrownBy(() -> service.setAccessActive(TARGET_USER_ID, LINK_ID, false))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("does not belong to this user");
+
+			assertThat(theirs.isActive()).isTrue();   // untouched
+			verify(auditEventPublisher).publishDenied(
+					eq(AuditAction.PROFILE_ACCESS_SUSPENDED), anyString(), any());
+			verify(linkRepository, never()).saveAndFlush(any());
+		}
 	}
 
 	@Nested
-	@DisplayName("unlink()")
-	class Unlink {
+	@DisplayName("revokeAccess()")
+	class RevokeAccess {
 
 		@Test
 		void softDeletesAndAuditsBeforeTheRowLeaves() {
@@ -418,7 +481,7 @@ class UserProfileAccessServiceImplTest {
 			ArgumentCaptor<Map<String, Object>> details = ArgumentCaptor.forClass(Map.class);
 			ArgumentCaptor<UserProfileAccess> saved = ArgumentCaptor.forClass(UserProfileAccess.class);
 
-			service.revokeAccess(LINK_ID);
+			service.revokeAccess(TARGET_USER_ID, LINK_ID);
 
 			verify(auditEventPublisher).publishSuccess(eq(AuditAction.PROFILE_ACCESS_REMOVED), eq("ProfileAccess"),
 					eq(LINK_ID), details.capture());
@@ -435,11 +498,32 @@ class UserProfileAccessServiceImplTest {
 
 			when(linkRepository.findById("missing")).thenReturn(Optional.empty());
 
-			assertThatThrownBy(() -> service.revokeAccess("missing"))
+			assertThatThrownBy(() -> service.revokeAccess(TARGET_USER_ID, "missing"))
 					.isInstanceOf(ValidationException.class)
-					.hasMessageContaining("Profile link not found");
+					.hasMessageContaining("Profile access not found");
 
 			verify(auditEventPublisher).publishDenied(eq(AuditAction.PROFILE_ACCESS_REMOVED), anyString(), any());
+			verify(linkRepository, never()).saveAndFlush(any());
+		}
+
+		/**
+		 * Broken access control — the most damaging of the three: revoking on a stale linkId would strip a
+		 * DIFFERENT person of their access to a profile entirely, and report success on the page of the user
+		 * the operator meant to change.
+		 */
+		@Test
+		void linkBelongingToAnotherUserIsRefusedAndAudited() {
+
+			UserProfileAccess theirs = link(LINK_ID, OTHER_USER_ID, COMPANY_ID, true);
+			when(linkRepository.findById(LINK_ID)).thenReturn(Optional.of(theirs));
+
+			assertThatThrownBy(() -> service.revokeAccess(TARGET_USER_ID, LINK_ID))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("does not belong to this user");
+
+			assertThat(theirs.getDeleted()).isNull();   // their access survives
+			verify(auditEventPublisher).publishDenied(eq(AuditAction.PROFILE_ACCESS_REMOVED), anyString(), any());
+			verify(auditEventPublisher, never()).publishSuccess(any(), anyString(), anyString(), any());
 			verify(linkRepository, never()).saveAndFlush(any());
 		}
 	}

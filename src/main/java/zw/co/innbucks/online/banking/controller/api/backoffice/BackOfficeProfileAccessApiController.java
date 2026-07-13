@@ -91,7 +91,7 @@ public class BackOfficeProfileAccessApiController {
 	                                                 @PathVariable String linkId,
 	                                                 @Valid @RequestBody UpdateUserPermissionsDto request) {
 
-		return ResponseEntity.ok(profileAccessService.updateAccess(linkId,
+		return ResponseEntity.ok(profileAccessService.updateAccess(userId, linkId,
 				new HashSet<>(request.getPermissions())));
 	}
 
@@ -103,7 +103,7 @@ public class BackOfficeProfileAccessApiController {
 	                                            @PathVariable String linkId,
 	                                            @RequestBody ProfileAccessStatusDto request) {
 
-		return ResponseEntity.ok(profileAccessService.setAccessActive(linkId, request.isActive()));
+		return ResponseEntity.ok(profileAccessService.setAccessActive(userId, linkId, request.isActive()));
 	}
 
 	@SneakyThrows
@@ -112,7 +112,7 @@ public class BackOfficeProfileAccessApiController {
 	                            @PathVariable String userId,
 	                            @PathVariable String linkId) {
 
-		profileAccessService.revokeAccess(linkId);
+		profileAccessService.revokeAccess(userId, linkId);
 		return ResponseEntity.ok().build();
 	}
 }

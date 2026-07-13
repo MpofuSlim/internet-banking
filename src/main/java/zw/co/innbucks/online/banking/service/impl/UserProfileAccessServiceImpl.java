@@ -131,11 +131,11 @@ public class UserProfileAccessServiceImpl implements UserProfileAccessService {
 
 	@Override
 	@SneakyThrows
-	public ProfileAccessDto updateAccess(String linkId, Set<String> permissionSuffixes) {
+	public ProfileAccessDto updateAccess(String userId, String linkId, Set<String> permissionSuffixes) {
 
-		requireFeatureEnabled(AuditAction.PROFILE_ACCESS_CHANGED, Map.of("linkId", linkId));
+		requireFeatureEnabled(AuditAction.PROFILE_ACCESS_CHANGED, Map.of("userId", userId, "linkId", linkId));
 
-		var link = requireLink(linkId, AuditAction.PROFILE_ACCESS_CHANGED);
+		var link = requireOwnedLink(userId, linkId, AuditAction.PROFILE_ACCESS_CHANGED);
 		var before = permissionNames(link.getPermissions());
 
 		Set<Permission> permissions = permissionService.resolveClientPermissions(permissionSuffixes);
@@ -159,13 +159,13 @@ public class UserProfileAccessServiceImpl implements UserProfileAccessService {
 
 	@Override
 	@SneakyThrows
-	public ProfileAccessDto setAccessActive(String linkId, boolean active) {
+	public ProfileAccessDto setAccessActive(String userId, String linkId, boolean active) {
 
 		var action = active ? AuditAction.PROFILE_ACCESS_RESTORED : AuditAction.PROFILE_ACCESS_SUSPENDED;
 
-		requireFeatureEnabled(action, Map.of("linkId", linkId));
+		requireFeatureEnabled(action, Map.of("userId", userId, "linkId", linkId));
 
-		var link = requireLink(linkId, action);
+		var link = requireOwnedLink(userId, linkId, action);
 		link.setActive(active);
 		link = linkRepository.saveAndFlush(link);
 
@@ -184,11 +184,11 @@ public class UserProfileAccessServiceImpl implements UserProfileAccessService {
 
 	@Override
 	@SneakyThrows
-	public void revokeAccess(String linkId) {
+	public void revokeAccess(String userId, String linkId) {
 
-		requireFeatureEnabled(AuditAction.PROFILE_ACCESS_REMOVED, Map.of("linkId", linkId));
+		requireFeatureEnabled(AuditAction.PROFILE_ACCESS_REMOVED, Map.of("userId", userId, "linkId", linkId));
 
-		var link = requireLink(linkId, AuditAction.PROFILE_ACCESS_REMOVED);
+		var link = requireOwnedLink(userId, linkId, AuditAction.PROFILE_ACCESS_REMOVED);
 		var participant = participantOf(link);
 
 		// Audit BEFORE the row leaves the live set: read the permissions while they are still attached.
@@ -448,10 +448,27 @@ public class UserProfileAccessServiceImpl implements UserProfileAccessService {
 		return participant;
 	}
 
-	private UserProfileAccess requireLink(String linkId, AuditAction action) throws ValidationException {
+	/**
+	 * The access row {@code linkId} — but ONLY if it belongs to {@code userId}.
+	 *
+	 * The request path names the user whose access is being changed; without this check that name is
+	 * decoration. A stale, mistyped or replayed linkId would otherwise rewrite a DIFFERENT person's mandate
+	 * — their authority to move money — and return 200 while the operator looks at someone else's page.
+	 * Refusing on mismatch rather than 404-ing is deliberate: it is a DENIED worth recording.
+	 */
+	private UserProfileAccess requireOwnedLink(String userId, String linkId, AuditAction action)
+			throws ValidationException {
 
-		return linkRepository.findById(linkId)
-				.orElseThrow(() -> denied(action, "Profile link not found", Map.of("linkId", linkId)));
+		var link = linkRepository.findById(linkId)
+				.orElseThrow(() -> denied(action, "Profile access not found",
+						Map.of("userId", userId, "linkId", linkId)));
+
+		if (!Objects.equals(link.getUserId(), userId)) {
+			throw denied(action, "Profile access does not belong to this user",
+					Map.of("userId", userId, "linkId", linkId, "ownerUserId", link.getUserId()));
+		}
+
+		return link;
 	}
 
 	/**
