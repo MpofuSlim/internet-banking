@@ -5,15 +5,22 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.core.dto.TransactionDto;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
+import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto;
+import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
@@ -28,6 +35,7 @@ import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 import zw.co.innbucks.online.banking.service.ActionService;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -36,6 +44,9 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -52,14 +63,19 @@ class InvoiceDiscountingServiceImplTest {
 	@Mock private AuthorizationService authorizationService;
 	@Mock private AttachmentService    attachmentService;
 	@Mock private OverdraftFacilityService overdraftFacilityService;
+	@Mock private AuditEventPublisher auditEventPublisher;
 
 	private InvoiceDiscountingServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
+		// A REAL delegator over mocked collaborators — mocking it would stub out the very hooks the
+		// approval flow now lives in, and the tests below would pass against nothing.
 		service = new InvoiceDiscountingServiceImpl(repository, serviceConfig, systemSettingService,
 				userService, actionService, accountService, participantService, notificationService,
-				authorizationService, attachmentService, overdraftFacilityService);
+				authorizationService, attachmentService, overdraftFacilityService,
+				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
+				auditEventPublisher);
 		MockSecurityContext.setDefaultUser();
 	}
 
@@ -125,6 +141,10 @@ class InvoiceDiscountingServiceImplTest {
 					.build();
 
 			when(actionService.get("action-1")).thenReturn(Optional.of(queuedAction));
+			// the approval flow loads the invoice CLIENT-SCOPED, so another client's invoice is never
+			// even fetched; findById still backs the put() that persists the decision
+			when(repository.findFirstByIdAndClientId("invoice-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(invoice));
 			when(repository.findById(anyString())).thenReturn(Optional.of(invoice));
 			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
 			when(authorizationService.authorizeAction(any(), any()))
@@ -166,6 +186,8 @@ class InvoiceDiscountingServiceImplTest {
 					.build();
 
 			when(actionService.get("action-1")).thenReturn(Optional.of(queuedAction));
+			when(repository.findFirstByIdAndClientId("invoice-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(invoice));
 			when(repository.findById(anyString())).thenReturn(Optional.of(invoice));
 			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
 			when(authorizationService.authorizeAction(any(), any()))
@@ -182,6 +204,188 @@ class InvoiceDiscountingServiceImplTest {
 
 			assertThat(result.getStatus()).isEqualTo(InvoiceStatus.PARTIALLY_APPROVED);
 			assertThat(result.getRecourseTerms()).isNull();
+		}
+	}
+
+	/**
+	 * The approval engine's contract, as seen from invoice discounting. These guard the two ways the
+	 * feature was silently broken against the rest of the app: submitting without an amount (no tier can
+	 * be derived, so a TIERED client can never raise an invoice at all), and hand-rolling the approval
+	 * flow (so no approval is ever recorded).
+	 */
+	@Nested
+	class ApprovalEngineContract {
+
+		private Invoice submittableInvoice() {
+			Invoice invoice = Invoice.builder()
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.debtorParticipantId("debtor-1")
+					.invoiceNumber("INV-1")
+					.amount(new BigDecimal("100.00"))
+					.currency(zw.co.innbucks.core.dto.enums.Currency.USD)
+					.settlementAccount("010050122160001")
+					.issueDate(java.time.LocalDate.now().minusDays(1))
+					.dueDate(java.time.LocalDate.now().plusDays(30))
+					.attachmentSessionIds(new ArrayList<>(java.util.List.of("session-1")))
+					.recourseTermsAccepted(true)
+					.approvedBy(new ArrayList<>())
+					.rejectedBy(new ArrayList<>())
+					.build();
+			invoice.setId("invoice-1");
+			return invoice;
+		}
+
+		/** Everything initiate() must get past to reach the approval engine. No limits set — none apply. */
+		private void stubSubmissionPath() {
+
+			var supplier = new Participant();
+			supplier.setId(TestFixtures.PARTICIPANT_ID);
+			supplier.setName("Supplier Ltd");
+			supplier.setInvoiceDiscountingSupplierEnabled(true);
+			supplier.setAuthType(AuthType.BASIC);
+
+			var debtor = new Participant();
+			debtor.setId("debtor-1");
+			debtor.setName("Debtor Ltd");
+			debtor.setInvoiceDiscountingDebtorEnabled(true);
+
+			var settlement = new ClientAccount();
+			settlement.setAccountNumber("010050122160001");
+			settlement.setCurrency(zw.co.innbucks.core.dto.enums.Currency.USD);
+
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
+			when(participantService.get("debtor-1")).thenReturn(Optional.of(debtor));
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "010050122160001"))
+					.thenReturn(Optional.of(settlement));
+			when(systemSettingService.getInvoiceDiscountingMinTenorDays()).thenReturn(7);
+			// Explicit null = "no seasoning limit". Mockito hands back 0 for an unstubbed Integer (it
+			// defaults wrapper types like primitives), and 0 here means "nothing older than today" —
+			// which silently rejects every invoice before it ever reaches the approval engine.
+			when(systemSettingService.getInvoiceDiscountingMaxInvoiceAgeDays()).thenReturn(null);
+			when(repository.existsActiveByInvoiceNumberAndDebtorParticipantIdAndClientId(
+					anyString(), anyString(), anyString(), any())).thenReturn(false);
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			when(repository.findById(anyString())).thenAnswer(i -> Optional.of(submittableInvoice()));
+		}
+
+		@Test
+		void submissionCarriesAmountAndCurrencySoATierCanBeDerived() {
+
+			stubSubmissionPath();
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(BigDecimal.class), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.initiate(submittableInvoice());
+
+			// The amount-LESS overload cannot resolve an approval tier: at a TIERED participant every
+			// invoice would be refused on submit and parked in ERROR. Passing amount + currency is what
+			// makes invoice discounting work there at all.
+			verify(authorizationService).initiateAction(any(QueuedAction.class),
+					eq(new BigDecimal("100.00")), eq(zw.co.innbucks.core.dto.enums.Currency.USD));
+			verify(authorizationService, never()).initiateAction(any(QueuedAction.class));
+		}
+
+		@Test
+		void submissionIsRecordedInTheAuditTrail() {
+
+			stubSubmissionPath();
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(BigDecimal.class), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.initiate(submittableInvoice());
+
+			verify(auditEventPublisher).publishSuccess(eq(AuditAction.INVOICE_DISCOUNTING_INITIATED),
+					eq("Invoice"), eq("invoice-1"), any());
+		}
+
+		@Test
+		void refusedSubmissionIsRecordedAsAFailure() {
+
+			stubSubmissionPath();
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(BigDecimal.class), any()))
+					.thenReturn(ActionResponseDto.builder()
+							.responseCode("06")
+							.responseDescription("Approval tier could not be determined for this action")
+							.build());
+
+			var response = service.initiate(submittableInvoice());
+
+			assertThat(response.getResponseCode()).isEqualTo("06");
+			verify(auditEventPublisher).publishFailure(eq(AuditAction.INVOICE_DISCOUNTING_INITIATED),
+					eq("Approval tier could not be determined for this action"), any());
+		}
+
+		@Test
+		void approvalIsRecordedInTheAuditTrail() {
+
+			Invoice invoice = Invoice.builder()
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.invoiceNumber("INV-1")
+					.amount(BigDecimal.TEN)
+					.status(InvoiceStatus.INITIATED)
+					.reference("REF1")
+					.approvedBy(new ArrayList<>())
+					.rejectedBy(new ArrayList<>())
+					.build();
+			invoice.setId("invoice-1");
+
+			QueuedAction queuedAction = QueuedAction.builder()
+					.resourceId("invoice-1")
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.action(Action.INVOICE_DISCOUNTING)
+					.build();
+			queuedAction.setId("action-1");
+
+			when(actionService.get("action-1")).thenReturn(Optional.of(queuedAction));
+			when(repository.findFirstByIdAndClientId("invoice-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(invoice));
+			when(repository.findById(anyString())).thenReturn(Optional.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			when(authorizationService.authorizeAction(any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(systemSettingService.getInvoiceDiscountingRecourseTerms()).thenReturn("TERMS");
+
+			service.processClientApproval(ActionApprovalRequest.builder()
+					.actionId("action-1")
+					.reference("REF1")
+					.status(ApprovalStatus.APPROVED)
+					.recourseTermsAccepted(true)
+					.build());
+
+			// Published by ApprovalDelegator — which only happens because the flow goes THROUGH it.
+			// Hand-roll the flow again and this test is the thing that notices.
+			var captor = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(captor.capture());
+			assertThat(captor.getValue().getAction()).isEqualTo(AuditAction.INVOICE_DISCOUNTING_APPROVED);
+			assertThat(captor.getValue().getResourceId()).isEqualTo("invoice-1");
+		}
+
+		@Test
+		void cancellationIsRecordedInTheAuditTrail() {
+
+			Invoice invoice = Invoice.builder()
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.invoiceNumber("INV-1")
+					.amount(BigDecimal.TEN)
+					.status(InvoiceStatus.INITIATED)
+					.reference("REF1")
+					.initiatedBy(TestFixtures.USER_ID)
+					.approvedBy(new ArrayList<>())
+					.rejectedBy(new ArrayList<>())
+					.build();
+			invoice.setId("invoice-1");
+
+			when(repository.findFirstByIdAndClientId("invoice-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(invoice));
+			when(repository.findById(anyString())).thenReturn(Optional.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			when(actionService.getActionByResource("invoice-1", TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.empty());
+
+			service.cancel("invoice-1");
+
+			verify(auditEventPublisher).publishSuccess(eq(AuditAction.INVOICE_DISCOUNTING_CANCELLED),
+					eq("Invoice"), eq("invoice-1"), any());
 		}
 	}
 
@@ -252,6 +456,62 @@ class InvoiceDiscountingServiceImplTest {
 		private void stubQueue(Invoice invoice) {
 			when(repository.findAllByStatusInOrderByCreatedAsc(any())).thenReturn(java.util.List.of(invoice));
 			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+		}
+
+		@Test
+		void disbursementIsRecordedInTheAuditTrail() {
+
+			var invoice = boApprovedInvoice();
+			stubQueue(invoice);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+
+			var response = new TransactionDto();
+			response.setResponseCode("000");
+			response.setUpstreamReference("778899:42");
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+					.thenReturn(response);
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
+
+			service.processPendingDisbursements();
+
+			var captor = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(captor.capture());
+
+			var event = captor.getValue();
+			assertThat(event.getAction()).isEqualTo(AuditAction.INVOICE_DISCOUNTING_DISBURSED);
+			assertThat(event.getResult()).isEqualTo(AuditResult.SUCCESS);
+			// The job thread has no logged-in user for the publisher to capture, so unless the client is
+			// named explicitly the one record of money leaving the bank belongs to nobody.
+			assertThat(event.getParticipantId()).isEqualTo(TestFixtures.PARTICIPANT_ID);
+		}
+
+		@Test
+		void abandonedDisbursementIsRecordedAsAFailure() {
+
+			var invoice = boApprovedInvoice();
+			invoice.setDisbursementAttempts(4);
+			stubQueue(invoice);
+			when(serviceConfig.getInvoiceDisbursementMaxAttempts()).thenReturn(5);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+
+			var response = new TransactionDto();
+			response.setResponseCode("999");
+			response.setResponseDescription("BR unreachable");
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+					.thenReturn(response);
+			when(overdraftFacilityService.readDetails(response)).thenReturn(Optional.empty());
+
+			service.processPendingDisbursements();
+
+			var captor = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(captor.capture());
+
+			var event = captor.getValue();
+			assertThat(event.getAction()).isEqualTo(AuditAction.INVOICE_DISCOUNTING_DISBURSEMENT_FAILED);
+			assertThat(event.getResult()).isEqualTo(AuditResult.FAILURE);
+			assertThat(event.getFailureReason()).isEqualTo("BR unreachable");
+			// the attempt cap is spent — this one is not coming back, and the record says so
+			assertThat(event.getDetails()).containsEntry("abandoned", true);
 		}
 
 		@Test

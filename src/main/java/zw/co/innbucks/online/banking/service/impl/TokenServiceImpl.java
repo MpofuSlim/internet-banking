@@ -98,10 +98,11 @@ public class TokenServiceImpl implements TokenService {
 				// Every value-bearing/approvable Action whose OTP body is the generic "authorize your X"
 				// template must be listed here, or a 2FA-enabled participant gets a bcrypt-saved token
 				// that is never delivered — the order/request is then unapprovable in prod. STANDING_ORDER,
-				// ADD_CLIENT_ACCOUNT and REMOVE_CLIENT_ACCOUNT were missing (same bug class previously
-				// fixed for SERVICE_REQUEST_BATCH). getDisplayText humanises the Action for the subject/body.
+				// ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT and INVOICE_DISCOUNTING were missing (same bug
+				// class previously fixed for SERVICE_REQUEST_BATCH). getDisplayText humanises the Action
+				// for the subject/body.
 				case TRANSACTION, BATCH_PAYMENT, ADD_BENEFICIARY, SERVICE_REQUEST, SERVICE_REQUEST_BATCH,
-						STANDING_ORDER, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT -> {
+						STANDING_ORDER, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, INVOICE_DISCOUNTING -> {
 					switch (deliveryChannel) {
 						case EMAIL -> {
 							var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,

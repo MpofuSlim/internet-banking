@@ -12,6 +12,8 @@ import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.audit.AuditEvent;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
@@ -20,6 +22,8 @@ import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
@@ -46,9 +50,9 @@ import static zw.co.innbucks.core.util.Util.maskAccountNumber;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Slf4j
@@ -69,6 +73,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	public static final String BR_STAGE_APPLIED    = "APPLIED";
 	public static final String BR_STAGE_SANCTIONED = "SANCTIONED";
 
+	/** Every audit record about an invoice names it the same way. */
+	private static final String AUDIT_RESOURCE_TYPE = "Invoice";
+
 	protected final InvoiceRepository    repository;
 	protected final ServiceConfig        serviceConfig;
 	protected final SystemSettingService systemSettingService;
@@ -80,6 +87,8 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	protected final AuthorizationService authorizationService;
 	protected final AttachmentService    attachmentService;
 	protected final OverdraftFacilityService overdraftFacilityService;
+	protected final ApprovalDelegator     approvalDelegator;
+	protected final AuditEventPublisher   auditEventPublisher;
 
 	@Override
 	public JpaCrudRepository<Invoice> getRepository() {
@@ -335,13 +344,24 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				.clientId(invoice.getClientId())
 				.build();
 
-		var actionResponse = authorizationService.initiateAction(queuedAction);
+		// Amount-aware overload. At a TIERED participant the required approval tier is derived from the
+		// action's amount; the no-amount overload can only be used by the amount-less actions whitelisted
+		// in AuthorizationServiceImpl.isAmountLessAction. Call it here and no tier can be resolved, so
+		// EVERY invoice at a TIERED client is refused on submit and left in ERROR.
+		var actionResponse = authorizationService.initiateAction(
+				queuedAction, invoice.getAmount(), invoice.getCurrency());
 
 		if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
 			invoice.setStatus(InvoiceStatus.ERROR);
 			invoice.setResponseCode(actionResponse.getResponseCode());
 			invoice.setResponseDescription(actionResponse.getResponseDescription());
 			put(invoice);
+
+			// The submission is over and the invoice is parked in ERROR — a queue that refused the action
+			// is precisely the failure the trail should hold, so it is recorded before we return.
+			auditEventPublisher.publishFailure(AuditAction.INVOICE_DISCOUNTING_INITIATED,
+					actionResponse.getResponseDescription(), invoiceDetails(invoice));
+
 			return actionResponse;
 		}
 
@@ -361,6 +381,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		invoice.setResponseCode("003");
 		invoice.setResponseDescription("Invoice submitted and is now pending authorization");
 		put(invoice);
+
+		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_INITIATED, AUDIT_RESOURCE_TYPE,
+				invoice.getId(), invoiceDetails(invoice));
 
 		// SIMPLE auth: chain into initiateActionApproval so the wizard's authorize step has a token reference
 		// (and OTP fired if 2FA is on). Mirrors TransactionServiceImpl.initiate.
@@ -430,17 +453,40 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					.build();
 		}
 
-		// verify queued action exists
-		Optional<QueuedAction> queuedActionOptional;
+		return approvalDelegator.process(request, new ApprovalFlowHooks());
+	}
 
-		if (ApprovalStatus.APPROVED == request.getStatus()) {
-			queuedActionOptional = actionService.get(request.getActionId());
-		} else {
-			queuedActionOptional = actionService.getActionByResource(
-					request.getResourceId(), WebUtil.getParticipantId());
+	/**
+	 * Variance points for {@link ApprovalDelegator} — the flow order lives there, and with it the ONE
+	 * place an approval is audited. Hand-rolling this flow (as invoice discounting did) means every
+	 * approve/verify/reject of an invoice goes unrecorded, on the one resource in the app that ends in
+	 * the bank lending money against it.
+	 */
+	private final class ApprovalFlowHooks implements ApprovalDelegator.Hooks<Invoice, Invoice> {
+
+		@Override
+		public Optional<QueuedAction> resolveAction(ActionApprovalRequest request) {
+			if (ApprovalStatus.APPROVED == request.getStatus()) {
+				return actionService.get(request.getActionId());
+			}
+			return actionService.getActionByResource(request.getResourceId(), WebUtil.getParticipantId());
 		}
 
-		if (queuedActionOptional.isEmpty()) {
+		@Override
+		public Optional<Invoice> loadResource(QueuedAction action, ActionApprovalRequest request) {
+			// Client-scoped, so an invoice belonging to another participant is simply never found. This
+			// IS the ownership check the hand-rolled flow ran after loading, moved into the load itself.
+			return repository.findFirstByIdAndClientId(action.getResourceId(), WebUtil.getParticipantId());
+		}
+
+		@Override
+		public boolean isEligible(Invoice invoice) {
+			return InvoiceStatus.INITIATED == invoice.getStatus()
+					|| InvoiceStatus.PARTIALLY_APPROVED == invoice.getStatus();
+		}
+
+		@Override
+		public Invoice actionNotFound(ActionApprovalRequest request) {
 			log.warn("Failed to locate linked action for resourceId: {} linked to clientId: {}, requestedBy: {}",
 					request.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return Invoice.builder()
@@ -449,32 +495,18 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					.build();
 		}
 
-		var queuedAction = queuedActionOptional.get();
-		var invoiceOptional = get(queuedAction.getResourceId());
-
-		if (invoiceOptional.isEmpty()) {
+		@Override
+		public Invoice resourceNotFound(QueuedAction action) {
 			log.warn("Failed to locate invoice with id: {} for clientId: {}, requestedBy: {}",
-					queuedAction.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
+					action.getResourceId(), WebUtil.getParticipantId(), WebUtil.getUserFullName());
 			return Invoice.builder()
 					.responseCode("06")
 					.responseDescription("Failed to locate linked invoice")
 					.build();
 		}
 
-		var invoice = invoiceOptional.get();
-
-		// verify invoice belongs to current client
-		if (!invoice.getClientId().equals(WebUtil.getParticipantId())) {
-			log.warn("Client {} attempted to approve invoice {} belonging to client {}",
-					WebUtil.getParticipantId(), invoice.getId(), invoice.getClientId());
-			return Invoice.builder()
-					.responseCode("03")
-					.responseDescription("Unauthorized access to invoice")
-					.build();
-		}
-
-		if (invoice.getStatus() != InvoiceStatus.INITIATED
-				&& invoice.getStatus() != InvoiceStatus.PARTIALLY_APPROVED) {
+		@Override
+		public Invoice notEligible(Invoice invoice) {
 			log.warn("Attempted approval on invoice {} in non-approvable status {}",
 					invoice.getId(), invoice.getStatus());
 			return Invoice.builder()
@@ -483,14 +515,10 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					.build();
 		}
 
-		// authorize action
-		var authResponse = authorizationService.authorizeAction(request, queuedAction);
-
-		if (authResponse.getResponseCode().equalsIgnoreCase("00")) {
-			// fully approved by client
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(invoice.getApprovedBy());
-			invoice.setApprovedBy(approvedBy);
+		@Override
+		public Invoice approved(Invoice invoice, ActionApprovalRequest request,
+		                        ActionResponseDto authResponse) {
+			invoice.setApprovedBy(WebUtil.prependCurrentUser(invoice.getApprovedBy()));
 			// snapshot the recourse wording the final approver accepted — this is the binding
 			// version for future audit; later edits to the setting don't affect this invoice
 			invoice.setRecourseTerms(systemSettingService.getInvoiceDiscountingRecourseTerms());
@@ -503,34 +531,44 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			sendBoReviewNotification(invoice);
 
 			return invoice;
+		}
 
-		} else if (authResponse.getResponseCode().equalsIgnoreCase("01")) {
-			// partially approved (EXTENDED auth: first approver done)
-			List<String> approvedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			approvedBy.addAll(invoice.getApprovedBy());
-			invoice.setApprovedBy(approvedBy);
+		@Override
+		public Invoice partiallyApproved(Invoice invoice, ActionResponseDto authResponse) {
+			invoice.setApprovedBy(WebUtil.prependCurrentUser(invoice.getApprovedBy()));
 			invoice.setStatus(InvoiceStatus.PARTIALLY_APPROVED);
 			invoice.setResponseCode("01");
 			invoice.setResponseDescription("Invoice partially approved and pending final authorization");
-			this.put(invoice);
+			put(invoice);
 			return invoice;
+		}
 
-		} else if (authResponse.getResponseCode().equalsIgnoreCase("02")) {
-			// rejected
-			var rejectedBy = new ArrayList<>(Collections.singletonList(WebUtil.getUserFullName()));
-			rejectedBy.addAll(invoice.getRejectedBy());
-			invoice.setRejectedBy(rejectedBy);
+		@Override
+		public Invoice rejected(Invoice invoice, ActionApprovalRequest request,
+		                        ActionResponseDto authResponse) {
+			invoice.setRejectedBy(WebUtil.prependCurrentUser(invoice.getRejectedBy()));
 			invoice.setStatus(InvoiceStatus.REJECTED);
 			invoice.setRejectedReason(request.getMessage());
 			invoice.setResponseCode(authResponse.getResponseCode());
 			invoice.setResponseDescription(authResponse.getResponseDescription());
-			this.put(invoice);
+			put(invoice);
 
 			// notify initiator of rejection
 			notifyInitiatorOfRejection(invoice);
+
+			return invoice;
 		}
 
-		return invoice;
+		@Override
+		public Invoice unhandled(ActionResponseDto authResponse) {
+			// A refused authorization (bad OTP, not an approver, already decided) used to fall out of the
+			// if/else chain and return the invoice UNTOUCHED — carrying its "003 / pending authorization"
+			// text, which the wizard then showed as the error. Return the real reason instead.
+			return Invoice.builder()
+					.responseCode(authResponse.getResponseCode())
+					.responseDescription(authResponse.getResponseDescription())
+					.build();
+		}
 	}
 
 	@Override
@@ -564,7 +602,12 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					actionService.put(action);
 				});
 
-		return put(invoice);
+		var cancelled = put(invoice);
+
+		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_CANCELLED, AUDIT_RESOURCE_TYPE,
+				cancelled.getId(), invoiceDetails(cancelled));
+
+		return cancelled;
 	}
 
 	@Override
@@ -666,7 +709,17 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				invoice.getReference(), WebUtil.getUserFullName(),
 				request.getApprovedAmount());
 
-		return put(invoice);
+		var reviewed = put(invoice);
+
+		// The reviewer can approve LESS than the invoice was raised for, which changes what the client is
+		// paid — so the trail carries the adjusted figure and the reason given for it, not just "reviewed".
+		var details = invoiceDetails(reviewed);
+		details.put("approvedAmount", reviewed.getApprovedAmount());
+		details.put("adjustmentReason", reviewed.getAdjustmentReason());
+		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_BANK_REVIEWED, AUDIT_RESOURCE_TYPE,
+				reviewed.getId(), details);
+
+		return reviewed;
 	}
 
 	@Override
@@ -729,7 +782,17 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		// notify client of BO approval
 		notifyClientOfBoApproval(invoice);
 
-		return put(invoice);
+		var approved = put(invoice);
+
+		// Dual control is the point of this step, so the record names BOTH halves of it: whoever reviewed
+		// the invoice, and whoever approved it. They are enforced to be different people.
+		var details = invoiceDetails(approved);
+		details.put("approvedAmount", approved.getApprovedAmount());
+		details.put("reviewedBy", approved.getBoReviewedByName());
+		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_BANK_APPROVED, AUDIT_RESOURCE_TYPE,
+				approved.getId(), details);
+
+		return approved;
 	}
 
 	@Override
@@ -762,7 +825,14 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		// notify client of BO rejection
 		notifyClientOfBoRejection(invoice);
 
-		return put(invoice);
+		var rejected = put(invoice);
+
+		var details = invoiceDetails(rejected);
+		details.put("reason", reason);
+		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_BANK_REJECTED, AUDIT_RESOURCE_TYPE,
+				rejected.getId(), details);
+
+		return rejected;
 	}
 
 	@Override
@@ -792,7 +862,14 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		notifyClientOfHold(invoice);
 
-		return put(invoice);
+		var held = put(invoice);
+
+		var details = invoiceDetails(held);
+		details.put("reason", reason);
+		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_HELD, AUDIT_RESOURCE_TYPE,
+				held.getId(), details);
+
+		return held;
 	}
 
 	@Override
@@ -815,10 +892,38 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		notifyClientOfHoldRelease(invoice);
 
-		return put(invoice);
+		var released = put(invoice);
+
+		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_HOLD_RELEASED, AUDIT_RESOURCE_TYPE,
+				released.getId(), invoiceDetails(released));
+
+		return released;
 	}
 
 	// --- Private helpers ---
+
+	/**
+	 * The business context every invoice audit record carries. A record that says only "an invoice was
+	 * approved" answers nothing — the questions asked of this trail are which invoice, for how much,
+	 * against which debtor, and into whose account. Returned mutable so callers can add the few fields
+	 * specific to their step (the bank's adjusted amount, a hold reason, a disbursement reference).
+	 * <p>
+	 * The settlement account is passed through as-is: AuditSanitizer masks it to its last four digits,
+	 * the same treatment every other account number in the trail gets.
+	 */
+	private Map<String, Object> invoiceDetails(Invoice invoice) {
+
+		Map<String, Object> details = new LinkedHashMap<>();
+		details.put("reference", invoice.getReference());
+		details.put("invoiceNumber", invoice.getInvoiceNumber());
+		details.put("amount", invoice.getAmount());
+		details.put("currency", invoice.getCurrency());
+		details.put("status", invoice.getStatus());
+		details.put("debtorName", invoice.getDebtorName());
+		details.put("settlementAccount", invoice.getSettlementAccount());
+
+		return details;
+	}
 
 	@SneakyThrows
 	private Invoice getAndValidateInvoice(String clientId, String invoiceId) {
@@ -893,6 +998,8 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 			log.info("Invoice {} disbursed — amount: {} reference: {}", invoice.getReference(),
 					invoice.getDisbursedAmount(), invoice.getDisbursementReference());
+
+			recordDisbursementOutcome(invoice, true, null);
 			notifyClientOfDisbursement(invoice);
 		} else {
 			recordDisbursementFailure(invoice, StringUtils.hasText(response.getResponseDescription())
@@ -915,6 +1022,43 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		}
 
 		repository.saveAndFlush(invoice);
+
+		recordDisbursementOutcome(invoice, false, reason);
+	}
+
+	/**
+	 * Records whether the bank's money actually reached the supplier. Disbursement is the only step in
+	 * the invoice lifecycle that MOVES funds, and it runs on the scheduled-job thread — where there is
+	 * no logged-in user for the publisher to capture — so the client is named explicitly. Every failed
+	 * attempt is recorded, not just the final one: the retry count is how "the bank tried three times"
+	 * becomes visible instead of a single terminal ERROR with no history behind it.
+	 */
+	private void recordDisbursementOutcome(Invoice invoice, boolean succeeded, String reason) {
+
+		var event = AuditEvent.builder()
+				.action(succeeded ? AuditAction.INVOICE_DISCOUNTING_DISBURSED
+						: AuditAction.INVOICE_DISCOUNTING_DISBURSEMENT_FAILED)
+				.result(succeeded ? AuditResult.SUCCESS : AuditResult.FAILURE)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(invoice.getId())
+				.participantId(invoice.getClientId())
+				.failureReason(reason)
+				.details(invoiceDetails(invoice))
+				.build();
+
+		event.with("attempt", invoice.getDisbursementAttempts());
+
+		if (succeeded) {
+			event.with("disbursedAmount", invoice.getDisbursedAmount());
+			event.with("disbursementReference", invoice.getDisbursementReference());
+			event.with("loanAccount", invoice.getLoanAccount());
+		} else {
+			// The difference between "we will try again" and "we have given up" is the whole reason ops
+			// look at this record, so it is stated rather than inferred from the attempt count.
+			event.with("abandoned", InvoiceStatus.ERROR == invoice.getStatus());
+		}
+
+		auditEventPublisher.publish(event);
 	}
 
 	private void notifyClientOfDisbursement(Invoice invoice) {
