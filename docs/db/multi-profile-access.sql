@@ -1,7 +1,7 @@
 -- Multi-Profile Access (CR-04) — deploy SQL
 -- ---------------------------------------------------------------------------
--- FEATURE: one login reaching several companies. A user's HOME company stays on
--- users.participant_id (untouched); ADDITIONAL companies live in the new
+-- FEATURE: one login reaching several profiles. A user's DEFAULT profile stays on
+-- users.participant_id (untouched); ADDITIONAL profiles live in the new
 -- user_profile_access table, each carrying its own client permission set, so a
 -- user can be a full signatory at the parent and view-only at a subsidiary.
 --
@@ -28,22 +28,13 @@
 --     exactly the dark-ship default. Turn it on from Admin > System Settings when
 --     business says go (STEP 4 below shows how, if you prefer to pre-create it OFF).
 --
--- DEPLOY ORDER (fresh environment — UAT, production):
+-- DEPLOY ORDER:
 --   STEP 1 (constraint)  : run ONCE, BEFORE the new build starts.
 --   -> deploy + restart  : ddl-auto creates the access tables; startup seeds the two
 --                          new permission rows into `permissions`.
 --   STEP 2 (grants)      : run AFTER the restart — it needs the permission rows to exist.
 --   STEP 3 (indexes)     : run AFTER the restart — needs the table to exist.
---   STEP 4 (verification): read-only. 4.2 MUST return five rows.
---
--- DEPLOY ORDER (a dev/QA database that already ran the PRE-RENAME build):
---   STEP 1               : as above.
---   APPENDIX             : ← at the BOTTOM of this file, but it runs HERE, second.
---                          Renames the old flag key and the old permission rows in place.
---                          Do NOT run the file top-to-bottom on such a database: STEP 2
---                          would look for PROFILE_ACCESS_* rows that do not exist yet.
---   -> rebuild + restart
---   STEP 2, STEP 3, STEP 4 : as above.
+--   STEP 4 (verification): read-only. 4.2 MUST return five rows — see the note there.
 --
 -- Every step is idempotent; safe to re-run.
 -- ---------------------------------------------------------------------------
@@ -172,11 +163,11 @@ WHERE NOT EXISTS (
 COMMIT;
 
 -- ===========================================================================
--- STEP 3 — one live link per (user, company) (run AFTER the restart)
+-- STEP 3 — one live access row per (user, profile) (run AFTER the restart)
 -- ===========================================================================
 -- The service enforces this too; the index is the backstop against a race or a
 -- direct-SQL mistake. It MUST be partial: rows are soft-deleted (deleted IS NOT NULL),
--- and a plain unique constraint would refuse to re-link a company that was unlinked
+-- and a plain unique constraint would refuse to re-grant access to a profile that was removed
 -- earlier — a legitimate and expected operation.
 
 CREATE UNIQUE INDEX IF NOT EXISTS user_profile_access_live_unique
@@ -210,7 +201,7 @@ JOIN permissions p       ON p.id = rp.permissions_id
 WHERE p.name LIKE 'PROFILE_ACCESS%' AND r.deleted IS NULL
 ORDER BY r.name, p.name;
 
--- 4.3 The link tables were created by ddl-auto (expect both)
+-- 4.3 The access tables were created by ddl-auto (expect both)
 SELECT table_name FROM information_schema.tables
 WHERE table_name IN ('user_profile_access', 'user_profile_access_permissions')
 ORDER BY table_name;
@@ -231,11 +222,11 @@ WHERE table_name = 'user_profile_access' AND column_name = 'active';
 SELECT setting_key, enabled FROM system_settings
 WHERE setting_key = 'MULTI_PROFILE_ACCESS_ENABLED';
 
--- 4.6 Who currently has access to more than one company (expect zero rows before the
---     back office grants the first link; this is the go-live smoke query)
+-- 4.6 Who currently reaches a profile that is not their own (expect zero rows before the
+--     back office grants the first one; this is the go-live smoke query)
 SELECT u.email,
-       ph.name  AS home_company,
-       pl.name  AS linked_company,
+       ph.name  AS default_profile,
+       pl.name  AS granted_profile,
        l.active,
        string_agg(p.name, ', ' ORDER BY p.name) AS link_permissions
 FROM user_profile_access l
@@ -247,54 +238,3 @@ LEFT JOIN permissions p                        ON p.id = lp.permissions_id
 WHERE l.deleted IS NULL
 GROUP BY u.email, ph.name, pl.name, l.active
 ORDER BY u.email, pl.name;
-
--- ===========================================================================
--- APPENDIX (DEV ONLY) — databases that ran the PRE-RENAME build
--- ===========================================================================
--- The feature was renamed from "multi-company access" to "multi-profile access" before it ever
--- shipped, so NO deployed environment is affected. Only a dev/QA database that ran the earlier
--- build carries the old names. Symptoms: the Profile Access card 403s (the new permissions were
--- never seeded), and the profile switcher never appears (the flag is under the old key).
---
--- Run this ONCE on such a database, then re-run STEP 1 → restart → STEP 2 → STEP 3.
--- Skip it entirely on a fresh environment.
-
-BEGIN;
-
--- 1. The feature flag moved key. Rename in place so its enabled/disabled state is preserved.
-UPDATE system_settings
-   SET setting_key = 'MULTI_PROFILE_ACCESS_ENABLED',
-       description = 'Lets a user reach more than one profile from a single login (profile switcher + My Profiles)'
- WHERE setting_key = 'MULTI_COMPANY_ACCESS_ENABLED'
-   AND NOT EXISTS (SELECT 1 FROM system_settings WHERE setting_key = 'MULTI_PROFILE_ACCESS_ENABLED');
-
--- 2. The two permissions were renamed. Rename the ROWS rather than deleting and re-seeding, so the
---    role_permissions grants made by STEP 2 survive instead of silently vanishing.
-UPDATE permissions SET name = 'PROFILE_ACCESS_VIEW'
- WHERE name = 'USER_COMPANY_LINK_VIEW'
-   AND NOT EXISTS (SELECT 1 FROM permissions WHERE name = 'PROFILE_ACCESS_VIEW');
-
-UPDATE permissions SET name = 'PROFILE_ACCESS_MANAGE'
- WHERE name = 'USER_COMPANY_LINK_MANAGE'
-   AND NOT EXISTS (SELECT 1 FROM permissions WHERE name = 'PROFILE_ACCESS_MANAGE');
-
--- 3. Audit rows keep their old action names (COMPANY_SWITCHED, USER_COMPANY_LINKED, …). LEAVE THEM.
---    The audit trail is append-only and must say what the system actually recorded at the time —
---    rewriting history to match a rename is precisely what an audit trail exists to prevent.
---    They will simply not match the new AuditAction values, which is correct and harmless.
-
-COMMIT;
-
--- 4. The table was renamed too (user_participant_links -> user_profile_access). ddl-auto CREATES the
---    new table on the next boot and leaves the old one behind, orphaned. On a dev box the handful of
---    test rows are not worth migrating — drop the old tables once the new build is up and you have
---    confirmed the feature works:
---
---      DROP TABLE IF EXISTS user_participant_link_permissions;
---      DROP TABLE IF EXISTS user_participant_links;
---
---    (Left commented deliberately: never let a rename script drop a table without a human looking.)
-
--- Verify the appendix did its job:
-SELECT setting_key, enabled FROM system_settings WHERE setting_key LIKE '%PROFILE_ACCESS%' OR setting_key LIKE '%COMPANY_ACCESS%';
-SELECT name FROM permissions WHERE name LIKE 'PROFILE_ACCESS%' OR name LIKE 'USER_COMPANY_LINK%' ORDER BY name;
