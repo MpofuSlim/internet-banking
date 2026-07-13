@@ -31,7 +31,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @Validated
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(BASE_URI + "/client/profiles/")
+@RequestMapping(BASE_URI + "/client/profiles")
 public class ClientProfileApiController {
 
 	private final UserProfileAccessService profileAccessService;
@@ -41,7 +41,7 @@ public class ClientProfileApiController {
 	 * The profiles this user can switch into right now (home first). Read live rather than off the
 	 * principal: a link granted or suspended mid-session must show up without a re-login.
 	 */
-	@GetMapping("profiles")
+	@GetMapping
 	ResponseEntity<List<ProfileAccessDto>> getProfiles() {
 
 		return ResponseEntity.ok(profileAccessService.getSwitchableProfiles(WebUtil.getUserId()));
@@ -52,7 +52,7 @@ public class ClientProfileApiController {
 	 * database on every call, so this is safe to expose even though the UI only ever offers linked profiles.
 	 */
 	@SneakyThrows
-	@PostMapping("switch")
+	@PostMapping("/switch")
 	ResponseEntity<ProfileAccessDto> switchProfile(@Valid @RequestBody SwitchProfileDto request) {
 
 		return ResponseEntity.ok(profileSwitchService.switchProfile(request.getParticipantId()));
