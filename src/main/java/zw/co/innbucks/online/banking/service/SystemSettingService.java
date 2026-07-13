@@ -25,6 +25,14 @@ public interface SystemSettingService extends JpaCrudService<SystemSetting> {
 	// Seeded ENABLED by docs/db/audit-trail.sql; absent → audit is off (see isFeatureEnabled).
 	String AUDIT_ENABLED_KEY = "AUDIT_ENABLED";
 
+	// Multi-profile access: one login reaching several profiles, switched from the topbar. Grants no
+	// elevated privilege — a linked user holds whatever mandate each profile gives them, which is why this
+	// is NOT called "super user" (ROLE_ADMIN is the actual super administrator).
+	// The CR's rollback plan is "status quo", so the whole feature hangs off this one flag — OFF hides the
+	// profile switcher and My Profiles and 403s the switch/link endpoints, while existing links lie
+	// dormant (never deleted, so re-enabling restores them intact). Absent → off (see isFeatureEnabled).
+	String MULTI_PROFILE_ACCESS_ENABLED_KEY = "MULTI_PROFILE_ACCESS_ENABLED";
+
 	Optional<SystemSetting> findByKey(String key);
 
 	/**
