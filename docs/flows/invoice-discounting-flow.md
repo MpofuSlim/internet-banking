@@ -56,6 +56,44 @@ approver re-accepts in the authorization modal; the text the FINAL approver acce
 snapshotted to `invoices.recourse_terms` — the binding version, shown on client + BO
 details.
 
+## Client approval (the company's own approvers)
+
+An invoice is an approvable action like any other: `Action.INVOICE_DISCOUNTING`, queued by
+`AuthorizationService.initiateAction` and decided through **`ApprovalDelegator`**
+(`processClientApproval` → `ApprovalFlowHooks`). The number of approvers required follows the
+participant's `AuthType` — SIMPLE (direct), BASIC (one checker), EXTENDED (verifier then
+approver → `PARTIALLY_APPROVED` in between), TIERED (amount-banded).
+
+Three things are load-bearing and easy to get wrong — all three were live defects at some point:
+
+- **Pass the amount.** `initiate` MUST call the amount-aware
+  `initiateAction(action, amount, currency)`. An invoice carries a value, so it is not one of the
+  amount-less actions; with the no-amount overload a **TIERED** participant cannot resolve a tier
+  and *every* invoice is refused on submit and parked in `ERROR`.
+- **Go through `ApprovalDelegator`.** It is the ONE place approvals are audited. A hand-rolled
+  approve/reject flow leaves no record at all — on the one resource that ends with the bank lending
+  money. `Action.INVOICE_DISCOUNTING` is mapped in `audit/ApprovalAuditActions.java`; a build guard
+  (`ApprovalAuditActionsTest`) fails if that mapping goes missing.
+- **Wire the 2FA delivery arm.** `INVOICE_DISCOUNTING` must appear in the `TokenServiceImpl` switch,
+  or a 2FA-enabled approver is issued an OTP that is never sent and the invoice is unapprovable.
+
+**Per-approver 2FA** is enforced on the authorization modal, and every approver re-accepts the
+recourse terms (rejection does not carry acceptance, so only the approve path is gated).
+
+## Audit trail
+
+Every state change is published through `AuditEventPublisher` (never the entity/repository
+directly). Approve / verify / reject are recorded **centrally in `ApprovalDelegator`** — services
+must NOT publish those themselves or they double-record. The service owns the rest:
+`INVOICE_DISCOUNTING_INITIATED` (success and the refused-by-the-queue failure), `_CANCELLED`,
+`_BANK_REVIEWED`, `_BANK_APPROVED`, `_BANK_REJECTED`, `_HELD`, `_HOLD_RELEASED`, `_DISBURSED`,
+`_DISBURSEMENT_FAILED`.
+
+Disbursement runs on a scheduled-job thread where there is no logged-in user for the publisher to
+capture, so those records name the client (`participantId`) explicitly — otherwise the one record of
+money leaving the bank would belong to nobody. Every failed attempt is recorded, not just the last,
+and carries `abandoned` so "we will retry" reads differently from "we have given up".
+
 ## Bank review (back office)
 
 Reviewer **Approve** (optional downward `approvedAmount` + reason) → different user
@@ -88,6 +126,13 @@ liability.
 Run `docs/db/invoice-discounting-constraints.sql` once per environment BEFORE traffic
 (enum CHECK constraints, partial unique indexes, column pre-creates). Grant the credit
 roles to real users post-deploy — only ADMIN can reach the tab otherwise.
+
+On a database that predates the BO→BANK status rename, also run
+`docs/db/invoice-status-rename-rowfix.sql` (old `BO_APPROVED` / `PENDING_BO_APPROVAL` rows cannot
+map to the renamed enum and the back-office list 500s on the first SELECT that touches them).
+
+⚠️ This branch carries develop, so booting it is **also a multi-profile-access (CR-04) deploy**:
+`docs/db/multi-profile-access.sql` **STEP 1 must run BEFORE the app starts**.
 
 ## Not built yet
 
