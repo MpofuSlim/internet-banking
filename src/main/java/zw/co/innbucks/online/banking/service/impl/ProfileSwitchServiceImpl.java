@@ -3,6 +3,7 @@ package zw.co.innbucks.online.banking.service.impl;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,17 +15,21 @@ import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Role;
 import zw.co.innbucks.online.banking.domain.model.User;
+import zw.co.innbucks.online.banking.domain.model.UserProfileAccess;
 import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ProfileSwitchService;
+import zw.co.innbucks.online.banking.service.SessionStatus;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.UserProfileAccessService;
+import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -128,6 +133,87 @@ public class ProfileSwitchServiceImpl implements ProfileSwitchService {
 				.home(home)
 				.active(true)
 				.build();
+	}
+
+	@Override
+	public SessionStatus revalidateSession() {
+
+		var current = WebUtil.getCurrentUser();
+
+		if (current == null) {
+			return SessionStatus.VALID;   // nothing to police; the auth filters own this case
+		}
+
+		// ONE read. findById honours the entity's @Where(deleted is null), so a soft-deleted user reads as
+		// absent — deletion and deactivation collapse into the same answer, which is what we want. Straight
+		// to the repository rather than a cached service read: a deactivation that a stale cache entry hides
+		// is precisely the failure this exists to prevent.
+		var user = userRepository.findById(current.getId()).orElse(null);
+
+		if (user == null || !user.isActive()) {
+			return SessionStatus.ACCOUNT_INVALID;
+		}
+
+		boolean switched = !Objects.equals(current.getParticipantId(), current.getHomeParticipantId());
+
+		if (switched) {
+			// The access that let them become this profile may have been withdrawn under them.
+			if (!isActiveProfileStillPermitted()) {
+				returnToHomeProfile();
+				return SessionStatus.RETURNED_TO_OWN_PROFILE;
+			}
+
+			var access = profileAccessService.findActiveAccess(user.getId(), current.getParticipantId());
+
+			// The mandate AT the linked profile, alone — never the home mandate (see switchProfile).
+			return refreshIfMandateChanged(user, current.getParticipantId(),
+					access.map(UserProfileAccess::getPermissions).orElse(Set.of()), Set.of());
+		}
+
+		// Acting as themselves: the mandate is the one on their own row, and it is already in hand — the
+		// permissions and roles came back EAGER on the read above, so this costs no further query.
+		return refreshIfMandateChanged(user, user.getParticipantId(),
+				user.getPermissions(), user.getRoles());
+	}
+
+	/**
+	 * Re-issues the principal when the session's authorities no longer match the mandate the database says
+	 * the user holds. Silent and non-disruptive: they stay signed in, they simply stop being able to do the
+	 * thing that was taken away — on the very next request rather than at their next sign-in.
+	 *
+	 * Compared as a SET of names: the derivation order is not meaningful, and comparing lists would re-issue
+	 * the principal on every request for no reason.
+	 */
+	private SessionStatus refreshIfMandateChanged(User user, String activeParticipantId,
+	                                              Set<Permission> permissions, Set<Role> roles) {
+
+		var current = WebUtil.getCurrentUser();
+
+		var held = current.getAuthorities().stream()
+				.map(GrantedAuthority::getAuthority)
+				.collect(Collectors.toSet());
+
+		var expected = ServiceUtils.getAuthorities(permissions, roles).stream()
+				.map(GrantedAuthority::getAuthority)
+				.collect(Collectors.toSet());
+
+		if (held.equals(expected)) {
+			return SessionStatus.VALID;
+		}
+
+		var participant = participantService.get(activeParticipantId).orElse(null);
+
+		if (participant == null) {
+			// Their active profile has vanished from under them. Nothing here is safe to keep serving.
+			return SessionStatus.ACCOUNT_INVALID;
+		}
+
+		reissuePrincipal(user, participant, permissions, roles);
+
+		log.info("Refreshed the mandate on user {}'s session at profile {}: {} -> {}",
+				user.getId(), activeParticipantId, held, expected);
+
+		return SessionStatus.MANDATE_REFRESHED;
 	}
 
 	@Override

@@ -4,7 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
-import zw.co.innbucks.online.banking.security.interceptor.ActiveProfileInterceptor;
+import zw.co.innbucks.online.banking.security.interceptor.SessionValidityInterceptor;
 import zw.co.innbucks.online.banking.security.interceptor.LoginRedirectInterceptor;
 import zw.co.innbucks.online.banking.security.interceptor.MultiFactorAuthInterceptor;
 import zw.co.innbucks.online.banking.security.interceptor.TermsAcceptanceInterceptor;
@@ -28,9 +28,11 @@ public class WebConfig implements WebMvcConfigurer {
 				.excludePathPatterns("/auth/**", "/api/auth/**", "/api/multi-factor-auth/**", "/actuator/**",
 						"/css/**", "/js/**", "/img/**", "/svg/**", "/vendor/**");
 
-		// Runs AFTER 2FA and terms: those decide whether the session may proceed at all; this decides
-		// which profile it is still allowed to proceed AS.
-		registry.addInterceptor(new ActiveProfileInterceptor(profileSwitchService))
+		// Runs AFTER 2FA and terms: those decide whether the session may proceed at all; this re-checks,
+		// on every request, that the account still exists, still holds the mandate the session is using, and
+		// may still act as the profile it is acting as. Without it, revoking anything only takes effect at
+		// the user's next sign-in — which could be tomorrow.
+		registry.addInterceptor(new SessionValidityInterceptor(profileSwitchService))
 				.order(4)
 				.excludePathPatterns("/auth/**", "/api/auth/**", "/api/multi-factor-auth/**", "/actuator/**",
 						"/css/**", "/js/**", "/img/**", "/svg/**", "/vendor/**");

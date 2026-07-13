@@ -229,23 +229,35 @@ the feature back on. Nothing can be *changed* while it is off; that is what the 
 
 ## Revocation takes effect immediately (not at logout)
 
-`ActiveProfileInterceptor` re-asks, on **every request from a switched-in session**, whether that session may
-still act as the profile it is acting as. If not — access suspended or revoked, the user deactivated, the
-participant deactivated, or the feature switched off — the principal is re-issued for the user's **own**
-profile and the event is audited as `PROFILE_SWITCHED`.
+> **This section outgrew multi-profile access.** The guard below now applies to EVERY authenticated session,
+> not only switched ones — because the same defect was already sitting in the app for ordinary users.
 
-This is not gold-plating. Without it, revoking access does nothing to a live session: back office suspends
-someone's access to a subsidiary *because of a fraud report*, and their principal keeps that subsidiary's
-participantId and its INITIATE/APPROVE authorities until they happen to log out — while the back office
-screen says "suspended". An access revocation that only appears to work is worse than none.
+`SessionValidityInterceptor` re-validates **every authenticated request** against the database. Session
+authentication builds the principal ONCE, at login, and never looks again — so without it, every revocation
+is only a promise that comes true whenever the person happens to log out. They could sit on a stale mandate
+all day.
 
-The remedy is deliberately a **return home** rather than a logout: the user's own profile is somewhere they
-are always entitled to be, and nobody can revoke a user's access to themselves. It also un-strands a session
-when the feature flag is switched off mid-session, which would otherwise leave the user acting as a linked
-profile with no switcher left to get home with.
+It is **one indexed primary-key read**. The user's `permissions` and `roles` are `EAGER`, so their current
+mandate arrives on that same read — re-deriving it is free. Beside the several queries
+`ClientControllerAdvice` already runs on every client page, this is noise.
 
-Cost: one indexed lookup, and **only** for a session currently acting as a profile other than its own. A
-single-profile user short-circuits on a reference comparison and touches no database.
+The response is graduated, because these are not the same event:
+
+| What changed | What happens | Why |
+|---|---|---|
+| Account **deactivated or deleted** | Session **ends** (`/auth/login?expired=account`) | It is the emergency stop. An emergency stop must stop things. A soft-deleted user reads as absent (`@Where(deleted is null)`), so deletion and deactivation collapse to the same answer. |
+| **Mandate changed** (permission/role granted or revoked) | Principal **quietly re-issued** with the current authorities | They stay signed in and keep working; they simply now hold exactly what they are supposed to hold. Revoking `APPROVE_TRANSACTION` bites on the **next request**, not at next sign-in. |
+| **Profile access withdrawn** while switched into it | Returned to their **own** profile | Somewhere they are always entitled to be. With the feature off there is no switcher left to get home with, so leaving them there would strand them. |
+
+Authorities are compared as a **set of names** — the derivation order is not meaningful, and comparing lists
+would re-issue the principal on every request for nothing.
+
+The refresh preserves the no-privilege-bleed invariant: for a switched-in session the expected mandate is the
+**profile access row's permissions alone**, never the home mandate.
+
+⚠️ This **changed an app-wide promise**. The admin screen used to say *"Changes take effect the next time the
+user signs in"*; it now says they take effect straight away, because they do. That copy was updated with the
+behaviour — a UI that lies about when a revocation lands is worse than one that never promised anything.
 
 ---
 

@@ -27,6 +27,19 @@ public interface ProfileSwitchService {
 	 * revoked, the user deactivated, the feature switched off. Always true when the active profile is the
 	 * user's own — that is not access anyone can take away here.
 	 */
+	/**
+	 * Re-validates the CURRENT session against the database and repairs it in place.
+	 *
+	 * Called on every authenticated request. Session auth builds the principal once, at login, and never
+	 * looks again — so without this, deactivating a user, revoking a permission, or withdrawing profile
+	 * access are all promises that only come true when the person happens to log out. They could sit on a
+	 * stale mandate all day.
+	 *
+	 * One indexed read does all three checks: the user's permissions and roles are EAGER, so the current
+	 * mandate arrives on the same read that tells us whether the account still exists.
+	 */
+	SessionStatus revalidateSession();
+
 	boolean isActiveProfileStillPermitted();
 
 	/**

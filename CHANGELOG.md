@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A profile can be a business or a personal one, so a business owner can keep their own accounts and their companies behind one login
   - Off by default — Business Banking switches it on when they're ready
 
+### Changed
+- Changes to what someone is allowed to do now take effect straight away, instead of waiting for them to sign in again
+  - Turning off or deleting a user signs them out immediately, rather than letting them carry on until they happen to sign out
+  - Taking a permission away — the ability to approve payments, say — applies on their very next click
+  - Previously any of these could sit unapplied for the rest of the working day
+
 ## [1.1.6] - 2026-07-12
 
 ### Added

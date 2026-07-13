@@ -26,6 +26,7 @@ import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.domain.model.UserProfileAccess;
 import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.SessionStatus;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.UserProfileAccessService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
@@ -513,6 +514,251 @@ class ProfileSwitchServiceImplTest {
 			when(profileAccessService.findActiveAccess(USER_ID, COMPANY_ID)).thenReturn(Optional.empty());
 
 			assertThat(service.isActiveProfileStillPermitted()).isFalse();
+		}
+	}
+
+	/**
+	 * The revocation guard, run on EVERY authenticated request.
+	 *
+	 * Session authentication builds the principal ONCE, at login, and never re-reads the database. Without this,
+	 * deactivating a user, deleting them, or stripping a permission changes a row and nothing else: they sit on
+	 * the mandate they signed in with all day — still approving payments after their authority was withdrawn —
+	 * until they happen to log out. A revocation that only lands at logout is not a revocation. This is the check
+	 * that makes it real.
+	 */
+	@Nested
+	@DisplayName("revalidateSession()")
+	class RevalidateSession {
+
+		/** Seats a session acting as ITSELF, holding exactly the given authorities. */
+		private void seatHomeSessionHolding(SystemPermission... held) {
+
+			AuthenticatedUser principal = TestFixtures.authenticatedUser();
+			principal.setHomeParticipantId(HOME_ID);   // == participantId, so the session is not switched
+			principal.setAuthorities(ServiceUtils.getAuthorities(TestFixtures.permissionSet(held), Set.of()));
+			MockSecurityContext.setCurrentUser(principal);
+		}
+
+		/** Seats a switched-in session at Beta Corp holding exactly the given authorities. */
+		private void seatSwitchedSessionHolding(SystemPermission... held) {
+
+			AuthenticatedUser principal = switchedIn();
+			principal.setAuthorities(ServiceUtils.getAuthorities(TestFixtures.permissionSet(held), Set.of()));
+			MockSecurityContext.setCurrentUser(principal);
+		}
+
+		/** The link as it stands NOW in the database, with whatever mandate it currently carries. */
+		private UserProfileAccess linkGranting(SystemPermission... permissions) {
+
+			UserProfileAccess link = UserProfileAccess.builder()
+					.userId(USER_ID)
+					.participantId(COMPANY_ID)
+					.permissions(TestFixtures.permissionSet(permissions))
+					.active(true)
+					.build();
+			link.setId("link-1");
+			return link;
+		}
+
+		/** The user row as it stands NOW, with whatever mandate survives on it. */
+		private User userGranting(SystemPermission... permissions) {
+
+			User user = TestFixtures.user();
+			user.setPermissions(TestFixtures.permissionSet(permissions));
+			return user;
+		}
+
+		// ----- ACCOUNT_INVALID: the emergency stop -----
+
+		/**
+		 * A DELETED user reads as absent: the entity carries @Where(deleted is null), so findById returns empty
+		 * for a soft-deleted row exactly as it does for one that never existed. Deletion and "no such user"
+		 * collapse into the same answer, and both must end the session.
+		 */
+		@Test
+		void missingOrSoftDeletedUserInvalidatesTheAccount() {
+
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
+
+			assertThat(service.revalidateSession()).isEqualTo(SessionStatus.ACCOUNT_INVALID);
+
+			verify(userService, never()).buildPrincipal(any(), any(), any(), any());
+		}
+
+		/** Deactivation must bite on the next request, not at the user's next login — whenever that may be. */
+		@Test
+		void deactivatedUserInvalidatesTheAccount() {
+
+			User user = homeUser();
+			user.setActive(false);
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+
+			assertThat(service.revalidateSession()).isEqualTo(SessionStatus.ACCOUNT_INVALID);
+
+			verify(userService, never()).buildPrincipal(any(), any(), any(), any());
+		}
+
+		// ----- NOT switched: policing the user's own mandate -----
+
+		/**
+		 * The overwhelmingly common case, and it runs on every single request: nothing changed, so the principal
+		 * must NOT be needlessly torn down and rebuilt.
+		 */
+		@Test
+		void unchangedHomeMandateIsValidAndDoesNotReissueThePrincipal() {
+
+			seatHomeSessionHolding(SystemPermission.ROLE_CLIENT,
+					SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION,
+					SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(homeUser()));
+
+			assertThat(service.revalidateSession()).isEqualTo(SessionStatus.VALID);
+
+			verify(userService, never()).buildPrincipal(any(), any(), any(), any());
+		}
+
+		/**
+		 * THE headline test. The user signed in as a signatory; their APPROVE_TRANSACTION has since been taken
+		 * away. The session must lose it on the very next request — otherwise they carry on approving payments
+		 * on an authority the bank has already withdrawn.
+		 */
+		@Test
+		void revokedPermissionIsStrippedFromTheLiveSession() {
+
+			seatHomeSessionHolding(SystemPermission.ROLE_CLIENT,
+					SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION,
+					SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			// The seated session really does hold the doomed authority — otherwise its absence proves nothing.
+			assertThat(currentAuthorities()).contains(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION.name());
+
+			// The row now says otherwise: APPROVE_TRANSACTION has been revoked since login.
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(userGranting(
+					SystemPermission.ROLE_CLIENT, SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION)));
+			when(participantService.get(HOME_ID)).thenReturn(Optional.of(participant(HOME_ID, "Acme Corp", true)));
+
+			assertThat(service.revalidateSession()).isEqualTo(SessionStatus.MANDATE_REFRESHED);
+
+			assertThat(currentAuthorities()).containsExactlyInAnyOrder(
+					SystemPermission.ROLE_CLIENT.name(),
+					SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION.name());
+			assertThat(currentAuthorities())
+					.doesNotContain(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION.name());
+
+			// Same claim, asserted on the principal the SecurityContext actually hands to @PreAuthorize.
+			assertThat(currentPrincipal().getAuthorities()).extracting(GrantedAuthority::getAuthority)
+					.doesNotContain(SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION.name());
+
+			// They stay signed in, at their own profile — only the withdrawn authority is gone.
+			assertThat(currentPrincipal().getParticipantId()).isEqualTo(HOME_ID);
+		}
+
+		/** A grant lands the same way, and just as promptly: no re-login to pick up a permission you were given. */
+		@Test
+		void grantedPermissionAppearsOnTheLiveSession() {
+
+			seatHomeSessionHolding(SystemPermission.ROLE_CLIENT,
+					SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION);
+
+			// homeUser() carries the extra APPROVE_TRANSACTION the session does not yet know about.
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(homeUser()));
+			when(participantService.get(HOME_ID)).thenReturn(Optional.of(participant(HOME_ID, "Acme Corp", true)));
+
+			assertThat(service.revalidateSession()).isEqualTo(SessionStatus.MANDATE_REFRESHED);
+
+			assertThat(currentAuthorities()).containsExactlyInAnyOrder(
+					SystemPermission.ROLE_CLIENT.name(),
+					SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION.name(),
+					SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION.name());
+		}
+
+		// ----- SWITCHED: policing the borrowed profile -----
+
+		/**
+		 * The access that let them become this profile was withdrawn while they were standing in it. They are
+		 * put back on their OWN profile — somewhere they are always entitled to be — rather than stranded.
+		 */
+		@Test
+		void withdrawnAccessReturnsTheSessionToItsOwnProfile() {
+
+			switchedIn();
+
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(homeUser()));
+			when(participantService.get(COMPANY_ID))
+					.thenReturn(Optional.of(participant(COMPANY_ID, "Beta Corp", true)));
+			when(participantService.get(HOME_ID)).thenReturn(Optional.of(participant(HOME_ID, "Acme Corp", true)));
+			// Suspended and revoked are indistinguishable here — findActiveAccess filters both out.
+			when(profileAccessService.findActiveAccess(USER_ID, COMPANY_ID)).thenReturn(Optional.empty());
+
+			assertThat(service.revalidateSession()).isEqualTo(SessionStatus.RETURNED_TO_OWN_PROFILE);
+
+			AuthenticatedUser principal = currentPrincipal();
+			assertThat(principal.getParticipantId()).isEqualTo(HOME_ID);
+			assertThat(principal.getParticipantName()).isEqualTo("Acme Corp");
+			assertThat(principal.getHomeParticipantId()).isEqualTo(HOME_ID);
+
+			// Their own mandate comes back in full — the session is theirs again, not a stripped one.
+			assertThat(currentAuthorities()).containsExactlyInAnyOrder(
+					SystemPermission.ROLE_CLIENT.name(),
+					SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION.name(),
+					SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION.name());
+		}
+
+		/** Access alive, link mandate unchanged: leave the session entirely alone. */
+		@Test
+		void unchangedLinkMandateIsValidAndDoesNotReissueThePrincipal() {
+
+			switchedIn();   // seated holding exactly the view-only link's mandate
+
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(homeUser()));
+			when(participantService.get(COMPANY_ID))
+					.thenReturn(Optional.of(participant(COMPANY_ID, "Beta Corp", true)));
+			when(profileAccessService.findActiveAccess(USER_ID, COMPANY_ID))
+					.thenReturn(Optional.of(viewOnlyLink()));
+
+			assertThat(service.revalidateSession()).isEqualTo(SessionStatus.VALID);
+
+			verify(userService, never()).buildPrincipal(any(), any(), any(), any());
+			assertThat(currentPrincipal().getParticipantId()).isEqualTo(COMPANY_ID);
+		}
+
+		/**
+		 * The no-privilege-bleed invariant, now on the REFRESH path. The link's mandate at Beta Corp was cut back
+		 * (APPROVE_TRANSACTION taken away); the session must be rebuilt from the LINK's mandate ALONE. Rebuild it
+		 * from the user's own row — or union the two — and a signatory at their own profile silently becomes a
+		 * signatory at every profile they can merely look at.
+		 */
+		@Test
+		void changedLinkMandateRefreshesFromTheLinkAloneAndNeverFromHome() {
+
+			seatSwitchedSessionHolding(SystemPermission.ROLE_CLIENT,
+					SystemPermission.ROLE_CLIENT_ACCOUNT_BALANCE,
+					SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION);
+
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(homeUser()));
+			when(participantService.get(COMPANY_ID))
+					.thenReturn(Optional.of(participant(COMPANY_ID, "Beta Corp", true)));
+			// The link is still ACTIVE — only its mandate shrank: APPROVE_TRANSACTION has been taken off it.
+			when(profileAccessService.findActiveAccess(USER_ID, COMPANY_ID))
+					.thenReturn(Optional.of(linkGranting(SystemPermission.ROLE_CLIENT,
+							SystemPermission.ROLE_CLIENT_ACCOUNT_BALANCE)));
+
+			assertThat(service.revalidateSession()).isEqualTo(SessionStatus.MANDATE_REFRESHED);
+
+			// Still standing in the linked profile — the access was not withdrawn, only trimmed.
+			assertThat(currentPrincipal().getParticipantId()).isEqualTo(COMPANY_ID);
+			assertThat(currentPrincipal().getHomeParticipantId()).isEqualTo(HOME_ID);
+
+			assertThat(currentAuthorities()).containsExactlyInAnyOrder(
+					SystemPermission.ROLE_CLIENT.name(),
+					SystemPermission.ROLE_CLIENT_ACCOUNT_BALANCE.name());
+
+			// The home mandate did NOT leak in on the way through: the user holds both of these at their own
+			// profile, and neither may follow them into Beta Corp.
+			assertThat(currentAuthorities()).doesNotContain(
+					SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION.name(),
+					SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION.name());
 		}
 	}
 
