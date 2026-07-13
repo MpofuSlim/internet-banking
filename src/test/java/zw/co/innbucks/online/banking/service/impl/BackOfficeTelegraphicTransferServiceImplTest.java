@@ -15,6 +15,7 @@ import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewActorType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
@@ -102,7 +103,10 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 						.destinationCurrency("USD")
 						.purposeOfPayment("Machinery import")
 						.chargeType(ChargeType.OUR)
+						.paymentBasis(PaymentBasis.ADVANCE_PAYMENT)
 						.paymentType(PaymentType.FULL)
+						.invoiceNo("INV-2026-001")
+						.deliveryPeriodDays(30)
 						.build())
 				.build();
 		transaction.setId("tx-1");
@@ -293,6 +297,32 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 		// RTGS-style headers (lowercase_snake) + the joined data
 		assertThat(csv).contains("system_reference", "client_name", "beneficiary_account",
 				"TT-0001", "Acme Ltd", "Barclays Bank", "BARCGB22", "APPROVED");
+		// The payment basis International Banking reconciles against the invoice / Bill of Entry.
+		assertThat(csv).contains("payment_basis", "ADVANCE_PAYMENT");
+	}
+
+	@Test
+	void csvReportLeavesPaymentTypeBlankOnCreditTerms() throws Exception {
+		// Full/part is an advance-payment sub-choice — a credit-terms row must not invent one.
+		review.setStatus(BackOfficeReviewStatus.APPROVED);
+		var request = transaction.getTelegraphicTransferRequest();
+		request.setPaymentBasis(PaymentBasis.CREDIT_TERMS);
+		request.setPaymentType(null);
+		request.setDeliveryPeriodDays(null);
+		request.setBillOfEntryNo("BOE-2026-001");
+		when(reviewService.findReviews(eq(ReviewResourceType.TELEGRAPHIC_TRANSFER), any(), any(), any(),
+				any(), any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(review)));
+		when(transactionRepository.findAllById(List.of("tx-1"))).thenReturn(List.of(transaction));
+
+		var stream = service.generateTelegraphicTransferCsvReport(
+				LocalDateTime.now().minusDays(7), LocalDateTime.now());
+
+		var out = new ByteArrayOutputStream();
+		stream.transferTo(out);
+		var csv = out.toString(StandardCharsets.UTF_8);
+
+		assertThat(csv).contains("CREDIT_TERMS");
+		assertThat(csv).doesNotContain("FULL", "PART");
 	}
 
 	@Test

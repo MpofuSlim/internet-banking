@@ -65,6 +65,7 @@ import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
+import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -435,6 +436,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (TELEGRAPHIC == transaction.getExtendedType() && stagedTelegraphicTransferRequest != null
 				&& telegraphicTransferRequestRepository.findFirstByTransactionId(transaction.getId()).isEmpty()) {
 			stagedTelegraphicTransferRequest.setTransactionId(transaction.getId());
+			applyPaymentBasis(stagedTelegraphicTransferRequest);
 			telegraphicTransferRequestRepository.saveAndFlush(stagedTelegraphicTransferRequest);
 			// Re-attach the now-persistent form data so downstream reads in this same request
 			// (validation already ran; SIMPLE-auth processing + Email #1) see the TT details.
@@ -829,15 +831,24 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			// Structured minimum per ISO 20022/FATF R16 — country + town, never one free-text blob.
 			throw new ValidationException("Beneficiary country and town are required");
 		}
+		// International Banking requires the FULL structured address on the SWIFT message, not just the
+		// ISO 20022 minimum above — an incomplete address is the commonest cause of a returned wire.
+		if (!StringUtils.hasText(telegraphicTransferRequest.getBeneficiaryStreet())) {
+			throw new ValidationException("Beneficiary street is required");
+		}
+		if (!StringUtils.hasText(telegraphicTransferRequest.getBeneficiaryBuildingName())) {
+			throw new ValidationException("Beneficiary building name is required");
+		}
+		if (!StringUtils.hasText(telegraphicTransferRequest.getBeneficiarySuburb())) {
+			throw new ValidationException("Beneficiary suburb is required");
+		}
 		if (!StringUtils.hasText(telegraphicTransferRequest.getPurposeOfPayment())) {
 			throw new ValidationException("Purpose of payment is required");
 		}
 		if (telegraphicTransferRequest.getChargeType() == null) {
 			throw new ValidationException("Charge type is required");
 		}
-		if (telegraphicTransferRequest.getPaymentType() == null) {
-			throw new ValidationException("Payment type is required");
-		}
+		validatePaymentBasis(telegraphicTransferRequest);
 		if (!StringUtils.hasText(telegraphicTransferRequest.getDestinationCurrency())
 				|| serviceConfig.getTelegraphicTransferSupportedCurrencies().stream()
 						.noneMatch(c -> c.equalsIgnoreCase(telegraphicTransferRequest.getDestinationCurrency()))) {
@@ -861,6 +872,59 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 		if (CollectionUtils.isEmpty(transaction.getAttachmentSessionIds())) {
 			throw new ValidationException("At least one supporting document is required");
+		}
+	}
+
+	/**
+	 * The payment basis decides which trade references the customer must supply — International
+	 * Banking reads them against the invoice and the Bill of Entry at review, so a missing one sends
+	 * the request back. Advance payments settle goods not yet delivered (hence the delivery period
+	 * and the full/part split); credit terms settle goods already imported (hence the Bill of Entry).
+	 */
+	@SneakyThrows
+	private void validatePaymentBasis(TelegraphicTransferRequest request) {
+		if (request.getPaymentBasis() == null) {
+			throw new ValidationException("Payment basis is required");
+		}
+		switch (request.getPaymentBasis()) {
+			case ADVANCE_PAYMENT -> {
+				if (request.getPaymentType() == null) {
+					throw new ValidationException("Payment type is required for advance payments");
+				}
+				if (!StringUtils.hasText(request.getInvoiceNo())) {
+					throw new ValidationException("Invoice number is required for advance payments");
+				}
+				if (request.getDeliveryPeriodDays() == null) {
+					throw new ValidationException("Delivery period is required for advance payments");
+				}
+				if (request.getDeliveryPeriodDays() <= 0) {
+					throw new ValidationException("Delivery period must be greater than 0 days");
+				}
+			}
+			case CREDIT_TERMS -> {
+				if (!StringUtils.hasText(request.getInvoiceNo())) {
+					throw new ValidationException("Invoice number is required for credit terms payments");
+				}
+				if (!StringUtils.hasText(request.getBillOfEntryNo())) {
+					throw new ValidationException("Bill of Entry number is required for credit terms payments");
+				}
+			}
+		}
+	}
+
+	/**
+	 * Clears the references that belong to the basis the customer did NOT choose. The wizard hides
+	 * those inputs, but a customer who fills one basis, switches, and submits still carries the stale
+	 * value in the payload — persisting it would show International Banking a Bill of Entry on an
+	 * advance payment. Run immediately before the save, so what reaches the reviewer is exactly what
+	 * the chosen basis allows.
+	 */
+	private void applyPaymentBasis(TelegraphicTransferRequest request) {
+		if (PaymentBasis.ADVANCE_PAYMENT == request.getPaymentBasis()) {
+			request.setBillOfEntryNo(null);
+		} else if (PaymentBasis.CREDIT_TERMS == request.getPaymentBasis()) {
+			request.setPaymentType(null);
+			request.setDeliveryPeriodDays(null);
 		}
 	}
 

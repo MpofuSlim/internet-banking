@@ -26,12 +26,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Every switch, and every change to who can act for which profile, is recorded in the audit trail
   - A profile can be a business or a personal one, so a business owner can keep their own accounts and their companies behind one login
   - Off by default — Business Banking switches it on when they're ready
+- Label each document you attach to a telegraphic transfer — invoice, Bill of Entry, RBZ declaration, prior exchange control approval, or other
+  - International Banking can see what each file is without opening it, which is the difference between working your request now and coming back to it
+  - Labels are optional, and show next to each document on your details page and on theirs
 
 ### Changed
 - Changes to what someone is allowed to do now take effect straight away, instead of waiting for them to sign in again
   - Turning off or deleting a user signs them out immediately, rather than letting them carry on until they happen to sign out
   - Taking a permission away — the ability to approve payments, say — applies on their very next click
   - Previously any of these could sit unapplied for the rest of the working day
+- Telegraphic transfers now ask whether you're paying in advance or on credit terms, and the form only asks for the references that basis actually needs
+  - An advance payment takes the invoice number, whether it settles that invoice in full or in part, and how many days until delivery
+  - Credit terms take the invoice number and the Bill of Entry number
+  - Change your mind and anything you typed for the other basis is cleared, so the bank only ever sees the references belonging to the payment you're really making
+  - The invoice number is required either way — it used to be optional, along with everything else on this part of the form
+- The beneficiary's address on a telegraphic transfer must now be complete — street, building name, suburb, city and country
+  - Building name is a new field
+  - An incomplete address is the commonest reason a payment abroad is sent back, so the form no longer lets one through
 
 ## [1.1.6] - 2026-07-12
 

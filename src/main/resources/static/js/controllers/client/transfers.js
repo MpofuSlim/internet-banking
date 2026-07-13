@@ -13,7 +13,8 @@ let twoStepCodeInput1, authCodeInput;
 let authSpinnerText, tranResponseMessageHeader, tranReferenceHeader, tranAlertHeader, tranAlertText;
 let authHeader, deliveryChannelSpan;
 let telegraphicTransferDestinationCurrencyInput, telegraphicTransferSwiftCodeInput, telegraphicTransferBeneficiaryCountryInput, telegraphicTransferBeneficiaryTownInput;
-let telegraphicTransferStreetInput, telegraphicTransferSuburbInput, telegraphicTransferBranchCodeInput, telegraphicTransferSortCodeInput;
+let telegraphicTransferStreetInput, telegraphicTransferBuildingNameInput, telegraphicTransferSuburbInput;
+let telegraphicTransferBranchCodeInput, telegraphicTransferSortCodeInput;
 let telegraphicTransferIntermediarySwitch, telegraphicTransferIntermediarySwiftInput, telegraphicTransferIntermediaryIbanInput;
 let telegraphicTransferPurposeInput, telegraphicTransferPurposeCodeInput, telegraphicTransferInvoiceNoInput, telegraphicTransferBillOfEntryNoInput;
 let telegraphicTransferDeliveryPeriodInput, telegraphicTransferDocumentsInput, telegraphicTransferDocumentsList, telegraphicTransferDocumentsError;
@@ -77,6 +78,7 @@ const setup = {
         telegraphicTransferBeneficiaryCountryInput = $('#telegraphicTransferBeneficiaryCountry');
         telegraphicTransferBeneficiaryTownInput = $('#telegraphicTransferBeneficiaryTown');
         telegraphicTransferStreetInput = $('#telegraphicTransferStreet');
+        telegraphicTransferBuildingNameInput = $('#telegraphicTransferBuildingName');
         telegraphicTransferSuburbInput = $('#telegraphicTransferSuburb');
         telegraphicTransferBranchCodeInput = $('#telegraphicTransferBranchCode');
         telegraphicTransferSortCodeInput = $('#telegraphicTransferSortCode');
@@ -1030,6 +1032,43 @@ const telegraphicTransfer = {
             telegraphicTransfer._files.splice($(this).data('index'), 1);
             telegraphicTransfer._renderFileList();
         });
+
+        telegraphicTransferDocumentsList.on('change', '.telegraphic-transfer-doc-type', function () {
+            telegraphicTransfer._files[$(this).data('index')].documentType = $(this).val();
+        });
+
+        $('input[name="telegraphicTransferPaymentBasis"]').on('change', function () {
+            telegraphicTransfer._applyPaymentBasis();
+        });
+        telegraphicTransfer._applyPaymentBasis();   // honour the default (advance payment) on load
+    },
+
+    selectedPaymentBasis: function () {
+        return $('input[name="telegraphicTransferPaymentBasis"]:checked').val();
+    },
+
+    /**
+     * Show only the references the chosen basis needs, and clear what the other basis left behind —
+     * a client who fills one basis, switches and submits must not send a Bill of Entry on an advance
+     * payment. The server drops stale values too; this keeps the form honest about what it will send.
+     * `required` moves with the visible branch: a hidden required input blocks submit with a message
+     * the client cannot see.
+     */
+    _applyPaymentBasis: function () {
+        var advance = telegraphicTransfer.selectedPaymentBasis() === 'ADVANCE_PAYMENT';
+
+        toggleElementVisibility('telegraphicTransferAdvanceFields', advance);
+        toggleElementVisibility('telegraphicTransferCreditFields', !advance);
+
+        telegraphicTransferDeliveryPeriodInput.attr('required', advance);
+        telegraphicTransferBillOfEntryNoInput.attr('required', !advance);
+
+        if (advance) {
+            telegraphicTransferBillOfEntryNoInput.val('');
+        } else {
+            telegraphicTransferDeliveryPeriodInput.val('');
+            $('#telegraphicTransferPaymentFull').prop('checked', true);   // reset the advance-only sub-choice
+        }
     },
 
     // Build the searchable ISO-country dropdown. Names are resolved from the alpha-2 codes via
@@ -1139,11 +1178,13 @@ const telegraphicTransfer = {
                 errors.push(file.name + ': exceeds the 50 MB per-file limit');
                 return;
             }
-            var duplicate = telegraphicTransfer._files.some(function (f) {
-                return f.name === file.name && f.size === file.size;
+            var duplicate = telegraphicTransfer._files.some(function (entry) {
+                return entry.file.name === file.name && entry.file.size === file.size;
             });
             if (!duplicate) {
-                telegraphicTransfer._files.push(file);
+                // Each entry pairs the file with the label the client picks for it. The label is
+                // optional — an unlabelled document is still accepted.
+                telegraphicTransfer._files.push({ file: file, documentType: '' });
             }
         });
 
@@ -1158,15 +1199,34 @@ const telegraphicTransfer = {
 
     _renderFileList: function () {
         telegraphicTransferDocumentsList.empty();
-        telegraphicTransfer._files.forEach(function (file, index) {
-            var item = $('<li>').addClass('list-group-item d-flex align-items-center px-0 py-2');
-            item.append($('<i>').addClass('bi-file-earmark-text me-2 text-primary'));
-            item.append($('<div>').addClass('flex-grow-1')
-                .append($('<span>').addClass('d-block').text(file.name))
-                .append($('<small>').addClass('text-muted').text(formatBytes(file.size))));
-            item.append($('<button type="button">').addClass('btn btn-soft-danger btn-xs telegraphic-transfer-doc-remove')
+        telegraphicTransfer._files.forEach(function (entry, index) {
+            var item = $('<li>').addClass('list-group-item px-0 py-2');
+
+            // File name + size + remove on one line; the type picker stacks beneath it so a long name
+            // and a select never fight for width on a phone.
+            var row = $('<div>').addClass('d-flex align-items-center');
+            row.append($('<i>').addClass('bi-file-earmark-text me-2 text-primary'));
+            row.append($('<div>').addClass('flex-grow-1 me-2')
+                .append($('<span>').addClass('d-block text-break').text(entry.file.name))
+                .append($('<small>').addClass('text-muted').text(formatBytes(entry.file.size))));
+            row.append($('<button type="button">').addClass('btn btn-soft-danger btn-xs telegraphic-transfer-doc-remove')
                 .attr('data-index', index)
+                .attr('aria-label', 'Remove ' + entry.file.name)
                 .append($('<i>').addClass('bi-trash')));
+            item.append(row);
+
+            // Full-size select (not form-select-sm) — this is a primary control on the step and needs a
+            // comfortable touch target. Labels come from the shared helper.js list.
+            var select = $('<select>').addClass('form-select mt-2 telegraphic-transfer-doc-type')
+                .attr('data-index', index)
+                .attr('aria-label', 'What is ' + entry.file.name + '?')
+                .append($('<option>').attr('value', '').text('What is this document? (optional)'));
+            TELEGRAPHIC_DOCUMENT_TYPES.forEach(function (type) {
+                select.append($('<option>').attr('value', type.value).text(type.label));
+            });
+            select.val(entry.documentType || '');
+            item.append(select);
+
             telegraphicTransferDocumentsList.append(item);
         });
     },
@@ -1174,7 +1234,12 @@ const telegraphicTransfer = {
     isReady: function () {
         var requiredInputs = [sourceAccountInput, telegraphicTransferDestinationCurrencyInput, beneficiaryNameInput,
             destinationAccountInput, telegraphicTransferBeneficiaryCountryInput, telegraphicTransferBeneficiaryTownInput,
-            telegraphicTransferPurposeInput, tranAmountInput, tranConfirmationSwitch];
+            telegraphicTransferStreetInput, telegraphicTransferBuildingNameInput, telegraphicTransferSuburbInput,
+            telegraphicTransferPurposeInput, telegraphicTransferInvoiceNoInput, tranAmountInput, tranConfirmationSwitch];
+        // Only the chosen basis's references are asked for — the hidden branch is empty by design.
+        requiredInputs.push(telegraphicTransfer.selectedPaymentBasis() === 'ADVANCE_PAYMENT'
+            ? telegraphicTransferDeliveryPeriodInput
+            : telegraphicTransferBillOfEntryNoInput);
         if (!areInputsValid(requiredInputs)) {
             return false;
         }
@@ -1198,12 +1263,22 @@ const telegraphicTransfer = {
             : telegraphicTransferBeneficiaryCountryInput.val();
         // Full address (street, suburb, city, country) — mirrors the transaction-details page.
         $('#telegraphicTransferLocationSummarySpan').text(
-            [telegraphicTransferStreetInput.val(), telegraphicTransferSuburbInput.val(),
-                telegraphicTransferBeneficiaryTownInput.val(), countryLabel].filter(Boolean).join(', '));
+            [telegraphicTransferStreetInput.val(), telegraphicTransferBuildingNameInput.val(),
+                telegraphicTransferSuburbInput.val(), telegraphicTransferBeneficiaryTownInput.val(),
+                countryLabel].filter(Boolean).join(', '));
         $('#telegraphicTransferPurposeSummarySpan').text(telegraphicTransferPurposeInput.val());
+        var advance = telegraphicTransfer.selectedPaymentBasis() === 'ADVANCE_PAYMENT';
         $('#telegraphicTransferChargeSummarySpan').text(
-            $('input[name="telegraphicTransferChargeType"]:checked').val() + ' · ' +
-            ($('input[name="telegraphicTransferPaymentType"]:checked').val() === 'PART' ? 'Part payment' : 'Full payment'));
+            [$('input[name="telegraphicTransferChargeType"]:checked').val(),
+                advance ? 'Advance payment' : 'Credit terms',
+                // The full/part split exists on advance payments only.
+                advance ? ($('input[name="telegraphicTransferPaymentType"]:checked').val() === 'PART'
+                    ? 'Part payment' : 'Full payment') : null].filter(Boolean).join(' · '));
+        $('#telegraphicTransferReferencesSummarySpan').text(
+            [telegraphicTransferInvoiceNoInput.val(),
+                advance
+                    ? (telegraphicTransferDeliveryPeriodInput.val() ? telegraphicTransferDeliveryPeriodInput.val() + ' days' : null)
+                    : telegraphicTransferBillOfEntryNoInput.val()].filter(Boolean).join(' · '));
         $('#telegraphicTransferDocsSummarySpan').text(telegraphicTransfer._files.length + ' document'
             + (telegraphicTransfer._files.length === 1 ? '' : 's'));
 
@@ -1225,17 +1300,25 @@ const telegraphicTransfer = {
         return {
             beneficiaryCountry: telegraphicTransferBeneficiaryCountryInput.val(),
             beneficiaryTown: telegraphicTransferBeneficiaryTownInput.val(),
-            beneficiaryStreet: telegraphicTransferStreetInput.val() || null,
-            beneficiarySuburb: telegraphicTransferSuburbInput.val() || null,
+            beneficiaryStreet: telegraphicTransferStreetInput.val(),
+            beneficiaryBuildingName: telegraphicTransferBuildingNameInput.val(),
+            beneficiarySuburb: telegraphicTransferSuburbInput.val(),
             branchCode: telegraphicTransferBranchCodeInput.val() || null,
             sortCode: telegraphicTransferSortCodeInput.val() || null,
             purposeOfPayment: telegraphicTransferPurposeInput.val(),
             purposeCode: telegraphicTransferPurposeCodeInput.length ? (telegraphicTransferPurposeCodeInput.val() || null) : null,
             chargeType: $('input[name="telegraphicTransferChargeType"]:checked').val(),
-            paymentType: $('input[name="telegraphicTransferPaymentType"]:checked').val(),
+            // Send only the chosen basis's references — the other branch is hidden, and its inputs are
+            // cleared on switch, but be explicit so a stale value can never reach International Banking.
+            paymentBasis: telegraphicTransfer.selectedPaymentBasis(),
+            paymentType: telegraphicTransfer.selectedPaymentBasis() === 'ADVANCE_PAYMENT'
+                ? $('input[name="telegraphicTransferPaymentType"]:checked').val() : null,
             invoiceNo: telegraphicTransferInvoiceNoInput.val() || null,
-            billOfEntryNo: telegraphicTransferBillOfEntryNoInput.val() || null,
-            deliveryPeriodDays: telegraphicTransferDeliveryPeriodInput.val() ? parseInt(telegraphicTransferDeliveryPeriodInput.val(), 10) : null,
+            billOfEntryNo: telegraphicTransfer.selectedPaymentBasis() === 'CREDIT_TERMS'
+                ? (telegraphicTransferBillOfEntryNoInput.val() || null) : null,
+            deliveryPeriodDays: telegraphicTransfer.selectedPaymentBasis() === 'ADVANCE_PAYMENT'
+                && telegraphicTransferDeliveryPeriodInput.val()
+                ? parseInt(telegraphicTransferDeliveryPeriodInput.val(), 10) : null,
             destinationCurrency: telegraphicTransferDestinationCurrencyInput.val(),
             beneficiaryBankCountry: telegraphicTransfer._beneficiaryBank ? telegraphicTransfer._beneficiaryBank.country : null,
             hasIntermediaryBank: !!intermediarySelected,
@@ -1251,10 +1334,13 @@ const telegraphicTransfer = {
         var staged = [];
         var total = telegraphicTransfer._files.length;
 
-        return telegraphicTransfer._files.reduce(function (chain, file, index) {
+        return telegraphicTransfer._files.reduce(function (chain, entry, index) {
             return chain.then(function () {
-                return uploadAttachment(file, 'TRANSACTION', null, 'TELEGRAPHIC_TRANSFER_SUPPORTING', {
+                return uploadAttachment(entry.file, 'TRANSACTION', null, 'TELEGRAPHIC_TRANSFER_SUPPORTING', {
                     deferComplete: true,
+                    // The category stays TELEGRAPHIC_TRANSFER_SUPPORTING — it drives the upload policy and
+                    // the back-office access gate. The client's label rides alongside it.
+                    documentType: entry.documentType || null,
                     onProgress: function (percent) {
                         authSpinnerText.text('Uploading document ' + (index + 1) + ' of ' + total
                             + ' — ' + Math.round(percent) + '%');

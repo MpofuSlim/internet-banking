@@ -37,6 +37,7 @@ import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
+import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
@@ -1158,9 +1159,19 @@ class TransactionServiceImplTest {
 					.telegraphicTransferRequest(TelegraphicTransferRequest.builder()
 							.beneficiaryCountry("GB")
 							.beneficiaryTown("London")
+							// Every address component is mandatory — International Banking sends the full
+							// structured address to SWIFT.
+							.beneficiaryStreet("10 Downing Street")
+							.beneficiaryBuildingName("Barclays House")
+							.beneficiarySuburb("Westminster")
 							.purposeOfPayment("Import of machinery")
 							.chargeType(ChargeType.OUR)
+							// Advance payment is the wizard's default — carries the full/part split,
+							// an invoice and a delivery period.
+							.paymentBasis(PaymentBasis.ADVANCE_PAYMENT)
 							.paymentType(PaymentType.FULL)
+							.invoiceNo("INV-2026-001")
+							.deliveryPeriodDays(30)
 							.destinationCurrency("USD")
 							.build())
 					.attachmentSessionIds(List.of("session-1", "session-2"))
@@ -1252,6 +1263,39 @@ class TransactionServiceImplTest {
 			}
 
 			@Test
+			void rejectsMissingStreet() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setBeneficiaryStreet(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Beneficiary street is required");
+			}
+
+			@Test
+			void rejectsMissingBuildingName() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setBeneficiaryBuildingName("   ");
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Beneficiary building name is required");
+			}
+
+			@Test
+			void rejectsMissingSuburb() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setBeneficiarySuburb(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Beneficiary suburb is required");
+			}
+
+			@Test
 			void rejectsMissingSupportingDocuments() {
 				stubInitiateScaffolding();
 				var tx = newTelegraphicTransaction();
@@ -1307,6 +1351,152 @@ class TransactionServiceImplTest {
 				service.initiate(tx); // does not throw
 
 				verify(telegraphicTransferRequestRepository).saveAndFlush(any(TelegraphicTransferRequest.class));
+			}
+		}
+
+		@Nested
+		@DisplayName("payment basis rules")
+		class PaymentBasisRules {
+
+			/** Stubs the persist path so a VALID request reaches saveAndFlush and can be captured. */
+			private TelegraphicTransferRequest initiateAndCaptureSavedRequest(Transaction tx) {
+				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> {
+					Transaction t = i.getArgument(0);
+					if (t.getId() == null) t.setId("tx-basis-1");
+					return t;
+				});
+				when(telegraphicTransferRequestRepository.findFirstByTransactionId("tx-basis-1")).thenReturn(Optional.empty());
+				when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+				when(authorizationService.initiateActionApproval(any(QueuedAction.class)))
+						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+				service.initiate(tx);
+
+				var captor = org.mockito.ArgumentCaptor.forClass(TelegraphicTransferRequest.class);
+				verify(telegraphicTransferRequestRepository).saveAndFlush(captor.capture());
+				return captor.getValue();
+			}
+
+			/** Swaps the fixture's advance-payment defaults for a complete credit-terms request. */
+			private Transaction newCreditTermsTransaction() {
+				var tx = newTelegraphicTransaction();
+				var request = tx.getTelegraphicTransferRequest();
+				request.setPaymentBasis(PaymentBasis.CREDIT_TERMS);
+				request.setPaymentType(null);
+				request.setDeliveryPeriodDays(null);
+				request.setBillOfEntryNo("BOE-2026-001");
+				return tx;
+			}
+
+			@Test
+			void rejectsMissingPaymentBasis() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setPaymentBasis(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Payment basis is required");
+			}
+
+			@Test
+			void advancePaymentRejectsMissingPaymentType() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setPaymentType(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Payment type is required for advance payments");
+			}
+
+			@Test
+			void advancePaymentRejectsMissingInvoiceNumber() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setInvoiceNo("  ");
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Invoice number is required for advance payments");
+			}
+
+			@Test
+			void advancePaymentRejectsMissingDeliveryPeriod() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setDeliveryPeriodDays(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Delivery period is required for advance payments");
+			}
+
+			@Test
+			void advancePaymentRejectsNonPositiveDeliveryPeriod() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setDeliveryPeriodDays(0);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Delivery period must be greater than 0");
+			}
+
+			@Test
+			void creditTermsRejectsMissingInvoiceNumber() {
+				stubInitiateScaffolding();
+				var tx = newCreditTermsTransaction();
+				tx.getTelegraphicTransferRequest().setInvoiceNo(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Invoice number is required for credit terms");
+			}
+
+			@Test
+			void creditTermsRejectsMissingBillOfEntry() {
+				stubInitiateScaffolding();
+				var tx = newCreditTermsTransaction();
+				tx.getTelegraphicTransferRequest().setBillOfEntryNo(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Bill of Entry number is required for credit terms");
+			}
+
+			@Test
+			void advancePaymentPersistsItsOwnReferencesAndDropsTheBillOfEntry() {
+				// A client who typed a BOE, then switched to advance payment, must not have it persisted —
+				// International Banking would read a Bill of Entry on goods not yet delivered.
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setBillOfEntryNo("BOE-STALE-001");
+
+				var saved = initiateAndCaptureSavedRequest(tx);
+
+				assertThat(saved.getPaymentBasis()).isEqualTo(PaymentBasis.ADVANCE_PAYMENT);
+				assertThat(saved.getPaymentType()).isEqualTo(PaymentType.FULL);
+				assertThat(saved.getInvoiceNo()).isEqualTo("INV-2026-001");
+				assertThat(saved.getDeliveryPeriodDays()).isEqualTo(30);
+				assertThat(saved.getBillOfEntryNo()).as("stale credit-terms reference must be dropped").isNull();
+			}
+
+			@Test
+			void creditTermsPersistsItsOwnReferencesAndDropsAdvanceOnlyFields() {
+				stubInitiateScaffolding();
+				var tx = newCreditTermsTransaction();
+				tx.getTelegraphicTransferRequest().setPaymentType(PaymentType.PART);      // stale
+				tx.getTelegraphicTransferRequest().setDeliveryPeriodDays(45);             // stale
+
+				var saved = initiateAndCaptureSavedRequest(tx);
+
+				assertThat(saved.getPaymentBasis()).isEqualTo(PaymentBasis.CREDIT_TERMS);
+				assertThat(saved.getInvoiceNo()).isEqualTo("INV-2026-001");
+				assertThat(saved.getBillOfEntryNo()).isEqualTo("BOE-2026-001");
+				assertThat(saved.getPaymentType()).as("full/part belongs to advance payments only").isNull();
+				assertThat(saved.getDeliveryPeriodDays()).as("delivery period belongs to advance payments only").isNull();
 			}
 		}
 
