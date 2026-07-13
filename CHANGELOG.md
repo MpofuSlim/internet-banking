@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Your access can differ from profile to profile: you might sign for payments at the parent company and only view the accounts at a subsidiary
   - You are only ever acting for one profile at a time, and the one you are acting for is always shown at the top of the page
   - Approval requests now reach the right people even when an approver signs in under another profile — previously a payment could sit waiting while the person who could approve it was never told
-  - Back office can pause someone's access to a profile without deleting it, and restore it later
+  - Back office can pause someone's access to a profile without deleting it, and restore it later — pausing or removing access takes effect straight away, even if the person is signed in and using that profile at the time; they are simply returned to their own
+  - Someone who reaches a profile through granted access appears in that profile's user list, marked "Granted access", and can be given an approval level like anyone else — so they can actually approve the work they're told about
   - When someone already has a separate login at the profile being added, back office is warned so the old duplicate can be retired
   - Every switch, and every change to who can act for which profile, is recorded in the audit trail
   - A profile can be a business or a personal one, so a business owner can keep their own accounts and their companies behind one login

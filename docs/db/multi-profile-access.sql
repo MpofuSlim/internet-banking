@@ -140,19 +140,21 @@ COMMIT;
 
 BEGIN;
 
+-- The VALUES list is joined FIRST: a JOIN ... ON may only reference aliases already introduced to its
+-- left. Referencing `g` from the permissions JOIN before `g` exists is a hard Postgres error
+-- ("invalid reference to FROM-clause entry for table g") and inserts nothing.
 INSERT INTO role_permissions (role_id, permissions_id)
 SELECT r.id, p.id
-FROM roles r
-JOIN permissions p ON p.name = g.permission_name
-JOIN (VALUES
+FROM (VALUES
         ('System Support',            'PROFILE_ACCESS_VIEW'),
         ('System Support',            'PROFILE_ACCESS_MANAGE'),
         ('System Support Supervisor', 'PROFILE_ACCESS_VIEW'),
         ('System Support Supervisor', 'PROFILE_ACCESS_MANAGE'),
         ('Auditor',                   'PROFILE_ACCESS_VIEW')
-     ) AS g(role_name, permission_name) ON g.role_name = r.name
-WHERE r.deleted IS NULL
-  AND NOT EXISTS (
+     ) AS g(role_name, permission_name)
+JOIN roles r       ON r.name = g.role_name AND r.deleted IS NULL
+JOIN permissions p ON p.name = g.permission_name
+WHERE NOT EXISTS (
         SELECT 1 FROM role_permissions rp
         WHERE rp.role_id = r.id AND rp.permissions_id = p.id
   );
@@ -187,12 +189,15 @@ SELECT name, description FROM permissions
 WHERE name IN ('PROFILE_ACCESS_VIEW', 'PROFILE_ACCESS_MANAGE')
 ORDER BY name;
 
--- 4.2 Which roles can now manage company access (expect the five rows from STEP 2)
+-- 4.2 Which roles can now manage profile access. EXPECT FIVE ROWS. Zero rows means STEP 2 did not run
+--     (or errored) and NOBODY except ROLE_ADMIN can use the feature — do not read an empty result as
+--     "fine". The earlier version of this query filtered on the pre-rename permission names, so it
+--     returned zero rows whether STEP 2 had worked or not, and could never have caught the failure.
 SELECT r.name AS role_name, p.name AS permission
 FROM roles r
 JOIN role_permissions rp ON rp.role_id = r.id
 JOIN permissions p       ON p.id = rp.permissions_id
-WHERE p.name LIKE 'USER_COMPANY_LINK%' AND r.deleted IS NULL
+WHERE p.name LIKE 'PROFILE_ACCESS%' AND r.deleted IS NULL
 ORDER BY r.name, p.name;
 
 -- 4.3 The link tables were created by ddl-auto (expect both)

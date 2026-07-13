@@ -97,6 +97,36 @@ payments quietly sit. Nothing surfaces that as an error. Pinned down by
 Linked users carry no `groupId` (departments are a back-office construct), so they fall into the department
 query's existing `groupId IS NULL` arm — correct: no department can exclude someone who is in none.
 
+### Notifying is not enough — they must also be ABLE to approve
+
+Approver discovery was the first union. It is not the only one that matters, and shipping it alone produced a
+trap: **notified, then refused.**
+
+At a `TIERED` client, an approval is eligible only if the approver is a **member of an `ApprovalTier`**
+(`AuthorizationServiceImpl` → `isEligibleApprover` → `authorityLevelOf` → tier membership). Tier members are
+resolved from the back-office user list — which listed only the participant's *own* users. So a user reaching
+the client through profile access could not be added to a tier, held no authority level, and had every
+approval refused with *"This request needs approvers with a higher approval level"* — while the union above
+dutifully emailed them about it.
+
+So **"who can act at this profile"** is unioned too:
+
+| Read | Query |
+|---|---|
+| back-office user list / tier member picker | `findProfileMembers`, `searchProfileMembers` |
+| user count beside a corporate | `countProfileMembers` |
+| tier membership resolution (`ApprovalTierServiceImpl.resolveMembers`) | `findProfileMember` |
+
+A tier member means *"someone who may approve here"*, and since multi-profile access that set is a **superset**
+of the participant's own users. The back-office list badges the newcomers **"Granted access"** so an operator
+can tell why someone they never onboarded is listed.
+
+⚠️ `findAllByParticipantId` is deliberately left **native-only**: duplicate detection asks *"who is already a
+user AT the target profile"*, and a profile-access holder is the person being linked, not a duplicate of them.
+
+**The rule:** if a read answers *"who can act at this participant"*, it must union active profile access. If it
+answers *"whose record names this participant"*, it must not.
+
 ---
 
 ## Back office: activating it on an existing profile
@@ -188,15 +218,34 @@ the feature back on. Nothing can be *changed* while it is off; that is what the 
 
 ## Known limits (v1)
 
-- **A mandate or link change lands on the NEXT switch.** A user already switched into a company keeps the
-  principal they were issued until they switch again or log out. Forcing a mid-session principal refresh is a
-  follow-up; suspending a link does immediately block the *next* switch and every cross-company read.
-- Cross-company consolidated statements/exports are **out of scope** (a company is still exactly one active
-  company at a time for all transactional behaviour).
-- Links carry permissions only — no per-link direct extras.
-- Client-side self-service linking does not exist; back office only.
-- Maker-checker on link operations arrives with CR-03. Each mutator is already a discrete, audited service
-  method taking a simple payload, so CR-03 wraps them as they stand.
+- Cross-profile consolidated statements/exports are **out of scope** (a session is still exactly one active
+  profile at a time for all transactional behaviour).
+- Profile access carries permissions only — no per-access direct extras.
+- Client-side self-service granting does not exist; back office only.
+- Maker-checker on the mutators arrives with CR-03. Each one is already a discrete, audited service method
+  taking a simple payload, so CR-03 wraps them as they stand.
+
+---
+
+## Revocation takes effect immediately (not at logout)
+
+`ActiveProfileInterceptor` re-asks, on **every request from a switched-in session**, whether that session may
+still act as the profile it is acting as. If not — access suspended or revoked, the user deactivated, the
+participant deactivated, or the feature switched off — the principal is re-issued for the user's **own**
+profile and the event is audited as `PROFILE_SWITCHED`.
+
+This is not gold-plating. Without it, revoking access does nothing to a live session: back office suspends
+someone's access to a subsidiary *because of a fraud report*, and their principal keeps that subsidiary's
+participantId and its INITIATE/APPROVE authorities until they happen to log out — while the back office
+screen says "suspended". An access revocation that only appears to work is worse than none.
+
+The remedy is deliberately a **return home** rather than a logout: the user's own profile is somewhere they
+are always entitled to be, and nobody can revoke a user's access to themselves. It also un-strands a session
+when the feature flag is switched off mid-session, which would otherwise leave the user acting as a linked
+profile with no switcher left to get home with.
+
+Cost: one indexed lookup, and **only** for a session currently acting as a profile other than its own. A
+single-profile user short-circuits on a reference comparison and touches no database.
 
 ---
 
