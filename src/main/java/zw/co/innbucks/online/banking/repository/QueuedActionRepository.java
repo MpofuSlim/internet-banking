@@ -7,6 +7,7 @@ import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,5 +28,14 @@ public interface QueuedActionRepository extends JpaCrudRepository<QueuedAction> 
 	Optional<QueuedAction> findFirstByResourceIdAndClientId(String resourceId, String clientId);
 
 	void deleteAllByCreatedByAndActionAndStatus(String userId, Action action, ActionStatus status);
+
+	/**
+	 * How many actions at this profile are still open — the "needs attention" badge on My Profiles.
+	 *
+	 * Stated as an EXCLUSION of the terminal statuses rather than a list of the open ones on purpose: add a
+	 * new intermediate status later (as PARTIALLY_APPROVED once was) and it stays counted, instead of
+	 * silently vanishing from every profile's badge until someone notices.
+	 */
+	long countAllByClientIdAndStatusNotIn(String clientId, Collection<ActionStatus> terminalStatuses);
 
 }
