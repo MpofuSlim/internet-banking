@@ -10,6 +10,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
@@ -44,6 +45,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -140,6 +142,22 @@ class ProfileSwitchServiceImplTest {
 				.build();
 		link.setId("link-1");
 		return link;
+	}
+
+	/**
+	 * The seated session as it stands AFTER a switch: acting at Beta Corp on the link's view-only mandate,
+	 * still carrying its own profile as home. This is the state the live-session guard has to police.
+	 */
+	private AuthenticatedUser switchedIn() {
+
+		AuthenticatedUser user = TestFixtures.authenticatedUser();
+		user.setParticipantId(COMPANY_ID);
+		user.setParticipantName("Beta Corp");
+		user.setHomeParticipantId(HOME_ID);
+		user.setAuthorities(List.of(
+				new SimpleGrantedAuthority(SystemPermission.ROLE_CLIENT.name()),
+				new SimpleGrantedAuthority(SystemPermission.ROLE_CLIENT_ACCOUNT_BALANCE.name())));
+		return MockSecurityContext.setCurrentUser(user);
 	}
 
 	private AuthenticatedUser currentPrincipal() {
@@ -371,6 +389,23 @@ class ProfileSwitchServiceImplTest {
 			assertRefused("User not found");
 		}
 
+		/**
+		 * A session outlives the account behind it. Deactivating a user must stop them switching profiles
+		 * there and then — not merely at their next login, whenever that happens to be.
+		 */
+		@Test
+		void deactivatedUserIsRefused() {
+
+			User user = homeUser();
+			user.setActive(false);
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+
+			assertRefused("User is not active");
+
+			verify(participantService, never()).get(anyString());
+			verify(userService, never()).buildPrincipal(any(), any(), any(), any());
+		}
+
 		@Test
 		void noSessionIsRefused() {
 
@@ -383,6 +418,173 @@ class ProfileSwitchServiceImplTest {
 			// Nothing to audit against — there is no user, no IP, no session to name.
 			verify(auditEventPublisher, never()).publishDenied(any(), anyString(), any());
 			verify(userRepository, never()).findById(anyString());
+		}
+	}
+
+	/**
+	 * The live-session guard. A switch builds the session's authorities once; revoking the access afterwards
+	 * changes a database row, not the session sitting on it. Without this re-check, the person whose access
+	 * was just suspended keeps acting at that profile — with the full mandate they were given — until they
+	 * happen to log out. Every request through a switched-in session asks this question again.
+	 */
+	@Nested
+	@DisplayName("isActiveProfileStillPermitted()")
+	class ActiveProfileStillPermitted {
+
+		/** Acting as yourself is not access anyone can withdraw here — and must not cost a query to say so. */
+		@Test
+		void actingAtOwnProfileIsAlwaysPermittedWithoutTouchingTheDatabase() {
+
+			AuthenticatedUser home = TestFixtures.authenticatedUser();
+			home.setHomeParticipantId(HOME_ID);          // == participantId
+			MockSecurityContext.setCurrentUser(home);
+
+			assertThat(service.isActiveProfileStillPermitted()).isTrue();
+
+			// Not merely cheap — never asked. This runs on every request of every session in the app.
+			verifyNoInteractions(userRepository, participantService, profileAccessService, systemSettingService);
+		}
+
+		@Test
+		void switchedInSessionWithLiveAccessIsPermitted() {
+
+			switchedIn();
+
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(homeUser()));
+			when(participantService.get(COMPANY_ID))
+					.thenReturn(Optional.of(participant(COMPANY_ID, "Beta Corp", true)));
+			when(profileAccessService.findActiveAccess(USER_ID, COMPANY_ID))
+					.thenReturn(Optional.of(viewOnlyLink()));
+
+			assertThat(service.isActiveProfileStillPermitted()).isTrue();
+		}
+
+		/** Turning the feature off must evict the sessions already standing in someone else's profile. */
+		@Test
+		void featureTurnedOffRevokesASwitchedInSession() {
+
+			switchedIn();
+
+			when(systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY))
+					.thenReturn(false);
+
+			assertThat(service.isActiveProfileStillPermitted()).isFalse();
+			verify(userRepository, never()).findById(anyString());
+		}
+
+		@Test
+		void deactivatedUserIsNoLongerPermitted() {
+
+			switchedIn();
+
+			User user = homeUser();
+			user.setActive(false);
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+
+			assertThat(service.isActiveProfileStillPermitted()).isFalse();
+			verify(profileAccessService, never()).findActiveAccess(anyString(), anyString());
+		}
+
+		@Test
+		void deactivatedTargetProfileIsNoLongerPermitted() {
+
+			switchedIn();
+
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(homeUser()));
+			when(participantService.get(COMPANY_ID))
+					.thenReturn(Optional.of(participant(COMPANY_ID, "Beta Corp", false)));
+
+			assertThat(service.isActiveProfileStillPermitted()).isFalse();
+			verify(profileAccessService, never()).findActiveAccess(anyString(), anyString());
+		}
+
+		/**
+		 * THE case the guard exists for: the access was suspended or revoked while the session was standing
+		 * in the profile. findActiveAccess is empty for both, and both must end the session's stay.
+		 */
+		@Test
+		void suspendedOrRevokedAccessIsNoLongerPermitted() {
+
+			switchedIn();
+
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(homeUser()));
+			when(participantService.get(COMPANY_ID))
+					.thenReturn(Optional.of(participant(COMPANY_ID, "Beta Corp", true)));
+			when(profileAccessService.findActiveAccess(USER_ID, COMPANY_ID)).thenReturn(Optional.empty());
+
+			assertThat(service.isActiveProfileStillPermitted()).isFalse();
+		}
+	}
+
+	@Nested
+	@DisplayName("returnToHomeProfile()")
+	class ReturnHome {
+
+		@Test
+		void rebuildsThePrincipalAtTheUsersOwnProfileWithTheirOwnMandate() {
+
+			switchedIn();
+
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(homeUser()));
+			when(participantService.get(HOME_ID)).thenReturn(Optional.of(participant(HOME_ID, "Acme Corp", true)));
+
+			// Standing in Beta Corp on the link's view-only mandate before the eviction.
+			assertThat(currentPrincipal().getParticipantId()).isEqualTo(COMPANY_ID);
+			assertThat(currentAuthorities())
+					.doesNotContain(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION.name());
+
+			service.returnToHomeProfile();
+
+			AuthenticatedUser principal = currentPrincipal();
+			assertThat(principal.getParticipantId()).isEqualTo(HOME_ID);
+			assertThat(principal.getParticipantName()).isEqualTo("Acme Corp");
+			assertThat(principal.getHomeParticipantId()).isEqualTo(HOME_ID);
+
+			// The home mandate comes back in full — the session is theirs again, not a stripped one.
+			assertThat(currentAuthorities()).containsExactlyInAnyOrder(
+					SystemPermission.ROLE_CLIENT.name(),
+					SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION.name(),
+					SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION.name());
+
+			// No link is consulted: home is the user's own row.
+			verify(profileAccessService, never()).findActiveAccess(anyString(), anyString());
+		}
+
+		/** A session silently changing which profile it acts as must be explainable afterwards. */
+		@Test
+		void auditsTheReturnAsAProfileSwitch() {
+
+			switchedIn();
+
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(homeUser()));
+			when(participantService.get(HOME_ID)).thenReturn(Optional.of(participant(HOME_ID, "Acme Corp", true)));
+
+			service.returnToHomeProfile();
+
+			Map<String, Object> details = capturedSuccessDetails();
+			assertThat(details).containsEntry("fromParticipantId", COMPANY_ID)
+					.containsEntry("fromProfileName", "Beta Corp")
+					.containsEntry("toParticipantId", HOME_ID)
+					.containsEntry("toProfileName", "Acme Corp")
+					.containsEntry("home", true);
+		}
+
+		@Test
+		void deactivatedUserCannotBeReturnedHome() {
+
+			switchedIn();
+
+			User user = homeUser();
+			user.setActive(false);
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+
+			assertThatThrownBy(() -> service.returnToHomeProfile())
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("User is not active");
+
+			// The session is not quietly handed the home mandate on the way out.
+			verify(userService, never()).buildPrincipal(any(), any(), any(), any());
+			assertThat(currentPrincipal().getParticipantId()).isEqualTo(COMPANY_ID);
 		}
 	}
 }

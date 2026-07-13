@@ -78,6 +78,12 @@ public class ProfileSwitchServiceImpl implements ProfileSwitchService {
 		var user = userRepository.findById(userId)
 				.orElseThrow(() -> denied("User not found", userId, fromId, targetParticipantId));
 
+		// A session can outlive the account behind it. Deactivating a user must not leave them able to keep
+		// switching between profiles until they happen to log out.
+		if (!user.isActive()) {
+			throw denied("User is not active", userId, fromId, targetParticipantId);
+		}
+
 		var participant = participantService.get(targetParticipantId)
 				.orElseThrow(() -> denied("Profile not found", userId, fromId, targetParticipantId));
 
@@ -122,6 +128,71 @@ public class ProfileSwitchServiceImpl implements ProfileSwitchService {
 				.home(home)
 				.active(true)
 				.build();
+	}
+
+	@Override
+	public boolean isActiveProfileStillPermitted() {
+
+		var current = WebUtil.getCurrentUser();
+
+		if (current == null) {
+			return true;   // nothing to police; the auth filters own this case
+		}
+
+		// Acting as yourself is not access anyone can withdraw here.
+		if (Objects.equals(current.getParticipantId(), current.getHomeParticipantId())) {
+			return true;
+		}
+
+		if (!systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY)) {
+			return false;
+		}
+
+		// The user themselves may have been deactivated since the switch — a live session must not outlive
+		// that either.
+		var user = userRepository.findById(current.getId()).orElse(null);
+
+		if (user == null || !user.isActive()) {
+			return false;
+		}
+
+		var participant = participantService.get(current.getParticipantId()).orElse(null);
+
+		if (participant == null || !participant.isActive()) {
+			return false;
+		}
+
+		return profileAccessService.findActiveAccess(current.getId(), current.getParticipantId()).isPresent();
+	}
+
+	@Override
+	@SneakyThrows
+	public void returnToHomeProfile() {
+
+		var current = WebUtil.getCurrentUser();
+
+		if (current == null) {
+			return;
+		}
+
+		var user = userRepository.findById(current.getId())
+				.orElseThrow(() -> new ValidationException("User not found"));
+
+		if (!user.isActive()) {
+			throw new ValidationException("User is not active");
+		}
+
+		var home = participantService.get(user.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Default profile not found"));
+
+		reissuePrincipal(user, home, user.getPermissions(), user.getRoles());
+
+		// Audited: a session silently changing which profile it acts as is exactly the kind of event the
+		// trail must be able to explain afterwards, even when the system did it rather than the user.
+		auditEventPublisher.publishSuccess(AuditAction.PROFILE_SWITCHED, AUDIT_RESOURCE_TYPE, user.getId(),
+				switchDetails(current.getParticipantId(), current.getParticipantName(), home, true));
+
+		log.info("Returned user {} to their own profile {}", user.getId(), user.getParticipantId());
 	}
 
 	/**
