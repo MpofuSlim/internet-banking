@@ -1,6 +1,6 @@
 # Batch Payment Flow
 
-**Last Updated:** January 2026
+**Last Updated:** July 2026
 
 This document explains how batch payments work in the InnBucks Online Banking system, from CSV file upload through approval, bulk debit processing, and individual transaction execution.
 
@@ -9,6 +9,8 @@ This document explains how batch payments work in the InnBucks Online Banking sy
 - [Overview](#overview)
 - [Batch Types](#batch-types)
 - [Debit Modes](#debit-modes)
+- [Bulk Debit by Batch Type](#bulk-debit-by-batch-type)
+- [Multi-Source Batches](#multi-source-batches)
 - [Entry Validation Modes](#entry-validation-modes)
 - [CSV File Format](#csv-file-format)
 - [Batch Entity Model](#batch-entity-model)
@@ -50,16 +52,23 @@ The Batch Payment feature allows clients to upload CSV files containing multiple
 | **API** | `/api/client/batch/` | `/api/back-office/batch` |
 | **Account Source** | Registered accounts (by ID) | Any account (validated via inquiry) |
 | **Currency** | From registered account | From account inquiry response |
-| **Approval** | Client approvers | Teller Supervisor / Ops Supervisor |
+| **Approval** | Client approvers (`ROLE_CLIENT_APPROVE_TRANSACTION`) | Any holder of **`BATCH_APPROVE`** (transfers: `TRANSFER_APPROVE`) |
 | **Use Case** | Self-service batch payments | Walk-in customer batch processing |
 
 **Back Office Flow:**
 1. Staff enters customer's account number
 2. System validates account via account inquiry API
 3. Currency and account name retrieved from inquiry response
-4. Staff uploads CSV and submits batch
-5. Supervisor approves using 2FA
+4. Staff uploads CSV (needs **`BATCH_INITIATE`**) and submits batch
+5. An approver holding **`BATCH_APPROVE`** approves using 2FA
 6. Batch processes same as client batches
+
+> **Back-office authority is by GRANULAR PERMISSION, not by role stream.** The old
+> `ROLE_BACK_OFFICE_TELLER` / `ROLE_BACK_OFFICE_OPERATIONS_*` model is **gone** — any holder of the
+> action's approve permission may decide, still subject to maker ≠ checker and 2FA. Team scoping is
+> instead handled by **department segregation**: when `serviceConfig.departmentSegregationEnabled`, a
+> back-office approver may only act on work initiated in **their own department**. See
+> [Approval Workflow](approval-workflow.md#department-segregation).
 
 
 
@@ -67,14 +76,24 @@ The Batch Payment feature allows clients to upload CSV files containing multiple
 
 ## Batch Types
 
-The system supports two types of batch payments:
+The system supports three types of batch payments:
 
-| Type | Description | Required CSV Columns | Target |
-|------|-------------|---------------------|--------|
-| **INTERNAL_TRANSFER** | Transfers within InnBucks accounts | beneficiaryAccount, narration, amount | Internal accounts and wallets |
-| **RTGS_TRANSFER** | Real-Time Gross Settlement to other banks | beneficiaryBank, beneficiaryAccount, beneficiaryName, narration, amount | External bank accounts |
+| Type | Description | Required CSV Columns | Target | Source |
+|------|-------------|---------------------|--------|--------|
+| **INTERNAL_TRANSFER** | Transfers within InnBucks accounts | beneficiaryAccount, narration, amount | Internal accounts and wallets | Bank or wallet |
+| **RTGS_TRANSFER** | Real-Time Gross Settlement to other banks | beneficiaryBank, beneficiaryAccount, beneficiaryName, narration, amount | External bank accounts | **Bank accounts only** |
+| **ZIPIT_TRANSFER** | ZimSwitch instant interbank sends | *(same shape as RTGS —* `RtgsCsvLine`*)* | External bank accounts | **Bank accounts only** |
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/BatchType.java:3-8`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/BatchType.java`
+
+RTGS and ZIPIT batches **share the same CSV shape and child structure** — only the child's `extendedType`
+differs, which is what routes it to the right rails at dispatch.
+
+> **Interbank batches (RTGS, ZIPIT) are refused from a wallet source in BOTH debit modes**, not quietly
+> forced to INDIVIDUAL. A wallet has no bulk path and no way to mark a child already-funded, so the basket
+> debit *and* every child would each hit the wallet — charging the customer twice. (A single, non-batch
+> RTGS from a wallet is unaffected: it still routes through the wallet-to-RTGS suspense.) ZIPIT batches are
+> additionally gated by the runtime `ZIPIT_ENABLED` setting.
 
 
 
@@ -91,10 +110,15 @@ One bulk debit → Multiple individual credits
 ```
 
 **How it works:**
-1. Calculate total amount of all valid batch entries
-2. Single debit from source account for the total amount
+1. Compute the **fundable sum** — the total of ONLY the children still in `PENDING_BULK_DEBIT`
+2. Single debit from the source account **for that fundable sum**
 3. Process individual credits to each beneficiary
-4. If bulk debit fails, entire batch fails
+4. If the bulk debit fails, no child is paid
+
+> ⚠️ **BULK does NOT debit the total of all entries.** It debits `BatchTransactionSummary.bulkDebitAmount`
+> — the sum of only the children still awaiting the debit. Entries **rejected or failed per-entry must not
+> be charged**; debiting the original total would strand the surplus in the bulk suspense, and **bulk debit
+> reversals are disabled**, so that money can only be recovered by hand.
 
 **Advantages:**
 - Single debit transaction (cleaner bank statement)
@@ -102,8 +126,8 @@ One bulk debit → Multiple individual credits
 - Lower transaction costs
 
 **Disadvantages:**
-- All-or-nothing - if bulk debit fails, nothing processes
-- Requires sufficient balance for full batch
+- All-or-nothing - if the bulk debit fails, nothing is paid
+- Requires sufficient balance for the whole fundable sum
 
 ### INDIVIDUAL Debit Mode
 
@@ -126,7 +150,66 @@ Separate debit for each beneficiary → Corresponding credit
 - Slower processing
 - Higher transaction costs
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/DebitMode.java:3-6`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/DebitMode.java`
+
+
+
+
+## Bulk Debit by Batch Type
+
+Bulk debit is available to **every** batch type. The basket debit must land in the **same suspense the
+children are later paid out of**, and BankersRealm picks that suspense off the envelope — so the basket
+carries the batch's **own transfer type**, not a generic bulk-debit one. How each child is then credited
+*without* a second debit differs per type:
+
+| Batch type | Basket debited as | Lands in | How the child is credited (no second debit) |
+|-----------|-------------------|----------|---------------------------------------------|
+| **INTERNAL** | `TRANSFER` + `INTERNAL_BULK_DEBIT` | Bulk disbursement pool | Child dispatched as `BULK_DISBURSEMENT`; BankersRealm pays it out of the pool |
+| **RTGS** | `TRANSFER` + **`RTGS`** | **RTGS suspense** | Child **skips the bank debit entirely** — `processRequest` returns success with no upstream call. RTGS's bank leg IS only the debit; the credit is a per-child **Trustlink notification** (`processPendingSwiftMessages`) |
+| **ZIPIT** | `TRANSFER` + **`ZIPIT`** | **ZimSwitch suspense** | Basket debited via **`postZipitBulkDebit`**, which deliberately bypasses `processRequest` (that routes all ZIPIT to zimswitch, but the basket debit is a bank-side movement). Child sent **`preApproved=true`** so zimswitch skips its own debit leg |
+
+> An RTGS basket must **not** be debited as `INTERNAL_BULK_DEBIT` — that funds a pool the RTGS credits
+> never draw from, so the money sits in the wrong place while every child looks funded.
+
+### ⛔ The Reference Rule
+
+> **A basket's children may share the ONE bulk-debit reference ONLY for INTERNAL.** Anything sent upstream
+> to **another bank** — **RTGS and ZIPIT** — MUST each mint its **own** reference.
+
+Downstreams dedup on the reference *we* send. A shared reference on an outbound basket makes every child
+after the first look like a **retry of the first**, so **only ONE beneficiary in the whole basket ever gets
+paid**. Enforced in `processApprovedTransaction`'s `outgoingReference`.
+
+The basket stays linked to each child regardless — via `debitReference` on our row (and
+`additionalUpstreamReference` on a ZIPIT send) — and recon's daily extract emits **both**.
+
+### ⛔ No per-entry refund from a basket debit
+
+Bulk debit reversals are **disabled**: `processFailedTransactions` creates the `BULK_DEBIT_REVERSAL` SAF
+already in `ABORTED`, and reversing the basket debit would unwind the **whole** basket rather than the one
+child that failed. A child failing **after** the basket debit **strands its funds in the relevant suspense**
+until back office moves them by hand. ZIPIT logs a loud error naming the child, batch, amount and source.
+
+
+
+
+## Multi-Source Batches
+
+A multi-source batch carries a **different source account per CSV row** instead of one account for the
+whole file.
+
+- **Forces `INDIVIDUAL` debit mode.** There is no single account to debit, so there is no basket — the
+  debit mode is overridden at upload whatever was requested.
+- **Children start `PENDING_VERIFICATION`** (whatever the entry-validation mode), because each row's source
+  account name must be resolved by account inquiry before it can be dispatched.
+- **CSV is bound by HEADER NAME, not column position** (`Util.readCsvByHeader`, internal transfers). The
+  optional per-row GL branch columns can therefore be present, absent or reordered without shifting the
+  account/amount columns — and a legacy 4-column file still parses, leaving the branch fields null for
+  BankersRealm to auto-derive.
+- **Unknown branch codes reject the whole upload**, with a row-identifying message — a mistyped branch fails
+  fast at upload instead of bouncing off BankersRealm later as a failed entry.
+
+**Location:** `BatchServiceImpl.processBatchUpload`, `BatchServiceImpl.validateMultiSourceInternalBranches`
 
 
 
@@ -151,14 +234,16 @@ This mode validates beneficiary account details before the batch goes for approv
 **Workflow:**
 1. CSV uploaded with status **SUBMITTED**
 2. Individual transactions created with status **PENDING_VERIFICATION**
-3. Background job verifies each beneficiary account (every 2 seconds)
-4. Valid entries move to **INITIATED** status
-5. Invalid entries remain in **PENDING_VERIFICATION** with error details
-6. Once verification completes, batch goes for approval
+3. `TransactionProcessor.processPendingVerificationBatchTransactions` (fixedDelay **2s**) verifies each
+   beneficiary account by account inquiry — and, for a **multi-source** batch, resolves each row's source
+   account name
+4. Valid entries move to **INITIATED**
+5. Invalid entries are finished off as **COMPLETED with a failure code** (cross-currency, account not
+   found, …) and carry the reason in `responseDescription` — they are never dispatched
+6. `processBatchReporter` flips the batch to **INITIATED** once every entry is verified or failed (or
+   straight to COMPLETED if none survived), and it then goes for approval
 
 **Use Case:** Ensures all beneficiary accounts are valid before approval.
-
-**Known Issue:** The beneficiary verification job is referenced in SCHEDULED_JOBS.md but the implementation details are not clear in the codebase.
 
 
 
@@ -192,7 +277,9 @@ beneficiaryAccount,narration,amount
 
 
 
-### RTGS Transfer CSV
+### RTGS / ZIPIT Transfer CSV
+
+**ZIPIT batches use this same shape** (`RtgsCsvLine`) — only the child's `extendedType` differs.
 
 **Required columns (in order):**
 1. `beneficiaryBank` - Beneficiary bank name
@@ -227,12 +314,13 @@ The Batch entity stores batch-level information:
 public class Batch extends AbstractEntity {
     // Batch identification
     private String id;
-    private BatchType type;                  // INTERNAL_TRANSFER or RTGS_TRANSFER
+    private BatchType type;                  // INTERNAL_TRANSFER, RTGS_TRANSFER or ZIPIT_TRANSFER
     private String reference;                // User-provided reference
     private String fileName;                 // Original CSV filename
 
     // Processing configuration
     private DebitMode debitMode;             // BULK or INDIVIDUAL
+    private boolean multiSourceAccount;      // per-row source account; forces INDIVIDUAL
     private BatchEntryValidationMode entryValidationMode;  // PRE_APPROVAL, POST_APPROVAL, NO_VALIDATION
 
     // Source account
@@ -433,16 +521,24 @@ var queuedAction = QueuedAction.builder()
     .clientId(batch.getClientId())
     .build();
 
-var actionResponse = authorizationService.initiateAction(queuedAction);
+// Sum the entries — TIERED routes off the BASKET TOTAL, never per-entry amounts. A batch of small
+// payments that add up to a large sum must reach the authority level the SUM demands.
+BigDecimal batchTotal = sumBatchEntryAmounts(batch);
+var actionResponse = authorizationService.initiateAction(queuedAction, batchTotal, batch.getCurrency());
 
 if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
     batch.setStatus(TranStatus.ERROR);
     put(batch);
     return actionResponse;
 }
+
+// Notify approvers. initiateAction does not notify — every resource notifies its own approvers.
+// Unlike a single transfer there is NO SIMPLE auto-process branch here: a batch ALWAYS lands as a
+// pending action, so the notification is unconditional once initiation succeeds.
+notifyApprovers(batch, batchTotal, queuedAction.getId());
 ```
 
-**Location:** `BatchServiceImpl.java:287-301`
+**Location:** `BatchServiceImpl.processBatchUpload`
 
 
 
@@ -454,56 +550,57 @@ The batch entries are converted to individual Transaction records:
 
 ```java
 public void postBatchTransactions(Batch batch, String sourceAccountType, BatchService batchService) {
+
+    // Children need verification when the batch is MULTI-SOURCE (each row's source account name must
+    // be resolved) or PRE_APPROVAL (beneficiaries must be verified) — otherwise straight to INITIATED.
+    boolean needsVerification = batch.isMultiSourceAccount()
+            || BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode();
+
     if (BatchType.INTERNAL_TRANSFER == batch.getType()) {
-        var batchEntries = batch.getInternalTransferEntries();
-        var partitionList = ListUtils.partition(batchEntries, partitionSize);
-
-        // Determine initial transaction status
-        var tranStatus = BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode()
-            ? TranStatus.PENDING_VERIFICATION  // Will be verified before approval
-            : TranStatus.INITIATED;            // Ready for approval
-
-        // Process in parallel for performance
-        partitionList.parallelStream().forEach(partition ->
-            partition.parallelStream()
-                .filter(TransferCsvLive::isValidRequest)  // Only valid entries
-                .forEach(batchEntry -> {
-                    var transaction = Transaction.builder()
+        var transactions = batch.getInternalTransferEntries().stream()
+                .filter(TransferCsvLive::isValidRequest)     // invalid rows are dropped
+                .map(batchEntry -> Transaction.builder()
                         .batchId(batch.getId())
+                        .groupId(batch.getGroupId())         // initiator's department
                         .debitMode(batch.getDebitMode())
                         .initiatedBy(batch.getInitiatedBy())
-                        .initiatorName(batch.getInitiatorName())
                         .clientId(batch.getClientId())
                         .currency(batch.getCurrency())
-                        .status(tranStatus)
-                        .sourceAccount(batch.getSourceAccount())
+                        .status(needsVerification ? PENDING_VERIFICATION : INITIATED)
+                        .sourceAccount(batch.isMultiSourceAccount()
+                                ? batchEntry.getSourceAccount()      // per-row source
+                                : batch.getSourceAccount())
                         .imttWaived(batch.isImttWaived())
-                        .imttWaiverReason(batch.getImttWaiverReason())
-                        .beneficiaryDetailsOnStatement(batch.isBeneficiaryDetailsOnStatement())
                         .type(TranType.TRANSFER)
                         .extendedType(INTERNAL)
-                        .build();
+                        .build())
+                .toList();
 
-                    // Copy entry fields to transaction
-                    BeanUtils.copyProperties(batchEntry, transaction);
-                    this.post(transaction);
-                })
-        );
+        saveBatchTransactions(transactions);    // partitioned saveAll → JDBC batching
+
+    } else if (RTGS_TRANSFER == batch.getType() || ZIPIT_TRANSFER == batch.getType()) {
+        // Same CSV shape and child structure for both — only the extendedType differs, which is what
+        // routes the child to the right rails at dispatch.
+        var childExtendedType = ZIPIT_TRANSFER == batch.getType() ? ZIPIT : RTGS;
+        ...
     }
-    // Similar logic for RTGS transfers...
 
-    // Update batch status
-    var batchStatus = BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode()
-        ? TranStatus.PENDING_VERIFICATION
-        : TranStatus.INITIATED;
-    batch.setStatus(batchStatus);
+    batch.setStatus(needsVerification ? PENDING_VERIFICATION : INITIATED);
     batchService.put(batch);
 }
 ```
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:503-568`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java`
+(`postBatchTransactions`)
 
-**Quirk:** Uses parallel streams for performance, which can make debugging difficult. Invalid entries are silently filtered out.
+Children are built with a plain sequential stream and written with a partitioned `saveAll` (chunk size
+`partitionSize`, default **50**) for JDBC batching. **There are no parallel streams anywhere in the
+service** — background work is dispatched on a *bounded* pool (`batch-processor-N`, size
+`batchProcessorThreads`, default **10**) via `CompletableFuture.runAsync`.
+
+**Quirk:** invalid CSV rows are silently filtered out. Upload does check that **at least one** row is
+valid (otherwise the batch would look successful but be empty), but the user is not told which individual
+rows were dropped.
 
 
 
@@ -546,57 +643,40 @@ public ActionResponseDto initiateApproval(String batchId) {
 
 ### Step 2: Processing Approval Response
 
-After approver provides 2FA token:
+After the approver provides their 2FA token, batch approval — like every other approvable resource —
+**delegates to `ApprovalDelegator`**:
 
 ```java
+@Override
 public ActionResponseDto processApproval(ActionApprovalRequest request) {
-    // 1. Retrieve QueuedAction and Batch
-    var queuedAction = actionService.get(request.getActionId());
-    var batch = get(queuedAction.getResourceId());
+    return approvalDelegator.process(request, new ApprovalFlowHooks());
+}
 
-    // 2. Authorize the action
-    var authResponse = authorizationService.authorizeAction(request, queuedAction);
+private final class ApprovalFlowHooks implements ApprovalDelegator.Hooks<Batch, ActionResponseDto> {
 
-    // 3. Handle response based on outcome
-    if (authResponse.getResponseCode().equals("00")) {
-        // APPROVED - Update batch and transactions
-        batch.getApprovedBy().add(WebUtil.getUserFullName());
-
-        // Set status based on debit mode
-        if (DebitMode.BULK == batch.getDebitMode()) {
-            batch.setStatus(TranStatus.PENDING_BULK_DEBIT);
-        } else {
-            batch.setStatus(TranStatus.AUTH_APPROVED);
-        }
-
-        put(batch);
-
-        // Sync status to all batch transactions
-        transactionService.syncBatchApproval(batch);
-        return authResponse;
-
-    } else if (authResponse.getResponseCode().equals("01")) {
-        // PARTIALLY APPROVED - Record approval, wait for more
-        batch.getApprovedBy().add(WebUtil.getUserFullName());
-        batch.setResponseDescription("Partially approved, pending final authorization");
-        put(batch);
-        return authResponse;
-
-    } else if (authResponse.getResponseCode().equals("02")) {
-        // REJECTED - Mark batch and transactions as rejected
-        batch.getRejectedBy().add(WebUtil.getUserFullName());
-        batch.setStatus(TranStatus.REJECTED);
-        batch.setRejectedReason(request.getMessage());
-        put(batch);
-
-        // Sync rejection to all batch transactions
-        transactionService.syncBatchApproval(batch);
-        return authResponse;
+    // Eligible resting states — INITIATED or PARTIALLY_APPROVED (the latter is where an EXTENDED
+    // batch waits for its second approver, or a TIERED one mid-quorum).
+    public boolean isEligible(Batch batch) {
+        return batch.getStatus() == TranStatus.INITIATED
+                || batch.getStatus() == TranStatus.PARTIALLY_APPROVED;
     }
+
+    public ActionResponseDto approved(...) {
+        // BULK → PENDING_BULK_DEBIT (the bulk-debit job takes it from here)
+        // INDIVIDUAL → AUTH_APPROVED  (children dispatch directly)
+        // then transactionService.syncBatchApproval(batch) pushes the status to the children
+    }
+
+    public ActionResponseDto partiallyApproved(...) { /* record approver, wait for quorum */ }
+    public ActionResponseDto rejected(...)          { /* REJECTED + syncBatchApproval */ }
 }
 ```
 
-**Location:** `BatchServiceImpl.java:115-192`
+The delegator fixes the ORDER — `resolve action → load resource → eligibility gate → authorizeAction →
+dispatch on 00 / 01 / 02` — and **audits the approval decision centrally**, before the hook runs. The
+service must never publish its own approve/reject audit event.
+
+**Location:** `BatchServiceImpl.processApproval` · `service/impl/ApprovalDelegator.java`
 
 
 
@@ -635,21 +715,29 @@ public void syncBatchApproval(Batch batch) {
             batch.getRejectedReason()
         );
     }
-    else if (BULK_DEBIT_FAILED == batch.getStatus() || ERROR == batch.getStatus()) {
-        // Mark only PENDING_BULK_DEBIT transactions as failed (preserves rejected/cancelled entries)
+    else if (BULK_DEBIT_FAILED == batch.getStatus()) {
+        // Children are set COMPLETED with code "001" — NOT ERROR, and NEVER BULK_DEBIT_FAILED
+        // (that is a BATCH status; a transaction never reaches it). COMPLETED here means
+        // "finished, unpaid" — the response code is what carries the outcome.
         // Query: WHERE batchId = :batchId AND status = 'PENDING_BULK_DEBIT'
-        repository.failBulkDebitBatchTransactions(
-            batch.getId(),
-            "001",
-            "Bulk Debit Failed"
-        );
+        repository.failBulkDebitBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
+    }
+    else if (ERROR == batch.getStatus()) {
+        // Same COMPLETED path, code "006" (TRAN_PROCESSING_ERROR). NEVER "096": that is zimswitch's
+        // code for an outcome it does NOT yet know (money may have moved), and stamping it on a child
+        // we know definitively failed gives one string two opposite meanings — leaving recon unable to
+        // tell "we don't know" from "it failed".
+        repository.failBulkDebitBatchTransactions(batch.getId(), ResponseCodes.TRAN_PROCESSING_ERROR,
+                "Unexpected error occurred processing bulk debit");
     }
 }
 ```
 
-**Important:** All batch transaction queries now filter by specific status to preserve entries that were already rejected, cancelled, or in error state.
+**Important:** every batch-transaction update query filters by a specific source status, to preserve
+entries already rejected, cancelled or in error.
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:155-171`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java`
+(`syncBatchApproval`)
 
 
 
@@ -664,37 +752,50 @@ After approval, batches are processed by background jobs (see SCHEDULED_JOBS.md)
 #### BULK Debit Mode Flow
 
 ```
-1. Pending Bulk Debit Job (every 3s)
+1. Pending Bulk Debit Job (fixedDelay 4500ms)
    ↓
-2. Calculate total batch amount
+2. ATOMICALLY CLAIM the batch: PENDING_BULK_DEBIT → PROCESSING_BULK_DEBIT
+   (only the node whose UPDATE matches the row wins; every other node sees 0 and skips,
+    so the basket is debited EXACTLY ONCE across the cluster)
    ↓
-3. Execute single bulk debit
+3. HEAL children stranded in INITIATED → PENDING_BULK_DEBIT  ← BEFORE step 4, not after
    ↓
-   ├─ Success → Batch status: BULK_DEBIT_APPROVED
-   │             Transaction status: BULK_DEBIT_APPROVED
+4. Compute the FUNDABLE sum (only children still PENDING_BULK_DEBIT)
+   ↓
+5. Execute a single bulk debit, typed per batch (INTERNAL_BULK_DEBIT / RTGS / ZIPIT)
+   ↓
+   ├─ Success → Batch: BULK_DEBIT_APPROVED   Children: BULK_DEBIT_APPROVED (+ debitReference)
    │             ↓
-   │             4. Pending Batch Transactions Job (every 3s)
+   │             6. Pending Batch Transactions Job (fixedDelay 3000ms)
    │             ↓
-   │             5. Process each transaction individually
+   │             7. Claim each child (→ PROCESSING) and dispatch it
    │             ↓
-   │             6. Transaction status: COMPLETED (or ERROR)
+   │             8. Child: COMPLETED (code "000" = paid, other = declined) or ERROR
    │
-   └─ Failure → Batch status: BULK_DEBIT_FAILED
-                 Transaction status: ERROR
-                 All transactions fail
+   └─ Failure → Batch: BULK_DEBIT_FAILED
+                 Children: COMPLETED with code "001"   ← NOT ERROR, NOT BULK_DEBIT_FAILED
 ```
+
+The heal-before-fund ordering is load-bearing: a child stranded in INITIATED by a lost approval-time sync
+must be pulled into PENDING_BULK_DEBIT **before** the fundable sum is computed, so it is **both funded and
+later dispatched**. Healing it *after* the debit would disburse it **unfunded**. The heal is idempotent.
+
+A crash after the claim parks the batch in `PROCESSING_BULK_DEBIT` for back-office reconciliation — there
+is **no auto-retry**, deliberately.
 
 #### INDIVIDUAL Debit Mode Flow
 
 ```
-1. Pending Batch Transactions Job (every 3s)
+1. Pending Batch Transactions Job (fixedDelay 3000ms)
    ↓
-2. Process each transaction independently
+2. Atomically claim each child (AUTH_APPROVED/BULK_DEBIT_APPROVED → PROCESSING)
+   ↓
+3. Process each independently
    ├─ Debit source account
    ├─ Credit beneficiary account
-   └─ Update transaction status: COMPLETED or ERROR
+   └─ Child: COMPLETED or ERROR
    ↓
-3. Some transactions can succeed while others fail
+4. Some children can succeed while others fail
 ```
 
 
@@ -705,21 +806,24 @@ After approval, batches are processed by background jobs (see SCHEDULED_JOBS.md)
 
 Processes batches with status **PENDING_BULK_DEBIT**:
 
-**Schedule:** Every 3 seconds (fixedDelay = 3000ms)
+**Schedule:** `fixedDelay = 4500ms` (initialDelay 6000ms)
 
-**What it does:**
-1. Retrieves batches with status PENDING_BULK_DEBIT
-2. For each batch:
-   - Calculates total amount of all batch transactions
-   - Builds bulk debit request
-   - Sends to BankersRealm client for processing
-   - Updates batch status based on result:
-     - Success → BULK_DEBIT_APPROVED
-     - Failure → BULK_DEBIT_FAILED
+**What it does, per batch:**
+1. **Atomically claims** the batch (`PENDING_BULK_DEBIT` → `PROCESSING_BULK_DEBIT`) — only one cluster
+   node wins the row, so the basket is debited exactly once
+2. **Heals children stranded in `INITIATED`** into `PENDING_BULK_DEBIT` (a lost approval-time async sync),
+   **before** the amount is computed
+3. Computes the **fundable sum** — `bulkDebitAmount`, the sum of only the `PENDING_BULK_DEBIT` children,
+   **not** the original total
+4. Builds a bulk-debit request **typed per batch** — `INTERNAL_BULK_DEBIT`, `RTGS` or `ZIPIT` — so the
+   basket lands in the same suspense the children are paid out of
+5. Posts it: `postZipitBulkDebit` for a ZIPIT basket (bypassing `processRequest`, which would route it to
+   zimswitch), `processRequest` otherwise
+6. Updates the batch — Success → `BULK_DEBIT_APPROVED`; Failure → `BULK_DEBIT_FAILED`; exception → `ERROR`
+   — then records the settlement in the audit trail and calls `syncBatchApproval` to push the outcome to
+   the children
 
-**Location:** Referenced in SCHEDULED_JOBS.md, implemented in TransactionProcessor job
-
-**Known Issue:** Details of bulk debit calculation and request building are not visible in the files analyzed.
+**Location:** `jobs/TransactionProcessor.processPendingBulkDebitBatches`
 
 
 
@@ -729,21 +833,25 @@ Processes batches with status **PENDING_BULK_DEBIT**:
 
 Processes individual transactions within approved batches:
 
-**Schedule:** Every 3 seconds (fixedDelay = 3000ms)
+**Schedule:** `fixedDelay = 3000ms` (initialDelay 4500ms)
 
 **What it does:**
 1. Retrieves transactions with:
    - `batchId` is not null
-   - Status in [AUTH_APPROVED, BULK_DEBIT_APPROVED]
-   - Extended type in [INTERNAL, RTGS]
-2. For each transaction:
+   - Status in **[AUTH_APPROVED, BULK_DEBIT_APPROVED]**
+   - Extended type in **[INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK, RTGS, ZIPIT]**
+2. For each transaction, on a bounded worker pool:
+   - **Atomically claims** it (`claimForProcessing`: AUTH_APPROVED/BULK_DEBIT_APPROVED → `PROCESSING`).
+     A node that sees rowcount **0 skips** — so two cluster nodes can't both debit the same payment, and a
+     payable row is never wrongly ERRORed by losing an optimistic-lock race mid-dispatch
+   - Resolves the source account name if still missing (multi-source), validates the beneficiary account
+     (internal/wallet) or the beneficiary **bank** against the matching eligibility list (**ZIPIT children
+     validate against the ZIPIT-eligible bank list, RTGS against the RTGS list**)
    - Calls `transactionService.processApprovedTransaction()`
-   - Executes debit/credit operations
-   - Updates transaction status to COMPLETED or ERROR
 
-**Location:** See SCHEDULED_JOBS.md
+**Limit:** `tranPollerLimit` — default **200** rows per run.
 
-**Limit:** Processes up to 500 transactions per run (configurable)
+**Location:** `jobs/TransactionProcessor.processPendingBatchTransactions`
 
 
 
@@ -890,13 +998,30 @@ if (transaction.isImttWaived()) {
 
 Batch processing configuration:
 
-```properties
-# Partition size for parallel CSV processing
-service.partition-size=100
+All keys sit under the **`service-config`** prefix (`@ConfigurationProperties("service-config")`).
 
-# Transaction processing limits (per job run)
-# Configured in scheduled job @Scheduled annotation
+```properties
+# Chunk size for the partitioned saveAll of batch children
+service-config.partition-size=50
+
+# Max rows a poller claims per run (batch transactions, verification, reversals)
+service-config.tran-poller-limit=200
+
+# Bounded worker pool for background batch work (batch-processor-N threads)
+service-config.batch-processor-threads=10
+
+# Back-office department segregation (approver must share the initiator's department)
+service-config.department-segregation-enabled=true
 ```
+
+Job schedules are overridable properties on the `@Scheduled` annotations:
+
+| Job | Property | Default |
+|-----|----------|---------|
+| Pending batch transactions | `app.job.schedule.pending-batch-transactions` | 3000ms |
+| Beneficiary / source verification | `app.job.schedule.pending-beneficicary-verification` | 2000ms |
+| Batch reporter | `app.job.schedule.batch-reporter` | 3000ms |
+| Pending bulk debit | `app.job.schedule.pending-bulk-debit-batches` | **4500ms** |
 
 **Location:** `src/main/java/zw/co/innbucks/online/banking/config/ServiceConfig.java`
 
@@ -908,28 +1033,27 @@ service.partition-size=100
 
 ### Critical Issues
 
-1. **Beneficiary Verification Job Missing**
-   - Issue: PRE_APPROVAL validation mode references a beneficiary verification job
-   - Impact: Batches may get stuck in PENDING_VERIFICATION status
-   - Risk: MEDIUM - Feature may not work as intended
-   - Referenced in: SCHEDULED_JOBS.md (runs every 2 seconds)
+1. **No per-entry refund from a basket debit**
+   - Bulk debit reversals are **disabled** (the SAF is created already `ABORTED`)
+   - Impact: a child that fails after the basket was debited strands its funds in the relevant suspense
+     (bulk pool / RTGS suspense / ZimSwitch suspense) until back office moves them by hand
+   - Risk: HIGH - manual intervention required; ZIPIT logs a loud error naming child/batch/amount/source
 
-2. **Parallel Stream Error Handling**
-   - Location: `TransactionServiceImpl.java:512, 539`
-   - Issue: Parallel streams silently filter invalid entries, no error reporting
-   - Impact: Users don't know which CSV rows failed validation
-   - Risk: MEDIUM - Poor user experience
+2. **Silent CSV row filtering**
+   - Invalid rows are dropped without telling the user which ones
+   - Upload does verify that **at least one** row is valid (otherwise the batch would look successful but
+     be empty), and unknown per-row branch codes reject the whole upload with a row-identifying message
+   - Risk: MEDIUM - poor user experience for the remaining cases
 
 3. **No Transaction Limit per Batch**
-   - Issue: No limit on number of transactions in a batch
-   - Impact: Large CSV files could cause memory issues or timeouts
-   - Risk: MEDIUM - Performance and stability
+   - Issue: no limit on the number of transactions in a batch
+   - Impact: large CSV files could cause memory issues or timeouts
+   - Risk: MEDIUM - performance and stability
 
 4. **CSV File Size Limit Only**
-   - Location: `BatchServiceImpl.java:217-223`
-   - Issue: Only 5MB file size limit, not row count limit
-   - Impact: A 5MB CSV could have 50,000+ rows
-   - Risk: MEDIUM - Could overwhelm the system
+   - Issue: 5MB file-size limit, but no row-count limit
+   - Impact: a 5MB CSV could carry 50,000+ rows
+   - Risk: MEDIUM - could overwhelm the system
 
 
 
@@ -937,52 +1061,44 @@ service.partition-size=100
 
 ### Quirks and Workarounds
 
-1. **Hardcoded File Size Limit**
-   - Location: `BatchServiceImpl.java:217`
-   - Value: 5MB hardcoded in service
-   - Workaround: Should be externalized to configuration
+1. **A failed bulk-debit child is COMPLETED, not ERROR**
+   - Children take **COMPLETED with code `"001"`** (or `"006"` on the batch's ERROR branch)
+   - **COMPLETED means FINISHED, not PAID.** The response code carries the outcome — reading the status
+     alone makes an unpaid child look settled
+   - `BULK_DEBIT_FAILED` and `PROCESSING_BULK_DEBIT` are **batch-only** statuses; a transaction never
+     reaches them
 
-2. **"None" String for No IMTT Waiver**
-   - Location: `BatchServiceImpl.java:253`
-   - Quirk: Uses string "None" instead of null or empty
-   - Impact: Fragile - case-sensitive comparison
+2. **Hardcoded File Size Limit**
+   - 5MB hardcoded in the service; should be externalized to configuration
 
-3. **CSV Header Always Skipped**
-   - Location: `BatchServiceImpl.java:261, 264`
-   - Quirk: `skipFirstRow = true` hardcoded
-   - Impact: CSV files MUST have header row or first data row is lost
+3. **"None" String for No IMTT Waiver**
+   - Uses the string `"None"` rather than null/empty; fragile case-sensitive comparison
 
-4. **Transient CSV Entries**
-   - Location: `Batch.java:62-65`
-   - Quirk: CSV entries marked @Transient, not persisted
-   - Impact: Cannot retrieve original CSV after upload
-   - Workaround: File name is stored, but not file contents
+4. **CSV Header Always Skipped (positional parsers)**
+   - `skipFirstRow = true` is hardcoded for the positional readers, so a CSV **must** have a header row or
+     its first data row is lost
+   - Multi-source internal transfers are the exception — they bind **by header name**
 
-5. **No Batch Total Validation**
-   - Issue: System doesn't validate if source account has sufficient balance for batch total
-   - Impact: Batch may be approved but fail during bulk debit
-   - Timing: Only discovered during processing, after approval
+5. **Transient CSV Entries**
+   - CSV entries are `@Transient`, not persisted — the original file content cannot be retrieved after
+     upload (only the file name is stored)
 
-6. **Beneficiary Details Concatenation**
-   - Location: Inherited from Transaction processing
-   - Quirk: When `beneficiaryDetailsOnStatement = true`, beneficiary name appended to narration
-   - Format: `"{narration} - {beneficiaryName}"`
-   - Risk: Could overflow narration field for long values
+6. **No Batch Total Validation**
+   - The source account's balance is not checked against the batch total at upload
+   - Impact: a batch can be approved and only then fail at bulk debit
 
-7. **Response Code Inconsistency**
-   - Quirk: Bulk debit failure uses code "001", individual failures use "96" or other codes
-   - Impact: Difficult to distinguish failure types programmatically
+7. **Beneficiary Details Concatenation**
+   - When `beneficiaryDetailsOnStatement = true` the beneficiary name is appended to the narration
+     (`"{narration} - {beneficiaryName}"`), which could overflow the field for long values
 
 8. **No Partial Batch Retry**
-   - Issue: If bulk debit fails, entire batch fails with no retry mechanism
-   - Workaround: Users must cancel batch and create new one
-   - Impact: Manual intervention required for transient failures
+   - If the bulk debit fails, no child is paid and there is no retry mechanism
+   - Workaround: cancel the batch and create a new one
 
-9. **Parallel Processing Order**
-   - Location: `TransactionServiceImpl.java:512`
-   - Quirk: Parallel stream processing means transaction order not guaranteed
-   - Impact: Transactions may not process in CSV row order
-   - Problem: Makes tracking difficult for large batches
+9. **A crash after a claim parks the row**
+   - Both the batch claim (`PROCESSING_BULK_DEBIT`) and the child claim (`PROCESSING`) leave the row
+     parked for back-office reconciliation, with **no auto-retry** — deliberately. Better a parked row
+     than a rolled-back record of money that may actually have moved
 
 
 
@@ -996,20 +1112,25 @@ service.partition-size=100
 
 The Batch Payment system enables efficient mass payment processing with:
 - ✅ CSV file upload with validation
-- ✅ Two batch types (Internal and RTGS)
-- ✅ Flexible debit modes (Bulk and Individual)
-- ✅ Approval workflow integration
+- ✅ **Three** batch types (Internal, RTGS, ZIPIT — the latter two bank-source only)
+- ✅ Flexible debit modes (Bulk and Individual), plus multi-source batches (forced INDIVIDUAL)
+- ✅ Approval workflow integration via `ApprovalDelegator`; TIERED routes off the **basket total**
+- ✅ Cluster-safe atomic claiming of both the basket and each child — debited exactly once
 - ✅ Progress tracking and summaries
 - ✅ IMTT waiver support for payroll
 
-However, several areas need improvement:
-- ⚠️ Beneficiary verification (PRE_APPROVAL mode) implementation unclear
-- ⚠️ No limit on batch size (transaction count)
-- ⚠️ Poor error reporting for invalid CSV entries
-- ⚠️ No retry mechanism for failed bulk debits
-- ⚠️ Parallel processing makes debugging difficult
+Load-bearing invariants — do not "tidy" these away:
+- 🔑 **BULK debits the FUNDABLE sum**, not the original total. Rejected/failed entries must not be charged.
+- 🔑 **Outbound children (RTGS/ZIPIT) each mint their OWN reference**, or only one beneficiary is paid.
+- 🔑 **Bulk-debit failure sets children COMPLETED / "001"**, not ERROR. COMPLETED means finished, not paid.
+- 🔑 **Heal stranded children BEFORE computing the fundable sum**, or they are disbursed unfunded.
+- 🔑 **No per-entry refund from a basket debit** — reversals are disabled; funds strand in suspense.
 
-The system successfully processes thousands of batch payments daily, particularly for payroll disbursements, but would benefit from better error handling, validation feedback, and retry mechanisms.
+Outstanding gaps:
+- ⚠️ No limit on batch size (row count)
+- ⚠️ Users are not told which invalid CSV rows were dropped
+- ⚠️ No retry mechanism for a failed bulk debit
+- ⚠️ No balance check against the batch total before approval
 
 
 
@@ -1021,4 +1142,3 @@ The system successfully processes thousands of batch payments daily, particularl
 - **[Scheduled Jobs](../guides/scheduled-jobs.md)** - Background jobs that process batches
 - **[API Endpoints](../guides/api-endpoints.md)** - Batch payment API endpoints
 - **[Potential Issues](../guides/potential-issues.md)** - Known batch processing issues
-- **[Back Office Batch Payment Plan](../plans/backoffice-batch-payment.md)** - Implementation details for back office batch payments

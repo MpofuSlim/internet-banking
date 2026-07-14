@@ -783,9 +783,10 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				user.getRoles().stream().map(Role::getName).collect(Collectors.joining(", ")));
 	}
 
-	// userCache holds getNumberOfUsers() and has no TTL — without eviction on every
-	// create/delete the count is stale until restart. deleteUser carries its own evict
-	// because an internal delete() call would bypass this proxy annotation.
+	// userCache holds getNumberOfUsers(). Its 1h TTL (hazelcast.yaml) is only a safety net —
+	// without eviction on every create/delete the count would be stale for up to an hour.
+	// deleteUser carries its own evict because an internal delete() call would bypass this
+	// proxy annotation.
 	@Override
 	@CacheEvict(value = "userCache", allEntries = true)
 	public void delete(String id) {

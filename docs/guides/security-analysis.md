@@ -1,40 +1,51 @@
 # Security Analysis
 
-**Last Updated:** January 13, 2026 (Deep Security Review)
+**Last Updated:** July 2026
 
 This document provides a comprehensive security analysis of the InnBucks Online Banking application based on code review and OWASP Top 10 assessment.
+
+> **Every finding below was re-verified against `develop` in July 2026.** Findings the code has since
+> fixed are marked **RESOLVED** with the proof. A known-issues document that lists fixed issues as open
+> is worse than no document: it sends people to fix non-problems while the genuinely open ones drown in
+> the noise.
 
 
 
 
 ## Executive Summary
 
-This document provides a comprehensive security analysis of the InnBucks Online Banking application. The application demonstrates **good security practices** with proper use of Spring Security, BCrypt password hashing (strength 12), multi-factor authentication, and comprehensive input validation.
+The application demonstrates **good security fundamentals**: Spring Security 6, BCrypt at strength 12,
+multi-factor authentication, granular permission-based authorization, CSRF on every endpoint, and an
+append-only audit trail.
 
-**Recent Security Fixes (January 2026):**
-- Removed hardcoded API credentials and dead code (LocationService)
-- Fixed clear text token logging vulnerability
-- Fixed CSRF protection for all endpoints
-- Fixed username enumeration timing attack
-- Improved session fixation protection (newSession)
-- Fixed X-Forwarded-For header spoofing vulnerability
-- Increased BCrypt strength to 12 rounds
+**Fixed since the last review (verified in source):**
+- Feign client logging pinned to `BASIC` — request/response **bodies**, and therefore banking PII, never
+  reach the log
+- Actuator exposure closed off — `/actuator/**` is not in `permitAll()`, and the actuator starter is not
+  a dependency at all
+- The public, email-keyed password-reset entry point was **deleted** — resets are admin-initiated only
+- XSS in JavaScript — `escapeHtml()` in `helper.js`, applied to all user data before rendering
+- Hardcoded report recipients moved to config
+- Earlier: CSRF, username-enumeration timing, session fixation (`newSession()`), X-Forwarded-For
+  validation, BCrypt strength 12, hardcoded API secrets (dead code removed)
 
-**New Findings from January 2026 Deep Security Review:**
-- Missing session cookie security attributes (HttpOnly, Secure, SameSite)
-- Password reset tokens stored without hashing
-- No rate limiting on authentication endpoints
-- Missing HTTP security headers (CSP, HSTS)
-- Actuator endpoints exposed without authentication
-- Feign client FULL logging level exposes sensitive data
-- ~~XSS vulnerabilities in JavaScript code patterns~~ - **FIXED**
-- Missing input validation on multiple endpoints
+**Still open — this is the real list:**
+1. **No rate limiting.** Zero. Not a filter, not a bucket, nothing (CRITICAL)
+2. **Password reset tokens stored unhashed** — and indexed on the token column (CRITICAL)
+3. **Missing HTTP security headers** — only `X-Frame-Options` is set (HIGH)
+4. **Same initiator and approver permitted under SIMPLE auth** (HIGH)
+5. **Missing bean validation** on `TransactionDto` and on batch-upload request parameters (MEDIUM)
+6. **Session cookie attributes** not set in this repo's `application.yaml` — **confirm the config-server
+   profile** before treating this as open (MEDIUM)
+7. No session-termination notification to the user (MEDIUM)
+8. Verbose logging of PII (MEDIUM)
 
-**Overall Security Rating: B**
+**Overall Security Rating: B+**
 
-**Risk Level: MEDIUM**
+**Risk Level: MEDIUM** — dominated by the absence of rate limiting.
 
-> **Note:** Items marked as "FIXED" were addressed in early January 2026. New findings from the January 13, 2026 deep security review are marked as "NEW". Infrastructure-level protections (rate limiting) are partially handled by CloudFlare and AWS WAF.
+> **Note:** infrastructure-level protections (edge rate limiting) are partially handled by CloudFlare and
+> AWS WAF, but nothing in the application enforces them.
 
 
 
@@ -202,27 +213,28 @@ The public password reset flow (`initiatePasswordReset(String email)`) was ident
 
 
 
-### 5. Missing Session Cookie Security Attributes (NEW - January 2026)
+### 5. Missing Session Cookie Security Attributes — CONFIRM BEFORE ACTING
 
-**Status:** **REQUIRES REMEDIATION**
+**Status:** **OPEN, PENDING CONFIRMATION**
 
-**Location:** Application configuration (missing from `application.yaml`)
+**Location:** Not present in `src/main/resources/application.yaml`
 
-**Risk Level:** CRITICAL
+**Risk Level:** MEDIUM-HIGH (unknown until confirmed)
 
 **Issue:**
-Session cookies lack explicit security attributes:
-- `HttpOnly` flag not explicitly set (prevents XSS token theft)
-- `Secure` flag not explicitly set (ensures HTTPS-only transmission)
-- `SameSite` attribute not configured (prevents CSRF)
+There is no `server.servlet.session.cookie` block in this repo's `application.yaml`, so `HttpOnly`,
+`Secure` and `SameSite` are not set **here**.
 
-**Impact:**
-- Session hijacking via XSS attacks
-- Cookie interception over HTTP
-- Cross-site request forgery attacks
+⚠️ **But this service takes its configuration from the config server.** The deployed profile may well set
+these keys. **Check the config-server profile before raising this as a live finding** — and if it does
+set them, close this issue and note it, rather than leaving a permanent question mark in the doc.
 
-**Remediation:**
-Add to `application.yaml`:
+**Impact (if genuinely unset):**
+- Session hijacking via XSS
+- Cookie interception over plain HTTP
+- Cross-site request forgery (mitigated independently by the CSRF tokens, which *are* enabled everywhere)
+
+**Remediation — wherever the properties are owned:**
 ```yaml
 server:
   servlet:
@@ -238,129 +250,106 @@ server:
 
 
 
-### 6. Password Reset Tokens Stored Without Hashing (NEW - January 2026)
+### 6. Password Reset Tokens Stored Without Hashing
 
-**Status:** **REQUIRES REMEDIATION**
+**Status:** **OPEN** (verified July 2026)
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/model/PasswordResetToken.java:29`
-
-**Risk Level:** CRITICAL
-
-**Issue:**
-```java
-private String token;  // Stored as plaintext in database
-```
-
-Unlike 2FA tokens which are BCrypt hashed, password reset tokens are stored in plaintext. If the database is compromised, all active password reset tokens are immediately usable.
-
-**Impact:**
-- Database breach = immediate access to all password reset tokens
-- Complete user account takeover without brute-forcing
-
-**Remediation:**
-1. Hash password reset tokens with BCrypt before storage
-2. Modify `UserService.sendPasswordResetNotification()` to store hashed token
-3. Modify validation to BCrypt-compare submitted token against stored hash
-
-
-
-
-### 7. Spring Boot Actuator Endpoints Exposed (NEW - January 2026)
-
-**Status:** **REQUIRES REMEDIATION**
-
-**Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:40`
-
-**Risk Level:** HIGH
-
-**Issue:**
-```java
-.requestMatchers("/auth/**", "/api/auth/**", "/actuator/**", ...)
-    .permitAll()  // ALL actuator endpoints open without authentication
-```
-
-**Exposed Endpoints Risk:**
-- `/actuator/env` - Properties including database URLs, API keys
-- `/actuator/beans` - Full application structure
-- `/actuator/metrics` - Performance data, user behavior
-- `/actuator/configprops` - Configuration values
-
-**Impact:**
-- Information disclosure of internal system configuration
-- Exposure of database credentials and API keys
-- Enables reconnaissance for further attacks
-
-**Remediation:**
-1. Disable all actuator endpoints in production:
-```yaml
-management:
-  endpoints:
-    web:
-      exposure:
-        exclude: '*'
-```
-2. Or restrict to authenticated admin users:
-```java
-.requestMatchers("/actuator/health").permitAll()
-.requestMatchers("/actuator/**").hasRole("ADMIN")
-```
-
-
-
-
-### 8. Feign Client FULL Logging Exposes Sensitive Data (NEW - January 2026)
-
-**Status:** **REQUIRES REMEDIATION**
-
-**Location:** `src/main/java/zw/co/innbucks/online/banking/config/FeignClientConfig.java:16-18`
+**Location:** `domain/model/PasswordResetToken.java`
 
 **Risk Level:** CRITICAL
 
 **Issue:**
 ```java
-@Bean
-Logger.Level feignLoggerLevel() {
-    return Logger.Level.FULL;  // Logs complete request/response bodies
+@Table(name = "password_reset_tokens",
+        indexes = {
+                @Index(name = "password_reset_token_index", columnList = "token"),   // indexed, in the clear
+                @Index(name = "password_reset_user_id_index", columnList = "userId"),
+        })
+public class PasswordResetToken extends AbstractEntity {
+    private String        userId;
+    private String        token;        // plaintext
+    private LocalDateTime expiryDate;
 }
 ```
 
-This logs ALL Feign client communication including:
-- Authentication tokens and API keys
-- Customer PII (names, phone numbers, addresses)
-- Transaction details and account numbers
-- Financial data sent to BankersRealm, Veengu, AuthProfileInterface
+Unlike 2FA tokens (BCrypt hashed), password reset tokens are stored in plaintext — and the token column
+is **indexed**, because the current lookup is "find by token". If the database is compromised, every
+active reset token is immediately usable.
 
 **Impact:**
-- Sensitive banking transaction data exposed in logs
-- Compliance violations (PCI-DSS, GDPR)
-- Credential theft if logs are compromised
+- Database breach = immediate account takeover, no brute-forcing needed
 
-**Remediation:**
-1. Change to BASIC in production:
+**Remediation (note this is not a one-liner — the lookup has to change):**
+1. Store `bCryptPasswordEncoder.encode(token)`
+2. Carry the `userId` in the reset link, look the row up by `userId`, and BCrypt-compare the submitted
+   token — a hashed value cannot be looked up by equality
+3. Drop the now-useless `password_reset_token_index`
+
+
+
+
+### 7. ~~Spring Boot Actuator Endpoints Exposed~~ (RESOLVED)
+
+**Status:** **RESOLVED**
+
+**Risk Level:** ~~HIGH~~ NONE — there is no actuator surface at all.
+
+**Proof — two independent reasons this cannot be exploited:**
+
+1. `/actuator/**` is **not** in the `permitAll()` matcher. `SecurityConfig` carries an explicit comment
+   at the top of the authorization rules:
+   ```java
+   // NOTE: /actuator/** is deliberately NOT permitAll — if the actuator starter is ever
+   // added, env/heapdump/loggers must not be world-readable. Permit only health/info
+   // here (and authenticate the rest) if probes are needed later.
+   .requestMatchers("/auth/**",  "/api/auth/**", "/css/**", "/js/**",
+           "/img/**","/svg/**", "/vendor/**")
+       .permitAll()
+   ```
+   Any `/actuator` path falls through to `.anyRequest().authenticated()`.
+
+2. **The actuator starter is not a dependency** — zero occurrences of `actuator` in `pom.xml`. The
+   endpoints do not exist to be reached.
+
+**Consequence for ops:** there is no `/actuator/health` probe. Do not point a health check at one.
+
+
+
+
+### 8. ~~Feign Client FULL Logging Exposes Sensitive Data~~ (RESOLVED)
+
+**Status:** **RESOLVED**
+
+**Risk Level:** ~~CRITICAL~~ NONE
+
+**Proof:** `FeignClientConfig` returns `BASIC`, and says why:
 ```java
 @Bean
 Logger.Level feignLoggerLevel() {
-    return Logger.Level.BASIC;  // Only logs HTTP method, URL, status
+
+    // BASIC (method, status, timing) not FULL — FULL logs request/response BODIES, i.e. banking PII,
+    // whenever the Feign logger is at DEBUG. BASIC is the safe default for a financial service.
+    return Logger.Level.BASIC;
 }
 ```
-2. Use profile-based configuration:
-```yaml
-# application-prod.yaml
-feign:
-  client:
-    log-level: BASIC
-```
+`BASIC` logs only method, URL, status and timing. No request or response body — so no customer PII, no
+account numbers, no transaction payloads, no upstream credentials — reaches the Feign log at any level.
+
+> This finding was previously recorded **twice** in this document (here as Critical #8, and again as
+> Medium #3). Both were the same bean, and both are fixed. The Medium duplicate has been folded into this
+> entry.
 
 
 
 
-### 9. No Rate Limiting on Authentication Endpoints (NEW - January 2026)
+### 9. No Rate Limiting on Authentication Endpoints
 
-**Status:** **REQUIRES REMEDIATION**
+**Status:** **OPEN — the single largest gap in the service** (re-verified July 2026: a search of
+`src/main/java` and `pom.xml` returns **zero** hits for Bucket4j, `RateLimiter`, or any throttling filter)
 
-**Location:** Multiple authentication controllers
+**Location:** Every authentication and token endpoint
 
-**Risk Level:** HIGH
+**Risk Level:** CRITICAL
 
 **Issue:**
 No HTTP-level rate limiting on:
@@ -509,18 +498,22 @@ The existing token verification controls were reviewed and found to provide adeq
 
 ### 4. Same Initiator and Approver in SIMPLE Auth
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/AuthorizationServiceImpl.java:105-111`
+**Status:** **OPEN** (verified July 2026)
+
+**Location:** `AuthorizationServiceImpl.java:193-198`
 
 **Issue:**
 ```java
-if (AuthType.SIMPLE != queuedAction.getAuthType() &&
-        queuedAction.getCreatedBy().equalsIgnoreCase(WebUtil.getUserId())) {
+if (AuthType.SIMPLE != queuedAction.getAuthType() && isInitiatorActing(queuedAction)) {
     return ActionResponseDto.builder()
-            .responseCode("03")
+            .responseCode(ResponseCodes.FORBIDDEN)
             .responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
             .build();
 }
 ```
+The maker-checker gate is skipped for `SIMPLE`. That is intentional — a sole trader has no second
+person — but it is worth being explicit that the protection does not exist there, rather than assuming
+it does.
 
 **Risk Level:** HIGH
 
@@ -617,135 +610,29 @@ For `AuthType.SIMPLE`, the same user can both initiate and approve their own tra
 
 
 
-### 5. Information Disclosure in Password Reset
+### 5. ~~Information Disclosure in Password Reset~~ (RESOLVED — the code no longer exists)
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/SecurityServiceImp.java:69-78`
+**Status:** **RESOLVED (dead code removed)**
 
-**Issue:**
+**Risk Level:** ~~MEDIUM-HIGH~~ NONE
+
+This finding described a timing side-channel in a **public, email-keyed** password-reset entry point:
+`SecurityServiceImp.initiatePasswordReset(String email)`. That method has been **deleted**, along with
+its unused `password-reset.js`. It is not reachable, because it is not there.
+
+**Proof:** the only `initiatePasswordReset` left in the codebase is the **admin-initiated** one, keyed on
+a user id and a client id, behind authentication and authorization:
+
 ```java
-String response = "An email will be sent to this email address if an account is registered under it";
-
-Optional<User> optionalUser = userService.getUserByEmail(email);
-
-if (optionalUser.isEmpty()) {
-    log.warn(String.format("Un registered email address: %s has been used to initiate a password reset", email));
-    return response;
-}
+// UserService.java
+public void initiatePasswordReset(String userId, String clientId) { ... }
 ```
+reached only from `AdminUserApiController` (`POST /{userId}/initiatePasswordReset`) and
+`BackOfficeClientUserApiController`. There is no anonymous "enter your email" flow to enumerate against.
 
-**Risk Level:** MEDIUM-HIGH
-
-**Description:**
-While the response message is properly generic (good!), the timing difference between processing existing vs. non-existing emails creates a side-channel attack. Database lookup, token generation, and email sending for valid emails takes longer than the simple return for invalid emails.
-
-**Impact:**
-- Email enumeration to discover which emails have accounts
-- Targeted phishing campaigns against confirmed users
-- Privacy violation (knowing someone has an account)
-- Information gathering for social engineering
-
-**Remediation:**
-
-1. **Add Timing Normalization:**
-   ```java
-   public String initiatePasswordReset(String email) {
-       long startTime = System.currentTimeMillis();
-       String response = "An email will be sent to this email address if an account is registered under it";
-
-       Optional<User> optionalUser = userService.getUserByEmail(email);
-
-       if (optionalUser.isEmpty()) {
-           log.warn("Unregistered email used for password reset attempt");
-
-           // Normalize timing to prevent enumeration
-           long elapsed = System.currentTimeMillis() - startTime;
-           long targetTime = 500; // Target 500ms response time
-           if (elapsed < targetTime) {
-               try {
-                   Thread.sleep(targetTime - elapsed +
-                       new SecureRandom().nextInt(100)); // Add randomness
-               } catch (InterruptedException e) {
-                   Thread.currentThread().interrupt();
-               }
-           }
-
-           return response;
-       }
-
-       // ... rest of password reset logic
-
-       // Ensure total time is roughly consistent
-       long totalTime = System.currentTimeMillis() - startTime;
-       log.debug("Password reset processing time: {}ms", totalTime);
-
-       return response;
-   }
-   ```
-
-2. **Rate Limiting:**
-   ```java
-   @Component
-   public class PasswordResetRateLimiter {
-       private final Map<String, List<LocalDateTime>> ipAttempts = new ConcurrentHashMap<>();
-       private final Map<String, List<LocalDateTime>> emailAttempts = new ConcurrentHashMap<>();
-
-       public boolean allowPasswordReset(String email, String ipAddress) {
-           // Rate limit by IP: max 3 attempts per hour
-           if (!checkRateLimit(ipAttempts, ipAddress, 3, 60)) {
-               log.warn("Password reset rate limit exceeded for IP: {}", ipAddress);
-               return false;
-           }
-
-           // Rate limit by email: max 1 attempt per 5 minutes
-           if (!checkRateLimit(emailAttempts, email, 1, 5)) {
-               log.warn("Password reset rate limit exceeded for email: {}", email);
-               return false;
-           }
-
-           return true;
-       }
-
-       private boolean checkRateLimit(Map<String, List<LocalDateTime>> attempts,
-                                       String key, int maxAttempts, int minutes) {
-           List<LocalDateTime> recent = attempts.computeIfAbsent(key,
-               k -> new ArrayList<>());
-
-           recent.removeIf(time -> time.isBefore(LocalDateTime.now().minusMinutes(minutes)));
-
-           if (recent.size() >= maxAttempts) {
-               return false;
-           }
-
-           recent.add(LocalDateTime.now());
-           return true;
-       }
-   }
-   ```
-
-3. **CAPTCHA for Password Reset:**
-   ```java
-   // Add CAPTCHA to password reset form
-   public String initiatePasswordReset(String email, String captchaToken) {
-       // Verify CAPTCHA first
-       if (!captchaService.verify(captchaToken)) {
-           throw new ValidationException("Invalid CAPTCHA");
-       }
-
-       // Rate limiting
-       if (!passwordResetRateLimiter.allowPasswordReset(email,
-           WebUtil.getClientIpAddress())) {
-           throw new ValidationException("Too many password reset attempts. " +
-               "Please try again later.");
-       }
-
-       // ... rest of logic
-   }
-   ```
-
-**Verification:**
-- Measure timing differences with valid vs invalid emails
-- Test rate limiting enforcement
-- Verify CAPTCHA requirement
+> **Why this entry mattered:** this document previously carried both this finding (as an open HIGH) **and**
+> Critical Concern #4, which correctly recorded the same method as dead code removed. The two contradicted
+> each other. If you are triaging from this document, trust the code: the public flow is gone.
 
 
 
@@ -961,124 +848,15 @@ public static String getClientIpAddress() {
 
 
 
-### 3. Feign Client Full Logging in Production
+### 3. ~~Feign Client Full Logging in Production~~ (RESOLVED — duplicate of Critical #8)
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/config/FeignClientConfig.java:16-19`
+**Status:** **RESOLVED**
 
-**Issue:**
-```java
-@Bean
-Logger.Level feignLoggerLevel() {
-    return Logger.Level.FULL;
-}
-```
+This was a **duplicate** of Critical Security Concern #8 — the same `feignLoggerLevel()` bean, recorded
+twice at two different severities. It is fixed: the bean returns `Logger.Level.BASIC`, which logs method,
+status and timing only, never request or response bodies.
 
-**Risk Level:** MEDIUM
-
-**Description:**
-Feign client logging is set to FULL level, which logs complete request and response bodies. This can expose sensitive data in logs including:
-- API keys and authentication tokens
-- Customer PII (names, phone numbers, addresses)
-- Transaction details
-- Account numbers
-
-**Impact:**
-- Sensitive data exposure in log files
-- Compliance violations (PCI-DSS, GDPR)
-- Credential theft if logs are compromised
-- Performance impact from excessive logging
-
-**Remediation:**
-
-1. **Use Profile-Based Configuration:**
-   ```java
-   @Configuration
-   public class FeignClientConfig {
-
-       @Value("${feign.client.log-level:BASIC}")
-       private String logLevel;
-
-       @Bean
-       public FeignClientLogger feignClientLogger() {
-           return new FeignClientLogger();
-       }
-
-       @Bean
-       Logger.Level feignLoggerLevel() {
-           return Logger.Level.valueOf(logLevel);
-       }
-   }
-   ```
-
-2. **Application Properties:**
-   ```yaml
-   # application.yaml
-   feign:
-     client:
-       log-level: BASIC  # Default for all environments
-
-   ---
-   # application-dev.yaml
-   spring:
-     config:
-       activate:
-         on-profile: dev
-   feign:
-     client:
-       log-level: FULL  # Only in development
-
-   ---
-   # application-prod.yaml
-   spring:
-     config:
-       activate:
-         on-profile: prod
-   feign:
-     client:
-       log-level: BASIC  # Production uses BASIC
-   ```
-
-3. **Custom Feign Logger with Sanitization:**
-   ```java
-   public class SanitizingFeignLogger extends Logger {
-       private static final List<String> SENSITIVE_HEADERS = Arrays.asList(
-           "authorization", "api-key", "x-api-key", "cookie"
-       );
-
-       private static final List<String> SENSITIVE_FIELDS = Arrays.asList(
-           "password", "token", "secret", "cvv", "pin"
-       );
-
-       @Override
-       protected void log(String configKey, String format, Object... args) {
-           String message = String.format(format, args);
-
-           // Sanitize sensitive headers
-           for (String header : SENSITIVE_HEADERS) {
-               message = message.replaceAll(
-                   "(?i)" + header + ":\\s*[^\\n]+",
-                   header + ": [REDACTED]"
-               );
-           }
-
-           // Sanitize sensitive JSON fields
-           for (String field : SENSITIVE_FIELDS) {
-               message = message.replaceAll(
-                   "(?i)\"" + field + "\"\\s*:\\s*\"[^\"]+\"",
-                   "\"" + field + "\": \"[REDACTED]\""
-               );
-           }
-
-           super.log(configKey, "%s", message);
-       }
-   }
-   ```
-
-**Verification:**
-- Review Feign logs for sensitive data
-- Test with different profiles
-- Verify sanitization works correctly
-- Document logging configuration
+See [Critical #8](#8-feign-client-full-logging-exposes-sensitive-data-resolved) for the proof.
 
 
 
@@ -1092,7 +870,9 @@ Feign client logging is set to FULL level, which logs complete request and respo
 
 ### 4. Missing HTTP Security Headers
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:74-76`
+**Status:** **OPEN** (verified July 2026)
+
+**Location:** `SecurityConfig.java` — the `.headers(...)` block at the end of `filterChain()`
 
 **Issue:**
 ```java
@@ -1100,8 +880,9 @@ Feign client logging is set to FULL level, which logs complete request and respo
     .frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
 );
 ```
+That is the whole block. Nothing else is set.
 
-**Risk Level:** MEDIUM
+**Risk Level:** MEDIUM-HIGH
 
 **Description:**
 Only X-Frame-Options is configured. Several critical security headers are missing:
@@ -1416,40 +1197,18 @@ While limiting sessions to 1 is secure, there's no notification mechanism when a
 
 
 
-### 6. Missing HTTP Security Headers (NEW - January 2026)
+### 6. Missing HTTP Security Headers — DUPLICATE of Medium #4
 
-**Status:** **REQUIRES REMEDIATION**
+**Status:** **OPEN** — but recorded once, not twice.
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:74-76`
+This document previously carried the missing-headers finding **twice** (as Medium #4 and again here as
+Medium #6), which inflated the medium-risk count and made the list look longer than the work.
 
-**Risk Level:** MEDIUM-HIGH
+The finding is real and still open — only `X-Frame-Options` is set. See
+[Medium #4](#4-missing-http-security-headers) for the detail and the remediation.
 
-**Issue:**
-Only `X-Frame-Options` is configured. Critical security headers are missing:
-
-| Header | Status | Risk |
-|--------|--------|------|
-| `X-Frame-Options` | ✅ Configured | SAMEORIGIN |
-| `Content-Security-Policy` | ❌ Missing | **CRITICAL** - No XSS mitigation |
-| `Strict-Transport-Security` | ❌ Missing | **HIGH** - No HTTPS enforcement |
-| `X-Content-Type-Options` | ❌ Missing | MIME sniffing attacks |
-| `Referrer-Policy` | ❌ Missing | Information leakage |
-| `Permissions-Policy` | ❌ Missing | Feature permissions |
-
-**Remediation:**
-```java
-.headers(headers -> headers
-    .frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
-    .httpStrictTransportSecurity(hsts -> hsts
-        .includeSubDomains(true)
-        .maxAgeInSeconds(31536000))
-    .contentSecurityPolicy(csp -> csp
-        .policyDirectives("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';"))
-    .contentTypeOptions()
-    .referrerPolicy(referrer -> referrer
-        .policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
-)
-```
+**Still missing:** `Content-Security-Policy`, `Strict-Transport-Security`, `X-Content-Type-Options`,
+`Referrer-Policy` (and optionally `Permissions-Policy`).
 
 
 
@@ -1484,22 +1243,24 @@ Fixed XSS vulnerabilities across 4 files by replacing unsafe `.html()` and `inne
 
 **Status:** **REQUIRES REMEDIATION**
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/controller/api/client/ClientBatchApiController.java:121-134`
+**Location:** `ClientBatchApiController.java:156-163`
 
 **Risk Level:** MEDIUM-HIGH
 
 **Issue:**
-Batch upload endpoint accepts multiple unvalidated parameters:
+Batch upload endpoint accepts multiple unvalidated parameters (verified July 2026):
 ```java
-@PostMapping()
-ResponseEntity<ActionResponseDto> uploadBatch(
-    @RequestParam("batchFile") MultipartFile batchFile,
-    @RequestParam("batchReference") String batchReference,        // NO VALIDATION
-    @RequestParam("batchImttWaiverReason") String batchImttWaiverReason,  // NO SIZE LIMIT
-    @RequestParam(value = "batchSourceAccountId") String batchSourceAccountId,  // NO FORMAT CHECK
-    // ... more unvalidated params
-)
+ResponseEntity<ActionResponseDto> uploadBatch(@RequestParam("batchFile") MultipartFile batchFile,
+                                              @RequestParam("batchReference") String batchReference,               // NO VALIDATION
+                                              @RequestParam(value = "batchType") BatchType batchType,
+                                              @RequestParam("batchImttWaiverReason") String batchImttWaiverReason, // NO SIZE LIMIT
+                                              @RequestParam(value = "debitMode") DebitMode debitMode,
+                                              @RequestParam(value = "batchSourceAccountId") String batchSourceAccountId, // NO FORMAT CHECK
+                                              @RequestParam(value = "addBeneficiaryDetailsOnStatement") String addBeneficiaryDetailsOnStatement,
+                                              @RequestParam(value = "batchEntryValidationMode") BatchEntryValidationMode batchEntryValidationMode)
 ```
+The enum-typed params (`batchType`, `debitMode`, `batchEntryValidationMode`) are constrained by their
+types. The four `String` params are not constrained at all.
 
 **Impact:**
 - Injection attacks through unvalidated parameters
@@ -1712,30 +1473,26 @@ The application uses Thymeleaf templates which auto-escape output by default. Pr
 
 
 
-### 4. Input Validation ✓ SECURE
+### 4. Input Validation ⚠️ NOT AS SECURE AS IT LOOKS
+
+**Status:** **PARTIAL — see Medium #9**
 
 **Assessment:**
-Good use of `@Valid` and `@Validated` annotations found across controllers (26 occurrences).
+Controllers do apply `@Valid` widely, which reads as reassuring. **It is not.** `@Valid` only enforces
+the constraints declared on the DTO — and `TransactionDto` declares **zero** validation annotations. The
+annotation is present, the validation is absent:
 
-**Status:** **SECURE**
-
-**Examples:**
 ```java
 @PostMapping(value = "initiate")
 ResponseEntity<ActionResponseDto> initiateTransaction(
-    @RequestBody @Valid TransactionDto request)
-
-@PostMapping(value = "approve")
-ResponseEntity<TransactionDto> approveTransaction(
-    @RequestBody @Valid ActionApprovalRequest request)
+    @RequestBody @Valid TransactionDto request)   // @Valid over a DTO with no constraints = a no-op
 ```
 
-**Recommendations:**
-1. Ensure all DTO classes have proper validation annotations
-2. Add custom validators for business logic constraints
-3. Validate file uploads (CSV batch files)
+This is the most dangerous shape a gap can take: the guard is visible at every call site, so nobody
+looks again. The fix is to put constraints **on the DTOs** (Medium #9), not to add more `@Valid`.
 
-**Continue current practices** - validation is well implemented.
+Where validation *is* real: `ActionApprovalRequest` and the other constrained DTOs, and the CSV parsers
+(blank checks only — also thin).
 
 
 
@@ -1754,13 +1511,18 @@ The application demonstrates several **excellent security practices** that shoul
 ### 1. Password Security ✓
 - **BCrypt password hashing** - Passwords never stored in plain text
 - **Salt automatically handled** by BCrypt
-- **Configurable strength** (currently 10, recommend 12)
-- **Proper password reset flow** with time-limited tokens
+- **Strength 12** — ~4x the brute-force resistance of the default 10, and backward compatible (existing
+  hashes at a lower strength still verify)
+- **Admin-initiated password reset** with time-limited tokens (the tokens themselves are still stored
+  unhashed — see Critical #6)
 
 **Code Reference:**
 ```java
-// CredentialServiceImpl.java:43
-credential.setPassword(bCryptPasswordEncoder.encode(credential.getPassword()));
+// SecurityConfig.java
+@Bean
+public BCryptPasswordEncoder bCryptPasswordEncoder() {
+    return new BCryptPasswordEncoder(12);
+}
 ```
 
 
@@ -1803,22 +1565,30 @@ if (queuedAction.isTwoFactorAuthEnabled()) {
 
 
 ### 3. Session Management ✓
-- **Session fixation protection** with `migrateSession()`
+- **Session fixation protection** with `newSession()` — a completely new session on login, so no attacker-
+  seeded attribute survives authentication (stronger than `migrateSession()`, which carries attributes over)
 - **Configurable concurrent session limits** (default: 1)
 - **Proper session invalidation** on logout
-- **Session timeout** configured
 - **Session registry** for tracking active sessions
+- **Concurrent-login evictions are audited** as their own action — the victim is still in hand at the
+  eviction point, so `CONCURRENT_SESSION_TERMINATED` records *who* was signed out and from which session
+- **Live revalidation** — `SessionValidityInterceptor` re-checks every authenticated request against the
+  database, so a deactivated user's session ends and a revoked permission bites on the *next request*,
+  not at next sign-in
 
 **Code Reference:**
 ```java
-// SecurityConfig.java:63-69
+// SecurityConfig.java
 .sessionManagement(config -> config
-    .invalidSessionUrl("/auth/login")
+    .invalidSessionStrategy(saveTargetThenRedirect(LOGIN_INVALID_URL))
     .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
-    .sessionFixation().migrateSession()
+    .sessionFixation().newSession() // SECURITY: prevents session attribute poisoning
     .maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
     .sessionRegistry(sessionRegistry())
-    .expiredUrl("/auth/login?expired=session"))
+    .expiredSessionStrategy(event -> {
+        recordConcurrentSessionTermination(event);
+        ...
+    }))
 ```
 
 
@@ -1863,25 +1633,34 @@ public void incrementLoginAttempts(String username) {
 
 
 ### 5. Role-Based Access Control (RBAC) ✓
-- **Permission-based authorization** system
-- **Method-level security** with `@Secured` annotations
-- **Granular permissions** for different actions
-- **Permission checks** throughout application
-- **Separate roles** for Client, Admin, Back Office
+- **Granular permission-based authorization.** Back office routes are gated on **one specific authority
+  each** via `hasAnyAuthority(...)` — not on coarse role names. A `GET` maps to the domain's `_VIEW`
+  permission; a mutation maps to the matching act permission. Reading the audit trail and *exporting* it
+  are separate permissions, so a viewer cannot walk out with the file.
+- **Break-glass** `ROLE_ADMIN` bypass on every rule, deliberately and visibly.
+- **Backstops:** an unmatched `/back-office/**` path still requires at least one back office `_VIEW`
+  authority; an unmatched `/admin/**` path requires an *admin-section* authority specifically — so a
+  future unmatched admin endpoint is not reachable by, say, a teller.
+- **Method-level security** enabled (`@EnableMethodSecurity`).
+- Client routes gated on `hasRole("CLIENT")`, with the per-company mandate carried on the principal.
 
 **Code Reference:**
 ```java
-// SecurityConfig.java:39-50
-.requestMatchers("/back-office/**","/api/back-office/**")
-    .hasAnyRole("ADMIN", "BACK_OFFICE")
-.requestMatchers("/admin/**","/api/admin/**")
-    .hasAnyRole("ADMIN", "BACK_OFFICE_SYSTEM_SUPPORT",
-                "BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR")
-.requestMatchers("/accounts/**","/batch-payments/**", "/transactions/**",
-                 "/transfer/**","/api/client/**")
-    .hasRole("CLIENT")
+// SecurityConfig.java — granular authorities, GET vs mutation, export before search
+.requestMatchers(HttpMethod.GET, "/admin/users/**", "/api/admin/user/paginated")
+    .hasAnyAuthority("ROLE_ADMIN", "USERS_VIEW")
+.requestMatchers("/api/admin/user/**")
+    .hasAnyAuthority("ROLE_ADMIN", "USERS_MANAGE")
+.requestMatchers(HttpMethod.GET, "/api/admin/audit/export")
+    .hasAnyAuthority("ROLE_ADMIN", "AUDIT_EXPORT")
+.requestMatchers(HttpMethod.GET, "/admin/audit/**", "/api/admin/audit/**")
+    .hasAnyAuthority("ROLE_ADMIN", "AUDIT_VIEW")
+// backstop: any unmatched back office path needs at least one back office _VIEW authority
+.requestMatchers("/back-office/**", "/api/back-office/**")
+    .hasAnyAuthority(backOfficeViewAuthorities())
 ```
 
+See [Role Access Matrix](role-access-matrix.md) for the full route-to-permission mapping.
 
 
 
@@ -1892,26 +1671,32 @@ public void incrementLoginAttempts(String username) {
 
 
 
-### 6. Audit Trail ✓
-- **Comprehensive authentication event logging**
-- **Action event tracking** with approval workflow
-- **IP address and device tracking** for all logins
-- **Transaction history** with initiator and approver tracking
-- **QueuedActionEvent** system for approval workflows
+
+### 6. Audit Trail ✓ (a real one — not log lines)
+
+This is a **first-class, queryable audit subsystem**, not application logging. An earlier revision of this
+document described the trail as a set of `log.info` calls in the authentication listener; that undersold
+what actually shipped.
+
+- **Append-only `AuditLog` table**, monthly-partitioned, with a partition catalog that tracks runway
+- **Every state-changing action recorded** — who, what, when, IP, session, device, user-agent, result
+- **Approvals audited centrally** in `ApprovalDelegator`, so no service can forget to record one — and
+  `ApprovalAuditActionsTest` **fails the build** if a new approvable action has no mapping
+- **`AuditSanitizer`** masks the details payload: credentials (`password`, `token`, `otp`) are dropped
+  entirely; identifiers (`account`, `pan`, `msisdn`) keep only their last four characters
+- **Failures are recorded before the rollback** that would otherwise erase them; successes wait for commit
+- **Back office reads it** at `/admin/audit` (`AUDIT_VIEW`; export needs `AUDIT_EXPORT`), and watches the
+  trail's own health at `/admin/audit/dashboard` — because *every* failure mode of an audit trail is
+  silent, and "the trail stopped" must not look like "a quiet day"
 
 **Code Reference:**
 ```java
-// AuthenticationEventListener.java:38-45
-@EventListener
-public void authenticationSuccess(AuthenticationSuccessEvent event) {
-    var authenticatedUser = (AuthenticatedUser) event.getAuthentication().getPrincipal();
-    log.info("{} ({}) successfully logged in from {} with IP: {}",
-        authenticatedUser.getFullName(), authenticatedUser.getParticipantName(),
-        WebUtil.getDeviceDetails(), WebUtil.getClientIpAddress());
-
-    credentialService.resetLoginAttempts(authenticatedUser.getUsername());
-}
+// Publish through AuditEventPublisher — never touch AuditLog or its repository directly.
+auditEventPublisher.publishSuccess(AuditAction.TRANSACTION_INITIATED, AUDIT_RESOURCE_TYPE,
+        transaction.getId(), transactionDetails(transaction));
 ```
+
+See [Audit Trail](audit-trail.md).
 
 
 
@@ -2003,18 +1788,15 @@ Controllers → Services → Repositories
 
 
 
-### 10. Input Validation ✓
-- **@Valid annotations** on controller methods
-- **Bean Validation** (Jakarta Validation)
-- **DTO validation** at API boundary
-- **26 occurrences** of validation annotations
+### 10. Test Coverage as a Security Control ✓
+- **JaCoCo coverage floors enforced on `mvn verify`** — the build fails below them
+- **Invariant tests that fail on purpose** to force a decision: a new `TranStatus` value breaks the
+  terminal/intermediate partitioning test; a new approvable `Action` with no audit mapping breaks
+  `ApprovalAuditActionsTest`. Security-relevant omissions are caught by the build, not by a reviewer's
+  memory
 
-**Code Reference:**
-```java
-// ClientTransactionApiController.java:52
-ResponseEntity<ActionResponseDto> initiateTransaction(
-    @RequestBody @Valid TransactionDto request)
-```
+> **Input validation is deliberately NOT listed as a positive.** `@Valid` is applied widely but
+> `TransactionDto` carries no constraints, so it enforces nothing — see Low-Risk #4 and Medium #9.
 
 
 
@@ -2028,57 +1810,41 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ## Priority Recommendations
 
-### RESOLVED (Completed - Early January 2026)
+### RESOLVED — do not re-open these
 
-1. ~~**Disable Clear Token Logging**~~ - **FIXED**
-   - Changed `logClearToken` default to `false`
-   - Added production profile check
+Feign FULL logging (now `BASIC`) · actuator exposure (no starter, not `permitAll`) · public password-reset
+enumeration (the email-keyed method was deleted) · JavaScript XSS (`escapeHtml`) · hardcoded report
+recipients (now config) · CSRF · username-enumeration timing · BCrypt strength 12 · session fixation
+(`newSession`) · X-Forwarded-For validation · hardcoded API secrets (dead code removed) · remember-me
+(never implemented) · audit trail (shipped).
 
-2. ~~**Remove Clear Token Storage**~~ - **FIXED**
-   - Deleted `clearToken` field from `AuthToken` entity
-   - Removed all `setClearToken()` calls
-
-3. ~~**Rotate Hardcoded API Token**~~ - **FIXED (Dead Code Removed)**
-   - Removed unused `ipInfoToken` field and LocationService
-
-4. ~~**Fix CSRF Protection**~~ - **FIXED**
-   - Enabled CSRF for all endpoints
-
-5. ~~**Username Enumeration Timing Attack**~~ - **FIXED**
-   - Added timing normalization with dummy BCrypt comparison
-
-6. ~~**BCrypt Strength**~~ - **FIXED**
-   - Increased from 10 to 12 rounds
+**Clear-token logging is mitigated, NOT removed** — the token is still written to the log, deliberately,
+double-gated on `logClearToken` **and** a non-prod profile so it cannot fire in production. The flag
+defaults off and the token is no longer persisted. Keep the flag off outside dev.
 
 
 
 
-### IMMEDIATE (Do Today - Critical) - NEW January 2026
+### IMMEDIATE (Critical)
 
-1. **Configure Session Cookie Security Attributes**
-   - Add HttpOnly, Secure, SameSite flags
+1. **Implement Rate Limiting** — the largest open gap in the service
+   - Login, 2FA verify/resend, password reset, transaction/batch token resend
+   - Bucket4j over the existing Hazelcast cluster, so limits hold across nodes
    - **Severity:** CRITICAL
-   - **Effort:** 30 minutes
-   - **File:** `application.yaml`
+   - **Effort:** 8 hours
+   - **Files:** new rate-limit filter + `SecurityConfig`; see `docs/plans/add-rate-limiting.md`
 
-2. **Reduce Feign Logging Level**
-   - Change from FULL to BASIC in production
-   - **Severity:** CRITICAL
-   - **Effort:** 30 minutes
-   - **Files:** `FeignClientConfig.java`
-
-3. **Disable/Secure Actuator Endpoints**
-   - Remove `/actuator/**` from permitAll()
-   - **Severity:** HIGH
-   - **Effort:** 1 hour
-   - **Files:** `SecurityConfig.java`, `application.yaml`
-
-4. **Hash Password Reset Tokens**
-   - Store BCrypt hash instead of plaintext
+2. **Hash Password Reset Tokens**
+   - Store the BCrypt hash; look up by `userId` and BCrypt-compare; drop the index on `token`
    - **Severity:** CRITICAL
    - **Effort:** 4 hours
    - **Files:** `UserService.java`, `PasswordResetToken.java`
 
+3. **Confirm Session Cookie Security Attributes**
+   - Not present in this repo's `application.yaml` — **check the config-server profile first.** If it does
+     not set them, add `http-only` / `secure` / `same-site` wherever the properties are owned
+   - **Severity:** MEDIUM-HIGH (unknown until confirmed)
+   - **Effort:** 30 minutes
 
 
 
@@ -2089,22 +1855,20 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 
 
-### HIGH PRIORITY (This Week)
 
-5. **Add HTTP Security Headers**
-   - Implement CSP, HSTS, X-Content-Type-Options
-   - Configure referrer policy
+### HIGH PRIORITY
+
+4. **Add HTTP Security Headers**
+   - CSP, HSTS, X-Content-Type-Options, Referrer-Policy — only `X-Frame-Options` is set today
    - **Severity:** HIGH
    - **Effort:** 2 hours
    - **Files:** `SecurityConfig.java`
 
-6. **Implement Rate Limiting**
-   - Rate limit login attempts per IP
-   - Rate limit token generation/verification
-   - Rate limit password reset
+5. **Decide and Enforce the SIMPLE Same-User-Approval Policy**
+   - An amount ceiling above which a second approver is forced / mandatory 2FA / notify the account owner
    - **Severity:** HIGH
-   - **Effort:** 8 hours
-   - **Files:** New rate limiting service, security config
+   - **Effort:** 8 hours (product decision required first)
+   - **Files:** `AuthorizationServiceImpl.java`, `ServiceConfig.java`
 
 
 
@@ -2116,39 +1880,35 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 
 
-### MEDIUM PRIORITY (This Month)
+### MEDIUM PRIORITY
 
-7. **Fix JavaScript XSS Patterns**
-   - Replace innerHTML with textContent
-   - Replace jQuery .html() with .text()
-   - **Severity:** MEDIUM
-   - **Effort:** 4 hours
-   - **Files:** `helper.js`, `users.js`, `exchange-rates.js`
-
-8. **Add DTO Input Validation**
-   - Add @NotBlank, @Size, @Pattern to DTOs
-   - Validate TransactionDto, BatchDto, CSV line classes
+6. **Add DTO Input Validation** (and validate the batch-upload request parameters)
+   - Add `@NotNull`, `@DecimalMin`, `@Size`, `@Pattern` to `TransactionDto`, `BatchDto`, the CSV line
+     classes, and the bare `String` `@RequestParam`s on `ClientBatchApiController.uploadBatch(...)`
+   - **`@Valid` is already on the controller — it is currently enforcing nothing.** This is the fix
    - **Severity:** MEDIUM
    - **Effort:** 8 hours
-   - **Files:** Multiple DTO classes
+   - **Files:** Multiple DTO classes, `ClientBatchApiController.java`
 
-9. **Add CAPTCHA to Forms**
+7. **Add CAPTCHA to Forms**
     - Login form after 3 failures
     - Token verification after 2 failures
     - **Severity:** MEDIUM
     - **Effort:** 6-8 hours
     - **Files:** Controllers, templates, new CAPTCHA service
 
-10. **Implement Session Termination Notifications**
-    - Email on session terminated by new login
-    - Display last login info on dashboard
+8. **Implement Session Termination Notifications**
+    - Email the user when their session is terminated by a new login; show last-login info on the dashboard
+    - The eviction is already **audited** (`CONCURRENT_SESSION_TERMINATED`) — what is missing is telling
+      the user, who is the only person who knows whether it was them
     - **Severity:** MEDIUM
     - **Effort:** 4-6 hours
     - **Files:** New notification service, dashboard controller
 
-11. **Implement Log Sanitization**
-    - Mask sensitive data in logs
-    - Separate audit logs
+9. **Implement Log Sanitization**
+    - Mask PII in application logs
+    - Note the **audit** trail already sanitises its own details payload (`AuditSanitizer`) — this item is
+      about the ordinary application logs, not the trail
     - **Severity:** MEDIUM
     - **Effort:** 8-10 hours
     - **Files:** New logging utilities, `logback-spring.xml`
@@ -2197,22 +1957,26 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ## OWASP Top 10 (2021) Assessment
 
+Re-scored July 2026. A03, A05 and A09 previously cited issues that are now fixed (JS XSS, actuator
+exposure, Feign FULL logging) and were scored too harshly as a result.
+
 | # | Risk Category | Status | Score | Notes |
 |---|---------------|--------|-------|-------|
-| **A01** | **Broken Access Control** | ✓ Good | 8/10 | Excellent RBAC. Actuator endpoints exposed (NEW). Same-user approval in SIMPLE mode. |
-| **A02** | **Cryptographic Failures** | ⚠️ Issues | 5/10 | Password reset tokens unhashed (NEW). BCrypt properly used. Session cookie attrs missing. |
-| **A03** | **Injection** | ⚠️ Partial | 7/10 | JPA safe. XSS in JavaScript (NEW). Missing input validation on DTOs (NEW). |
-| **A04** | **Insecure Design** | ⚠️ Issues | 6/10 | No rate limiting (NEW). Same-user approval weakness. Generally good patterns. |
-| **A05** | **Security Misconfiguration** | ⚠️ Issues | 4/10 | Missing HTTP headers (NEW). Actuator exposed (NEW). Feign FULL logging (NEW). |
-| **A06** | **Vulnerable Components** | ❓ Unknown | ?/10 | Dependency audit recommended. Spring Boot 3.2.4 is recent. |
-| **A07** | **Auth/Auth Failures** | ⚠️ Issues | 6/10 | Good 2FA/lockout. No rate limiting (NEW). Session cookies not hardened (NEW). |
-| **A08** | **Software/Data Integrity** | ⚠️ Issues | 7/10 | Good session mgmt. Missing CSP (NEW). Needs input validation. |
-| **A09** | **Logging Failures** | ⚠️ Issues | 5/10 | Feign FULL logging (NEW). Excessive sensitive data in logs. |
+| **A01** | **Broken Access Control** | ✓ Good | 8/10 | Granular per-route authorities with backstops. Actuator exposure **resolved**. Same-user approval under SIMPLE remains. |
+| **A02** | **Cryptographic Failures** | ⚠️ Issues | 5/10 | **Password reset tokens unhashed** — the one real crypto gap. BCrypt 12 properly used; 2FA tokens hashed. Session cookie attrs: confirm config-server. |
+| **A03** | **Injection** | ✓ Good | 8/10 | JPA parameterised throughout. JS XSS **resolved** (`escapeHtml`); Thymeleaf auto-escapes. Missing DTO constraints is the remaining weakness. |
+| **A04** | **Insecure Design** | ⚠️ Issues | 6/10 | **No rate limiting.** Same-user approval under SIMPLE. Otherwise sound maker-checker / tiered-approval design. |
+| **A05** | **Security Misconfiguration** | ⚠️ Issues | 6/10 | Missing HTTP headers (CSP, HSTS, X-Content-Type-Options, Referrer-Policy) is now the *only* item here — actuator **resolved**, Feign **resolved**. |
+| **A06** | **Vulnerable Components** | ❓ Unknown | ?/10 | Dependency audit still recommended. Spring Boot 3.2.4. |
+| **A07** | **Auth/Auth Failures** | ⚠️ Issues | 6/10 | Good 2FA, lockout, enumeration mitigation, live session revalidation. **No rate limiting** is the drag. |
+| **A08** | **Software/Data Integrity** | ✓ Good | 8/10 | CSRF everywhere; append-only audit trail; optimistic locking on the money path. Missing CSP. |
+| **A09** | **Logging Failures** | ✓ Good | 8/10 | Feign FULL logging **resolved**; a real audit trail with sanitisation and health monitoring shipped. Verbose PII in application logs remains. |
 | **A10** | **Server-Side Request Forgery** | ✓ Secure | 9/10 | No SSRF vulnerabilities identified. |
 
-### Overall OWASP Score: **6.3/10**
+### Overall OWASP Score: **7.1/10**
 
-**Grade: B** (improved from B- after January fixes, but new issues discovered)
+**Grade: B+** — up from B. The improvement is real (Feign, actuator, XSS, audit trail), but the ceiling
+is held down by **the complete absence of rate limiting** and by unhashed password-reset tokens.
 
 
 
@@ -2226,50 +1990,60 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 
 ## Detailed Findings Summary
 
-### Critical Issues (5) - January 2026 Update
-1. ~~Clear text token logging in production~~ - **FIXED**
-2. ~~Hardcoded API secrets in source code~~ - **FIXED (removed dead code)**
-3. ~~CSRF protection partially disabled~~ - **FIXED**
-4. Missing session cookie security attributes (NEW)
-5. Password reset tokens stored unhashed (NEW)
+**Open: 8 findings (2 critical, 2 high, 4 medium). Resolved: 14.**
 
-### High Issues (7) - January 2026 Update
-1. ~~Account lockout bypass / username enumeration~~ - **FIXED**
-2. ~~Session fixation risk~~ - **FIXED**
-3. Actuator endpoints exposed without authentication (NEW)
-4. Feign client FULL logging exposes sensitive data (NEW)
-5. No rate limiting on authentication endpoints (NEW)
-6. Same initiator/approver in SIMPLE auth
-7. Missing HTTP security headers (HSTS, CSP) (NEW)
+### Critical — OPEN (2)
+1. **No rate limiting anywhere in the service** (verified: zero Bucket4j / rate-limit code)
+2. **Password reset tokens stored unhashed**, on an indexed column
 
-### Medium Issues (7) - January 2026 Update
-1. ~~Verbose error logging with sensitive data~~ - **IMPROVED**
-2. ~~X-Forwarded-For header trust without validation~~ - **FIXED**
-3. ~~XSS vulnerabilities in JavaScript code~~ - **FIXED**
-4. Unvalidated request parameters in batch upload (NEW)
-5. Missing input validation on DTOs (NEW)
-6. No session termination notifications
-7. ~~Remember-me token security concerns~~ - **NOT AN ISSUE** (not implemented)
-8. Information disclosure in error messages
+### High — OPEN (2)
+1. **Missing HTTP security headers** — only `X-Frame-Options` is set
+2. **Same initiator and approver permitted under SIMPLE auth** (a product decision; needs a ceiling,
+   forced 2FA, or an owner notification)
 
-### Low Issues (3) - January 2026 Update
-1. ~~BCrypt strength could be higher~~ - **FIXED (now 12)**
-2. ✓ SQL Injection - SECURE (no issues)
-3. ✓ Thymeleaf XSS - SECURE (no th:utext usage)
+### Medium — OPEN (4)
+1. **Missing input validation on DTOs** — `TransactionDto` has no constraints, so its `@Valid` is a no-op
+2. **Unvalidated request parameters in batch upload** — unbounded `String` params
+3. **Session cookie attributes** not set in this repo's `application.yaml` — *confirm the config-server
+   profile before acting*
+4. **No session-termination notification to the user** (the eviction *is* audited; the user is not told)
+5. Verbose logging of PII in application logs
+
+### Resolved (14)
+| Finding | Proof |
+|---|---|
+| Feign client FULL logging | `FeignClientConfig` returns `Logger.Level.BASIC` |
+| Actuator endpoints exposed | Not in `permitAll()`; actuator starter not in `pom.xml` at all |
+| Information disclosure in password reset | The public, email-keyed `initiatePasswordReset(String email)` was **deleted** — resets are admin-initiated only |
+| XSS in JavaScript | `escapeHtml()` in `helper.js`, applied before every `.html()` of user data |
+| Hardcoded report email recipients | `ReportsProcessor` reads `serviceConfig.get*ReportRecipients()` |
+| Clear text token logging | **Mitigated, not removed** — still logged, double-gated on `logClearToken` AND a non-prod profile. Never fires in prod; the flag defaults off; the token is not persisted |
+| Hardcoded API secrets | Dead `LocationService` / `ipInfoToken` removed |
+| CSRF partially disabled | `.csrf(csrf -> {})` — enabled on all endpoints |
+| Username enumeration | Dummy BCrypt comparison normalises timing |
+| Session fixation | `.sessionFixation().newSession()` |
+| X-Forwarded-For trust | `CF-Connecting-IP` first, rightmost-IP fallback, format validation |
+| BCrypt strength | `new BCryptPasswordEncoder(12)` |
+| Remember-me token | Never implemented; unused config fields removed |
+| Audit trail | Append-only, partitioned `AuditLog` + `/admin/audit` shipped |
+
+### Secure by Assessment (no action)
+- **SQL injection** — JPA parameterised queries throughout; no string-concatenated SQL
+- **Thymeleaf XSS** — auto-escaping `th:text`; no `th:utext` on user data
 
 ### Positive Implementations (12)
-1. ✓ BCrypt password hashing (strength 12)
-2. ✓ Multi-factor authentication
-3. ✓ Session fixation protection (newSession)
+1. ✓ BCrypt password hashing (**strength 12**)
+2. ✓ Multi-factor authentication (BCrypt-hashed OTPs, expiry, attempt caps)
+3. ✓ Session fixation protection (**`newSession()`**)
 4. ✓ Account lockout (3 attempts)
-5. ✓ Role-based access control
-6. ✓ Audit trail
-7. ✓ Secure token generation (SecureRandom)
+5. ✓ Granular permission-based access control with backstops
+6. ✓ Append-only, partitioned audit trail with central approval auditing and a health dashboard
+7. ✓ Secure token generation (`SecureRandom`)
 8. ✓ CSRF protection (all endpoints)
 9. ✓ Separation of concerns
 10. ✓ Username enumeration timing mitigation
-11. ✓ Concurrent session limits (max 1)
-12. ✓ X-Forwarded-For header validation
+11. ✓ Concurrent session limits (max 1), audited on eviction, revalidated on every request
+12. ✓ X-Forwarded-For header validation, and Feign logging that never emits bodies
 
 
 
@@ -2284,23 +2058,26 @@ ResponseEntity<ActionResponseDto> initiateTransaction(
 ## Compliance Considerations
 
 ### PCI-DSS
-- ⚠️ Clear token logging violates requirement 3.4 (protect cardholder data)
-- ✓ Strong cryptography used (BCrypt)
-- ⚠️ Logging of sensitive authentication data needs addressing
-- ✓ Unique user IDs and authentication
+- ✓ Strong cryptography used (BCrypt strength 12)
+- ✓ Upstream request/response bodies no longer logged (Feign at BASIC)
+- ✓ Unique user IDs and authentication; 2FA on sensitive operations
+- ⚠️ Clear-token logging is disabled in production but the code path still exists (dev-only, double-gated)
+- ⚠️ Logging of PII in application logs needs addressing
 - ⚠️ Need formal access control policy documentation
 
 ### GDPR
-- ⚠️ Excessive logging of PII (names, IPs, locations)
+- ⚠️ Excessive logging of PII (names, IPs, locations) in application logs
+- ✓ Audit trail sanitises its own details payload (credentials dropped, identifiers masked to last four)
 - ✓ Right to erasure implemented (soft deletes)
-- ⚠️ Need data retention policy
+- ⚠️ Need data retention policy (incl. the audit partitions)
 - ⚠️ Need privacy by design documentation
 - ✓ User consent mechanisms present
 
 ### SOC 2
-- ✓ Access controls properly implemented
-- ⚠️ Logging and monitoring needs improvement
+- ✓ Access controls properly implemented (granular, per-route, with backstops)
+- ✓ **Audit trail** — append-only, partitioned, centrally-enforced for approvals, with health monitoring
 - ✓ Change management via git
+- ⚠️ Monitoring/alerting still needs improvement (no rate limiting, no SIEM integration)
 - ⚠️ Need incident response plan
 - ✓ Encryption in transit and at rest
 
@@ -2415,58 +2192,61 @@ public class SecurityMonitor {
 
 ## Conclusion
 
-The InnBucks Online Banking application demonstrates **good security fundamentals** with proper implementation of Spring Security, BCrypt password hashing (strength 12), multi-factor authentication, and role-based access control. Several critical issues from early January 2026 have been resolved.
-
-However, the **January 13, 2026 deep security review** identified new issues requiring attention:
+The InnBucks Online Banking application demonstrates **good security fundamentals**: Spring Security 6,
+BCrypt at strength 12, multi-factor authentication, granular permission-based authorization, CSRF
+everywhere, and a real append-only audit trail. Most of the findings raised in the January 2026 reviews
+have since been fixed in code.
 
 ### Remaining Critical Risks
-- **Missing session cookie security attributes** - Sessions vulnerable to hijacking
-- **Password reset tokens unhashed** - Database breach exposes all reset tokens
-- **Actuator endpoints exposed** - Internal system configuration accessible
-- **Feign FULL logging** - Sensitive transaction data in logs
+- **No rate limiting** — nothing in the application throttles login, 2FA, or token resend. This is now
+  the single largest gap, and everything else on this list is smaller than it.
+- **Password reset tokens unhashed** — a database breach makes every live reset token immediately usable.
+
+### Also Open
+- Missing HTTP security headers (CSP, HSTS, X-Content-Type-Options, Referrer-Policy)
+- Same initiator and approver permitted under SIMPLE auth
+- `TransactionDto` and the batch-upload parameters carry no constraints — the `@Valid` on the controller
+  enforces nothing
+- Session cookie attributes — **confirm the config-server profile** before treating this as open
 
 ### Security Strengths
-- Excellent BCrypt implementation (strength 12)
-- Well-implemented 2FA system with BCrypt-hashed tokens
-- Proper role-based access control
-- Session fixation protection (newSession)
-- Username enumeration timing mitigation
-- Comprehensive audit trail
-- No SQL injection vulnerabilities
-- Proper CSRF protection on all endpoints
+- BCrypt strength 12; 2FA tokens BCrypt-hashed, expiring, attempt-capped
+- Granular per-route authorities with backstops, and a separate permission to *export* the audit trail
+- Session fixation protection (`newSession()`), live per-request session revalidation, audited evictions
+- Feign logging pinned to BASIC — bodies, and therefore PII, never reach the log
+- No actuator starter at all — no management surface to expose
+- Append-only, partitioned audit trail with central approval auditing and a health dashboard
+- No SQL injection; Thymeleaf auto-escaping; `escapeHtml()` on the JS side
+- CSRF on all endpoints
 
 ### Overall Assessment
 
-**Current Grade: B**
-**Post-Remediation Grade: A** (after addressing all critical and high-priority issues)
-
-The application has **solid foundational security** with many issues fixed in January 2026. New findings require attention to achieve production-ready security posture for a financial application.
+**Current Grade: B+** (up from B)
+**Post-Remediation Grade: A** — reachable by fixing rate limiting, reset-token hashing, and the headers.
 
 ### Remediation Priorities
 
 | Priority | Issue | Effort |
 |----------|-------|--------|
-| **IMMEDIATE** | Configure session cookie attributes | 30 min |
-| **IMMEDIATE** | Reduce Feign logging to BASIC | 30 min |
-| **IMMEDIATE** | Disable/secure actuator endpoints | 1 hour |
-| **HIGH** | Hash password reset tokens | 4 hours |
-| **HIGH** | Add HTTP security headers (CSP, HSTS) | 2 hours |
-| **HIGH** | Implement rate limiting | 8 hours |
-| **MEDIUM** | Sanitize JavaScript XSS patterns | 4 hours |
-| **MEDIUM** | Add DTO input validation | 8 hours |
+| **IMMEDIATE** | Implement rate limiting | 8 hours |
+| **IMMEDIATE** | Hash password reset tokens | 4 hours |
+| **IMMEDIATE** | Confirm session cookie attributes in the config-server profile | 30 min |
+| **HIGH** | Add HTTP security headers (CSP, HSTS, X-Content-Type-Options, Referrer-Policy) | 2 hours |
+| **HIGH** | Decide the SIMPLE same-user-approval policy | 8 hours |
+| **MEDIUM** | Add DTO + batch-upload input validation | 8 hours |
+| **MEDIUM** | Session termination notifications to the user | 4-6 hours |
+| **MEDIUM** | Sanitise PII in application logs | 8-10 hours |
 
 ### Next Steps
 
-1. **Immediate** (Today): Session cookies, Feign logging, actuator security
-2. **This Week**: Password reset tokens, HTTP headers, rate limiting
-3. **This Month**: XSS fixes, input validation, CAPTCHA
-4. **Ongoing**: Regular audits, dependency updates, monitoring
+1. **Immediate:** rate limiting, reset-token hashing, confirm session cookies
+2. **Next:** HTTP headers, SIMPLE approval policy
+3. **Then:** input validation, CAPTCHA, session notifications, log sanitisation
+4. **Ongoing:** dependency audits, automated scanning, monitoring
 
 ---
 
-**Report Prepared By:** Security Analysis Team
-**Date:** January 13, 2026 (Deep Security Review)
-**Previous Review:** January 7, 2026
+**Last Updated:** July 2026 (re-verified against `develop`)
 **Confidentiality:** Internal Use Only
 
 
