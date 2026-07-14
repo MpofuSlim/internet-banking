@@ -223,7 +223,11 @@ public class SecurityConfig {
 						.requestMatchers("/admin/**", "/api/admin/**")
 							.hasAnyAuthority(adminViewAuthorities())
 
-						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/profiles/**","/api/client/**")
+						// Every client page tree belongs here. A tree left out does not become public, but it
+						// does fall through to anyRequest().authenticated() — reachable by ANY signed-in user,
+						// back office included. /exchange-rates is deliberately NOT in this list: it is shared
+						// with the back office sidebar and serves a public view to an anonymous caller.
+						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**","/service-requests/**","/standing-orders/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/profiles/**","/api/client/**")
 							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())

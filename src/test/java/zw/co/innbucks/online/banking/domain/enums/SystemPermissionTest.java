@@ -97,6 +97,9 @@ class SystemPermissionTest {
 	@Test
 	void auditorHoldsExactlyTheViewPermissions() {
 
+		// Exactly the views — and deliberately NOT AUDIT_EXPORT. Reading the trail on screen and taking a
+		// copy of it out of the bank are different acts; export is granted per person from Admin → Roles.
+		// See docs/db/audit-trail.sql.
 		var allViews = SystemPermission.backOfficePermissions().stream()
 				.filter(p -> p.name().endsWith("_VIEW"))
 				.toList();

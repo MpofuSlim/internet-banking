@@ -646,12 +646,26 @@ when(repository.findById(anyString())).thenAnswer(i -> Optional.of(entity));
 
 ### Coverage expectations
 
+Floors are a **ratchet, not a target**: each sits a couple of points BELOW actual so an unrelated refactor
+cannot redden the build, and is raised as coverage grows. **NEVER lower one.** Actuals below are LINE
+coverage at the 2026-07-14 review.
+
 | Area | Aspirational | Current floor (build fails below) |
 |------|-------------|----------------------------------|
-| Overall (`BUNDLE`) | — | **42%** (actual ~42.8%) |
-| `service/impl/` (PACKAGE) | 70% | **50%** (actual ~51.0%) |
-| `controller/api/client/` (PACKAGE) | 50% | **32%** (actual ~33.3%) |
-| `controller/api/admin/`, `/backoffice/` | 50% | *no floor yet — admin ~45.8%, backoffice ~42.5%; add rules once nudged past 50%* |
+| Overall (`BUNDLE`) | — | **53%** (actual 55.7%) |
+| `service/impl/` (PACKAGE) | 70% | **60%** (actual 62.3%) |
+| `controller/api/client/` (PACKAGE) | 50% | **38%** (actual 40.5%) |
+| `controller/api/admin/` (PACKAGE) | 50% | **60%** (actual 65.0% — past the aspiration) |
+| `controller/api/backoffice/` (PACKAGE) | 50% | **42%** (actual 46.0% — floored so it cannot slide while it climbs) |
+| `security/interceptor/` (PACKAGE) | 100% | **95%** (actual 100%) |
+
+The `security/interceptor/` floor is deliberately high. The package is small and holds
+`SessionValidityInterceptor` — the gate that makes deactivation and permission revocation bite on the NEXT
+REQUEST instead of at next sign-in. It is the enforcement point for every revocation in the app, and it sat
+at **0% coverage** until 2026-07-14. Its tests pin the graduated response (account invalid → END the
+session; mandate changed → re-issue the principal, do NOT log them out; profile access withdrawn → return
+them to their own profile) and that re-validation happens on **every** authenticated request — the moment
+someone "optimises" that into a cache, a revocation goes back to being a promise.
 
 Raise floors in `pom.xml` (never lower) as coverage grows. Each new test-covered controller package should gain its own rule.
 
