@@ -309,13 +309,16 @@ Each is a runtime toggle from **Admin → System Settings**. No redeploy, effect
 - [ ] Then flip **`TELEGRAPHIC_TRANSFER_ENABLED`** on.
 
 ### 7b. ZIPIT
-- [ ] `docs/db/zipit-bank-eligibility.sql` run on the **auth-profile database** (not online-banking) with the
-      **real bin list** — its STEP 2 list is a `NULL` placeholder and the business must supply it. Until it runs,
-      the ZIPIT bank picker is **empty**.
-- [ ] **zimswitch-integration** is deployed and discoverable.
-- [ ] ⚠️ **ZIPIT has never been QA'd end-to-end against a live switch.** Drive a real single transfer and a real
-      batch in a controlled window before opening it to clients.
-- [ ] Then flip **`ZIPIT_ENABLED`** on.
+
+> **Do not flip `ZIPIT_ENABLED` from this runbook.** ZIPIT has its own go-live procedure with gates this
+> deploy does not cover — see **[zipit-go-live-runbook.md](zipit-go-live-runbook.md)**. The 1.1.6 deploy
+> only has to leave ZIPIT **off**, which §2.5 and the §5 dark-deploy gate already assure.
+
+- [ ] **ZIPIT is OFF** after deploy — no sidebar link, `/transfer/zipit` redirects to the dashboard.
+- [ ] **Nothing to seed for bank eligibility.** ZIPIT is already live on other channels and the eligible banks
+      are already configured in auth-profile. `docs/db/zipit-bank-eligibility.sql` is now a **read-only
+      verification** script — earlier revisions carried an INSERT with a placeholder bin list, which must
+      **never** be run.
 
 ---
 
