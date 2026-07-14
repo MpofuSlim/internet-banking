@@ -1,13 +1,23 @@
 # Go-Live Runbook — ZIPIT
 
-**Turning ZIPIT ON in an environment.** The code has been in production since **1.1.6** (deployed 2026-07-12),
-dark, behind the `ZIPIT_ENABLED` system setting seeded **disabled**. There is nothing left to build and nothing
-to deploy — going live is a **flag flip**, and this runbook is the set of gates that must be green before you
-flip it.
+**Turning ZIPIT ON in an environment.** The code shipped dark in **1.1.6** (2026-07-12) behind the
+`ZIPIT_ENABLED` system setting, seeded **disabled**. Going live is a **flag flip** — but the fixes it now
+depends on are NOT in 1.1.6, so read §0 first.
 
-> ⚠️ **The single most important fact: ZIPIT has never run end-to-end against a live switch.** The one
-> `000 Approved` we have ever seen was zimswitch's `preApproved` credit-only path driven directly — **not** the
-> path a real client transfer takes. §2 is therefore not a formality. Do not skip it.
+## 0. What changed on 2026-07-14 — ZIPIT NOW REQUIRES A NEW RELEASE OF ALL THREE SERVICES
+
+The first end-to-end QA of ZIPIT found and fixed seven real defects. **Every money path is now proven live**
+— single transfer, bulk debit, declined credit → automatic refund, and reconciliation — but **the 1.1.6 build
+in production DOES NOT CONTAIN THESE FIXES.** Flipping the flag on 1.1.6 as it stands would ship a broken
+feature. Release, in this order (online-banking calls the other two at runtime):
+
+| # | Service | Must carry |
+|---|---|---|
+| 1 | **bankers-realm-integration** | `c3d4cc2` — duplicate guard keyed on the whole request, not the reference alone. ⚠️ **Release this even if ZIPIT never ships:** without it, the reference-only claim reaches production and **every child of a bulk-debited batch is refused as a duplicate — the debit succeeds and nobody is paid.** |
+| 2 | **zimswitch-integration** | `e61839e` — the RRN is minted from OUR reference. Before this, an orchestrated ZIPIT sent bankers-realm's core-banking reference (`1622629:1540984`, with a colon) to the switch as the RRN; the switch rejected it (500 on the send, 400 on its reversal). **This is why a single ZIPIT could never settle.** ⚠️ zimswitch has NO feature flag. |
+| 3 | **online-banking** | `1.1.7` — a transfer that never left us is no longer shown as "processing"; an in-flight transfer no longer reads "Request failed" (which invited a customer to pay twice); a declined ZIPIT settles as COMPLETED with its code, like every other rail, instead of ERROR; failed transfers now reach the daily recon extract; the RRN is shown to the customer and carried in the extract. |
+
+No new deploy SQL. The three 1.1.6 scripts (§1a) are already applied.
 
 **Flag:** `ZIPIT_ENABLED` — Admin → System Settings. Runtime toggle, **no restart**. Absent or off ⇒ ZIPIT is
 invisible (no sidebar link, `/transfer/zipit` redirects to the dashboard, ZIPIT is dropped from batch and
@@ -53,13 +63,30 @@ constraints (`EnumCheckConstraintReconciler` rebuilds them at boot).
 
 ### 1d. Answers we still need from the switch team
 
-- [ ] **Sender PAN for bank-sourced sends.** We send `"606423" + sourceAccount`. That shape is our decision,
-      **not a switch-confirmed contract**, and **staging cannot validate it** — a completely fabricated msisdn
-      was `000 Approved` there. This is the one gap that can pass every test we can run and still fail in
-      production. Get it confirmed.
+- [ ] **⚠️ SENDER PAN — the biggest open risk, and local QA CANNOT close it.** For a corporate ZIPIT leaving a
+      company bank account, the switch is sent `senderPan = "606423" + the INITIATING EMPLOYEE'S PERSONAL
+      MOBILE` — the InnBucks *wallet* BIN, keyed to a person. The `"606423" + sourceAccount` shape we built is
+      only a **fallback that almost never fires**, because online-banking always populates the initiator's
+      msisdn (`TransactionServiceImpl` ZIPIT enrichment). The sender KYC tags are that employee's name, not the
+      company's. **Staging validates none of this — a completely fabricated msisdn was `000 Approved`.** So this
+      can pass every test we run and still fail in production. Ask the switch team: (1) what identifies the
+      sender on a bank-sourced send — the source account or a mobile? (2) is a 19-char `BIN+account` PAN
+      acceptable, or must it be 16? (3) should the sender name be the company or the person?
 - [ ] **What `907` ("card issuer unavailable") means, and whether it is final.** It is missing from
       `reversalFinalResponseCodes` (`[000, 00, 302, 902, 100]`), so a transaction that ends on `907` retries its
       reversal up to `maxReversalAttempts` = 25 times.
+
+### 1e. Two open findings from the 2026-07-14 QA — understand before flipping
+
+- [ ] **Reversal marking fails after a successful refund** (bankers-realm). The refund posts and the money
+      genuinely returns, but stamping the ORIGINAL debit as reversed matches zero rows and rolls back — so
+      `ReversedOn` is never set, and the guard against a **second** reversal (which would refund the customer
+      twice) is left off. Plan + full evidence: `bankers-realm-integration/docs/plans/fix-reversal-marking.md`.
+      ⚠️ Only ZIPIT reversals were exercised, so it may well affect **every** rail.
+- [ ] **Intermittent `DO NOT HONOR` on a basket debit** — one ZIPIT bulk debit was declined, and the identical
+      retry succeeded minutes later. That string is bankers-realm's **fallback when core banking returns no
+      response code** (`BrServiceImpl:838`), so it is **masking the real reason**. Worth ten minutes.
+- [ ] **ZIPIT standing orders have never been driven.** The only feature surface not exercised.
 
 ---
 
@@ -68,26 +95,45 @@ constraints (`EnumCheckConstraintReconciler` rebuilds them at boot).
 Drive everything **through the UI**, as a real client. Verify money movement in the **bankers-realm log and the
 account balance** — never from the online-banking UI status alone.
 
-- [ ] **Single transfer, happy path.** A real ZIPIT send settles: debit taken once, credit delivered, `000`,
-      transaction `COMPLETED`, and the switch's RRN lands in `upstream_reference`.
-- [ ] **Declined credit → the debit is reversed.** Use a known-declining destination (6 of the 9 switch test
-      destinations decline, so this is easy to produce). **Confirm the refund in the BR log and the balance.**
-      The CHANGELOG already promises clients *"a failed transfer is reversed for you"* — this is where that
-      promise is either true or it isn't. If it doesn't fire, real money strands in the ZimSwitch suspense GL;
-      bankers-realm never self-reverses.
-- [ ] **Reconciliation poller.** Force a row to `PROCESSING` (a timeout, or `009`). Confirm it is re-enquired,
-      `reconciliation_attempts` increments in the DB, an ENQUIRY returning `000` settles it to `COMPLETED`
-      **with the RRN**, and the row stops being polled at the cap.
-- [ ] **Bulk debit — the priority. It is new, it is on the money path, and it has never run.**
-      Upload a ZIPIT batch with *"Debit source account once for total batch amount"* ON, approve, then check:
+> ✅ **All of §2 was executed and PASSED on dev, 2026-07-14, against the live staging switch** (the results are
+> quoted below as the expected outcome). Re-run it in the target environment before opening the feature —
+> environments differ, and this is the money path.
+
+- [x] **Single transfer, happy path.** Settles `COMPLETED`/`000`, **exactly one** debit at the bank, and the
+      RRN comes back and is displayed. (2026-07-14: `mEi5uWhDj7ql`; the only other BR calls in the window were
+      balance enquiries — proof there was no double debit.)
+- [x] **Declined credit → the debit is reversed.** Use a known-declining destination (6 of the 9 switch test
+      destinations decline, so this is easy to produce). **Confirm the refund in the BR log AND the balance.**
+      The CHANGELOG promises clients *"a failed transfer is reversed for you"* — this is where that promise is
+      either true or it isn't. (2026-07-14: declined `114` → zimswitch enqueued the debit reversal → BR
+      `REVERSAL/TRANSFER/ZIPIT` `000` → **balance identical before and after**. ⚠️ But see §1e — the original is
+      not being *marked* reversed.)
+- [x] **A declined ZIPIT settles as `COMPLETED` with its failing code — NOT as `ERROR`.** Like every other
+      rail: the UI paints "TRAN FAILED", the audit trail records a FAILURE, and the batch counters count it as
+      failed — all of them read the response CODE, never the status. `ERROR` means an error actually happened
+      (we could not reach zimswitch, the call threw, or the switch has no record of the send).
+- [x] **Reconciliation poller.** Force a row to `PROCESSING` (a timeout, or `009`). Confirm it is re-enquired,
+      `reconciliation_attempts` increments, an ENQUIRY returning `000` settles it to `COMPLETED` **with the
+      RRN**, and the row stops being polled at the cap. (2026-07-14: a row stranded by a zimswitch outage was
+      enquired, answered `004` — never received — and settled definitively as failed. No money moved.)
+- [x] **Bulk debit — the money-losing failure mode. Check it EVERY time; the UI looks identical when it is
+      wrong.** Upload a ZIPIT batch with *"Debit source account once for total batch amount"* ON, approve, then
+      check **in the log, not the UI**:
       - exactly **ONE** debit on the source account, for the batch total — not one per entry;
-      - **every child went upstream under a DISTINCT reference.** ← the money-losing failure mode. **Verify in
-        the log, not the UI.** Downstreams dedup on the reference we send, so a shared one makes every child
-        after the first look like a retry and **only one beneficiary in the basket is ever paid**;
-      - the daily recon extract carries both `system_reference` and `bulk_debit_reference` per row;
-      - multi-source batches still force per-entry debit.
+      - **every child went upstream under a DISTINCT reference.** Downstreams dedup on the reference we send, so
+        a shared one makes every child after the first look like a retry and **only one beneficiary in the
+        basket is ever paid** — while the screen still shows them all as sent;
+      - the daily recon extract carries `system_reference`, `bulk_debit_reference` and `upstream_reference`.
+      (2026-07-14: 1 debit of USD 9.00 → 3 children under `OBBP…0049/0050/0051`, 3 DISTINCT switch RRNs, all
+      `000`, each carrying the one basket reference as `additionalUpstreamReference`. Three different
+      beneficiaries genuinely paid.)
+- [x] **INTERNAL bulk debit pays every child too.** Same check on an internal batch — this is where the
+      bankers-realm duplicate guard bit: the debit succeeded and **not one beneficiary was paid**, because each
+      child reused the basket's reference and was refused as a replay of the debit that funded it. Fixed in
+      `c3d4cc2`; re-verified 1 `INTERNAL_BULK_DEBIT` + 2 `BULK_DISBURSEMENT`, zero duplicate rejections.
 - [ ] **Negatives.** A wallet source is refused server-side (not merely hidden). With the flag off, the sidebar
       link is gone, `/transfer/zipit` redirects, and a forged POST is refused.
+- [ ] **ZIPIT standing orders** — never driven. Confirm one submits and emits an occurrence.
 
 ---
 
