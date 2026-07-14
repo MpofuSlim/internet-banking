@@ -545,6 +545,33 @@ class TransactionServiceImplTest {
 			Transaction result = service.reconcileZipitTransaction(tx);
 
 			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			// A failure reads like every other failed transfer. WHICH of our services could not reach which
+			// other one is plumbing — it belongs in the logs and the audit trail, not on the customer's screen.
+			assertThat(result.getResponseDescription())
+					.as("no ZIPIT-specific wording leaks to the customer")
+					.isEqualTo("Unexpected error occurred processing request")
+					.doesNotContainIgnoringCase("switch")
+					.doesNotContainIgnoringCase("zipit");
+		}
+
+		// ...but when the upstream DID say why, that reason always wins — "Invalid account" tells the customer
+		// what to fix, where a house string tells them nothing.
+		@Test
+		@DisplayName("reconcile: a declined send keeps the upstream's own reason")
+		void reconcileDeclinedKeepsUpstreamReason() {
+			Transaction tx = zipitTx();
+			var declined = TransactionDto.builder()
+					.responseCode("006")
+					.responseDescription("Invalid account at POSB")
+					.build();
+			when(zimSwitchClient.postTransaction(any())).thenReturn(declined);
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+
+			Transaction result = service.reconcileZipitTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			assertThat(result.getResponseDescription()).isEqualTo("Invalid account at POSB");
 		}
 
 		@Test

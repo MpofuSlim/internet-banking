@@ -175,6 +175,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	/** Core banking's "the money moved". Any other code on a COMPLETED transaction is a decline. */
 	private static final String SUCCESS_RESPONSE_CODE = "000";
 
+	/**
+	 * What a customer is told when a transfer failed and the upstream gave no reason of its own. One string
+	 * for every rail: a failure is a failure, and which of our services could not reach which other one is
+	 * our plumbing, not something to narrate on the customer's screen. Where an upstream DOES give a reason
+	 * ("Invalid account at POSB"), that always wins — it is the only thing that tells them what to fix.
+	 */
+	private static final String TRANSFER_FAILED_DESCRIPTION = "Unexpected error occurred processing request";
+
 	@Override
 	@SneakyThrows
 	public Transaction cancelTransaction(String transactionId) {
@@ -1180,10 +1188,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		if (ResponseCodes.TRAN_PROCESSING_ERROR.equals(code)) {
+			// The upstream's own reason wins when it gave one — it is the only thing that tells the customer
+			// what actually went wrong ("Invalid account at POSB"). Otherwise the house failure description,
+			// the same one every other rail uses.
 			transaction.setStatus(TranStatus.ERROR);
 			transaction.setResponseCode(code);
 			transaction.setResponseDescription(StringUtils.hasText(response.getResponseDescription())
-					? response.getResponseDescription() : "ZIPIT transfer failed");
+					? response.getResponseDescription() : TRANSFER_FAILED_DESCRIPTION);
 			transaction.setProcessed(LocalDateTime.now());
 			var failed = put(transaction);
 			recordTransactionOutcome(failed);
@@ -1192,9 +1203,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		if (ResponseCodes.TRAN_INVALID.equals(code)) {
 			// 004 — zimswitch has no record of the reference, so the send never reached it: safe to fail.
+			// The customer is told the transfer failed, in the words every other failed transfer uses. WHY it
+			// failed (the switch never saw it) is our plumbing, not theirs — it lives in the logs and the audit
+			// trail, where the people who can act on it will look.
 			transaction.setStatus(TranStatus.ERROR);
 			transaction.setResponseCode(code);
-			transaction.setResponseDescription("ZIPIT transfer was not received by the switch");
+			transaction.setResponseDescription(TRANSFER_FAILED_DESCRIPTION);
 			transaction.setProcessed(LocalDateTime.now());
 			var failed = put(transaction);
 			recordTransactionOutcome(failed);
@@ -1957,7 +1971,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			} else {
 				tran.setStatus(TranStatus.ERROR);
 				tran.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
-				tran.setResponseDescription("Unexpected error occurred processing request");
+				tran.setResponseDescription(TRANSFER_FAILED_DESCRIPTION);
 			}
 		} finally {
 			tran.setProcessed(LocalDateTime.now());
