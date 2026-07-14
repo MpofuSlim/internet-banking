@@ -132,12 +132,14 @@ class ReportsProcessorTest {
 			child.setProcessed(LocalDateTime.of(2026, 7, 10, 9, 30));
 			child.setReference("CHILD-REF-1");
 			child.setDebitReference("BULK-DEBIT-REF");
+			child.setUpstreamReference("RRN-12345678");   // what ZimSwitch calls this payment
 			child.setBatchId("batch-1");
 
 			var standalone = TestFixtures.transferTransaction();
 			standalone.setProcessed(LocalDateTime.of(2026, 7, 10, 9, 31));
 			standalone.setReference("SOLO-REF-1");
-			standalone.setDebitReference(null);   // not part of a basket
+			standalone.setDebitReference(null);       // not part of a basket
+			standalone.setUpstreamReference(null);    // never left us / upstream never answered
 
 			when(transactionService.getProcessedTransactions(any(), any()))
 					.thenReturn(List.of(child, standalone));
@@ -154,17 +156,24 @@ class ReportsProcessorTest {
 			List<String> header = List.of(lines[0].split(","));
 			int systemRef = header.indexOf("system_reference");
 			int bulkRef = header.indexOf("bulk_debit_reference");
+			int upstreamRef = header.indexOf("upstream_reference");
 
 			assertThat(bulkRef).as("recon needs the bulk reference in the file").isNotNegative();
+			assertThat(upstreamRef)
+					.as("recon matches our row against the switch's by the upstream reference (the RRN)")
+					.isNotNegative();
 
 			String[] childRow = lines[1].split(",");
 			assertThat(childRow[systemRef]).isEqualTo("CHILD-REF-1");
 			assertThat(childRow[bulkRef]).isEqualTo("BULK-DEBIT-REF");
+			assertThat(childRow[upstreamRef]).isEqualTo("RRN-12345678");
 
-			// A standalone payment has no basket: the column must be empty, never absent — an absent value
-			// would shift response_code and response_description across on that row alone.
+			// A standalone payment has no basket and may have no upstream reference: those columns must be
+			// EMPTY, never absent — an absent value would shift response_code and response_description
+			// across on that row alone.
 			String[] standaloneRow = lines[2].split(",", -1);
 			assertThat(standaloneRow[bulkRef]).isEmpty();
+			assertThat(standaloneRow[upstreamRef]).isEmpty();
 			assertThat(standaloneRow[systemRef]).isEqualTo("SOLO-REF-1");
 		}
 	}

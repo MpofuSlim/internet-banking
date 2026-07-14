@@ -25,6 +25,7 @@ public final class ResponseCodes {
 	public static final String FORBIDDEN          = "03";
 	public static final String NOT_FOUND          = "04";
 	public static final String INVALID_REQUEST    = "06";
+	/** Approval-workflow failures ONLY. A failed TRANSACTION takes {@link #TRAN_PROCESSING_ERROR}. */
 	public static final String SYSTEM_ERROR       = "96";
 
 	// --- three-char core-banking transaction codes ---
@@ -36,5 +37,9 @@ public final class ResponseCodes {
 	 *  site instead of the misleading "pending authorization". */
 	public static final String TRAN_PENDING_BACK_OFFICE_PROCESSING = "003";
 	public static final String TRAN_INVALID               = "004";
+	/** A transaction that DEFINITIVELY failed — ours or an upstream's; both mean the same thing, so the
+	 *  two never contradict. NEVER "096": that is zimswitch's code for an outcome it does not yet know
+	 *  (money may have moved — {@code resolveZipitStatus} keeps polling on it). Using one string for both
+	 *  "it failed" and "we don't know" is how a stranded payment ends up looking settled. */
 	public static final String TRAN_PROCESSING_ERROR      = "006";
 }

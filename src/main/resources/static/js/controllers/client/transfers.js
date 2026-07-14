@@ -305,14 +305,21 @@ const events = {
                     // processing, so treat that as success rather than the generic "000" payment success.
                     var telegraphicSubmitted = transferType === 'Telegraphic'
                         && !isNullOrUndefined(response) && response.responseCode === '003';
-                    if (isSuccessfulResponse(response) || telegraphicSubmitted) {
+                    // A transfer the server left PROCESSING is in flight, not failed — today only ZIPIT
+                    // reaches this state, when the switch has not confirmed settlement yet. Keying off the
+                    // SERVER'S status (rather than a copy of its response-code list) is what stops the two
+                    // drifting: telling a customer "Request failed" for a payment that is still on its way
+                    // invites them to send it a second time.
+                    var awaitingSettlement = !isNullOrUndefined(response) && response.status === 'PROCESSING';
+                    if (isSuccessfulResponse(response) || telegraphicSubmitted || awaitingSettlement) {
                         tranReferenceHeader.text(`Reference: ${response.reference}`);
-                        tranResponseMessageHeader.text(telegraphicSubmitted
+                        tranResponseMessageHeader.text(telegraphicSubmitted || awaitingSettlement
                             ? "Your transfer has been submitted for processing"
                             : "Your transfer was successful!");
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
-                        // Proof of payment only applies to settled transfers, not pending bank processing.
-                        if (!telegraphicSubmitted) {
+                        // Proof of payment only applies to SETTLED transfers — never to one still being
+                        // processed by the bank or awaiting settlement confirmation from the switch.
+                        if (!telegraphicSubmitted && !awaitingSettlement) {
                             toggleElementVisibility('tranProofOfPaymentParagraph', true);
                         }
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);

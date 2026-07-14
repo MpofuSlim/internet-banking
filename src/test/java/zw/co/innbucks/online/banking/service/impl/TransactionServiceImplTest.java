@@ -66,6 +66,8 @@ import zw.co.innbucks.online.banking.support.TestFixtures;
 
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
+import java.net.ConnectException;
+import java.net.UnknownHostException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
@@ -309,6 +311,24 @@ class TransactionServiceImplTest {
 			service.syncBatchApproval(batch);
 
 			verify(repository).failBulkDebitBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
+		}
+
+		// "096" is ZIMSWITCH's code for an AMBIGUOUS ZIPIT outcome — money may have moved, keep polling
+		// (resolveZipitStatus maps it to PROCESSING). Stamping the same string on a child we know
+		// definitively failed gave one code two opposite meanings, and put it in front of recon, who then
+		// cannot tell "we don't know yet" from "it failed". A failed transaction takes the transaction
+		// family's definitive-failure code, "006" — never the two-char approval-workflow "96".
+		@Test
+		void erroredBatchStampsDefinitiveFailureNotZimSwitchsAmbiguousCode() {
+			var batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.ERROR);
+
+			service.syncBatchApproval(batch);
+
+			verify(repository).failBulkDebitBatchTransactions(batch.getId(), ResponseCodes.TRAN_PROCESSING_ERROR,
+					"Unexpected error occurred processing bulk debit");
+			verify(repository, never()).failBulkDebitBatchTransactions(anyString(), eq("096"), anyString());
+			verify(repository, never()).failBulkDebitBatchTransactions(anyString(), eq("96"), anyString());
 		}
 
 		@Test
@@ -645,6 +665,48 @@ class TransactionServiceImplTest {
 					.as("the poller's ENQUIRY is matched by zimswitch on this reference — it cannot be null")
 					.isNotNull()
 					.isEqualTo(sent.getValue().getReference());
+		}
+
+		// A send that NEVER LEFT US is not ambiguous: zimswitch never saw it, so no money moved and nothing
+		// is in flight. Parking it PROCESSING told the customer a payment was "awaiting settlement" that was
+		// never sent, and handed the poller a reference zimswitch has never heard of. Only zimswitch itself
+		// can put a ZIPIT in flight. (Found in live QA with zimswitch down: "No servers available for
+		// service: zimswitch-integration" -> UnknownHostException -> a PROCESSING row for a dead transfer.)
+		@Test
+		@DisplayName("zimswitch unreachable: definitive ERROR, never PROCESSING — the send never left us")
+		void unreachableZimSwitchFailsDefinitively() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.ZIPIT);
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(zimSwitchClient.postTransaction(any())).thenThrow(new RuntimeException(
+					"zimswitch-integration executing POST /api/transactions",
+					new UnknownHostException("zimswitch-integration")));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus())
+					.as("the request never reached zimswitch, so the transfer definitively did not happen")
+					.isEqualTo(TranStatus.ERROR);
+		}
+
+		@Test
+		@DisplayName("connection refused: definitive ERROR — nothing was dispatched")
+		void refusedConnectionFailsDefinitively() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.ZIPIT);
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(zimSwitchClient.postTransaction(any())).thenThrow(
+					new RuntimeException("connect failed", new ConnectException("Connection refused")));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
 		}
 
 		private Transaction zipitBulkChild() {
@@ -1107,7 +1169,9 @@ class TransactionServiceImplTest {
 
 			assertThat(savedStatuses.get(0)).isEqualTo(TranStatus.PROCESSING);
 			assertThat(savedStatuses.get(savedStatuses.size() - 1)).isEqualTo(TranStatus.ERROR);
-			assertThat(result.getResponseCode()).isEqualTo("96");
+			// A TRANSACTION carries the three-char core-banking family, so a definitive failure is "006".
+			// "96" is the two-char approval-workflow code and does not belong on a transaction.
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.TRAN_PROCESSING_ERROR);
 		}
 
 		// End-to-end through processApproval: hook records the approver, the claim

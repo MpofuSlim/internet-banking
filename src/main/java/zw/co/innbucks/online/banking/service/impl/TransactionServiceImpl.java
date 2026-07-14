@@ -102,6 +102,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -302,7 +305,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			repository.failBulkDebitBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
 		} else if (ERROR == batch.getStatus()) {
 			//todo set processed date and time here
-			repository.failBulkDebitBatchTransactions(batch.getId(), "096",
+			// NOT "096": that is zimswitch's code for an AMBIGUOUS outcome (may have moved money, keep
+			// polling), and stamping it on a child we know definitively failed gave one string two opposite
+			// meanings — and put it in front of recon, who cannot then tell "we don't know" from "it failed".
+			repository.failBulkDebitBatchTransactions(batch.getId(), ResponseCodes.TRAN_PROCESSING_ERROR,
 					"Unexpected error occurred processing bulk debit");
 		} else if (REJECTED == batch.getStatus()) {
 			repository.rejectBatchTransactions(batch.getId(), batch.getRejectedBy(), batch.getRejectedReason());
@@ -1068,12 +1074,23 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				TranType.TRANSFER, "000", startDateTime, endDateTime, "Salaries Payment");
 	}
 
+	/**
+	 * Everything that reached a terminal outcome in the window, for the daily recon extract — the
+	 * SETTLED and the FAILED alike, each carrying its response code so recon can tell them apart.
+	 *
+	 * <p>ERROR belongs here as much as COMPLETED: a failed RTGS/INTERNAL transfer already lands
+	 * terminal-COMPLETED with a non-"000" code (COMPLETED means finished, not paid) and so has always
+	 * been in this report, but ZIPIT maps its failures to ERROR — which used to drop them out of the
+	 * extract entirely. Those are precisely the entries whose money can be sitting in a suspense account:
+	 * a bulk child that failed after its basket was debited is not refunded automatically. Recon is who
+	 * finds that money, and it cannot find what it is never shown.
+	 */
 	@Override
 	@Transactional(readOnly = true)
 	public List<Transaction> getProcessedTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
 
-		return repository.findAllByStatusAndProcessedBetweenOrderByProcessedAsc(
-				TranStatus.COMPLETED, startDateTime, endDateTime);
+		return repository.findAllByStatusInAndProcessedBetweenOrderByProcessedAsc(
+				List.of(TranStatus.COMPLETED, TranStatus.ERROR), startDateTime, endDateTime);
 	}
 
 	@Override
@@ -1912,20 +1929,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			tran.setResponseCode(tranResponse.getResponseCode());
 			tran.setResponseDescription(tranResponse.getResponseDescription());
 
-			// A declined child of a BULK ZIPIT basket is NOT refunded automatically: the basket was debited
-			// as one sum, and a partial refund out of the ZimSwitch suspense does not exist yet (bulk debit
-			// reversals are disabled — processFailedTransactions marks them ABORTED). The customer's money
-			// for THIS child is sitting in the suspense GL until someone moves it back, so say so loudly
-			// rather than let it fail quietly. Removing this log means removing the only trace.
-			if (ZIPIT == tran.getExtendedType() && DebitMode.BULK == tran.getDebitMode()
-					&& Objects.nonNull(tran.getBatchId()) && TranStatus.ERROR == tran.getStatus()) {
-				log.error("ZIPIT bulk child {} in batch {} was declined ({} {}) AFTER the basket debit — {} {} "
-								+ "remains in the ZimSwitch suspense and must be refunded to {} by hand",
-						tran.getReference(), tran.getBatchId(), tran.getResponseCode(),
-						tran.getResponseDescription(), tran.getCurrency(), tran.getAmount(),
-						tran.getSourceAccount());
-			}
-
 			if (isSuccessful(tranResponse)) {
 
 				if (RTGS == tran.getExtendedType() && serviceConfig.isRtgsNotificationsEnabled()) {
@@ -1939,15 +1942,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		} catch (Exception e) {
 			log.error("Error occurred processing request", e);
-			if (ZIPIT == tran.getExtendedType()) {
-				// Ambiguous outcome (Feign timeout / transport error): the send may have reached
-				// zimswitch and moved money. Park in PROCESSING — NEVER ERROR, and NEVER blind-retry
-				// (a resend duplicates to 094). The reconciliation job resolves it via ENQUIRY.
+			// PROCESSING is reserved for a send that MAY HAVE REACHED zimswitch (a read timeout): only
+			// zimswitch can put a ZIPIT in flight, and money may already have moved, so the reconciliation
+			// job settles it by ENQUIRY. NEVER blind-retry (a resend duplicates to 094).
+			// A failure that never left this service (no zimswitch instance, unknown host, refused) is an
+			// ordinary transport error like any other transfer type's, and takes the same path below —
+			// nothing is in flight, so parking it PROCESSING would show the customer a payment "awaiting
+			// settlement" that was never sent, and hand the poller a reference zimswitch never heard of.
+			if (ZIPIT == tran.getExtendedType() && mayHaveReachedZimSwitch(e)) {
 				tran.setStatus(TranStatus.PROCESSING);
-				tran.setResponseDescription("ZIPIT transfer submitted; awaiting settlement confirmation");
+				// The same wording zimswitch itself returns with "009", so a send we lost the reply to and
+				// one it explicitly told us is in flight read identically — they are the same situation.
+				tran.setResponseDescription("Request is still being processed");
 			} else {
 				tran.setStatus(TranStatus.ERROR);
-				tran.setResponseCode(ResponseCodes.SYSTEM_ERROR);
+				tran.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
 				tran.setResponseDescription("Unexpected error occurred processing request");
 			}
 		} finally {
@@ -2029,6 +2038,30 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	 * PROCESSING for the reconciliation job to settle via ENQUIRY. NEVER mark an unknown ZIPIT
 	 * outcome terminal: the customer's money may already have moved.
 	 */
+	/**
+	 * Could this failure have left zimswitch holding a transfer?
+	 *
+	 * <p>Feign wraps BOTH "never connected" and "connected, then no reply" in the same
+	 * RetryableException, but they are opposite outcomes for the customer. A read timeout is
+	 * AMBIGUOUS — zimswitch may have debited and paid — so the transfer must stay PROCESSING and be
+	 * settled by ENQUIRY. A connection that was never established (no instance registered, unknown
+	 * host, refused) means the request never left this service: nothing is in flight, so the transfer
+	 * is a definitive failure. Defaults to {@code true} (ambiguous) for any cause we do not recognise —
+	 * wrongly parking a dead transfer is recoverable; wrongly declaring a live one failed is not.
+	 */
+	private boolean mayHaveReachedZimSwitch(Throwable e) {
+		for (Throwable cause = e; Objects.nonNull(cause); cause = cause.getCause()) {
+			if (cause instanceof UnknownHostException || cause instanceof ConnectException
+					|| cause instanceof NoRouteToHostException) {
+				return false;
+			}
+			if (cause == cause.getCause()) {                          // self-referential cause: stop
+				break;
+			}
+		}
+		return true;
+	}
+
 	private TranStatus resolveZipitStatus(String responseCode) {
 		if (ResponseCodes.TRAN_SUCCESS.equals(responseCode)) {       // 000 — both legs settled
 			return TranStatus.COMPLETED;

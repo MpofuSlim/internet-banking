@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - International Banking can see what each file is without opening it, which is the difference between working your request now and coming back to it
   - Labels are optional, and show next to each document on your details page and on theirs
 
+### Fixed
+- Failed transfers now appear on the daily transactions report alongside successful ones
+  - A transfer that ended in an error used to be left off the report entirely, even though it is exactly the payment whose money may still need returning by hand
+
 ### Changed
 - Changes to what someone is allowed to do now take effect straight away, instead of waiting for them to sign in again
   - Turning off or deleting a user signs them out immediately, rather than letting them carry on until they happen to sign out
