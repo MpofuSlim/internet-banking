@@ -1188,10 +1188,12 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		if (ResponseCodes.TRAN_PROCESSING_ERROR.equals(code)) {
+			// The switch DECLINED it — an answer, not an error. Terminal-COMPLETED carrying the non-"000"
+			// code, exactly as a declined RTGS or internal transfer lands: the UI paints it "TRAN FAILED"
+			// and the audit trail records a FAILURE, both off the CODE.
 			// The upstream's own reason wins when it gave one — it is the only thing that tells the customer
-			// what actually went wrong ("Invalid account at POSB"). Otherwise the house failure description,
-			// the same one every other rail uses.
-			transaction.setStatus(TranStatus.ERROR);
+			// what actually went wrong ("Invalid account at POSB"). Otherwise the house failure description.
+			transaction.setStatus(TranStatus.COMPLETED);
 			transaction.setResponseCode(code);
 			transaction.setResponseDescription(StringUtils.hasText(response.getResponseDescription())
 					? response.getResponseDescription() : TRANSFER_FAILED_DESCRIPTION);
@@ -1202,10 +1204,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		if (ResponseCodes.TRAN_INVALID.equals(code)) {
-			// 004 — zimswitch has no record of the reference, so the send never reached it: safe to fail.
-			// The customer is told the transfer failed, in the words every other failed transfer uses. WHY it
-			// failed (the switch never saw it) is our plumbing, not theirs — it lives in the logs and the audit
-			// trail, where the people who can act on it will look.
+			// 004 — zimswitch has no record of the reference, so the send never reached it. THIS one IS an
+			// error: there is no verdict to report, the payment simply never happened on our way out.
+			// The customer is told the transfer failed, in the words every other failed transfer uses; WHY
+			// (the switch never saw it) is our plumbing and lives in the logs and the audit trail.
 			transaction.setStatus(TranStatus.ERROR);
 			transaction.setResponseCode(code);
 			transaction.setResponseDescription(TRANSFER_FAILED_DESCRIPTION);
@@ -2076,23 +2078,32 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		return true;
 	}
 
+	/**
+	 * The switch answered — so the transfer is FINISHED, and its response code says whether the money moved.
+	 *
+	 * <p>COMPLETED means "finished", NOT "paid": every other rail already lands a declined payment as
+	 * COMPLETED with a non-"000" code, which the UI paints red as "TRAN FAILED" and the audit trail records
+	 * as a FAILURE (both read the CODE, never the status alone). ZIPIT used to map a decline to ERROR
+	 * instead, so the same event — the bank said no — showed as "ERROR" on a ZIPIT and "TRAN FAILED" on an
+	 * internal transfer, in the same list.
+	 *
+	 * <p>ERROR is reserved for when an error actually HAPPENED and no verdict exists: we could not reach
+	 * zimswitch, the call threw, or the switch has no record of the send. A decline is not an error — it is
+	 * an answer, and we have it.
+	 */
 	private TranStatus resolveZipitStatus(String responseCode) {
-		if (ResponseCodes.TRAN_SUCCESS.equals(responseCode)) {       // 000 — both legs settled
-			return TranStatus.COMPLETED;
-		}
-		// Only genuinely AMBIGUOUS outcomes stay PROCESSING for the reconciliation job to settle via
-		// ENQUIRY: 009 still processing, 096 system error, 094 duplicate reference, or a missing code.
-		// EVERYTHING ELSE is a definitive failure and must be ERROR, not stuck in PROCESSING — this
-		// includes 006 (definitive failure, zimswitch owns the reversal) AND pass-through debit declines
-		// like 051 (insufficient funds), where no money moved. Marking those PROCESSING left them badge-less
-		// and permanently "in flight" in the UI.
+		// Genuinely AMBIGUOUS outcomes stay PROCESSING for the reconciliation job to settle via ENQUIRY:
+		// 009 still processing, 096 system error, 094 duplicate reference, or a missing code. The money may
+		// have moved and only zimswitch can say.
 		if (!StringUtils.hasText(responseCode)
 				|| "009".equals(responseCode)
 				|| "096".equals(responseCode)
 				|| "094".equals(responseCode)) {
 			return TranStatus.PROCESSING;
 		}
-		return TranStatus.ERROR;
+		// 000 paid, and every other code — 006 declined, 051 insufficient funds, 114 invalid account — is a
+		// definitive answer from the switch. Terminal either way; the code carries which.
+		return TranStatus.COMPLETED;
 	}
 
 	/**

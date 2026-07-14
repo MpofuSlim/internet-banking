@@ -486,7 +486,7 @@ class TransactionServiceImplTest {
 		}
 
 		@Test
-		@DisplayName("resolveZipitStatus: 000→COMPLETED; 009/096/094→PROCESSING; everything else (006, 051 decline)→ERROR")
+		@DisplayName("resolveZipitStatus: the switch answered → COMPLETED (code says paid or not); 009/096/094 → PROCESSING")
 		void resolveStatus() {
 			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "000"))
 					.isEqualTo(TranStatus.COMPLETED);
@@ -498,12 +498,14 @@ class TransactionServiceImplTest {
 			// 094 duplicate must never go terminal — reconciled, not failed
 			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "094"))
 					.isEqualTo(TranStatus.PROCESSING);
-			// Definitive failures must be ERROR, not stuck PROCESSING: 006 defensive fail AND a pass-through
-			// debit decline like 051 (insufficient funds) — regression guard, these were wrongly PROCESSING.
+			// A DECLINE IS AN ANSWER, NOT AN ERROR. 006 (declined) and 051 (insufficient funds) are terminal
+			// COMPLETED carrying a non-"000" code — exactly as a declined RTGS or internal transfer lands, so
+			// the UI paints "TRAN FAILED" and the audit records a FAILURE (both read the CODE). ERROR is for
+			// when an error actually happened and there is NO verdict: unreachable, threw, or never received.
 			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "006"))
-					.isEqualTo(TranStatus.ERROR);
+					.isEqualTo(TranStatus.COMPLETED);
 			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "051"))
-					.isEqualTo(TranStatus.ERROR);
+					.isEqualTo(TranStatus.COMPLETED);
 		}
 
 		@Test
@@ -522,7 +524,7 @@ class TransactionServiceImplTest {
 		}
 
 		@Test
-		@DisplayName("reconcile: ENQUIRY 006 fails a PROCESSING send to ERROR")
+		@DisplayName("reconcile: ENQUIRY 006 settles a declined send as COMPLETED with the failing code")
 		void reconcileFails() {
 			Transaction tx = zipitTx();
 			when(zimSwitchClient.postTransaction(any())).thenReturn(response("006"));
@@ -531,7 +533,11 @@ class TransactionServiceImplTest {
 
 			Transaction result = service.reconcileZipitTransaction(tx);
 
-			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			// A decline is an ANSWER: terminal-COMPLETED, and the non-"000" code is what makes it a failure —
+			// the same shape a declined RTGS or internal transfer takes, so the UI and the audit trail (which
+			// both read the code) treat every rail's decline identically.
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("006");
 		}
 
 		@Test
@@ -570,7 +576,8 @@ class TransactionServiceImplTest {
 
 			Transaction result = service.reconcileZipitTransaction(tx);
 
-			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);   // answered, and the answer was no
+			assertThat(result.getResponseCode()).isEqualTo("006");
 			assertThat(result.getResponseDescription()).isEqualTo("Invalid account at POSB");
 		}
 
