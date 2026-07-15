@@ -89,8 +89,9 @@ const events = {
             },
             {
                 data: "narration",
-                render: function (data) {
-                    return escapeHtml(truncateString(data || '-', 30));
+                fnCreatedCell: function (nTd, sData, oData) {
+                    $(nTd).html(escapeHtml(truncateString(oData.narration || '-', 30)));
+                    if (oData.narration) $(nTd).attr('title', oData.narration);
                 }
             },
             {
@@ -116,6 +117,14 @@ const events = {
                 pagination: "datatablePagination",
                 info: {
                     totalQty: "#datatableWithPaginationInfoTotalQty"
+                },
+                createdRow: function (row, data) {
+                    // Whole row opens the service request; guards leave links/buttons and text selections alone.
+                    $(row).css('cursor', 'pointer').on('click', function (e) {
+                        if ($(e.target).closest('a, button').length) return;
+                        if (window.getSelection().toString().length) return;
+                        window.location.href = '/service-requests/' + data.id;
+                    });
                 }
             }
         );

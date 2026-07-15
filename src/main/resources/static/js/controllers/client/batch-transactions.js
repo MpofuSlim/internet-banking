@@ -165,7 +165,8 @@ const events = {
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     let displayAccount = !isNullOrUndefined(oData.beneficiaryMsisdn) ? oData.beneficiaryMsisdn : oData.beneficiaryAccount
                                     if (!isNullOrUndefined(oData.beneficiaryName)) {
-                                        $(nTd).html(`${escapeHtml(displayAccount)} - ${escapeHtml(truncateString(oData.beneficiaryName, 10))}`);
+                                        $(nTd).html(`${escapeHtml(displayAccount)} - ${escapeHtml(truncateString(oData.beneficiaryName, 10))}`)
+                                            .attr('title', `${displayAccount} - ${oData.beneficiaryName}`);
                                     } else {
                                         $(nTd).html(escapeHtml(displayAccount));
                                     }
@@ -173,6 +174,7 @@ const events = {
                             },
                             {
                                 "data": "amount",
+                                className: "text-end text-nowrap fw-semibold",
                                 fnCreatedCell: function (nTd, sData, oData) {
                                     $(nTd).html(formatAmount(oData.amount, oData.currency));
                                 }
