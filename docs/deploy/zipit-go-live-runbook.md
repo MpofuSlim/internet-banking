@@ -13,7 +13,7 @@ feature. Release, in this order (online-banking calls the other two at runtime):
 
 | # | Service | Must carry |
 |---|---|---|
-| 1 | **bankers-realm-integration** | `c3d4cc2` — duplicate guard keyed on the whole request, not the reference alone. ⚠️ **Release this even if ZIPIT never ships:** without it, the reference-only claim reaches production and **every child of a bulk-debited batch is refused as a duplicate — the debit succeeds and nobody is paid.** |
+| 1 | **bankers-realm-integration** | `1.4.0` — carries `c3d4cc2` (duplicate guard keyed on the whole request, not the reference alone) AND `4038722` (reversal marking fixed across the ledger tables + a duplicate now answers `094`, not `006`). ⚠️ **Release this even if ZIPIT never ships:** without `c3d4cc2` the reference-only claim reaches production and **every child of a bulk-debited batch is refused as a duplicate — the debit succeeds and nobody is paid.** |
 | 2 | **zimswitch-integration** | `e61839e` — the RRN is minted from OUR reference. Before this, an orchestrated ZIPIT sent bankers-realm's core-banking reference (`1622629:1540984`, with a colon) to the switch as the RRN; the switch rejected it (500 on the send, 400 on its reversal). **This is why a single ZIPIT could never settle.** ⚠️ zimswitch has NO feature flag. |
 | 3 | **online-banking** | `1.1.7` — a transfer that never left us is no longer shown as "processing"; an in-flight transfer no longer reads "Request failed" (which invited a customer to pay twice); a declined ZIPIT settles as COMPLETED with its code, like every other rail, instead of ERROR; failed transfers now reach the daily recon extract; the RRN is shown to the customer and carried in the extract. |
 
@@ -76,13 +76,15 @@ constraints (`EnumCheckConstraintReconciler` rebuilds them at boot).
       `reversalFinalResponseCodes` (`[000, 00, 302, 902, 100]`), so a transaction that ends on `907` retries its
       reversal up to `maxReversalAttempts` = 25 times.
 
-### 1e. Two open findings from the 2026-07-14 QA — understand before flipping
+### 1e. Open findings from the 2026-07-14 QA — understand before flipping
 
-- [ ] **Reversal marking fails after a successful refund** (bankers-realm). The refund posts and the money
-      genuinely returns, but stamping the ORIGINAL debit as reversed matches zero rows and rolls back — so
-      `ReversedOn` is never set, and the guard against a **second** reversal (which would refund the customer
-      twice) is left off. Plan + full evidence: `bankers-realm-integration/docs/plans/fix-reversal-marking.md`.
-      ⚠️ Only ZIPIT reversals were exercised, so it may well affect **every** rail.
+- [x] **Reversal marking fails after a successful refund** (bankers-realm) — ✅ **RESOLVED in `1.4.0`**
+      (`4038722`). The original debit lives in exactly one of two ledger tables (`t_Transaction` current-day,
+      `t_AccountTrx` after EOD archive); the old all-or-nothing assertion rolled back the good stamp whenever
+      the sibling table had no row, leaving `ReversedOn` null and the double-reverse guard off. The invariant
+      is now "at least one row marked" (still one transaction, still fails loudly when NEITHER matches), so
+      `isAlreadyReversed` genuinely becomes true and a second reversal is refused (`025`). Covered by tests
+      including `refusesSecondReversalOfAlreadyReversedOriginal`. Applies to every rail, not just ZIPIT.
 - [ ] **Intermittent `DO NOT HONOR` on a basket debit** — one ZIPIT bulk debit was declined, and the identical
       retry succeeded minutes later. That string is bankers-realm's **fallback when core banking returns no
       response code** (`BrServiceImpl:838`), so it is **masking the real reason**. Worth ten minutes.
