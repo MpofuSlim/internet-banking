@@ -67,6 +67,51 @@ class TransactionRepositoryTest {
 	}
 
 	@Nested
+	@DisplayName("daily recon extract — settled AND failed, or stranded money stays invisible")
+	class ReconExtract {
+
+		private Transaction saveProcessedTx(TranStatus status, LocalDateTime processed) {
+			Transaction t = saveTx(status);
+			t.setProcessed(processed);
+			return em.persistFlushFind(t);
+		}
+
+		// A ZIPIT that fails lands ERROR, while a failed RTGS/INTERNAL lands terminal-COMPLETED with a
+		// non-"000" code. Extracting COMPLETED alone therefore dropped every failed ZIPIT out of the recon
+		// report — including a bulk child whose money is sitting in the ZimSwitch suspense unrefunded.
+		// Recon is who finds that money; it cannot find what it is never shown.
+		@Test
+		void extractCarriesFailedTransactionsNotJustSettledOnes() {
+			LocalDateTime inWindow = LocalDateTime.now().minusHours(6);
+			saveProcessedTx(TranStatus.COMPLETED, inWindow);
+			saveProcessedTx(TranStatus.ERROR, inWindow);
+
+			var extract = repository.findAllByStatusInAndProcessedBetweenOrderByProcessedAsc(
+					List.of(TranStatus.COMPLETED, TranStatus.ERROR),
+					LocalDateTime.now().minusDays(1), LocalDateTime.now());
+
+			assertThat(extract)
+					.as("a failed transaction is exactly the one whose money may be stranded — recon needs it")
+					.hasSize(2)
+					.extracting(Transaction::getStatus)
+					.containsExactlyInAnyOrder(TranStatus.COMPLETED, TranStatus.ERROR);
+		}
+
+		@Test
+		void inFlightAndUnprocessedTransactionsAreExcluded() {
+			LocalDateTime inWindow = LocalDateTime.now().minusHours(6);
+			saveProcessedTx(TranStatus.PROCESSING, inWindow);   // not terminal — outcome unknown
+			saveProcessedTx(TranStatus.INITIATED, inWindow);
+
+			var extract = repository.findAllByStatusInAndProcessedBetweenOrderByProcessedAsc(
+					List.of(TranStatus.COMPLETED, TranStatus.ERROR),
+					LocalDateTime.now().minusDays(1), LocalDateTime.now());
+
+			assertThat(extract).isEmpty();
+		}
+	}
+
+	@Nested
 	@DisplayName("countPendingByBeneficiary — resilient NOT-IN query")
 	class CountPending {
 

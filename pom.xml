@@ -12,7 +12,7 @@
 
     <groupId>innbucks.co.zw</groupId>
     <artifactId>online-banking</artifactId>
-    <version>1.1.6-RELEASE</version>
+    <version>1.1.7-RELEASE</version>
     <name>online-banking</name>
 
     <properties>
@@ -198,6 +198,14 @@
                             <goal>check</goal>
                         </goals>
                         <configuration>
+                            <!--
+                              Floors are a RATCHET, not a target: they exist to stop coverage sliding
+                              back, so each sits a couple of points BELOW actual (headroom for an
+                              unrelated refactor) and is raised as coverage grows. NEVER lower one.
+                              Actuals at the 2026-07-14 review, on the LINE counter:
+                                BUNDLE 55.3% · service.impl 62.3% · api.client 40.5%
+                                api.admin 65.0% · api.backoffice 46.0%
+                            -->
                             <rules>
                                 <rule>
                                     <element>BUNDLE</element>
@@ -205,7 +213,7 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.42</minimum>
+                                            <minimum>0.53</minimum>
                                         </limit>
                                     </limits>
                                 </rule>
@@ -218,17 +226,10 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.50</minimum>
+                                            <minimum>0.60</minimum>
                                         </limit>
                                     </limits>
                                 </rule>
-                                <!--
-                                  No per-package rule on controller.api.* yet — admin & backoffice
-                                  sub-packages are still untested and would fail immediately.
-                                  Aspirational target: 50% line coverage on all controllers
-                                  (see docs/plans/add-unit-tests.md Phase 6). Add per-package rules
-                                  as each area gets tests.
-                                -->
                                 <rule>
                                     <element>PACKAGE</element>
                                     <includes>
@@ -238,7 +239,58 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.32</minimum>
+                                            <minimum>0.38</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                                <!-- Past the 50% aspiration, so it gets a floor of its own. -->
+                                <rule>
+                                    <element>PACKAGE</element>
+                                    <includes>
+                                        <include>zw.co.innbucks.online.banking.controller.api.admin</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.60</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                                <!--
+                                  backoffice is at 46% — still short of the 50% aspiration, but floored
+                                  anyway so it cannot slide while it climbs. Raise past 0.50 once there.
+                                -->
+                                <rule>
+                                    <element>PACKAGE</element>
+                                    <includes>
+                                        <include>zw.co.innbucks.online.banking.controller.api.backoffice</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.42</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                                <!--
+                                  The revocation gate. SessionValidityInterceptor is what makes deactivating
+                                  a user, or stripping a permission, take effect on their NEXT REQUEST rather
+                                  than whenever they next feel like logging out. It sat at 0% coverage for a
+                                  long time. A high floor here is deliberate: this package is small, fully
+                                  covered, and is the last place we want a silent regression.
+                                -->
+                                <rule>
+                                    <element>PACKAGE</element>
+                                    <includes>
+                                        <include>zw.co.innbucks.online.banking.security.interceptor</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.95</minimum>
                                         </limit>
                                     </limits>
                                 </rule>

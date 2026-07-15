@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.dto.UserRoleMatrix;
@@ -14,6 +15,7 @@ import zw.co.innbucks.online.banking.service.PermissionService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -63,6 +65,36 @@ public class PermissionServiceImpl extends AbstractJpaCrudService<Permission> im
 	public List<Permission> getUserEligiblePermissions(String rolePrefix) {
 
 		return repository.findAllByNameLike(rolePrefix);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Set<Permission> resolveClientPermissions(Set<String> suffixes) throws ValidationException {
+
+		var requested = new HashSet<String>(suffixes == null ? Set.of() : suffixes);
+
+		for (String suffix : requested) {
+			if (!VALID_CLIENT_PERMISSION_SUFFIXES.contains(suffix)) {
+				throw new ValidationException("Invalid permission for client user: " + suffix);
+			}
+		}
+
+		// Seeing the transactions is the floor for acting on them: granting INITIATE or APPROVE without
+		// VIEW_TRANSACTIONS would leave an approver staring at an empty list.
+		if (requested.contains("INITIATE_TRANSACTION") || requested.contains("APPROVE_TRANSACTION")) {
+			requested.add("VIEW_TRANSACTIONS");
+		}
+
+		var resolved = new HashSet<Permission>();
+
+		// ROLE_CLIENT is the base membership, not a capability — the ticked boxes never include it, and
+		// without it the mandate grants nothing at all.
+		getPermissionByName(ROLE_CLIENT).ifPresent(resolved::add);
+
+		requested.forEach(suffix ->
+				getPermissionByName(SystemPermission.valueOf("ROLE_CLIENT_" + suffix)).ifPresent(resolved::add));
+
+		return resolved;
 	}
 
 	/**

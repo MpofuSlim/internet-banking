@@ -2,24 +2,27 @@
 
 > **Status:** IN PROGRESS
 > **Created:** 2026-01-29
-> **Updated:** 2026-01-31
+> **Last Updated:** July 2026 (re-verified against `develop`)
 > **Priority:** Mixed (Critical to Low)
 
 ## Overview
 
-Comprehensive UI/UX review identifying accessibility, security, mobile responsiveness, and usability issues across the online banking frontend. Total of 27 issues found (4 marked invalid after investigation).
+Comprehensive UI/UX review identifying accessibility, security, mobile responsiveness, and usability issues across the online banking frontend. 27 numbered issues, plus 9 architectural and 10 banking-practice items. 4 of the 27 turned out not to be issues.
+
+Every item below was **re-verified against source in July 2026**. Several that this document still listed as PENDING have in fact shipped — mobile responsiveness (#12, #17), OTP accessibility (#6) and loading states (#14) among them. They are marked RESOLVED with the proof, so that what is genuinely still open is visible rather than buried.
 
 ## Progress Summary
 
-| Category | Total | Fixed | In Progress | Pending |
-|----------|-------|-------|-------------|---------|
-| Critical (Security) | 3 | 3 | 0 | 0 |
-| High (Mobile + A11y) | 8 | 2 | 0 | 3 |
-| Medium (UX) | 8 | 2 | 0 | 5 |
-| Low (Polish) | 6 | 0 | 0 | 6 |
-| Architectural | 9 | 2 | 0 | 7 |
-| Banking Best Practices | 10 | 0 | 0 | 10 |
-| **Invalid (Not Issues)** | 4 | - | - | - |
+| Category | Active | Fixed | Pending |
+|----------|--------|-------|---------|
+| Critical (Security) | 3 | 3 | 0 |
+| High (Mobile + A11y) | 6 | 5 | 1 |
+| Medium (UX) | 8 | 3 | 5 |
+| Low (Polish) | 6 | 0 | 6 |
+| Architectural | 9 | 2 | 7 |
+| Banking Best Practices | 10 | 0 | 10 |
+| **Total Active** | **42** | **13** | **29** |
+| **Invalid (Not Issues)** | 4 | - | - |
 
 ---
 
@@ -144,8 +147,6 @@ tranAlertText.find('.currency-dest').text(response.currency);
 
 **Status:** RESOLVED
 
-**Detailed Implementation Plan:** [`docs/plans/fix-ajax-error-handlers.md`](../plans/fix-ajax-error-handlers.md)
-
 **Problem:** `response.responseText` often contains HTML stack traces or system details exposing server internals. Users reported seeing raw Cloudflare 504 HTML pages in the 2FA modal.
 
 **Solution Implemented:**
@@ -184,36 +185,26 @@ tranAlertText.find('.currency-dest').text(response.currency);
 
 ### Issue 6: OTP Input Accessibility Issues
 
-**Status:** PENDING
+**Status:** RESOLVED (one minor nit remains)
 
-**File:** `src/main/resources/templates/auth/multi-factor-auth.html`
-**Lines:** 205-284
+**Resolution:** The six code boxes were extracted into a **shared fragment**,
+`templates/fragments/otp-input.html`, included everywhere 2FA is entered
+(`<div th:replace="~{fragments/otp-input :: otpRow}"></div>`). The empty labels and the
+autocomplete-hostile markup are gone:
 
-**Current (6 OTP fields with these problems):**
 ```html
-<input type="number" step="1" min="0" max="9"
-       pattern="\d*"
-       class="form-control code-input..."
-       name="code1" id="twoStepCodeInput1"
-       aria-label=""
-       autocomplete="off">
+<input th:aria-label="'Verification code digit ' + ${i}"
+       th:autocomplete="${i == 1} ? 'one-time-code' : 'off'"
+       type="number" inputmode="numeric" pattern="\d*" ...>
 ```
 
-**Problems:**
-- Empty `aria-label=""` attributes
-- Wrong `type="number"` (causes scroll/increment on mobile)
-- `autocomplete="off"` breaks password managers
+- Every box carries a real `aria-label` ("Verification code digit 1" … "6")
+- The first box declares `autocomplete="one-time-code"` for OS SMS/email autofill
+- `inputmode="numeric"` gives the numeric keypad on mobile
 
-**Required Change (apply to all 6 fields, incrementing digit number):**
-```html
-<input type="text" inputmode="numeric"
-       pattern="[0-9]"
-       maxlength="1"
-       class="form-control code-input..."
-       name="code1" id="twoStepCodeInput1"
-       aria-label="Digit 1 of 6"
-       autocomplete="one-time-code">
-```
+**Remaining nit:** the inputs are still `type="number"` rather than `type="text"`, so a mouse wheel over
+a focused box can still increment it. Low priority — but if it is fixed, fix it **in the fragment**, and
+it fixes everywhere at once. Never inline a new 6-box OTP row.
 
 ---
 
@@ -339,107 +330,23 @@ This message covers both validation failures (mismatch and requirements) in one 
 
 ### Issue 12: Site Not Mobile Friendly
 
-**Status:** PENDING
+**Status:** RESOLVED — the app is now mobile-first, and mobile is a release gate
 
-**Files:** Multiple templates and `custom.css`
+**Resolution:** A shared mobile layer shipped and is now the paved path. The premise of this issue — *"no
+custom `@media` queries in `custom.css`"* — is no longer true: **`custom.css` carries 24 `@media` blocks**,
+all breakpoint-scoped so desktop is byte-for-byte unchanged.
 
-**Problem:** The site lacks proper mobile responsiveness. While Bootstrap grid classes are used, there are:
-- No custom `@media` queries in `custom.css` for responsive overrides
-- Hardcoded widths that break on small screens (e.g., `min-width: 400px`)
-- Tables that overflow on mobile without horizontal scroll
-- Form layouts that don't stack properly on mobile
-- Sidebar/navigation not optimized for mobile
+| Original complaint | What actually happens now |
+|---|---|
+| No `@media` queries | 24 media blocks in `custom.css` (phone `max-width: 575.98px`; card-view `767.98px`; the modal rule adds `(max-height: 600px)` to catch landscape) |
+| Tables overflow / need a sideways-scroll wrapper | **Tables reflow into stacked label→value cards.** `initServerSideDataTable()` runs a `drawCallback` (`applyMobileCardLabels`) that stamps each `<td>` with its column header as `data-label` and marks the table `.mobile-cards`; CSS does the rest, re-applied on every page/search/sort. No horizontal scroll — and no hand-rolled responsive table |
+| Hardcoded `min-width: 400px` | Gone — see Issue 17 |
+| Modals overflow small screens | Centred, capped and internally scrollable below `sm` and in landscape |
+| Touch targets too small | `.account-actions` / `.confirm-actions` stretch to 44px; pagination wraps; the global toast pins on-screen above modals |
 
-**Areas Requiring Mobile Optimization:**
-
-| Area | File(s) | Issue |
-|------|---------|-------|
-| Transaction search | `client/transactions.html:28` | Fixed `min-width: 400px` |
-| Data tables | Multiple templates | No horizontal scroll wrapper |
-| Forms | `client/transfer.html`, `batch-payments.html` | Multi-column forms don't stack |
-| Sidebar | `fragments/sidebar.html` | No mobile collapse behavior |
-| Modals | Multiple templates | May overflow on small screens |
-
-**Required Changes:**
-
-1. **Add responsive CSS to `custom.css`:**
-```css
-/* Mobile-first responsive overrides */
-@media (max-width: 576px) {
-    /* Fix fixed-width elements */
-    [style*="min-width: 400px"],
-    [style*="min-width:400px"] {
-        min-width: 100% !important;
-    }
-
-    /* Make tables scrollable */
-    .table-responsive-wrapper {
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-    }
-
-    /* Stack form columns */
-    .row > [class*="col-md"],
-    .row > [class*="col-lg"] {
-        flex: 0 0 100%;
-        max-width: 100%;
-    }
-
-    /* Reduce padding on mobile */
-    .card-body {
-        padding: 1rem;
-    }
-
-    /* Adjust modal width */
-    .modal-dialog {
-        margin: 0.5rem;
-    }
-}
-
-@media (max-width: 768px) {
-    /* Hide non-essential columns on tablet */
-    .hide-on-tablet {
-        display: none !important;
-    }
-
-    /* Adjust sidebar */
-    .navbar-vertical {
-        position: fixed;
-        transform: translateX(-100%);
-        transition: transform 0.3s ease;
-    }
-
-    .navbar-vertical.show {
-        transform: translateX(0);
-    }
-}
-```
-
-2. **Wrap all data tables:**
-```html
-<div class="table-responsive">
-    <table class="table">...</table>
-</div>
-```
-
-3. **Add viewport meta tag check** (should exist in layout):
-```html
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-```
-
-4. **Test breakpoints:**
-   - 320px (small phone)
-   - 375px (iPhone)
-   - 576px (Bootstrap sm)
-   - 768px (Bootstrap md/tablet)
-
-**Testing Checklist:**
-- [ ] All pages render without horizontal scroll at 320px
-- [ ] Forms are usable on mobile (inputs not cut off)
-- [ ] Tables scroll horizontally within container
-- [ ] Navigation is accessible on mobile
-- [ ] Modals don't overflow screen
-- [ ] Touch targets are at least 44x44px
+**Do not re-solve this per page.** Build on the shared layer: use `initServerSideDataTable` for lists,
+give columns humanised headers (they become the card line labels), and verify every UI change at 375px,
+414px and landscape. Mobile usability is part of the Definition of Done — see `CLAUDE.md`.
 
 ---
 
@@ -465,24 +372,27 @@ Replaced `alt="Image Description"` with `alt=""` across 14 template files. These
 
 ### Issue 14: Inconsistent Loading States
 
-**Status:** PENDING
+**Status:** RESOLVED
 
 **File:** `src/main/resources/static/js/controllers/client/transfers.js`
-**Lines:** 187-188
 
-**Problem:** Empty `beforeSend` handlers - no loading indicator.
+**Resolution:** There are no empty `beforeSend` handlers left in `transfers.js` — every one now does
+work. The three that exist disable the submit **and** cancel buttons, show the processing panel, or
+swap in a loading placeholder while a beneficiary name resolves:
 
-**Required Change:** Add consistent loading pattern to all AJAX calls:
 ```javascript
 beforeSend: function () {
-    showLoadingSpinner();
-    disableSubmitButton();
+    disableFormSubmit(true, $('#transferAuthorizeBtn'));
+    disableFormSubmit(true, $('#tranDeferAuthBtn'));
 },
-complete: function () {
-    hideLoadingSpinner();
-    enableSubmitButton();
-}
+...
+beforeSend: function () {
+    toggleElementVisibility('authProcessingDisplayDiv', true);
+    toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter']);
+},
 ```
+
+Disabling both submit and cancel during an AJAX call is now a rule of the frontend paved path.
 
 ---
 
@@ -519,10 +429,10 @@ complete: function () {
 
 ### Issue 16: Logo tabindex=-1 but Clickable
 
-**Status:** PENDING
+**Status:** PENDING — confirmed still open (July 2026)
 
 **File:** `src/main/resources/templates/auth/login.html`
-**Line:** 168
+**Line:** 157
 
 **Current:**
 ```html
@@ -545,52 +455,45 @@ complete: function () {
 
 ### Issue 17: Fixed Width Breaks Mobile
 
-**Status:** PENDING
+**Status:** RESOLVED
 
 **File:** `src/main/resources/templates/client/transactions.html`
-**Line:** 28
 
-**Note:** This is now covered under Issue 12 (Mobile Friendly) but listed here for specific fix.
-
-**Current:**
-```html
-<div class="input-group..." style="min-width: 400px;">
-```
-
-**Required Change:**
-```html
-<div class="input-group..." style="min-width: min(400px, 100%);">
-```
+**Resolution:** There is **zero** `min-width` left in `client/transactions.html` — the `min-width: 400px`
+on the search input group is gone. The shared rule is that search boxes are sized with `max-width`,
+never `min-width`, so they shrink to the viewport instead of forcing a horizontal scroll.
 
 ---
 
 ### Issue 18: No Confirmation for Defer Action
 
-**Status:** PENDING
+**Status:** PENDING — confirmed still open (July 2026)
 
 **File:** `src/main/resources/static/js/controllers/client/transfers.js`
-**Lines:** 116-118
+**Lines:** 200-202
 
-**Required Change:**
+**Current:** one click navigates away, abandoning the authorization the user was part-way through, with
+no confirmation:
 ```javascript
 $(document).on('click', '.tranDeferAuthBtn', function () {
-    if (confirm('Are you sure you want to defer this transaction?')) {
-        window.location.href = `/transactions/${tranIdHiddenInput.val()}`;
-    }
+    window.location.href = `/transactions/${tranIdHiddenInput.val()}`;
 });
 ```
+
+**Required Change:** confirm before navigating away. Use the app's modal confirm pattern rather than a
+native `confirm()` — house style.
 
 ---
 
 ### Issues 19-21: Additional Medium Issues
 
-**Status:** PENDING
+**Status:** PENDING — all three confirmed still open (July 2026)
 
 | # | Issue | File | Required Change |
 |---|-------|------|-----------------|
-| 19 | No contrast check on auth background | `custom.css:118-123` | Add semi-transparent overlay behind text |
-| 20 | Truncated text no tooltip | `transactions.js:29-30` | Add `title` attribute: `$(nTd).attr('title', oData.beneficiaryName)` |
-| 21 | Missing focus indicators | `custom.css` | Add `:focus-visible` styles (see below) |
+| 19 | No contrast check on auth background | `custom.css` | Add semi-transparent overlay behind text |
+| 20 | Truncated text has no tooltip | `transactions.js:44, 56` | Beneficiary name and narration are truncated (`truncateString`) with no way to see the full value. Add a `title`: `$(nTd).attr('title', oData.beneficiaryName)` — the cell content itself is already `escapeHtml`'d |
+| 21 | Missing focus indicators | `custom.css` (zero `:focus-visible` rules) | Add `:focus-visible` styles (see below) |
 
 **Focus indicator CSS to add:**
 ```css
@@ -609,16 +512,16 @@ $(document).on('click', '.tranDeferAuthBtn', function () {
 
 ## LOW SEVERITY ISSUES (6)
 
-**Status:** ALL PENDING
+**Status:** ALL PENDING — re-verified July 2026
 
 | # | Issue | File | Required Change |
 |---|-------|------|-----------------|
-| 22 | Unused CSS rules | `custom.css:1-4` | Audit and remove dead code |
+| 22 | Unused CSS rules | `custom.css` | Audit and remove dead code |
 | 23 | Inconsistent error styling | Multiple | Create shared error component |
-| 24 | No double-submit prevention | `admin/users.js` | Disable button on submit |
-| 25 | Account masking not explained | `transfer.html:145` | Add helper text explaining format |
-| 26 | No rate limit feedback | Multiple | Add "Too many requests" handling in AJAX error |
-| 27 | Dead code: unused session.js | `utils/session.js` | Delete file (active impl is in `auth/session.js`) |
+| 24 | No double-submit prevention | `admin/users.js` | Disable button on submit (`disableFormSubmit()`) |
+| 25 | Account masking not explained | `transfer.html` | Add helper text explaining the `0063******21` format |
+| 26 | No rate limit feedback | Multiple | Add "Too many requests" handling in AJAX error — **blocked on there being any rate limiting at all** (see [potential-issues.md](potential-issues.md) #1) |
+| 27 | Dead code: unused session.js | `utils/session.js` | **Still present.** Delete it — the active implementation is `auth/session.js` |
 
 ---
 
@@ -632,21 +535,21 @@ $(document).on('click', '.tranDeferAuthBtn', function () {
 | Fix XSS vulnerabilities | `helper.js`, `users.js`, `transfers.js`, `exchange-rates.js` | 3 | **COMPLETE** |
 | Sanitize error responses | All AJAX error handlers | 4 | **COMPLETE** |
 
-### Phase 2: Mobile Friendly (HIGH Priority)
+### Phase 2: Mobile Friendly (HIGH Priority) — COMPLETE
 
 | Task | File | Issue # | Status |
 |------|------|---------|--------|
-| Add responsive CSS media queries | `custom.css` | 12 | PENDING |
-| Wrap tables in `.table-responsive` | Multiple templates | 12 | PENDING |
-| Fix fixed-width elements | `transactions.html`, etc. | 12, 17 | PENDING |
-| Test all breakpoints (320px, 576px, 768px) | All pages | 12 | PENDING |
+| Add responsive CSS media queries | `custom.css` (24 `@media` blocks) | 12 | **COMPLETE** |
+| Reflow list tables into cards on mobile | `helper.js` (`applyMobileCardLabels`) | 12 | **COMPLETE** |
+| Fix fixed-width elements | `transactions.html` | 12, 17 | **COMPLETE** |
+| Verify at 375px / 414px / landscape | All pages | 12 | **COMPLETE** (now a release gate) |
 
-### Phase 3: Accessibility (Required for Compliance)
+### Phase 3: Accessibility (Required for Compliance) — COMPLETE
 
 | Task | File | Issue # | Status |
 |------|------|---------|--------|
-| Fix OTP field accessibility | `multi-factor-auth.html:205-284` | 6 | PENDING |
-| Fix password label `for` attribute | `login.html:185` | 5 | **COMPLETE** |
+| Fix OTP field accessibility | `fragments/otp-input.html` (shared) | 6 | **COMPLETE** (`type="number"` nit remains) |
+| Fix password label `for` attribute | `login.html` | 5 | **COMPLETE** |
 | Make password toggle keyboard accessible | `login.html`, `change-password.html`, `user-profile.html` | 7 | **COMPLETE** |
 | ~~Add `aria-live` to toast~~ | Layout template | 15 | **NOT AN ISSUE** |
 | Fix alt text | Multiple templates (14 files) | 13 | **COMPLETE** |
@@ -656,8 +559,9 @@ $(document).on('click', '.tranDeferAuthBtn', function () {
 | Task | File | Issue # | Status |
 |------|------|---------|--------|
 | Show password requirements upfront | `change-password.html` | 10 | **COMPLETE** |
-| Add loading indicators consistently | Multiple JS files | 14 | PENDING |
-| Add confirmation dialogs | `transfers.js:116-118` | 18 | PENDING |
+| Add loading indicators consistently | `transfers.js` | 14 | **COMPLETE** |
+| Show attempts remaining / lockout on OTP failure | `multi-factor-auth.js` | 9 | PENDING |
+| Add confirmation dialog before deferring a transaction | `transfers.js:200-202` | 18 | PENDING |
 
 ### Phase 5: Polish
 
@@ -1038,25 +942,32 @@ Dark mode now persists across all page navigations including error pages.
 
 ## COMPLETE ISSUE SUMMARY
 
-| Category | Count | Fixed | In Progress | Pending |
-|----------|-------|-------|-------------|---------|
-| Critical (Security) | 3 | 3 | 0 | 0 |
-| High (Mobile + A11y) | 6 | 2 | 0 | 3 |
-| Medium (UX) | 8 | 2 | 0 | 5 |
-| Low (Polish) | 6 | 0 | 0 | 6 |
-| Architectural | 9 | 2 | 0 | 7 |
-| Banking Best Practices | 10 | 0 | 0 | 10 |
-| **Invalid (Not Issues)** | 4 | - | - | - |
-| **Total Active** | **42** | **9** | **0** | **31** |
+Counts are of **active** issues (the 4 invalid ones are excluded from every row, and listed separately).
+Parts sum to the total.
+
+| Category | Active | Fixed | Pending | Fixed items | Still open |
+|----------|--------|-------|---------|-------------|------------|
+| Critical (Security) | 3 | 3 | 0 | 2, 3, 4 | — |
+| High (Mobile + A11y) | 6 | 5 | 1 | 5, 6, 7, 10, 12 | 9 |
+| Medium (UX) | 8 | 3 | 5 | 13, 14, 17 | 16, 18, 19, 20, 21 |
+| Low (Polish) | 6 | 0 | 6 | — | 22–27 |
+| Architectural | 9 | 2 | 7 | A6, A9 | A1–A5, A7, A8 |
+| Banking Best Practices | 10 | 0 | 10 | — | B1–B10 |
+| **Total Active** | **42** | **13** | **29** | | |
+| **Invalid (Not Issues)** | 4 | - | - | 1, 8, 11, 15 | |
+
+**The pending list, in one line:** OTP failure messaging (9); login-logo focus (16); defer confirmation
+(18); auth-background contrast (19); tooltips on truncated cells (20); `:focus-visible` styles (21); the
+six polish items (22–27, incl. deleting the dead `utils/session.js`); the JS-duplication and
+CSS-consolidation work (A1–A5, A7, A8); and the ten banking-practice features (B1–B10).
 
 ---
 
 ## Related Documentation
 
-- [`docs/guides/potential-issues.md`](potential-issues.md) - Known security issues
-- [`docs/plans/fix-ajax-error-handlers.md`](../plans/fix-ajax-error-handlers.md) - **Issue 4 implementation plan**
-- [`docs/plans/add-rate-limiting.md`](../plans/add-rate-limiting.md) - Rate limiting implementation plan
-- [`CLAUDE.md`](../../CLAUDE.md) - Project patterns and conventions
+- [`docs/guides/potential-issues.md`](potential-issues.md) - Known security issues and technical debt
+- [`docs/plans/add-rate-limiting.md`](../plans/add-rate-limiting.md) - Rate limiting implementation plan (blocks Issue 26)
+- [`CLAUDE.md`](../../CLAUDE.md) - Project patterns and conventions, incl. the frontend and mobile paved paths
 
 ---
 
@@ -1078,3 +989,8 @@ Dark mode now persists across all page navigations including error pages.
 | 2026-01-31 | Issue 15 (Toast Missing aria-live) - NOT AN ISSUE (already implemented) |
 | 2026-01-31 | Issue 13 (Generic Alt Text) - RESOLVED (80+ instances in 14 files) |
 | 2026-02-01 | Issue A9 (Dark Mode Resets on Navigation) - RESOLVED |
+| 2026-07 | Re-verified every issue against `develop`. Issue 12 (Site Not Mobile Friendly) - RESOLVED (24 `@media` blocks; list tables reflow to cards via `applyMobileCardLabels`) |
+| 2026-07 | Issue 17 (Fixed Width Breaks Mobile) - RESOLVED (zero `min-width` in `client/transactions.html`) |
+| 2026-07 | Issue 6 (OTP Input Accessibility) - RESOLVED (shared `fragments/otp-input.html` with aria-labels + `autocomplete=one-time-code`; `type="number"` nit remains) |
+| 2026-07 | Issue 14 (Inconsistent Loading States) - RESOLVED (no empty `beforeSend` left in `transfers.js`) |
+| 2026-07 | Progress tables recomputed — parts now sum to totals |

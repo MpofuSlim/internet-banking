@@ -155,12 +155,16 @@ reconciler re-adds a correct, enum-derived CHECK at boot. Idempotent.
 If the app user is the one running all the SQL, ownership is implicit and this step is a no-op — but
 **run the verification block at the bottom of the script either way.**
 
-### ⛔ Two scripts in `docs/db/` that must NOT run on production
+### ⛔ Two scripts were DELETED rather than skipped
 
-| Script | Why |
+Both shipped in the telegraphic-transfer work and both were traps. Leaving them in `docs/db/` meant
+someone working through the deploy bundle could run them, so they are **gone** (recoverable from git
+history if ever needed). Do not reinstate them; if you find a copy in an old checkout, do not run it.
+
+| Deleted script | Why it had to go |
 |---|---|
-| **`telegraphic-transfer-constraints.sql`** | **It will abort, and take its own row-purge down with it.** Its rebuilt `permissions_name_check` list omits `DEPARTMENTS_VIEW` / `DEPARTMENTS_MANAGE`, which **already exist as rows in prod**. `ADD CONSTRAINT … CHECK` validates against existing rows, so it fails — and the whole file is one `BEGIN…COMMIT`, so everything rolls back. It is also **entirely redundant**: the reconciler rebuilds `permissions.name` and `transactions.extended_type` from their enums at every boot, widen-only. **Skip it.** |
-| **`telegraphic-transfer-rename.sql`** | **Destructive, and mislabelled "idempotent".** It does `DROP TABLE telegraphic_transfer_requests` and `DELETE FROM attachments …`. On prod today it is a no-op that would *error* anyway (`attachments` does not exist until first boot). Re-run at any point **after** TT go-live it would destroy every live TT application and its supporting documents. It is a **dev/UAT clean-slate script only**. **Skip it, and keep it out of any re-runnable script set.** |
+| `telegraphic-transfer-constraints.sql` | **Would abort, and take its own row-purge down with it.** Its rebuilt `permissions_name_check` list omitted `DEPARTMENTS_VIEW` / `DEPARTMENTS_MANAGE`, which **already exist as rows in prod** — `ADD CONSTRAINT … CHECK` validates against existing rows, so it failed, and the whole file was one `BEGIN…COMMIT`. It was also **entirely redundant**: `EnumCheckConstraintReconciler` rebuilds `permissions.name` and `transactions.extended_type` from their enums at every boot, widen-only. Nothing is lost by deleting it. |
+| `telegraphic-transfer-rename.sql` | **Destructive, and mislabelled "idempotent".** `DROP TABLE telegraphic_transfer_requests` + `DELETE FROM attachments …`. It was a dev/UAT clean-slate script from before TT shipped. **Now that TT has shipped, running it destroys live TT applications and their supporting documents.** There is no scenario in which it should run again. |
 
 ---
 
@@ -305,13 +309,16 @@ Each is a runtime toggle from **Admin → System Settings**. No redeploy, effect
 - [ ] Then flip **`TELEGRAPHIC_TRANSFER_ENABLED`** on.
 
 ### 7b. ZIPIT
-- [ ] `docs/db/zipit-bank-eligibility.sql` run on the **auth-profile database** (not online-banking) with the
-      **real bin list** — its STEP 2 list is a `NULL` placeholder and the business must supply it. Until it runs,
-      the ZIPIT bank picker is **empty**.
-- [ ] **zimswitch-integration** is deployed and discoverable.
-- [ ] ⚠️ **ZIPIT has never been QA'd end-to-end against a live switch.** Drive a real single transfer and a real
-      batch in a controlled window before opening it to clients.
-- [ ] Then flip **`ZIPIT_ENABLED`** on.
+
+> **Do not flip `ZIPIT_ENABLED` from this runbook.** ZIPIT has its own go-live procedure with gates this
+> deploy does not cover — see **[zipit-go-live-runbook.md](zipit-go-live-runbook.md)**. The 1.1.6 deploy
+> only has to leave ZIPIT **off**, which §2.5 and the §5 dark-deploy gate already assure.
+
+- [ ] **ZIPIT is OFF** after deploy — no sidebar link, `/transfer/zipit` redirects to the dashboard.
+- [ ] **Nothing to seed for bank eligibility.** ZIPIT is already live on other channels and the eligible banks
+      are already configured in auth-profile. `docs/db/zipit-bank-eligibility.sql` is now a **read-only
+      verification** script — earlier revisions carried an INSERT with a placeholder bin list, which must
+      **never** be run.
 
 ---
 

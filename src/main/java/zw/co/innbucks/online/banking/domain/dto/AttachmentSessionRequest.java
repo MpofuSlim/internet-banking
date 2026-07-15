@@ -11,6 +11,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import zw.co.innbucks.online.banking.domain.enums.AttachmentCategory;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
+import zw.co.innbucks.online.banking.domain.enums.TelegraphicTransferDocumentType;
 
 @Data
 @Builder
@@ -26,6 +27,9 @@ public class AttachmentSessionRequest {
 
 	@NotNull(message = "Category is required")
 	private AttachmentCategory   category;
+
+	/** Optional client label for TT supporting documents (invoice, Bill of Entry, …). Null elsewhere. */
+	private TelegraphicTransferDocumentType documentType;
 
 	@NotBlank(message = "Original file name is required")
 	@Size(max = 255)

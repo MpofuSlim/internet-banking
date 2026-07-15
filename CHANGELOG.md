@@ -10,6 +10,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.7] - 2026-07-15
+
+### Added
+- Manage all your profiles with one login — if you sign for more than one business, you no longer need a separate login for each
+  - Back office can grant an existing login access to another profile; nobody has to be set up again from scratch
+  - Switch between your profiles from the top of any page — one click, no signing in again
+  - "My Profiles" shows every profile you can act for side by side — what you can do at each, and how many things are waiting for your approval — so you can see where the work is without signing in twice to find out
+  - Go straight from that list to the profile that needs you, already switched and on the right page
+  - Each profile keeps its own rules — its own approval limits, its own approvers, its own mandate. Nothing is shared or combined
+  - Your access can differ from profile to profile: you might sign for payments at the parent company and only view the accounts at a subsidiary
+  - You are only ever acting for one profile at a time, and the one you are acting for is always shown at the top of the page
+  - Approval requests now reach the right people even when an approver signs in under another profile — previously a payment could sit waiting while the person who could approve it was never told
+  - Back office can pause someone's access to a profile without deleting it, and restore it later — pausing or removing access takes effect straight away, even if the person is signed in and using that profile at the time; they are simply returned to their own
+  - Someone who reaches a profile through granted access appears in that profile's user list, marked "Granted access", and can be given an approval level like anyone else — so they can actually approve the work they're told about
+  - When someone already has a separate login at the profile being added, back office is warned so the old duplicate can be retired
+  - Every switch, and every change to who can act for which profile, is recorded in the audit trail
+  - A profile can be a business or a personal one, so a business owner can keep their own accounts and their companies behind one login
+  - Off by default — Business Banking switches it on when they're ready
+- Label each document you attach to a telegraphic transfer — invoice, Bill of Entry, RBZ declaration, prior exchange control approval, or other
+  - International Banking can see what each file is without opening it, which is the difference between working your request now and coming back to it
+  - Labels are optional, and show next to each document on your details page and on theirs
+
+### Fixed
+- Failed transfers now appear on the daily transactions report alongside successful ones
+  - A transfer that ended in an error used to be left off the report entirely, even though it is exactly the payment whose money may still need returning by hand
+
+### Changed
+- Changes to what someone is allowed to do now take effect straight away, instead of waiting for them to sign in again
+  - Turning off or deleting a user signs them out immediately, rather than letting them carry on until they happen to sign out
+  - Taking a permission away — the ability to approve payments, say — applies on their very next click
+  - Previously any of these could sit unapplied for the rest of the working day
+- Telegraphic transfers now ask whether you're paying in advance or on credit terms, and the form only asks for the references that basis actually needs
+  - An advance payment takes the invoice number, whether it settles that invoice in full or in part, and how many days until delivery
+  - Credit terms take the invoice number and the Bill of Entry number
+  - Change your mind and anything you typed for the other basis is cleared, so the bank only ever sees the references belonging to the payment you're really making
+  - The invoice number is required either way — it used to be optional, along with everything else on this part of the form
+- The beneficiary's address on a telegraphic transfer must now be complete — street, building name, suburb, city and country
+  - Building name is a new field
+  - An incomplete address is the commonest reason a payment abroad is sent back, so the form no longer lets one through
+
 ## [1.1.6] - 2026-07-12
 
 ### Added
@@ -686,20 +726,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/v1.1.6...HEAD
-[1.1.6]: https://github.com/innbucks/online-banking/compare/v1.1.5...v1.1.6
-[1.1.5]: https://github.com/innbucks/online-banking/compare/v1.1.4...v1.1.5
-[1.1.4]: https://github.com/innbucks/online-banking/compare/v1.1.3...v1.1.4
-[1.1.3]: https://github.com/innbucks/online-banking/compare/v1.1.2...v1.1.3
-[1.1.2]: https://github.com/innbucks/online-banking/compare/v1.1.1...v1.1.2
-[1.1.1]: https://github.com/innbucks/online-banking/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/innbucks/online-banking/compare/v1.0.9...v1.1.0
-[1.0.9]: https://github.com/innbucks/online-banking/compare/v1.0.7...v1.0.9
-[1.0.7]: https://github.com/innbucks/online-banking/compare/v1.0.6...v1.0.7
-[1.0.6]: https://github.com/innbucks/online-banking/compare/v1.0.5...v1.0.6
-[1.0.5]: https://github.com/innbucks/online-banking/compare/v1.0.4...v1.0.5
-[1.0.4]: https://github.com/innbucks/online-banking/compare/v1.0.3...v1.0.4
-[1.0.3]: https://github.com/innbucks/online-banking/compare/v1.0.2...v1.0.3
-[1.0.2]: https://github.com/innbucks/online-banking/compare/v1.0.1...v1.0.2
-[1.0.1]: https://github.com/innbucks/online-banking/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/innbucks/online-banking/releases/tag/v1.0.0
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.1.7...HEAD
+[1.1.7]: https://github.com/innbucks/online-banking/compare/1.1.6...1.1.7
+[1.1.6]: https://github.com/innbucks/online-banking/compare/1.1.5...1.1.6
+[1.1.5]: https://github.com/innbucks/online-banking/compare/1.1.4...1.1.5
+[1.1.4]: https://github.com/innbucks/online-banking/compare/1.1.3...1.1.4
+[1.1.3]: https://github.com/innbucks/online-banking/compare/1.1.2...1.1.3
+[1.1.2]: https://github.com/innbucks/online-banking/compare/1.1.1...1.1.2
+[1.1.1]: https://github.com/innbucks/online-banking/compare/1.1.0...1.1.1
+[1.1.0]: https://github.com/innbucks/online-banking/compare/1.0.9...1.1.0
+[1.0.9]: https://github.com/innbucks/online-banking/compare/1.0.7...1.0.9
+[1.0.7]: https://github.com/innbucks/online-banking/compare/1.0.6...1.0.7
+[1.0.6]: https://github.com/innbucks/online-banking/compare/1.0.5...1.0.6
+[1.0.5]: https://github.com/innbucks/online-banking/compare/1.0.4...1.0.5
+[1.0.4]: https://github.com/innbucks/online-banking/compare/1.0.3...1.0.4
+[1.0.3]: https://github.com/innbucks/online-banking/compare/1.0.2...1.0.3
+[1.0.2]: https://github.com/innbucks/online-banking/compare/1.0.1...1.0.2
+[1.0.1]: https://github.com/innbucks/online-banking/compare/1.0.0...1.0.1
+[1.0.0]: https://github.com/innbucks/online-banking/releases/tag/1.0.0

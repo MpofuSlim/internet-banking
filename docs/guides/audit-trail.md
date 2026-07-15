@@ -1,5 +1,7 @@
 # Audit Trail
 
+**Last Updated:** July 2026
+
 A permanent, queryable record of who did what, when, and from where.
 
 ## For back office users
@@ -35,16 +37,25 @@ Publish through `AuditEventPublisher`. Never touch `AuditLog` or the repository 
 ```java
 auditEventPublisher.publishSuccess(AuditAction.TERMS_ACCEPTED, "User", userId, null);
 
+// no resource at all (a sign-in, a search) — action only:
+auditEventPublisher.publishSuccess(AuditAction.USER_LOGGED_IN);
+
 // with detail, and a state change:
 auditEventPublisher.publishChange(AuditAction.BENEFICIARY_UPDATED, "Beneficiary", id, before, after);
 ```
 
-Two guarantees you can rely on:
+Three guarantees you can rely on:
 
 1. **Audit never breaks a business flow.** Every publish is wrapped; a failure is logged and
    swallowed. A payment must not fail because we could not describe it.
 2. **The event is self-contained.** The publisher copies the user, IP, session and user agent into
    the event on YOUR thread. The listener runs on `ob-audit-*` and cannot see thread-locals.
+3. **The session id in a record is a SHA-256 FINGERPRINT, never the live id.** An Auditor with
+   `AUDIT_VIEW` reads *other people's* records — a raw `JSESSIONID` sitting in one is a session-takeover
+   primitive handed to the very screen we built for oversight. The fingerprint still correlates a
+   person's actions within a session, which is all the trail needs. It is applied at **one choke point**
+   in the publisher, and it fingerprints **caller-supplied ids too** (a listener that already knows the
+   session id is no exception). Do not route around it by writing the id in `details`.
 
 ### Rules that are easy to get wrong
 
@@ -58,9 +69,17 @@ Two guarantees you can rely on:
   dispatches through it. Do NOT publish approve/verify/reject from a service.
 - **A new approvable `Action` needs a mapping in `ApprovalAuditActions`,** or its approvals are never
   recorded. `ApprovalAuditActionsTest` fails the build if you forget.
-- **The sanitizer masks by field name** (`AuditSanitizer`): anything whose key contains `account`,
-  `card`, `phone`, `msisdn`, `iban` keeps only its last four characters; `password`, `pin`, `token`,
-  `otp`, `secret` are dropped entirely. Name your detail keys accordingly.
+- **The sanitizer masks by field name** (`AuditSanitizer`), case-insensitively, on a **substring** match
+  of the key — and it **recurses into nested maps and lists**, so a masked field stays masked inside a
+  before/after diff. **The key always survives; only the value is replaced.** Name your detail keys
+  accordingly — `sourceAccount` masks, `src` does not.
+
+  | Treatment | Key contains | Result |
+  |-----------|--------------|--------|
+  | **Last four kept** — enough to identify, not to reuse | `account`, `accountnumber`, `card`, `cardnumber`, `pan`, `phone`, `phonenumber`, `mobile`, `msisdn`, `wallet`, `iban` | `****5023` (a value of ≤4 chars becomes `****`) |
+  | **Replaced entirely** | `password`, `pin`, `token`, `cleartoken`, `secret`, `otp`, `authcode`, `apikey`, `authorization` | `****` |
+
+  Never hand it a real credential anyway — the mask is the last line of defence, not the first.
 
 ### Switching it off
 
@@ -99,7 +118,14 @@ Two consequences:
 - **Every query MUST be bounded by a date range,** or PostgreSQL scans every partition ever written.
   Search is capped at 30 days and defaults to the last week; the dashboard reads today.
 - **Partitions must stay ahead of the calendar.** `AuditPartitionManagementJob` keeps a two-month
-  runway. If it fails, audit inserts eventually get REJECTED and the trail silently stops.
+  runway (on the 1st of each month, **and on startup**). If it fails, audit inserts eventually get
+  REJECTED and the trail silently stops.
+
+**Retention is 6 months** (`service-config.audit-retention-months`, tunable from config-server so
+*lengthening* the window never waits for a release — the day someone needs older history is the day they
+cannot wait). The job **NAMES** partitions past the window at WARN **and stops**. It deletes nothing: a
+scheduled job must not destroy audit history on its own authority, and a dropped partition is a month of
+evidence gone irreversibly. A human archives and drops them.
 
 `created` is when the event **happened**, not when the row was written — the listener is async and the
 fallback job replays hours later.
@@ -108,4 +134,12 @@ fallback job replays hours later.
 
 `AuditEventListener` spills failed writes to a JSONL file (`service-config.auditFallbackFile`), and
 `AuditFallbackRetryJob` rotates and replays it every 5 minutes. A record survives the outage that
-delayed it. See [scheduled-jobs.md](scheduled-jobs.md) for the rotate-then-read contract.
+delayed it.
+
+**A poison record is QUARANTINED, not retried.** If the bulk replay fails, the job retries the records
+one by one. If the database accepts **none**, it is still unwell and they go back on the fallback file.
+If it accepts most and refuses a few, the database is healthy and the fault is in **those** records — so
+they are moved aside. Retrying a record the database will never accept would jam the replay of every good
+record behind it: the trail would faithfully keep the one broken record and quietly lose everything else.
+
+See [scheduled-jobs.md](scheduled-jobs.md) for the rotate-then-read contract.

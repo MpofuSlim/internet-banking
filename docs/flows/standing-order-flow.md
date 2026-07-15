@@ -1,6 +1,6 @@
 # Standing Order Flow
 
-**Last Updated:** May 2026
+**Last Updated:** July 2026
 
 This document explains the complete lifecycle of standing orders (recurring monthly payments) in the InnBucks Online Banking system — from a client setting up a schedule, through approval, monthly execution, retry / auto-pause behaviour, and terminal completion.
 
@@ -35,7 +35,7 @@ A **standing order** is a client-configured monthly schedule that spawns a real 
 - Multi-step approval at schedule-creation time (SIMPLE / BASIC / EXTENDED / TIERED — same engine as one-off transfers; TIERED routes by the order's per-run amount).
 - Optional per-execution approval — each monthly run can ALSO require a fresh OTP/maker-checker.
 - Two-tier retry: 2 retries within an occurrence, then auto-pause after 3 consecutive failed occurrences.
-- Hard caps: 12 occurrences and 12 months, day-of-month capped at 28 to dodge Feb / short-month surprises.
+- Caps: 12 occurrences and 12 months, day-of-month capped at 28 to dodge Feb / short-month surprises. **All of these are `serviceConfig` properties, not constants** — see [Configuration](#configuration).
 - All date logic uses `Africa/Harare`, regardless of JVM default.
 
 ---
@@ -115,6 +115,7 @@ A **standing order** is a client-configured monthly schedule that spawns a real 
 | `COMPLETED` | All occurrences ran OR end date passed (terminal) | — | `markCompletedIfTerminal` decided yes |
 | `CANCELLED` | Client cancelled before terminal (terminal) | — | Client `cancel()` action |
 | `REJECTED` | Approver rejected during the approval step (terminal) | — | Approver `reject()` action |
+| `ERROR` | Declared on the enum, **never set by the current code** — no path assigns it. Listed so a reader who sees it in `StandingOrderStatus` does not go hunting for the transition that produces it. | — | *(unreachable today)* |
 
 **Source:** `domain/enums/StandingOrderStatus.java`
 
@@ -150,19 +151,21 @@ Client A (initiator)            Client B (approver)         Scheduler           
        │   │ Email initiator: "Standing Order Is Active"  │       │                        │
        │   └──────────────────────────────────────────────┘       │                        │
        │                                                          │                        │
-       │                      ... time passes (monthly cron 7-17 Mon-Fri) ...              │
+       │            ... time passes (cron: every 5 min, 07-17 Mon-Fri) ...                 │
        │                                                          │                        │
-       │                                                          │ getDueOrders(today)    │
+       │                                            getDueOrders(today, pollerLimit)       │
        │                                                          │ ─────┐                 │
        │                                                          │      │ status IN       │
        │                                                          │      │ (ACTIVE,        │
        │                                                          │      │  RETRYING)      │
        │                                                          │      │ AND nextExec    │
        │                                                          │      │ <= today        │
+       │                                                          │      │ LIMIT 200       │
        │                                                          │ ◀────┘                 │
        │                                                          │                        │
-       │                                                          │ executeOrder(order)    │
-       │                                                          │ (Hazelcast lock)       │
+       │                                          executeOrder(order) — due orders run IN  │
+       │                                          PARALLEL on a 5-thread daemon pool, each │
+       │                                          under a Hazelcast lock                   │
        │                                                          │ ────────────────────▶  │
        │                                                          │ buildTransaction       │
        │                                                          │ processApproved        │
@@ -262,7 +265,7 @@ When an occurrence fails (either by exception OR by upstream `responseCode != "0
                      │ executeOrderLocked     │
                      └───────────┬────────────┘
                                  │
-                  currentRetryCount < MAX_RETRIES (=2) ?
+        currentRetryCount < standingOrderMaxRetries (=2) ?
                                  │
                           YES ◀──┴──▶ NO  (retries exhausted)
                           │              │
@@ -289,12 +292,12 @@ When an occurrence fails (either by exception OR by upstream `responseCode != "0
                                     └─────────────────────────────────┘
 ```
 
-**Constants** (in `StandingOrderServiceImpl`):
+**These are `serviceConfig` properties, NOT constants** — there is no `MAX_RETRIES` field in `StandingOrderServiceImpl`; every limit is read from `ServiceConfig` at the point of use, so it is tunable per environment without a rebuild:
 
-- `MAX_RETRIES = 2` (so 3 attempts per occurrence: initial + 2 retries)
-- `AUTO_PAUSE_THRESHOLD = 3` (3 consecutive *failed occurrences* triggers auto-pause)
-- `MAX_OCCURRENCES = 12`
-- `MAX_MONTHS = 12`
+- `standingOrderMaxRetries` (default **2**) — so 3 attempts per occurrence: initial + 2 retries
+- `standingOrderAutoPauseThreshold` (default **3**) — consecutive *failed occurrences* that trigger auto-pause
+- `standingOrderMaxOccurrences` (default **12**)
+- `standingOrderMaxMonths` (default **12**)
 
 **Worked example:** a schedule with an invalid beneficiary will go through 9 attempts before auto-pausing:
 
@@ -321,7 +324,7 @@ The schedule tracks two dates that can temporarily diverge:
 
 The scheduled-job query is `nextExecutionDate <= today AND status IN (ACTIVE, RETRYING)`, so a retrying order with `nextExecutionDate = tomorrow` will be picked up as soon as tomorrow's cron fires. After retries exhaust (success or fail-out), `nextExecutionDate` is reset to `nextMonthlyDate` and the schedule returns to its natural monthly cadence.
 
-**`executionDay`** is computed once at schedule creation: `Math.min(startDate.getDayOfMonth(), 28)`. The "28" cap means a schedule started on the 31st will fire on the 28th of every subsequent month (Feb included). This is intentional — no "fall back to last day of month" complexity.
+**`executionDay`** is computed once at schedule creation: `Math.min(startDate.getDayOfMonth(), standingOrderExecutionDayCap)` — the cap is a config property (default **28**), not a hardcoded literal. It means a schedule started on the 31st will fire on the 28th of every subsequent month (Feb included). This is intentional — no "fall back to last day of month" complexity.
 
 ---
 
@@ -361,8 +364,24 @@ if (order.isRequireAuthPerExecution()) {
             .resourceId(transaction.getId())
             .clientId(order.getClientId())
             .createdBy(order.getInitiatedBy())
+            // The scheduler thread carries NO SecurityContext, so the interactive
+            // initiator-permission gate would always FORBID. Flag it as system-initiated.
+            .systemInitiated(true)
             .build();
-    authorizationService.initiateAction(queuedAction);     // queue for the client's approvers
+
+    // Amount-aware overload: the tier comes from THIS execution's amount, not the
+    // setup-time tier. A $15k monthly rent payment routes through the $15k tier every
+    // month it runs.
+    var initResponse = authorizationService.initiateAction(
+            queuedAction, transaction.getAmount(), transaction.getCurrency());
+
+    // A queueing failure (e.g. the amount sits above the top tier's ceiling) comes back
+    // as a non-"00" response, NOT an exception. Throw, so the catch below fires the
+    // retry / auto-pause machinery instead of silently advancing the schedule with an
+    // execution nobody can ever approve.
+    if (!"00".equalsIgnoreCase(initResponse.getResponseCode())) {
+        throw new ValidationException(initResponse.getResponseDescription());
+    }
 } else {
     Transaction processed = transactionService.processApprovedTransaction(transaction);
     // ... responseCode check + retry path ...
@@ -374,7 +393,9 @@ if (order.isRequireAuthPerExecution()) {
 1. **`completedOccurrences` is incremented at DISPATCH, not at SETTLEMENT.** Under auth-on, the cron tick queues the action and immediately counts the occurrence as "done" from the schedule's perspective. The real settlement happens later when the Transaction is approved through the standard approval flow — completely decoupled from the schedule's monthly cadence.
 2. **Per-execution rejections do NOT trigger schedule retries.** Per the requirements doc: "a rejected spawned payment counts as a completed occurrence; the schedule advances to the next monthly slot". Rejection is treated as a business decision (an approver said no this month), not a system failure that needs retrying.
 3. **Live AuthType read applies per execution too.** The per-execution `Action.TRANSACTION` goes through `AuthorizationServiceImpl.authorizeAction`, which reads the participant's CURRENT AuthType — not the snapshot taken when the schedule was created. So if you create an auth-on schedule under SIMPLE and the client is later upgraded to EXTENDED, every future monthly run will require 2 approvers.
-4. **Retry / auto-pause does NOT apply** under auth-on. The schedule treats every dispatch as success (occurrence counted, advance to next month). The retry / consecutiveFailures / auto-pause mechanism only fires when `processApprovedTransaction` is called directly and throws — i.e., only under auth-off.
+4. **Retry / auto-pause DOES apply under auth-on — but only to a failed QUEUEING, never to a rejected payment.** The distinction is the whole subtlety:
+   - **Queueing fails** (`initiateAction` returns non-`"00"` — e.g. the execution amount is above the top tier's ceiling, so no tier can route it): `executeOrderLocked` **throws**, and the full retry → consecutiveFailures → auto-pause machinery runs, exactly as under auth-off. This is right: an execution nobody can ever approve is a *system* failure, and a schedule that quietly advanced past it every month would fail silently forever.
+   - **The payment is REJECTED by an approver**: no retry. The occurrence was already counted at dispatch, and the schedule has already advanced. An approver saying "not this month" is a *business decision*, not a failure to retry against.
 
 ---
 
@@ -441,8 +462,12 @@ if (order.isRequireAuthPerExecution()) {
                                  ▼
         ┌───────────────────────────────────────────────┐
         │ StandingOrderProcessor (jobs/)                │
-        │   @Scheduled cron: 0 */1 7-17 * * MON-FRI     │
-        │   for each due order: executeOrder(order)     │
+        │   @Scheduled cron: 0 */5 7-17 * * MON-FRI     │
+        │   getDueOrders(today, standingOrderPollerLimit)│
+        │   each due order → executeOrder(order), run   │
+        │     IN PARALLEL on a fixed pool of            │
+        │     standingOrderProcessorThreads (5) daemon  │
+        │     threads; the tick joins on all of them    │
         │     (Hazelcast lock → no double-fire across   │
         │      clustered instances)                     │
         └───────────────────────────────────────────────┘
@@ -470,14 +495,18 @@ Templates live in `ServiceUtils.getStandingOrder*EmailNotification(...)` methods
 
 ## Configuration
 
-| Property | Default | Where | Purpose |
-|---|---|---|---|
-| `app.job.schedule.standing-orders` | `0 */1 7-17 * * MON-FRI` | `StandingOrderProcessor.java` | Cron — every minute, business hours, weekdays. 07:00 start gives ~2h cushion before Trustlink's 09:00 RTGS dispatch window. |
-| `MAX_RETRIES` | 2 | `StandingOrderServiceImpl` (constant) | Retries per failed occurrence |
-| `AUTO_PAUSE_THRESHOLD` | 3 | `StandingOrderServiceImpl` (constant) | Consecutive failed occurrences that trigger auto-pause |
-| `MAX_OCCURRENCES` | 12 | `StandingOrderServiceImpl` (constant) | Cap on `totalOccurrences` |
-| `MAX_MONTHS` | 12 | `StandingOrderServiceImpl` (constant) | Cap on (endDate − startDate) |
-| `executionDay` cap | 28 | `computeExecutionDay()` | Hard cap at day 28 to dodge Feb / short-month surprises |
+Every limit below is a **`serviceConfig` property** (`config/ServiceConfig.java`) — none is a Java constant, so all are tunable per environment from the config server.
+
+| Property | Default | Purpose |
+|---|---|---|
+| `app.job.schedule.standing-orders` | `0 */5 7-17 * * MON-FRI` | Cron — every **5 minutes**, business hours, weekdays. 07:00 start gives ~2h cushion before Trustlink's 09:00 RTGS dispatch window. A 5-minute cadence is ample for a monthly schedule; even a next-business-day retry needs no sub-minute latency. |
+| `standingOrderMaxRetries` | 2 | Retries within one failed occurrence |
+| `standingOrderAutoPauseThreshold` | 3 | Consecutive failed occurrences that trigger auto-pause |
+| `standingOrderMaxOccurrences` | 12 | Cap on `totalOccurrences` |
+| `standingOrderMaxMonths` | 12 | Cap on (endDate − startDate) in months |
+| `standingOrderExecutionDayCap` | 28 | Cap on day-of-month (`computeExecutionDay`) to dodge Feb / short-month surprises |
+| `standingOrderProcessorThreads` | 5 | Size of the daemon pool the due orders execute on, in parallel. Lower than `batchProcessorThreads` — standing-order load is monthly, not bursty. |
+| `standingOrderPollerLimit` | 200 | Cap on the `getDueOrders(today, limit)` result per tick. Defends against a `RETRYING` backlog growing without bound; hitting the limit logs a warning and the remainder runs on the next tick. |
 
 QA scaffolds (kept on, gated by config):
 

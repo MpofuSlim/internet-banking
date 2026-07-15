@@ -32,21 +32,52 @@ baseline; invoice discounting carry-over stripped — it ships separately).
 
 ## 1. Pre-boot DB steps — run BEFORE the new build starts
 
-Run against the UAT DB **while the old build (or nothing) is running**, before booting the TT build.
+> ⚠️ **SUPERSEDED BY RELEASE 1.1.6.** Telegraphic Transfer has now **shipped** (tag `1.1.6`), which
+> invalidates the two SQL steps this section used to carry. **Both scripts have been DELETED** —
+> `telegraphic-transfer-constraints.sql` (it aborted on any database that already had the
+> `DEPARTMENTS_*` permission rows, and was redundant anyway — `EnumCheckConstraintReconciler` rebuilds
+> every enum CHECK from its enum at boot, widen-only) and `telegraphic-transfer-rename.sql` (it does
+> `DROP TABLE telegraphic_transfer_requests` + `DELETE FROM attachments …`; harmless when TT had never
+> shipped, **destructive now that it has** — it would wipe live TT applications and their documents).
+>
+> **Neither 1a nor 1b exists any more.** The enum CHECKs self-heal at boot. If you find either script
+> in an old checkout or worktree, **do not run it.**
+>
+> **The Round-1 release re-introduces exactly one pre-boot step — §1c PART A below**, and it is additive
+> (it relaxes a NOT NULL; it drops nothing). That is the only SQL that must run before the new build
+> starts.
+>
+> For a 1.1.6 deploy, follow **[`release-1.1.6-runbook.md`](release-1.1.6-runbook.md)**, which is the
+> single consolidated checklist. TT ships **dark** behind the `TELEGRAPHIC_TRANSFER_ENABLED` system
+> setting (seeded OFF by `docs/db/telegraphic-transfer-enabled-setting.sql`); its go-live checklist is
+> §7a of that runbook. The config keys in §2 below are still correct.
 
-### 1a. Enum CHECK constraints — `docs/db/telegraphic-transfer-constraints.sql`
-Rebuilds `transactions.extended_type` (+`TELEGRAPHIC`) and `permissions.name` (+ the six granular
-`TELEGRAPHIC_TRANSFER_*` / `INVOICE_DISCOUNTING_*` values), and **purges retired permission rows**
-(`ROLE_BACK_OFFICE_TT_*` / `CREDIT_*`).
-- The reconciler now self-heals both CHECKs at boot, so STEP 1 / 2b are belt-and-suspenders — **but
-  STEP 2a (the row purge) is NOT covered by the reconciler and must run pre-boot.** Simplest: run
-  the whole script (idempotent, transactional, self-verifying).
+### 1c. Round-1 feedback schema migration — `docs/db/telegraphic-transfer-round1.sql`
+Required by the Round-1 changes (payment basis, beneficiary building name, per-document type).
+**Additive and non-destructive** — it drops no table, deletes no row, and every statement is idempotent.
+It replaces an earlier "clean slate" script that dropped the five TT-owned tables; that was defensible
+while TT had never shipped, and is destructive now that 1.1.6 has released it. **That script has been
+deleted — if you find a copy in an old worktree, do not run it.**
 
-### 1b. Table rename clean-slate — `docs/db/telegraphic-transfer-rename.sql`
-TT has never shipped, so `tt_requests` only held throwaway data. This drops it (ddl-auto recreates
-`telegraphic_transfer_requests` empty) and clears the two renamed attachment-category rows
-(`TT_SUPPORTING` / `TT_RESPONSE`). Safe/idempotent. **On a fresh UAT DB that never ran a TT branch,
-this is a harmless no-op.**
+Most of the release needs no SQL at all: the three nullable columns are added by ddl-auto, and the enum
+CHECKs for the new `PaymentBasis` / document-type values are rebuilt at boot by
+`EnumCheckConstraintReconciler`. Two things it cannot do for us:
+
+- **PART A — run BEFORE the new build boots.** `payment_type` must become nullable, because a
+  credit-terms wire carries no full/part split. ddl-auto adds and widens columns but **never drops a
+  NOT NULL**, so without this the database keeps enforcing the old rule and the first credit-terms
+  transfer a client submits fails to insert. Safe to run against the old build while it is still
+  serving — relaxing a constraint cannot break code that was already satisfying it.
+- **PART B — run AFTER the new build's first boot.** `payment_basis` is NOT NULL, so the entity carries
+  `@ColumnDefault('ADVANCE_PAYMENT')` to let the ALTER succeed on a table that already holds wires. Every
+  request captured before this release therefore lands on ADVANCE_PAYMENT; those that are really credit
+  terms (they carry a Bill of Entry number) are relabelled by PART B. It cannot run with PART A because
+  the column does not exist until ddl-auto has added it.
+
+Run STEP 0 first: if it reports `tt_count = 0` (a fresh environment, or one where TT was never switched
+on) both parts are harmless no-ops and there is nothing to correct. Verify with the STEP C queries after
+PART B. **No telegraphic transfer, document or review is deleted — International Banking keep their
+Round-1 test requests.**
 
 ---
 

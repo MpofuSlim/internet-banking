@@ -34,6 +34,8 @@ public enum SystemPermission {
 	CORPORATE_AUTHORIZATIONS_VIEW("View a corporate's pending authorizations", BACK_OFFICE, "Corporates"),
 	CORPORATE_USERS_VIEW("View a corporate's users", BACK_OFFICE, "Corporates"),
 	CORPORATE_USERS_MANAGE("Create and update a corporate's users and their permissions", BACK_OFFICE, "Corporates"),
+	PROFILE_ACCESS_VIEW("View which additional profiles a user can access", BACK_OFFICE, "Corporates"),
+	PROFILE_ACCESS_MANAGE("Grant, suspend and remove a user's access to additional profiles", BACK_OFFICE, "Corporates"),
 	CORPORATE_BENEFICIARIES_VIEW("View a corporate's saved beneficiaries", BACK_OFFICE, "Corporates"),
 	CORPORATE_STANDING_ORDERS_VIEW("View a corporate's standing orders", BACK_OFFICE, "Corporates"),
 	CORPORATE_ZIMRA_VIEW("View a corporate's ZIMRA payments", BACK_OFFICE, "Corporates"),

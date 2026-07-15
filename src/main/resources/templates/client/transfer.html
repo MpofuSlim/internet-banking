@@ -50,7 +50,7 @@
                                  "targetSelector": "#transferDetailsStep"}' href="javascript:;">
                                 <span class="step-icon step-icon-soft-dark">1</span>
                                 <div class="step-content">
-                                    <span class="step-title">Transfer details</span>
+                                    <span class="step-title">Transfer Details</span>
                                 </div>
                             </a>
                         </li>
@@ -60,7 +60,7 @@
                                 "targetSelector": "#transferConfirmationStep"}' href="javascript:;">
                                 <span class="step-icon step-icon-soft-dark">2</span>
                                 <div class="step-content">
-                                    <span class="step-title">Transfer summary</span>
+                                    <span class="step-title">Transfer Summary</span>
                                 </div>
                             </a>
                         </li>
@@ -87,7 +87,7 @@
                                  "targetSelector": "#transferDetailsStep"}' href="javascript:;">
                                 <span class="step-icon step-icon-soft-dark">1</span>
                                 <div class="step-content">
-                                    <span class="step-title">Transfer details</span>
+                                    <span class="step-title">Transfer Details</span>
                                 </div>
                             </a>
                         </li>
@@ -107,7 +107,7 @@
                                 "targetSelector": "#telegraphicTransferPaymentStep"}' href="javascript:;">
                                 <span class="step-icon step-icon-soft-dark">3</span>
                                 <div class="step-content">
-                                    <span class="step-title">Payment &amp; documents</span>
+                                    <span class="step-title">Payment &amp; Documents</span>
                                 </div>
                             </a>
                         </li>
@@ -117,7 +117,7 @@
                                 "targetSelector": "#transferConfirmationStep"}' href="javascript:;">
                                 <span class="step-icon step-icon-soft-dark">4</span>
                                 <div class="step-content">
-                                    <span class="step-title">Transfer summary</span>
+                                    <span class="step-title">Transfer Summary</span>
                                 </div>
                             </a>
                         </li>
@@ -144,7 +144,7 @@
                                 <div class="card mb-3 mb-lg-5">
                                     <!-- Header -->
                                     <div class="card-header">
-                                        <h4 class="card-header-title">Transfer details</h4>
+                                        <h4 class="card-header-title">Transfer Details</h4>
                                     </div>
                                     <!-- End Header -->
 
@@ -218,7 +218,7 @@
                                  style="display: none;">
                                 <div class="card mb-3 mb-lg-5">
                                     <div class="card-header">
-                                        <h4 class="card-header-title">Payment &amp; documents</h4>
+                                        <h4 class="card-header-title">Payment &amp; Documents</h4>
                                     </div>
                                     <div th:replace="~{fragments/tranfer-form :: telegraphicPayment}"></div>
                                 </div>
@@ -334,7 +334,14 @@
                                                         th:if="${transferType eq 'Telegraphic'}">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Charges / Payment</span>
-                                                            <span id="telegraphicTransferChargeSummarySpan"></span>
+                                                            <span class="text-end" id="telegraphicTransferChargeSummarySpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>References</span>
+                                                            <span class="text-end" id="telegraphicTransferReferencesSummarySpan"></span>
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark"
@@ -422,7 +429,7 @@
                                             data-hs-step-form-prev-options='{
                                                 "targetSelector": "#telegraphicTransferPaymentStep"}'
                                             type="button">
-                                        <i class="bi-chevron-left"></i> Back to Payment &amp; documents
+                                        <i class="bi-chevron-left"></i> Back to Payment &amp; Documents
                                     </button>
                                     <div class="ms-auto">
                                         <button class="btn btn-primary d-none" data-hs-step-form-next-options='{

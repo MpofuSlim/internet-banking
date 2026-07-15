@@ -1,6 +1,6 @@
 # Configuration & Deployment
 
-**Last Updated:** January 2026
+**Last Updated:** July 2026
 
 This document explains how the Online Banking application is configured and deployed.
 
@@ -8,12 +8,13 @@ This document explains how the Online Banking application is configured and depl
 
 - [Configuration Management](#configuration-management)
 - [Key Configuration Properties](#key-configuration-properties)
+- [Runtime Feature Flags (System Settings)](#runtime-feature-flags-system-settings)
 - [Deployment Profiles](#deployment-profiles)
 - [Deployment Architecture](#deployment-architecture)
 - [Build Configuration](#build-configuration)
 - [Environment Variables](#environment-variables)
 - [Logging Configuration](#logging-configuration)
-- [Monitoring Endpoints](#monitoring-endpoints)
+- [Health & Monitoring](#health--monitoring)
 - [Secrets Management](#secrets-management)
 - [High Availability Setup](#high-availability-setup)
 - [Performance Tuning](#performance-tuning)
@@ -45,15 +46,33 @@ spring:
       discovery:
         enabled: true
         serviceId: config-server
-  profiles:
-    active: staging
+    # Upstream call ceiling, pinned explicitly (matches OpenFeign's built-in defaults).
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 10000   # 10s
+            read-timeout: 60000      # 60s
 ```
+
+**⚠️ There is NO active profile in `application.yaml` — on purpose.** Every environment MUST supply
+`SPRING_PROFILES_ACTIVE` (or `-Dspring-boot.run.profiles`). A hardcoded `staging` used to live here and
+silently ran staging configuration in any environment that forgot to override it — including production.
+Start the app with no profile and its profile-specific config-server properties simply do not load.
+
+**DEPLOY DEP:** confirm every target — dev, staging, prod, and local IDE run configurations — sets
+`SPRING_PROFILES_ACTIVE`.
+
+**Feign timeouts:** one default for **all** clients (connect 10s / read 60s). There is no per-operation
+tiering. Feign calls run inside `@Transactional` methods in several flows, so the read timeout is also
+the longest a pooled DB connection can be held by a slow upstream. Override per environment/client via
+config-server.
 
 **How It Works:**
 1. Application starts
 2. Connects to Eureka (discovery-server)
 3. Discovers config-server via Eureka
-4. Loads configuration for active profile (staging, prod, dev)
+4. Loads configuration for the active profile supplied by the environment
 5. Continues startup with loaded configuration
 
 **Location:** `src/main/resources/application.yaml`
@@ -67,9 +86,10 @@ spring:
 **1. Default (Built-in):** `application.yaml`
 - Application name
 - Config server settings
-- Active profile
+- Feign connect/read timeouts
+- **No active profile** — supplied by the environment
 
-**2. Profile-Specific (Externalized):** From config-server
+**2. Profile-Specific (Externalized):** From config-server (the profile comes from the environment)
 - Database credentials
 - External service URLs (BankersRealm, Veengu, Auth Profile)
 - Email/SMS gateway settings
@@ -114,7 +134,85 @@ service-config:
 - **max-user-pending-actions:** Maximum pending approval actions per user (default: 5)
 - **max-statement-days:** Maximum statement date range (default: 365 days)
 
-**Location:** `ServiceConfig.java:12-45`
+**Location:** `ServiceConfig.java`
+
+#### Production-safety flags — get these wrong and money moves twice
+
+| Key | Default | What it does |
+|-----|---------|--------------|
+| `qa-standing-order-run-now-enabled` | `false` | Opens `POST /api/back-office/utility/standing-orders/run-now`, a QA/ops back-door that runs the standing-order processor for an arbitrary (incl. back-dated) date and **can DOUBLE-EXECUTE orders**. **NEVER enable in production.** |
+| `mock-business-wallet-account-inquiry` | **`true`** | TEMP workaround: back-office account linking **synthesizes** the account-inquiry response (USD/WALLET, name from the corporate participant) instead of calling upstream. Remove once the upstream inquiry for business wallet accounts is fixed. |
+| `log-clear-token` | `false` | Logs 2FA tokens in clear. Dev only — **never in production.** |
+| `behind-cloud-flare` | **`true`** | Trusts `CF-Connecting-IP` when resolving the client IP. |
+| `behind-reverse-proxy` | **`true`** | Uses the rightmost `X-Forwarded-For` IP. Both default true; wrong values put the wrong IP on every audit record and every login trace. |
+
+#### Processing & polling
+
+```yaml
+service-config:
+  tran-poller-limit: 200          # max rows a transaction/SAF poller claims per tick
+  batch-processor-threads: 10     # bounded pool the batch jobs dispatch on (batch-processor-N)
+  partition-size: 50              # chunk size for batch persistence
+  standing-order-processor-threads: 5
+  standing-order-poller-limit: 200
+```
+
+#### ZIPIT reconciliation
+
+```yaml
+service-config:
+  zipit-reconciliation-grace-minutes: 2       # don't ENQUIRY a send younger than this
+  zipit-reconciliation-escalation-hours: 24   # log loudly for back office past this
+  zipit-reconciliation-max-attempts: 1440     # then PARK the row for manual reconciliation (~48h)
+```
+
+#### Audit trail
+
+```yaml
+service-config:
+  audit-fallback-file: "/var/log/apps/audit-fallback.jsonl"  # where records spill when the DB write fails
+  audit-retention-months: 6                                   # partitions older than this are REPORTED, never dropped
+```
+
+#### Client limits & business rules
+
+```yaml
+service-config:
+  max-beneficiaries-per-client: 30
+  payment-allowed-currencies: ["USD"]
+  multi-source-batch-currencies: ["USD", "ZWG"]
+  show-approver-names-to-initiator: true
+  department-segregation-enabled: true   # back office approvers see/approve only their own department's work
+  rtgs-notifications-enabled: true
+  telegraphic-transfer-notifications-enabled: true
+  telegraphic-transfer-supported-currencies: ["USD", "GBP", "EUR", "ZAR"]
+  telegraphic-transfer-purpose-codes: []  # empty hides the purpose-code dropdown
+```
+
+#### Report & notification recipients
+
+Every automated report and notification email addresses a configurable list — no code change to add a
+recipient. All default to empty (the job logs a warning and sends nothing).
+
+```yaml
+service-config:
+  payroll-report-recipients: []
+  payroll-report-cc-recipients: []
+  transactions-report-recipients: []
+  transactions-report-cc-recipients: []
+  rtgs-report-recipients: []
+  rtgs-report-cc-recipients: []
+  private-banking-activity-report-recipients: []
+  private-banking-activity-report-cc-recipients: []
+  transaction-summary-report-recipients: []
+  transaction-summary-report-cc-recipients: []
+  service-request-notification-recipients: []
+  service-request-notification-cc-recipients: []
+  rtgs-review-notification-recipients: []        # RTGS transactions held for STP manual review
+  rtgs-review-notification-cc-recipients: []
+  telegraphic-transfer-notification-recipients: []
+  telegraphic-transfer-notification-cc-recipients: []
+```
 
 
 
@@ -125,7 +223,7 @@ service-config:
 **BCrypt Password Hashing:**
 ```yaml
 # Built-in - not configurable
-bcrypt.rounds: 10
+bcrypt.rounds: 12   # new BCryptPasswordEncoder(12) in SecurityConfig
 ```
 
 **Session Configuration:**
@@ -141,14 +239,18 @@ server:
 
 **Default Admin Password:**
 ```yaml
-app:
-  security:
-    default-admin-password: "admin16208P@sswOrD"
+service-config:
+  default-admin-password: <supplied per environment, never in source>
 ```
 
-**⚠️ WARNING:** Change default admin password immediately after first deployment
+**No in-source default, on purpose.** The seeded back-office admin's password must come from
+config-server. Leave it unset and the seed is **skipped** with a warning — the app starts, but no
+initial admin exists. That is deliberate: the alternative was a public, source-controlled password
+silently creating an admin on every fresh database.
 
-**Location:** `AppConfig.java:44`
+Only read when seeding a fresh DB (no existing admin); harmless on already-provisioned environments.
+
+**Location:** `ServiceConfig.defaultAdminPassword`, seeded in `AppConfig`
 
 
 
@@ -229,11 +331,15 @@ service-config:
   token-cleaner-cron-schedule: "0 0/20 * * * ?"  # Every 20 minutes
 ```
 
-**Batch Account Validation:**
+**Batch Account Validation:** ⚠️ **DEAD CONFIG.**
 ```yaml
 service-config:
-  batch-account-validation-cron-schedule: "0 0/2 * * * ?"  # Every 2 minutes
+  batch-account-validation-cron-schedule: "0 0/2 * * * ?"   # declared, but NOTHING reads it
 ```
+The property still sits on `ServiceConfig`, but **no `@Scheduled` method reads it** — changing it
+changes nothing. Beneficiary verification is a **fixedDelay poller**
+(`app.job.schedule.pending-beneficicary-verification`, default 2000ms — note the typo, which is in the
+code). See [scheduled-jobs.md](scheduled-jobs.md).
 
 **Standing Order Processor:**
 ```yaml
@@ -265,14 +371,16 @@ See **[scheduled-jobs.md](scheduled-jobs.md)** for complete job documentation.
 
 ### External Service Configuration
 
-**Transaction Processing:**
+**Transaction Processing (suspense accounts + participant ids):**
 ```yaml
 service-config:
   wallet-to-rtgs-suspense: "2002256793030"
-  wallet-to-bank-suspense: "2003726356628"
   bank-to-wallet-suspense: "2005888155805"
   bank-to-wallet-participant-id: "910730e8-8126-4f55-a6f4-1e3ba84faa8a"
+  wallet-to-bank-participant-id: "910730e8-8126-4f55-a6f4-1e3ba84faa8a"
 ```
+There is **no** `wallet-to-bank-suspense`. Wallet-to-bank routes by participant id, not a suspense
+account.
 
 **Reversal Configuration:**
 ```yaml
@@ -289,23 +397,33 @@ service-config:
     - "96"
 ```
 
-**Location:** `ServiceConfig.java:35-42`
+`reverse-credit-response-codes` is declared but its reversal path is an unimplemented TODO — see
+[scheduled-jobs.md](scheduled-jobs.md).
+
+**Location:** `ServiceConfig.java`
 
 
 
 
 
-### IP Geolocation
+## Runtime Feature Flags (System Settings)
 
-**IP Info Token:**
-```yaml
-service-config:
-  ip-info-token: "6175a4681ff06a"
-```
+**These are NOT `service-config`.** They are rows in the `system_settings` table, toggled from
+**Admin → System Settings**, and take effect **immediately — no restart**. `service-config` values come
+from config-server and need a restart; feature flags do not.
 
-**Used For:** IP-based location tracking for audit and security
+| Key | Controls |
+|-----|----------|
+| `ZIPIT_ENABLED` | ZIPIT instant interbank sends. Off → sidebar link hidden, `/transfer/zipit` redirects, initiation rejected. |
+| `TELEGRAPHIC_TRANSFER_ENABLED` | Outbound international (telegraphic) transfers. Ships dark; switched on per environment once the international bank directory is loaded and roles assigned. |
+| `AUDIT_ENABLED` | The audit trail kill switch. Off → nothing is recorded (except `CONFIG_CHANGED` — see [audit-trail.md](audit-trail.md)). |
+| `MULTI_PROFILE_ACCESS_ENABLED` | One login reaching several companies. Off → the profile switcher and My Profiles are hidden and the switch/link endpoints 403; existing links lie dormant, never deleted. |
 
-**Location:** `ServiceConfig.java:32`
+⚠️ **A MISSING ROW READS AS OFF.** `isFeatureEnabled` is true only when the setting **exists AND is
+enabled** — so a feature can be invisible not because someone turned it off, but because its row was
+never seeded. Before debugging "the feature isn't there", **check the row exists**, not just its value.
+
+**Location:** `SystemSettingService` (key constants), `SystemSettingServiceImpl.isFeatureEnabled`
 
 
 
@@ -341,9 +459,7 @@ mvn spring-boot:run -Dspring.profiles.active=dev
 - 2FA enabled
 - Mirrors production setup
 
-**Active Profile:** Currently active (see `application.yaml`)
-
-**Activation:**
+**Activation:** (no profile is active by default — it must be supplied)
 ```bash
 java -jar online-banking.jar --spring.profiles.active=staging
 ```
@@ -431,7 +547,7 @@ ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
 
 **Build:**
 ```bash
-docker build -t innbucks/online-banking:1.0.5 .
+docker build -t innbucks/online-banking:1.1.7 .
 ```
 
 **Run:**
@@ -440,7 +556,7 @@ docker run -d \
   -p 8080:8080 \
   -e SPRING_PROFILES_ACTIVE=prod \
   -e CONFIG_SERVER_URL=http://config-server:8888 \
-  innbucks/online-banking:1.0.5
+  innbucks/online-banking:1.1.7
 ```
 
 
@@ -468,7 +584,7 @@ spec:
     spec:
       containers:
       - name: online-banking
-        image: innbucks/online-banking:1.0.5
+        image: innbucks/online-banking:1.1.7
         ports:
         - containerPort: 8080
         env:
@@ -486,15 +602,16 @@ spec:
           limits:
             memory: "2Gi"
             cpu: "1000m"
+        # ⚠️ NO HTTP PROBES. Actuator is not a dependency (see Health & Monitoring) — an
+        # /actuator/health probe fails the pod on every restart. Use a TCP probe on the
+        # server port, or add spring-boot-starter-actuator and secure it first.
         livenessProbe:
-          httpGet:
-            path: /actuator/health
+          tcpSocket:
             port: 8080
           initialDelaySeconds: 60
           periodSeconds: 10
         readinessProbe:
-          httpGet:
-            path: /actuator/health/readiness
+          tcpSocket:
             port: 8080
           initialDelaySeconds: 30
           periodSeconds: 5
@@ -527,7 +644,7 @@ spec:
 - **Spring Boot Version:** 3.2.4
 - **Spring Cloud Version:** 2023.0.1
 - **Artifact:** `online-banking`
-- **Version:** 1.0.5-SNAPSHOT
+- **Version:** 1.1.7-SNAPSHOT
 
 **Build:**
 ```bash
@@ -612,44 +729,42 @@ logging:
 - Staging: INFO
 - Production: WARN
 
-**⚠️ Security Warning:** In development mode, 2FA tokens are logged. This must be disabled in production.
+**⚠️ Security Warning:** with `service-config.log-clear-token: true`, 2FA tokens are logged in clear.
+It **defaults to `false`** and is for local development only — never enable it in production.
 
-**Location:** `ServiceConfig.java:28` (`logClearToken: true`)
-
-
-
+**Location:** `ServiceConfig.logClearToken` (default `false`)
 
 
-## Monitoring Endpoints
 
-### Spring Boot Actuator
 
-**Enabled Endpoints:** `/actuator/*`
 
-**Configuration:**
-```yaml
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info,metrics
-  endpoint:
-    health:
-      show-details: when-authorized
-```
+## Health & Monitoring
 
-**Key Endpoints:**
+### ⚠️ There is no actuator
 
-| Endpoint | Purpose |
-|----------|---------|
-| `/actuator/health` | Health check (liveness) |
-| `/actuator/health/readiness` | Readiness probe |
-| `/actuator/metrics` | Application metrics |
-| `/actuator/info` | Build info |
+`spring-boot-starter-actuator` is **not a dependency** in `pom.xml`, and `SecurityConfig` deliberately
+does **not** `permitAll` `/actuator/**`. **No `/actuator/*` endpoint exists.** Anything pointed at one —
+a Kubernetes liveness/readiness probe, a load-balancer health check, a metrics scrape — fails.
 
-**Security:** Actuator endpoints should be secured in production (not publicly accessible)
+Treat every `/actuator/...` URL you find in older runbooks as broken.
 
-**Access Control:** `SecurityConfig.java:40` - Actuator endpoints are permitAll in current config (⚠️ should be restricted)
+### What monitoring does exist
+
+| Signal | Where |
+|--------|-------|
+| Application health | Application logs (`/var/log/apps/online-banking*.log`) + a TCP check on the server port |
+| Audit trail health | `/admin/audit/dashboard` (recording on/off, last record, fallback backlog, partition runway) — `AUDIT_VIEW` |
+| Job execution | Per-job INFO/ERROR logs — see [scheduled-jobs.md](scheduled-jobs.md) |
+| Cache | Hazelcast member logs |
+
+### To add actuator
+
+If ops needs HTTP probes and metrics:
+
+1. Add `spring-boot-starter-actuator` to `pom.xml`.
+2. Expose only what is needed (`management.endpoints.web.exposure.include: health,info`).
+3. **Secure it in `SecurityConfig` before exposing anything** — an unauthenticated `/actuator/env` on a
+   banking app leaks the whole configuration, including the config-server URLs.
 
 
 
@@ -671,7 +786,8 @@ app:
     access-token-key: '{cipher}AQA...'
 ```
 
-**⚠️ Security Concern:** Hardcoded default admin password in `AppConfig.java:44`
+**Default admin password:** supplied as `service-config.defaultAdminPassword` from config-server — there
+is no in-source default. Unset = the admin seed is skipped with a warning.
 
 
 
@@ -713,7 +829,7 @@ spring:
 
 **Load Balancer:**
 - Nginx, HAProxy, or cloud LB (AWS ALB, Azure Load Balancer)
-- Health checks: `/actuator/health`
+- Health checks: **TCP check on the server port** — there is no `/actuator/health` (no actuator dependency)
 - Session affinity: REQUIRED (sticky sessions) due to session-based authentication
 
 **Session Replication:**
@@ -773,7 +889,7 @@ JAVA_OPTS="
 **Recommendations:**
 - Set `-Xms` equal to `-Xmx` to avoid heap resizing
 - Use G1GC for applications with heap > 4GB
-- Monitor heap usage via `/actuator/metrics/jvm.memory.used`
+- Monitor heap usage from the JVM itself (JMX / `jcmd`) — there is no actuator metrics endpoint
 
 ### Connection Pooling
 
@@ -874,10 +990,7 @@ psql -h <host> -U <username> -d online_banking
 4. External service response times (BankersRealm, Veengu)
 5. Cache hit rates
 
-**Metrics to Monitor:**
-- `/actuator/metrics/http.server.requests`
-- `/actuator/metrics/jvm.memory.used`
-- `/actuator/metrics/cache.gets`
+**Where to look:** application logs and JMX (JConsole / `jcmd`). There is no actuator metrics endpoint.
 
 ### Hazelcast Clustering Issues
 
@@ -887,10 +1000,8 @@ psql -h <host> -U <username> -d online_banking
 3. Member list is correct
 4. All instances can reach each other
 
-**Verify Cluster:**
-```bash
-curl http://localhost:8080/actuator/metrics/hazelcast.cluster.size
-```
+**Verify Cluster:** the members log the cluster view on join/leave — grep the application log for the
+Hazelcast `Members {size=…}` banner. (No HTTP endpoint reports cluster size.)
 
 
 
@@ -943,9 +1054,9 @@ curl http://localhost:8080/actuator/metrics/hazelcast.cluster.size
 ## Configuration Best Practices
 
 1. **Never commit secrets to Git** - Use config server encryption or vault
-2. **Use environment-specific profiles** - dev, staging, prod
+2. **Always set `SPRING_PROFILES_ACTIVE`** - dev, staging, prod. There is no default profile, and no profile means no profile-specific config
 3. **Externalize all environment-specific values** - URLs, credentials, limits
-4. **Enable actuator only on secure networks** - Or require authentication
+4. **Know which switches are runtime** - feature flags live in System Settings (no restart); everything else is config-server (restart)
 5. **Monitor configuration changes** - Audit log for config server
 6. **Test configuration changes in staging first** - Before production
 7. **Document custom configuration properties** - In this file and code comments

@@ -182,6 +182,15 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "APPROVAL_TIERS_VIEW")
 						.requestMatchers("/api/back-office/client/*/approval-tiers/**")
 							.hasAnyAuthority("ROLE_ADMIN", "APPROVAL_TIERS_MANAGE")
+						// Profile access (multi-profile) sits UNDER /user/**, so it must be matched BEFORE the
+						// generic user rules below — first match wins, and granting a user access to a second
+						// profile is a bigger deal than editing their own details.
+						.requestMatchers(HttpMethod.GET, "/api/back-office/client/*/user/*/profile-access",
+								"/api/back-office/client/*/user/*/profile-access/**")
+							.hasAnyAuthority("ROLE_ADMIN", "PROFILE_ACCESS_VIEW")
+						.requestMatchers("/api/back-office/client/*/user/*/profile-access",
+								"/api/back-office/client/*/user/*/profile-access/**")
+							.hasAnyAuthority("ROLE_ADMIN", "PROFILE_ACCESS_MANAGE")
 						.requestMatchers(HttpMethod.GET, "/api/back-office/client/*/user/**")
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_USERS_VIEW")
 						.requestMatchers("/api/back-office/client/*/user/**")
@@ -214,7 +223,11 @@ public class SecurityConfig {
 						.requestMatchers("/admin/**", "/api/admin/**")
 							.hasAnyAuthority(adminViewAuthorities())
 
-						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/api/client/**")
+						// Every client page tree belongs here. A tree left out does not become public, but it
+						// does fall through to anyRequest().authenticated() — reachable by ANY signed-in user,
+						// back office included. /exchange-rates is deliberately NOT in this list: it is shared
+						// with the back office sidebar and serves a public view to an anonymous caller.
+						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**","/service-requests/**","/standing-orders/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/profiles/**","/api/client/**")
 							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())

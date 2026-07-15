@@ -1,6 +1,6 @@
 # Caching Strategy
 
-**Last Updated:** January 2026
+**Last Updated:** July 2026
 
 This document explains the caching implementation in the Online Banking application, including what is cached, where, and why.
 
@@ -11,6 +11,7 @@ This document explains the caching implementation in the Online Banking applicat
 - [Cache Configuration](#cache-configuration)
 - [Hazelcast Maps](#hazelcast-maps)
 - [Spring Cache Annotations](#spring-cache-annotations)
+- [Success-Only Caching (House Idiom)](#success-only-caching-house-idiom)
 - [Cache Access Patterns](#cache-access-patterns)
 - [Cache Monitoring](#cache-monitoring)
 - [Caching Best Practices](#caching-best-practices)
@@ -35,6 +36,25 @@ The Online Banking application uses **Hazelcast** as its primary distributed cac
 - Cluster-aware (scales with application)
 - Built-in TTL (time-to-live) support
 - Spring Cache integration
+
+**What is NOT cached:** nothing on the money path. No `Transaction`, `Batch` or `QueuedAction` is ever
+served from cache — the caches hold upstream reference data, enquiry responses and read models only.
+
+## Success-Only Caching (House Idiom)
+
+Every cache fronting an **upstream call** MUST refuse to store a failed response:
+
+```java
+@Cacheable(value = "account-inquiry",
+        key = "#accountNumber + '-' + ...",
+        unless = "#result == null || !'000'.equals(#result.responseCode)")
+public AccountInquiryResponseDto getAccountDetails(...) { ... }
+```
+
+Without the `unless`, one upstream blip is cached and **every** user is told the account does not
+exist until the TTL expires. Poisoning a cache with a failure turns a transient outage into a
+sticky one. Applied on `account-inquiry` and both `utility-inquiry` methods; copy it onto any new
+upstream-backed cache.
 
 
 
@@ -111,7 +131,24 @@ public class CacheConfig {
 
 ## Hazelcast Maps
 
-The application defines 4 distributed Hazelcast maps for caching different types of data.
+**All TTLs live in `src/main/resources/hazelcast.yaml`.** Ten maps are TTL-configured there; two more
+(`credentialCache`, `permissionsCache`) exist only because a `@Cacheable` names them, and so inherit
+the Hazelcast default (no TTL).
+
+| Map | TTL | Written by | Purpose |
+|-----|-----|-----------|---------|
+| `statement-data` | 12h | `CacheServiceImpl` (programmatic) | Full account statements |
+| `statement-references` | 12h | `CacheServiceImpl` (programmatic) | Statement lookup key → reference |
+| `available-banks` | 12h | `CacheServiceImpl` (programmatic) | Bank directory |
+| `exchange-rates` | 32m | `AuthProfileServiceImpl` | FX rates |
+| `account-inquiry` | 5m | `TransactionServiceImpl` | Upstream balance/name enquiry |
+| `utility-inquiry` | 5m | `UtilityServiceImpl` | Bill-payment account lookups |
+| `account-branches` | 1h | `SystemSettingServiceImpl` | Branch codes (evicted on settings change) |
+| `eligiblePermissions` | 1h | `PermissionServiceImpl` | Assignable permissions per role prefix |
+| `userCache` | 1h | `UserService` | User count (evicted on user create/delete) |
+| `audit-stats` | 2m | `AuditStatsServiceImpl` | Audit dashboard aggregates |
+| `credentialCache` | — | `CredentialServiceImpl` | Credential by username |
+| `permissionsCache` | — | `PermissionServiceImpl` | Permission by name |
 
 ### 1. Statement Data Cache
 
@@ -194,28 +231,20 @@ public void cacheStatementReference(String statementKey, String reference) {
 
 **Data Structure:** `Map<String, List<BankDto>>`
 
-**Key:** Cache key (e.g., "all-banks" or country code)
+**Key:** the literal `"all"` — the whole directory is one entry
 
-**Value:** List of bank details (name, code, branch codes)
+**Value:** List of bank details (name, code, supported tran types incl. ZIPIT eligibility)
 
 **Use Case:**
-- User initiates RTGS or bank transfer
-- Application displays dropdown of available banks
-- Banks fetched from external service once
+- User initiates an RTGS or ZIPIT transfer
+- Application displays the dropdown of available banks
+- Banks fetched from AuthProfileInterface once, then filtered per `BankTranType` in memory
 - Cached for 12 hours to reduce API calls
 
-**Rationale:**
-- Bank lists don't change frequently
-- Reduces latency for transaction forms
-- Reduces load on external bank lookup services
+**Trade-off:** A newly onboarded bank (or a bank newly ZIPIT-eligible) won't appear for up to 12 hours
 
-**Trade-off:** New banks won't appear immediately (up to 12-hour delay)
-
-**Recommendation:** Reduce TTL to 6 hours or implement manual cache refresh endpoint
-
-**Location:** `hazelcast.yaml:18-19`
-
-**Note:** No direct usage found in codebase (may be used by core library)
+**Location:** `hazelcast.yaml`, `CacheServiceImpl.getBanks()` / `cacheBanks()` — accessed
+**programmatically**, not via `@Cacheable`, which is why it does not show up in an annotation search.
 
 
 
@@ -246,7 +275,7 @@ public void cacheStatementReference(String statementKey, String reference) {
 - 32-minute TTL balances accuracy with performance
 - Reduces load on external FX services
 
-**Location:** `hazelcast.yaml:20-21`, `AuthProfileServiceImpl.java:37-38`
+**Location:** `hazelcast.yaml`, `AuthProfileServiceImpl.getExchangeRates()`
 
 **Code Example:**
 ```java
@@ -256,6 +285,109 @@ public List<ExchangeRateDto> getExchangeRates() {
     return authProfileClient.getExchangeRates();
 }
 ```
+
+
+
+
+### 5. Account Inquiry Cache
+
+**Map Name:** `account-inquiry`
+
+**TTL:** 300 seconds (5 minutes)
+
+**Purpose:** Cache the upstream account enquiry (name + balance) that every transfer form, account
+link and source-account picker triggers. **This is why `ClientAccount` stores no balance** — the
+balance is always an enquiry.
+
+**Key:** `accountNumber + '-' + currency` (or `NONE`)
+
+**Success-only:** `unless = "#result == null || !'000'.equals(#result.responseCode)"` — a failed
+enquiry is never cached, so one core-banking blip cannot make an account look non-existent for the
+next 5 minutes.
+
+**TTL rationale:** short. A balance is the most perishable thing in the system; 5 minutes only
+collapses the burst of repeat enquiries a single form fill produces.
+
+**Location:** `TransactionServiceImpl.getAccountDetails(...)` — also annotated
+`@Transactional(propagation = NOT_SUPPORTED)` so the class-level transaction does not hold a pooled DB
+connection across the upstream round trip.
+
+
+
+
+### 6. Utility Inquiry Cache
+
+**Map Name:** `utility-inquiry`
+
+**TTL:** 300 seconds (5 minutes)
+
+**Purpose:** Cache bill-payment account lookups against the utility aggregator (validating a meter or
+subscriber number before payment).
+
+**Key:** prefixed by audience — `'client-'` / `'bo-'` + provider + product + destination account
+(+ currency for the client path). The prefix keeps the two flows from sharing entries.
+
+**Success-only:** same `unless` guard as `account-inquiry`.
+
+**Location:** `UtilityServiceImpl.clientInquiry(...)` / `backOfficeInquiry(...)`
+
+
+
+
+### 7. Account Branches Cache
+
+**Map Name:** `account-branches`
+
+**TTL:** 3,600 seconds (1 hour)
+
+**Purpose:** Cache the branch-code mapping held in `system_settings`, read on every transfer form and
+batch validation.
+
+**Eviction:** `@CacheEvict(value = "account-branches", allEntries = true)` on the system-setting
+write paths — a settings change can alter the mapping, so it drops immediately rather than waiting out
+the hour. The TTL is the safety net.
+
+**Location:** `SystemSettingServiceImpl.getAccountBranches()`
+
+
+
+
+### 8. Eligible Permissions Cache
+
+**Map Name:** `eligiblePermissions`
+
+**TTL:** 3,600 seconds (1 hour)
+
+**Purpose:** Cache the assignable permission list per role prefix — read every time the admin role or
+user form renders the permission matrix.
+
+**Key:** `#rolePrefix`
+
+**Rationale:** the `permissions` table only changes when a release adds a `SystemPermission` value,
+so an hour of staleness costs nothing and saves a query on every form render.
+
+**Location:** `PermissionServiceImpl.getUserEligiblePermissions(...)`
+
+
+
+
+### 9. Audit Stats Cache
+
+**Map Name:** `audit-stats`
+
+**TTL:** 120 seconds (2 minutes)
+
+**Purpose:** Cache the `/admin/audit/dashboard` aggregates. Each refresh is several `GROUP BY` passes
+over an `audit_logs` partition.
+
+**TTL rationale:** the numbers are a picture of today's activity, not a live feed. **Nothing evicts
+this** — it ages out and recomputes.
+
+**⚠️ Deliberately NOT cached: audit trail *health*** (recording on/off, last record, fallback backlog,
+partition runway). Every failure mode of an audit trail is silent, so a cached "healthy" would be the
+one thing that must never go stale.
+
+**Location:** `AuditStatsServiceImpl.getDashboardStats()`
 
 
 
@@ -345,13 +477,13 @@ public Optional<Permission> getPermissionByName(SystemPermission permissionName)
 
 **Cache Name:** `userCache`
 
-**TTL:** Inherited from Hazelcast default configuration
+**TTL:** 3,600 seconds (1 hour) — configured in `hazelcast.yaml`
 
 **Purpose:** Cache user count for dashboard statistics
 
 **Annotation:** `@Cacheable(value = "userCache", key = "#root.methodName")`
 
-**Location:** `UserService.java:326`
+**Location:** `UserService.getNumberOfUsers()`
 
 **Code Example:**
 ```java
@@ -361,58 +493,19 @@ public long getNumberOfUsers() {
 }
 ```
 
-**Use Case:**
-- Dashboard displays total user count
-- Count calculated once and cached
-- Subsequent page loads use cached value
-- Reduces expensive COUNT queries
+**Eviction:** `@CacheEvict(value = "userCache", allEntries = true)` on the user create/delete paths, so
+the dashboard count moves the moment a user is added or removed. **The TTL is the safety net** — it
+self-heals any mutation path that slips past eviction.
 
 **Cache Key:** Method name (`getNumberOfUsers`)
 
-**Trade-off:** User count may be stale
-
-**Recommendation:** Configure short TTL (e.g., 5-10 minutes) for acceptable staleness
 
 
 
 
-
-### 4. IP Location Cache
-
-**Cache Name:** `ipLocation`
-
-**TTL:** Inherited from Hazelcast default configuration
-
-**Purpose:** Cache IP geolocation lookups to avoid repeated external API calls
-
-**Annotation:** `@Cacheable(value = "ipLocation")`
-
-**Location:** `LocationClient.java:16`
-
-**Code Example:**
-```java
-@GetMapping("/{clientIp}")
-@Cacheable(value = "ipLocation")
-LocationDto getLocation(@PathVariable("clientIp") String clientIp,
-                       @RequestParam("token") String token);
-```
-
-**Use Case:**
-- User logs in from IP address
-- Application looks up IP geolocation (country, city)
-- Result cached for future logins from same IP
-- Reduces calls to IP info service
-
-**Cache Key:** Client IP address
-
-**Rationale:**
-- IP geolocation doesn't change (for static IPs)
-- External API has rate limits
-- Improves login performance
-
-**Trade-off:** Mobile/dynamic IPs may have stale location data
-
-**Recommendation:** Configure TTL (e.g., 24 hours) to refresh occasionally
+> The other annotation-driven caches (`exchange-rates`, `account-inquiry`, `utility-inquiry`,
+> `account-branches`, `eligiblePermissions`, `audit-stats`) are documented under
+> [Hazelcast Maps](#hazelcast-maps), since they have TTLs configured there.
 
 
 
@@ -461,15 +554,11 @@ public List<ExchangeRateDto> getExchangeRates() {
 
 ### Pattern 2: Time-Based Expiration
 
-**Description:** All caches use TTL (time-to-live) for automatic expiration and refresh
+**Description:** Most caches use TTL (time-to-live) for automatic expiration and refresh
 
-**Used For:** All caches in the application
-
-**TTL Configuration:**
-- Statement data: 12 hours
-- Exchange rates: 32 minutes
-- User credentials: No TTL (⚠️ indefinite)
-- Permissions: No TTL (⚠️ indefinite)
+**TTL Configuration:** see the [map table](#hazelcast-maps). Ranges from 2 minutes (`audit-stats`) to
+12 hours (statements, banks). `credentialCache` and `permissionsCache` have **no TTL** (⚠️ indefinite
+until evicted or restarted).
 
 **Advantages:**
 - Automatic stale data removal
@@ -530,10 +619,10 @@ public List<ExchangeRateDto> getExchangeRates() {
 **Usage:**
 ```bash
 # View all cache metrics
-curl http://localhost:8080/actuator/metrics/cache.gets
+curl http://localhost:7095/actuator/metrics/cache.gets
 
 # View hit ratio for specific cache
-curl http://localhost:8080/actuator/metrics/cache.hit.ratio?tag=cache:exchange-rates
+curl http://localhost:7095/actuator/metrics/cache.hit.ratio?tag=cache:exchange-rates
 ```
 
 **Monitoring Recommendations:**
@@ -553,13 +642,14 @@ curl http://localhost:8080/actuator/metrics/cache.hit.ratio?tag=cache:exchange-r
 **Strengths:**
 - ✅ Distributed caching with Hazelcast
 - ✅ Automatic cache registration with Actuator
-- ✅ Reasonable TTL for exchange rates (32 min)
+- ✅ Success-only caching on every upstream-backed map (a failed response is never stored)
+- ✅ Eviction, not just TTL, where correctness demands it (`userCache`, `account-branches`)
+- ✅ Nothing on the money path is cached
 - ✅ Declarative caching with Spring annotations
 
 **Areas for Improvement:**
-- ⚠️ No TTL for credential/permission caches (indefinite caching)
-- ⚠️ Long TTL for statements (12 hours may be too long)
-- ⚠️ Long TTL for banks (12 hours may be too long)
+- ⚠️ No TTL for `credentialCache` / `permissionsCache` (indefinite caching)
+- ⚠️ Long TTL for statements and banks (12 hours may be too long)
 - ⚠️ No cache invalidation API
 - ⚠️ No cache warming on startup
 
@@ -569,11 +659,11 @@ curl http://localhost:8080/actuator/metrics/cache.hit.ratio?tag=cache:exchange-r
 
 ### Recommendations
 
-#### 1. Configure TTL for All Caches
+#### 1. Configure TTL for the Two Remaining Caches
 
-**Current:** Some caches have no TTL (credentialCache, permissionsCache, userCache, ipLocation)
+**Current:** `credentialCache` and `permissionsCache` have no TTL.
 
-**Recommendation:** Add TTL configuration in hazelcast.yaml
+**Recommendation:** Add TTL configuration in `hazelcast.yaml`
 
 ```yaml
 map:
@@ -581,17 +671,12 @@ map:
     time-to-live-seconds: 1800  # 30 minutes
   permissionsCache:
     time-to-live-seconds: 3600  # 1 hour
-  userCache:
-    time-to-live-seconds: 300   # 5 minutes
-  ipLocation:
-    time-to-live-seconds: 86400 # 24 hours
 ```
 
 **Rationale:**
-- Credentials can change (password reset, account lock)
-- Permissions can be modified by admin
-- User count should be relatively current
-- IP location doesn't change often (can be cached longer)
+- Credentials change (password reset, account lock) — a stale entry keeps a locked account usable
+  until eviction
+- Permissions change when a release adds a `SystemPermission` value
 
 
 

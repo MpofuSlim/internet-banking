@@ -232,6 +232,11 @@ public class ReportsProcessor {
 										// to tie N payments back to a single line on the customer's statement.
 										// Blank for anything not debited as part of a basket.
 										StringUtils.defaultString(tran.getDebitReference()),
+										// What the OTHER side calls this payment — the ZimSwitch RRN for a
+										// ZIPIT, the provider's reference for a utility payment. Recon matches
+										// our row against theirs by this; our own reference means nothing to
+										// them. Blank for a payment that never left us.
+										StringUtils.defaultString(tran.getUpstreamReference()),
 										tran.getResponseCode(),
 										tran.getResponseDescription()
 								);
