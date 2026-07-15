@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -449,6 +450,36 @@ class TransactionServiceImplTest {
 					request(), Optional.empty());
 
 			assertThat(result.getResponseCode()).isEqualTo("004");
+		}
+	}
+
+	@Nested
+	@DisplayName("getProcessedTransactions() — the daily recon extract")
+	class ProcessedTransactionsExtract {
+
+		// REGRESSION GUARD (asserted at the SERVICE, not the repository). The daily extract must carry the
+		// FAILED transfers, not just the settled ones: a ZIPIT that failed on its way out (004, or a send
+		// that never reached zimswitch) lands ERROR, and its money can be sitting in a suspense GL —
+		// recon is who finds that money and it cannot find what it is never shown. The repository test pins
+		// its own hardcoded status list, and ReportsProcessor mocks this method, so ONLY this test catches a
+		// revert to the old COMPLETED-only query, which would silently drop every failed transfer from recon.
+		@Test
+		@DisplayName("queries BOTH completed and errored rows, so failed transfers reach recon")
+		void includesErrorRowsNotJustCompleted() {
+			var start = java.time.LocalDateTime.now().minusDays(1);
+			var end = java.time.LocalDateTime.now();
+			when(repository.findAllByStatusInAndProcessedBetweenOrderByProcessedAsc(any(), any(), any()))
+					.thenReturn(List.of());
+
+			service.getProcessedTransactions(start, end);
+
+			@SuppressWarnings("unchecked")
+			ArgumentCaptor<java.util.Collection<TranStatus>> statuses =
+					ArgumentCaptor.forClass(java.util.Collection.class);
+			verify(repository).findAllByStatusInAndProcessedBetweenOrderByProcessedAsc(
+					statuses.capture(), eq(start), eq(end));
+			assertThat(statuses.getValue())
+					.containsExactlyInAnyOrder(TranStatus.COMPLETED, TranStatus.ERROR);
 		}
 	}
 

@@ -41,6 +41,7 @@ import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SafTransactionService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.TestFixtures;
+import zw.co.innbucks.online.banking.util.ResponseCodes;
 
 import java.math.BigDecimal;
 import java.util.Arrays;
@@ -158,6 +159,38 @@ class TransactionProcessorTest {
 			verify(transactionService, never()).processApprovedTransaction(any());
 			verify(transactionService).updateTransactionAsync(tx); // persist the invalid-bank outcome
 			assertThat(tx.getStatus()).isEqualTo(TranStatus.COMPLETED);
+		}
+
+		// REGRESSION GUARD: an unexpected exception mid-dispatch on a row WE claimed must be stamped with the
+		// transaction-family definitive-failure code "006" (TRAN_PROCESSING_ERROR), NEVER "96" (SYSTEM_ERROR
+		// is approval-workflow only). Recon tells "it failed" from "we don't know" by the code, so handing a
+		// definitively-failed row the approval-workflow code corrupts that signal. The sibling paths
+		// (syncBatchApproval, processApprovedTransaction's own catch) are pinned elsewhere; this catch was not.
+		@Test
+		void unexpectedDispatchErrorStampsDefinitiveFailureCodeNotSystemError() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			tx.setExtendedType(ExtendedType.RTGS);
+			tx.setSourceAccountName("Acme Corp");        // skip source-name resolution
+			tx.setBeneficiaryBankName("ZB Bank");
+			BankDto bank = new BankDto();
+			bank.setName("ZB Bank");
+			bank.setBin("bin-zb");
+			bank.setSwiftCode("ZBBKZWHA");
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingBatchTransactions(any(Integer.class), any(), any()))
+					.thenReturn(List.of(tx));
+			when(authProfileService.getBanksByTranType(any())).thenReturn(List.of(bank));
+			when(transactionService.claimForProcessing(tx.getId())).thenReturn(1);
+			// the dispatch itself blows up after the row is claimed and validated
+			when(transactionService.processApprovedTransaction(any()))
+					.thenThrow(new RuntimeException("core banking unreachable"));
+
+			processor.processPendingBatchTransactions();
+
+			assertThat(tx.getStatus()).isEqualTo(TranStatus.ERROR);
+			assertThat(tx.getResponseCode()).isEqualTo(ResponseCodes.TRAN_PROCESSING_ERROR);
+			verify(transactionService).updateTransactionAsync(tx);
 		}
 	}
 
