@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.7] - 2026-07-15
+
 ### Added
 - Manage all your profiles with one login — if you sign for more than one business, you no longer need a separate login for each
   - Back office can grant an existing login access to another profile; nobody has to be set up again from scratch
@@ -724,7 +726,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.1.6...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.1.7...HEAD
+[1.1.7]: https://github.com/innbucks/online-banking/compare/1.1.6...1.1.7
 [1.1.6]: https://github.com/innbucks/online-banking/compare/1.1.5...1.1.6
 [1.1.5]: https://github.com/innbucks/online-banking/compare/1.1.4...1.1.5
 [1.1.4]: https://github.com/innbucks/online-banking/compare/1.1.3...1.1.4
