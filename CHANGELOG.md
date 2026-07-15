@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Your transaction list is clearer and quicker to scan
+  - Each payment now shows its reference, and bank transfers show the beneficiary's bank, right there in the list
+  - Amounts line up on the right and stay on one line, so they are easy to compare at a glance
+  - Open a transaction by clicking anywhere on its row, not only the View button — and you can still select and copy a reference or account number without it opening
+  - Where a narration or beneficiary is shortened to fit, hover to read it in full
+- The same conveniences now apply across your other lists — standing orders, beneficiaries, batches and service requests all open on a full-row click, with amounts aligned and shortened text readable on hover
+- Search boxes across your pages are now a consistent size and no longer cut off the text that tells you what you can search for
+
+### Fixed
+- ZIPIT transfers no longer show a blank beneficiary in your transaction list — the destination account, and the bank it belongs to, now appear like every other transfer
+
 ## [1.1.7] - 2026-07-15
 
 ### Added
