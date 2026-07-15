@@ -126,6 +126,14 @@ const events = {
                 pagination: "datatablePagination",
                 info: {
                     totalQty: "#datatableWithPaginationInfoTotalQty"
+                },
+                createdRow: function (row, data) {
+                    // Whole row opens the batch; guards leave links/buttons and text selections alone.
+                    $(row).css('cursor', 'pointer').on('click', function (e) {
+                        if ($(e.target).closest('a, button').length) return;
+                        if (window.getSelection().toString().length) return;
+                        window.location.href = '/batch-payments/' + data.id;
+                    });
                 }
             }
         );
