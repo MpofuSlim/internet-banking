@@ -44,7 +44,16 @@ const setup = {
             {
                 data: 'firstName',
                 render: function (data, type, row) {
-                    return `${row.firstName} ${row.lastName}`;
+                    const name = escapeHtml(`${row.firstName} ${row.lastName}`);
+
+                    // This list now answers "who can act at this client?", which includes people who reach it
+                    // through granted profile access — their own record names a different client. Say which is
+                    // which, or an operator cannot tell why someone they have never onboarded is listed here.
+                    if (row.participantId && row.participantId !== clientId) {
+                        return `${name} <span class="badge bg-soft-info text-info ms-1">Granted access</span>`;
+                    }
+
+                    return name;
                 }
             },
             {data: 'email'},
@@ -78,8 +87,13 @@ const setup = {
             {
                 data: 'id',
                 orderable: false,
-                render: function (data) {
-                    return `<a class='btn btn-white btn-sm' href='/back-office/clients/corporates/${clientId}/users/${data}'><i class='bi-eye'></i> View</a>`;
+                render: function (data, type, row) {
+                    // A user listed here through GRANTED ACCESS has their record under their OWN client, not
+                    // this one — the user detail page resolves the user within the client in its URL, so
+                    // pointing at this client would 404. Send the operator where the person actually lives,
+                    // which is also where their Profile Access card is.
+                    const owner = row.participantId ? row.participantId : clientId;
+                    return `<a class='btn btn-white btn-sm' href='/back-office/clients/corporates/${owner}/users/${data}'><i class='bi-eye'></i> View</a>`;
                 }
             }
         ];

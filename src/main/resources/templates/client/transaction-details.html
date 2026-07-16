@@ -181,6 +181,7 @@
                                                     <!-- Stacked: a full address can be long and would overspill a right-aligned value -->
                                                     <span class="text-muted small d-block mb-1">Beneficiary Address</span>
                                                     <span th:text="${(transaction.telegraphicTransferRequest.beneficiaryStreet != null ? transaction.telegraphicTransferRequest.beneficiaryStreet + ', ' : '')
+                                                        + (transaction.telegraphicTransferRequest.beneficiaryBuildingName != null ? transaction.telegraphicTransferRequest.beneficiaryBuildingName + ', ' : '')
                                                         + (transaction.telegraphicTransferRequest.beneficiarySuburb != null ? transaction.telegraphicTransferRequest.beneficiarySuburb + ', ' : '')
                                                         + transaction.telegraphicTransferRequest.beneficiaryTown + ', ' + transaction.telegraphicTransferRequest.beneficiaryCountryName}"></span>
                                                 </li>
@@ -203,8 +204,13 @@
                                                             <span th:text="${transaction.telegraphicTransferRequest.chargeType}"></span>
                                                         </div>
                                                         <div class="col-6">
-                                                            <span class="text-muted small d-block mb-1">Payment Type</span>
-                                                            <span th:text="${transaction.telegraphicTransferRequest.paymentType.name() eq 'PART' ? 'Part payment' : 'Full payment'}"></span>
+                                                            <span class="text-muted small d-block mb-1">Payment Basis</span>
+                                                            <span th:text="${transaction.telegraphicTransferRequest.paymentBasis == null ? '—' :
+                                                                    (transaction.telegraphicTransferRequest.paymentBasis.name() eq 'ADVANCE_PAYMENT' ? 'Advance payment' : 'Credit terms')}"></span>
+                                                            <!-- Full/part is an advance-payment sub-choice — absent on credit terms. -->
+                                                            <span class="text-muted small d-block"
+                                                                  th:if="${transaction.telegraphicTransferRequest.paymentType != null}"
+                                                                  th:text="${transaction.telegraphicTransferRequest.paymentType.name() eq 'PART' ? 'Part payment' : 'Full payment'}"></span>
                                                         </div>
                                                     </div>
                                                 </li>
@@ -319,7 +325,27 @@
                                                 th:if="${transaction.type.name() == 'UTILITY' and transaction.upstreamReference != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Provider Reference</span>
-                                                    <span th:text="${transaction.upstreamReference}"></span>
+                                                    <span class="text-end">
+                                                        <span th:text="${transaction.upstreamReference}"></span>
+                                                        <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                                           th:attr="data-copy-value=${transaction.upstreamReference}" title="Copy provider reference"
+                                                           aria-label="Copy provider reference"><i class="bi-clipboard"></i></a>
+                                                    </span>
+                                                </div>
+                                            </li>
+                                            <!-- The RRN the switch assigns the payment. It is what the beneficiary's
+                                                 bank traces the money by, so the customer needs it to chase a payment
+                                                 that has not arrived — OUR reference means nothing to that bank. -->
+                                            <li class="list-group-item text-dark"
+                                                th:if="${transaction.extendedType != null and transaction.extendedType.name() == 'ZIPIT' and transaction.upstreamReference != null}">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>ZimSwitch Reference (RRN)</span>
+                                                    <span class="text-end">
+                                                        <span th:text="${transaction.upstreamReference}"></span>
+                                                        <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                                           th:attr="data-copy-value=${transaction.upstreamReference}" title="Copy RRN"
+                                                           aria-label="Copy RRN"><i class="bi-clipboard"></i></a>
+                                                    </span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"

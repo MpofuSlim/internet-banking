@@ -62,3 +62,12 @@
 </script>
 <script th:src="@{/js/controllers/utils/helper.js}"></script>
 <script th:src="@{/js/controllers/auth/session.js}"></script>
+
+<!-- Profile switcher. Loaded only for clients and only while multi-profile access is on, so with the
+     feature off nothing changes and no user pays for a lookup they cannot use. Nested blocks rather than
+     both conditions on one tag: th:if and sec:authorize share a precedence and must not race. -->
+<th:block th:if="${multiProfileAccessEnabled}">
+    <th:block sec:authorize="hasRole('ROLE_CLIENT')">
+        <script th:src="@{/js/controllers/client/profile-switcher.js}"></script>
+    </th:block>
+</th:block>

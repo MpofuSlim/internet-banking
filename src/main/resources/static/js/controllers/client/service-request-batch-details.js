@@ -128,14 +128,16 @@ const events = {
             },
             {
                 data: "amount",
+                className: "text-end text-nowrap fw-semibold",
                 render: function (data, type, row) {
                     return formatAmount(row.amount, row.currency);
                 }
             },
             {
                 data: "narration",
-                render: function (data) {
-                    return escapeHtml(truncateString(data || '-', 30));
+                fnCreatedCell: function (nTd, sData, oData) {
+                    $(nTd).html(escapeHtml(truncateString(oData.narration || '-', 30)));
+                    if (oData.narration) $(nTd).attr('title', oData.narration);
                 }
             },
             {

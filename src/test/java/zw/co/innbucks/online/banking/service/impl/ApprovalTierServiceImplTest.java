@@ -289,26 +289,56 @@ class ApprovalTierServiceImplTest {
 	@DisplayName("saveTiers() — member resolution")
 	class SaveTiersMemberResolution {
 
+		private ApprovalTierDto tierDto(String... memberIds) {
+			return ApprovalTierDto.builder()
+					.name("Level 1").tierLevel(1).requiredApprovals(1)
+					.memberIds(List.of(memberIds))
+					.limits(List.of(ApprovalTierLimitDto.builder()
+							.currency(Currency.USD).maxAmount(BigDecimal.valueOf(1000)).build()))
+					.build();
+		}
+
 		// REGRESSION: resolveMembers silently skipped ids that didn't resolve to a client user
 		// (other client's user / unknown / archived), persisting FEWER members than validation
 		// approved against — the quorum could exceed the eligible pool and stall.
 		@Test
 		void unresolvableMemberIdFailsTheSaveBeforeAnyMutation() {
 			when(repository.findAllByParticipantIdOrderByTierLevelAsc(PID)).thenReturn(List.of());
-			when(userService.getClientUser(PID, "ghost-user")).thenReturn(Optional.empty());
+			when(userService.getProfileMember(PID, "ghost-user")).thenReturn(Optional.empty());
 
-			ApprovalTierDto dto = ApprovalTierDto.builder()
-					.name("Level 1").tierLevel(1).requiredApprovals(1)
-					.memberIds(List.of("ghost-user"))
-					.limits(List.of(ApprovalTierLimitDto.builder()
-							.currency(Currency.USD).maxAmount(BigDecimal.valueOf(1000)).build()))
-					.build();
-
-			assertThatThrownBy(() -> service.saveTiers(PID, List.of(dto)))
+			assertThatThrownBy(() -> service.saveTiers(PID, List.of(tierDto("ghost-user"))))
 					.isInstanceOf(ValidationException.class)
-					.hasMessageContaining("not an active user");
+					.hasMessageContaining("cannot act at this client");
 
 			verify(repository, never()).saveAndFlush(any(ApprovalTier.class));
+		}
+
+		/**
+		 * Members are resolved through getProfileMember, not getClientUser: since multi-profile access, "someone
+		 * who may approve here" includes a user reaching this client through active profile access. Resolving
+		 * native-only made a linked approver unaddable to any tier — so authorityLevelOf returned null and
+		 * isEligibleApprover refused their vote, while approver discovery went on emailing them. Notified, then
+		 * refused.
+		 */
+		@Test
+		void aProfileAccessHolderCanBeSavedAsATierMember() throws Exception {
+			MockSecurityContext.setDefaultUser();   // writeAuditLog reads WebUtil.getUserId()
+			try {
+				when(repository.findAllByParticipantIdOrderByTierLevelAsc(PID)).thenReturn(List.of());
+				when(repository.saveAndFlush(any(ApprovalTier.class))).thenAnswer(i -> i.getArgument(0));
+
+				// Not native to PID — their own participant is elsewhere; they reach this client on a link.
+				when(userService.getProfileMember(PID, "linked-approver"))
+						.thenReturn(Optional.of(member("linked-approver")));
+
+				List<ApprovalTier> saved = service.saveTiers(PID, List.of(tierDto("linked-approver")));
+
+				assertThat(saved).singleElement()
+						.satisfies(t -> assertThat(t.getMembers()).extracting(User::getId)
+								.containsExactly("linked-approver"));
+			} finally {
+				MockSecurityContext.clear();
+			}
 		}
 	}
 
@@ -334,7 +364,7 @@ class ApprovalTierServiceImplTest {
 		void everyCurrencySurvivesTheSave() throws Exception {
 			when(repository.findAllByParticipantIdOrderByTierLevelAsc(PID)).thenReturn(List.of());
 			when(repository.saveAndFlush(any(ApprovalTier.class))).thenAnswer(i -> i.getArgument(0));
-			when(userService.getClientUser(PID, "userA")).thenReturn(Optional.of(member("userA")));
+			when(userService.getProfileMember(PID, "userA")).thenReturn(Optional.of(member("userA")));
 
 			ApprovalTierDto dto = ApprovalTierDto.builder()
 					.name("Operations").tierLevel(1).requiredApprovals(1)

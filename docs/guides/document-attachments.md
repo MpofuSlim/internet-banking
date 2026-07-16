@@ -1,6 +1,6 @@
 # Document Attachments
 
-**Last Updated:** May 2026
+**Last Updated:** July 2026
 
 Unified subsystem for user-uploaded documents (invoice supporting docs, telegraphic-transfer KYC packs, future POP / response uploads). One owner-agnostic API; features bind by adding an `OwnerType` enum value and a `CategoryPolicy` constant — no schema migration.
 
@@ -28,9 +28,9 @@ Two near-term features (Invoice Discounting, Telegraphic Transfer) need user-upl
 
 | Column | Notes |
 |---|---|
-| `owner_type` | `TRANSACTION`, `INVOICE`, `SERVICE_REQUEST`, `BENEFICIARY`, `KYC_PROFILE` |
+| `owner_type` | `OwnerType`: `TRANSACTION`, `INVOICE`, `SERVICE_REQUEST`, `BENEFICIARY`, `KYC_PROFILE` |
 | `owner_id` | Soft FK; service layer guards integrity |
-| `category` | `INVOICE`, `TT_SUPPORTING`, `TT_RESPONSE`, `POP`, `BO_INFO_REQUEST_DOC`, `KYC_DOC`, `GENERIC` |
+| `category` | `AttachmentCategory`: `INVOICE`, `BILL_OF_ENTRY`, `TELEGRAPHIC_TRANSFER_SUPPORTING`, `TELEGRAPHIC_TRANSFER_RESPONSE`, `POP`, `BO_INFO_REQUEST_DOC`, `KYC_DOC`, `GENERIC` |
 | `participant_id` | Tenancy filter — every client query scopes by this |
 
 A single row owns its bytes. v1 does not dedup — re-uploading the same file creates another row. The trade-off is a few extra MB of S3 cost for a much simpler service layer (no `ref_count`, no GC orchestration on the upload path).
@@ -131,15 +131,15 @@ No new endpoint, no new schema, no new storage path.
 | In-app AV scanner (ClamAV) | Deferred | GuardDuty for S3 in prod (Phase D); FS is dev-only |
 | Versioning (`supersedes_id`) | Deferred | No feature needs it day 1 |
 | Audit trail in dedicated DB table | Deferred | `AttachmentAccessLogger` writes structured INFO lines; promote to DB when an auditor asks |
-| YAML-driven per-feature policy | Deferred | Two policies (Invoice, TT) hard-coded; YAML earns its place at three+ |
+| YAML-driven per-feature policy | Deferred | Three policies (invoice, TT supporting, TT response) hard-coded; YAML earns its place when a policy needs to vary per environment |
 | `ref_count` GC + `AttachmentRetentionJob` | Deferred | Soft-delete plus retention-on-paper is fine until storage cost or compliance asks |
 | Direct browser-to-S3 chunked upload | Deferred | Chunked-via-our-server handles large files + flaky links with full validation |
 
 ## Phased rollout
 
-- **Phase A** ✓ — Core subsystem: entities, repos, SPI, `FilesystemStorageBackend`, `AttachmentService`, generic controllers, JS helper, cleanup job. 46 unit / repo / controller tests.
-- **Phase B** — Telegraphic Transfer binding: `TT_SUPPORTING` and `TT_RESPONSE` policies activate, TT details page lists + downloads via generic endpoints.
-- **Phase C** ✓ (in-flight) — Invoice Discounting binding: `Invoice.documentPath`/`documentName` columns dropped; invoice form chained to chunked upload after creation; client + BO details pages render attachments.
+- **Phase A** ✓ — Core subsystem: entities, repos, SPI, `FilesystemStorageBackend`, `AttachmentService`, generic controllers, JS helper, cleanup job. **51 tests** across the five attachment test classes (`AttachmentServiceImplTest` 21, `ClientAttachmentApiControllerTest` 10, `BackOfficeAttachmentApiControllerTest` 7, `MagicByteSnifferTest` 7, `AttachmentRepositoryTest` 6) — counted July 2026.
+- **Phase B** ✓ — Telegraphic Transfer binding: `TELEGRAPHIC_TRANSFER_SUPPORTING` and `TELEGRAPHIC_TRANSFER_RESPONSE` policies active on `OwnerType.TRANSACTION`; TT details page lists + downloads via the generic endpoints.
+- **Phase C** — Invoice Discounting binding: `Invoice.documentPath`/`documentName` columns dropped; invoice form chained to chunked upload after creation; client + BO details pages render attachments. **Not on `develop`** — there is no `Invoice` entity here; invoice discounting lives on its feature branch. The `(INVOICE, INVOICE)` policy constant is already in `AttachmentPolicies`, waiting for it.
 - **Phase D** — Production hardening: `S3StorageBackend` with SSE-S3 + GuardDuty tag-read; AWS SDK dep added to `pom.xml`; bucket policy denies unencrypted `PutObject`; admin UI for participant quota usage.
 - **Phase E** (optional) — KMS envelope encryption, direct-to-S3 for >25 MB files, versioning UI, BO bulk-zip download.
 

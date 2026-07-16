@@ -37,10 +37,12 @@ src/main/java/zw/co/innbucks/online/banking/
 │   └── impl/                  # Service implementations
 ├── security/
 │   ├── handlers/              # Auth success/failure handlers
-│   ├── interceptor/           # 2FA, terms acceptance interceptors
+│   ├── interceptor/           # 2FA, terms acceptance, SessionValidity (live revocation), login redirect
 │   └── listener/              # Authentication event listener
+├── audit/                     # Audit trail: AuditEventPublisher (the ONLY write path), listener,
+│                              #   ApprovalAuditActions, AuditSanitizer, partition catalog
 ├── jobs/                      # Scheduled job processors
-└── util/                      # Utility classes (FileUtils, WebUtil)
+└── util/                      # Utility classes (FileUtils, WebUtil, ResponseCodes)
 ```
 
 ### Configuration Files
@@ -48,7 +50,9 @@ src/main/java/zw/co/innbucks/online/banking/
 - `pom.xml` - Maven dependencies and build configuration
 
 ### Templates
-- `src/main/resources/templates/` - Thymeleaf templates by role (client/, admin/, backoffice/)
+- `src/main/resources/templates/` - Thymeleaf templates by role (client/, admin/, backoffice/). Each role
+  folder is **FLAT** — `client/transfer.html`, `client/transaction-details.html`, … There is no
+  per-feature subfolder; do not create one.
 
 ### Documentation
 - `docs/guides/` - Architecture, security, integrations, configuration
@@ -60,9 +64,15 @@ Beyond core transactions/batches, these live under the same layered structure (e
 - **Service-request batches** - `ServiceRequestBatch` + `ServiceRequestBatchService`; one CSV upload → one approval → consolidated email/PDF. Child `ServiceRequest`s carry `batchId`; standalone list filters `batchId IS NULL`. Uses `Action.SERVICE_REQUEST_BATCH`.
 - **Invoice discounting (SAF)** - `SafTransaction` + `SafTransactionService`; granular `INVOICE_DISCOUNTING_*` permissions.
 - **Back-office departments** - `AdminDepartmentApiController` + `Group`/`GroupService`; scopes approval + list visibility by team when `serviceConfig.departmentSegregationEnabled`.
-- **Standing orders** - recurring payments (`SCHEDULED` status, per-occurrence emission).
+- **Standing orders** - recurring payments; `StandingOrder` + `StandingOrderStatus` (its OWN enum), emitted per occurrence as a normal `INITIATED` transaction. ⚠️ Despite its name, **`TranStatus.SCHEDULED` is NOT used by standing orders** — it has zero references in `src/main`. Limits are `serviceConfig.standingOrder*` (max retries 2, auto-pause after 3 consecutive failures, execution-day cap 28), not hardcoded constants.
 - **File exports** - `FileExportService` for PDF/CSV report downloads.
+- **Multi-profile access** - `UserProfileAccess` + `UserProfileAccessService` + `ProfileSwitchService`; one login reaching several companies (topbar profile switcher + My Profiles). The home company stays on `users.participant_id`; extra companies are links carrying their **own client `Permission` set** (`Role` is back-office-only — never put roles on a link). A switch re-issues the `AuthenticatedUser` principal for the target company, so all downstream scoping/approval/mandate code is unchanged. Gated by `MULTI_PROFILE_ACCESS_ENABLED`. ⚠️ **Any read that answers "who can act at this participant" MUST union active profile access** (`UserRepository.findProfileMembers` / `searchProfileMembers` / `countProfileMembers` / `findProfileMember`, plus the two participant+permission approver queries). Miss the approver queries and linked approvers are never told there is anything to approve; miss the user LIST and they cannot be added to an approval tier, so at a `TIERED` client they are **notified and then refused**. A read that answers "whose record names this participant" (e.g. duplicate detection) must NOT union — `findAllByParticipantId` stays native-only. ⚠️ **Revocation must bite a LIVE session:** `SessionValidityInterceptor` re-validates EVERY authenticated request against the database (one indexed read; permissions/roles are EAGER so the mandate is free). A deactivated or deleted user's session **ends**; a changed mandate **re-issues the principal** so a revoked permission bites on the next request, not at next sign-in; withdrawn profile access **returns the session to the user's own profile**. Session auth builds the principal once at login and never looks again — without this, every revocation is a promise that only comes true when the person happens to log out. See [docs/flows/multi-profile-access-flow.md](docs/flows/multi-profile-access-flow.md).
 - **Audit trail** - `AuditLog` (append-only, monthly-partitioned) + the `audit/` package. Publish through `AuditEventPublisher`; NEVER touch the entity or repository directly. Approvals are audited CENTRALLY in `ApprovalDelegator` — do not publish approve/reject from a service. Back office reads it at `/admin/audit`, gated on `AUDIT_VIEW` (export needs `AUDIT_EXPORT`). See [docs/guides/audit-trail.md](docs/guides/audit-trail.md).
+- **Telegraphic transfer (SWIFT)** - `ExtendedType.TELEGRAPHIC` + `BackOfficeTelegraphicTransferService`; an international wire raised by the client, then processed BY HAND by International Banking — so it rests at `ResponseCodes.TRAN_PENDING_BACK_OFFICE_PROCESSING` ("003" = approved, awaiting back office), NOT "pending authorization". Carries exchange-control metadata off the paper form: `PaymentBasis` (`ADVANCE_PAYMENT` also needs a `PaymentType` `FULL`/`PART`; `CREDIT_TERMS` needs a Bill of Entry and no payment type), beneficiary building name, and a per-document `TelegraphicTransferDocumentType`. ⚠️ Document type is deliberately NOT `AttachmentCategory`: category keys the upload policy AND the back-office authorization gate (an `INVOICE` category resolves to `INVOICE_DISCOUNTING_VIEW`, which an IB officer does not hold), so the category stays `TELEGRAPHIC_TRANSFER_SUPPORTING`. Gated by the runtime `TELEGRAPHIC_TRANSFER_ENABLED` system setting — ⛔ **the row can be MISSING, not merely off, and a missing key reads as false**; confirm the row exists before debugging an invisible TT.
+- **System settings** - `SystemSettingService` holds the runtime feature flags (`ZIPIT_ENABLED`, `TELEGRAPHIC_TRANSFER_ENABLED`, `MULTI_PROFILE_ACCESS_ENABLED`, `AUDIT_ENABLED`); read via `isFeatureEnabled(...)`, toggled from admin System Settings with **no restart**. A feature flag is a system setting, NEVER a `serviceConfig` value.
+- **Document attachments** - `AttachmentService` + `AttachmentCategory`/`ScanStatus`; category is load-bearing twice (upload policy AND back-office authorization gate) — never reuse it as free-form metadata. See [docs/guides/document-attachments.md](docs/guides/document-attachments.md).
+- **Back-office review** - `BackOfficeReviewService` + `ReviewEventType`/`ReviewResourceType`/`ReviewVisibility`; the hand-processing queue behind RTGS and telegraphic transfers.
+- **Individual banking** - `ParticipantType` (`CORPORATE, INDIVIDUAL, BACK_OFFICE`) drives client nav and feature gating. ⚠️ In Thymeleaf **`th:if` outranks `th:with` (precedence 300 vs 800)** — both on one element makes the `th:with` vars read as null inside the condition, which has already taken the whole client side down for every participant type.
 </file_map>
 
 <paved_path>
@@ -85,7 +95,7 @@ public class ClientTransactionController {
     @GetMapping
     public String list(Model model) {
         model.addAttribute("transactions", transactionService.getAll());
-        return "client/transactions/list";  // templates/client/transactions/list.html
+        return "client/transactions";  // templates/client/transactions.html — the client folder is FLAT
     }
 }
 
@@ -302,15 +312,18 @@ boolean valid = tokenService.validateToken(user.getId(), tokenValue);
 ### Transaction Status Flow
 `TranStatus` (`domain/enums/TranStatus.java`) — full set:
 `ABORTED, ERROR, PENDING, EXPIRED, APPROVED, REJECTED, COMPLETED, CANCELLED, INITIATED,`
-`PENDING_VERIFICATION, PENDING_BULK_DEBIT, SCHEDULED, SUBMITTED, PROCESSING, AUTH_APPROVED,`
-`BULK_DEBIT_FAILED, BULK_DEBIT_APPROVED, PARTIALLY_APPROVED`
+`PENDING_VERIFICATION, PENDING_BULK_DEBIT, PROCESSING_BULK_DEBIT, SCHEDULED, SUBMITTED, PROCESSING,`
+`AUTH_APPROVED, BULK_DEBIT_FAILED, BULK_DEBIT_APPROVED, PARTIALLY_APPROVED`
 
 ```
 Single transfer:  INITIATED → (approval) → AUTH_APPROVED → PROCESSING → COMPLETED
-Bulk / batch:     INITIATED → AUTH_APPROVED → PENDING_BULK_DEBIT → BULK_DEBIT_APPROVED → COMPLETED
+Bulk / batch:     INITIATED → AUTH_APPROVED → PENDING_BULK_DEBIT → PROCESSING_BULK_DEBIT (a node
+                  atomically CLAIMS the batch — BatchService.claimForBulkDebit, so two nodes never
+                  debit it twice) → BULK_DEBIT_APPROVED → COMPLETED
                                                               ↘ BULK_DEBIT_FAILED
 Tiered / partial: ... → PARTIALLY_APPROVED → (remaining tiers approve) → AUTH_APPROVED → ...
-Standing order:   SCHEDULED (awaiting next run) → INITIATED per occurrence
+Standing order:   tracked by its OWN StandingOrderStatus enum; each occurrence is emitted as a
+                  normal INITIATED transaction. TranStatus.SCHEDULED is UNUSED (zero refs in src/main).
 Terminal:         COMPLETED, REJECTED, CANCELLED, EXPIRED, ERROR, ABORTED
 
 Rejection: Any non-terminal state → REJECTED
@@ -320,12 +333,13 @@ When adding a value, update `TranStatusTest`'s terminal/intermediate partitionin
 
 ### Batch Processing
 ```java
-// CSV upload handling
+// CSV upload. Parsing lives in the SERVICE, via the core lib's Util.readCsv / Util.readCsvByHeader
+// (header-mapped for multi-source). NEVER hand-roll CSV parsing — and note FileUtils is an EXPORT
+// helper (PDF/CSV out), it does not parse.
 @PostMapping("/upload")
-public String uploadBatch(@RequestParam("file") MultipartFile file) {
-    List<TransferCsvLine> lines = FileUtils.parseCsv(file, TransferCsvLine.class);
-    Batch batch = batchService.createBatch(lines);
-    return "redirect:/client/batches/" + batch.getId();
+public ResponseEntity<?> uploadBatch(@RequestParam("file") MultipartFile file,
+                                     @RequestParam String batchReference) {
+    return ResponseEntity.ok(batchService.processBatchUpload(file, batchReference, ...));
 }
 ```
 
@@ -336,18 +350,23 @@ public ExchangeRate getRate(String currency) {
     return authProfileService.getExchangeRate(currency);
 }
 
-// Cache TTLs (CacheConfig.java):
-// - exchange-rates: 32 minutes
-// - available-banks: 12 hours
-// - statement-data: 12 hours
+// Cache TTLs live in src/main/resources/hazelcast.yaml — CacheConfig.java only LOADS that YAML
+// and registers metrics; changing a TTL means editing the YAML, not the Java.
+// - exchange-rates: 32 min · available-banks / statement-data / statement-references: 12 h
+// - account-inquiry / utility-inquiry: 5 min · eligiblePermissions / account-branches / userCache: 1 h
+// - audit-stats: 2 min
 ```
 
 ### Scheduled Jobs
 ```java
-@Scheduled(cron = "0 */5 8-17 ? * MON-FRI")  // Every 5 min, Mon-Fri 8am-5pm
-public void processPendingTransactions() {
-    transactionService.processPending(TranType.TRANSFER);
-}
+// Money-path jobs run on a property-overridable fixedDelay (NOT a business-hours cron) and are
+// guarded — a Hazelcast FencedLock or an atomic status claim — so two nodes never process a row twice.
+@Scheduled(fixedDelayString = "${app.job.schedule.pending-bulk-debit-batches:4500}",
+        initialDelayString = "5000")
+public void processPendingBulkDebitBatches() { ... }
+
+// Cron form is for WINDOWED / report jobs only:
+//   "0 */5 9-11 ? * MON-FRI" (SWIFT messages) · "0 0 8 * * MON-FRI" (daily reports)
 ```
 
 ### Error Handling
@@ -374,7 +393,7 @@ if (transaction == null) {
 ### Security
 - **2FA Required** - All sensitive operations require 2FA token validation
 - **Session Limits** - Max 1 concurrent session per user (configurable via `serviceConfig.userMaxConcurrentSessions`)
-- **Account Lockout** - 3 failed attempts = account locked (configurable via `maxLoginAttempts`)
+- **Account Lockout** - 3 failed attempts = account locked (configurable via `console.auth.maxLoginAttempts` — NOT a `serviceConfig` key). The lock is **permanent**: there is no timed auto-unlock, only an admin `unlockCredential`.
 - **BCrypt** - Password hashing with 12 rounds
 
 ### Transaction Rules
@@ -385,7 +404,7 @@ if (transaction == null) {
 - **TIERED** auth = amount-banded approval tiers — the required tier is derived from the action amount (see `ApprovalTierService`); callers pass amount + currency to `initiateAction(...)` so the tier is computed. Batch/basket actions determine the tier from the **basket total**, not per-entry amounts.
 - **Bulk Debit** - Batch transactions debit from single source account. Available to **every** batch type (`INTERNAL_TRANSFER`, `RTGS_TRANSFER`, `ZIPIT_TRANSFER`); multi-source always forces `INDIVIDUAL` (no single account to debit). The basket is debited once, then each child is credited WITHOUT a second debit — how, depends on the type:
   - **INTERNAL** — child dispatched as `BULK_DISBURSEMENT`; bankers-realm pays it out of the bulk pool.
-  - **RTGS** — basket debited as `TRANSFER+RTGS` (→ **RTGS suspense**, *not* `INTERNAL_BULK_DEBIT`, which funds a pool the credits never draw from). The child **skips the bank debit entirely** (`processRequest`) — RTGS's bank leg IS only the debit; the credit is a per-entry **Trustlink notification** (`processPendingSwiftTransactions`).
+  - **RTGS** — basket debited as `TRANSFER+RTGS` (→ **RTGS suspense**, *not* `INTERNAL_BULK_DEBIT`, which funds a pool the credits never draw from). The child **skips the bank debit entirely** (`processRequest`) — RTGS's bank leg IS only the debit; the credit is a per-entry **Trustlink notification** (`processPendingSwiftMessages`).
   - **ZIPIT** — basket debited as `TRANSFER+ZIPIT` (→ ZimSwitch suspense) via `postZipitBulkDebit` (must bypass `processRequest`, which routes all ZIPIT to zimswitch); child sent `preApproved=true` so zimswitch skips its debit leg.
 - ⚠️ **REFERENCE RULE — a basket's children may share the ONE bulk-debit reference ONLY for INTERNAL.** Anything sent upstream to **another bank** (RTGS, ZIPIT) MUST carry its **own** reference: downstreams dedup on the reference we send, so a shared one makes every child after the first look like a retry of the first and **only ONE beneficiary in the basket ever gets paid**. Enforced in `processApprovedTransaction`'s `outgoingReference`. The basket stays linked to each child via `debitReference` (and recon's daily extract emits both — see `ReconReportCsvHeader`).
 - ⚠️ **No per-entry refund from a basket debit.** Bulk debit reversals are disabled (`processFailedTransactions` → `ABORTED`, manual intervention), and reversing the basket debit would unwind the *whole* basket. A child failing after the basket debit strands its funds in the relevant suspense until back office moves them by hand; ZIPIT logs a loud error naming child/batch/amount/source.
@@ -404,15 +423,20 @@ if (transaction == null) {
 ### External Service Dependencies
 - **BankersRealm** - Core banking, RTGS transactions
 - **Veengu** - Wallet-to-bank, bank-to-wallet operations
-- **ZimSwitch (zimswitch-integration)** - ZIPIT instant interbank sends. Online-banking stays thin (like RTGS): `TransactionServiceImpl.processRequest` routes `ExtendedTypeDto.ZIPIT` to `ZimSwitchClient.postTransaction` (never `bankClient`); zimswitch-integration orchestrates BOTH legs and owns all reversals. ZIPIT responses are code-driven (`resolveZipitStatus`: `000`→COMPLETED, `006`→ERROR, else stay PROCESSING) and settled by the reconciliation poller (`TransactionProcessor.reconcileProcessingZipitTransactions` → ENQUIRY). Gated by the runtime `ZIPIT_ENABLED` system setting (`SystemSettingService.isFeatureEnabled` — toggle from admin System Settings, no restart); bank-account sources only.
+- **ZimSwitch (zimswitch-integration)** - ZIPIT instant interbank sends. Online-banking stays thin (like RTGS): `TransactionServiceImpl.processRequest` routes `ExtendedTypeDto.ZIPIT` to `ZimSwitchClient.postTransaction` (never `bankClient`); zimswitch-integration orchestrates BOTH legs and owns all reversals. ZIPIT responses are code-driven (`resolveZipitStatus`): `000`→COMPLETED; **only the genuinely AMBIGUOUS outcomes stay PROCESSING** (`009` still processing, `096` system error, `094` duplicate reference, or a missing code) for the poller to settle; **every other code is ERROR** — including `006` (definitive failure, zimswitch owns the reversal) and pass-through debit declines like `051`. ⚠️ Do NOT read this as "else stay PROCESSING": leaving a definitively-failed send in PROCESSING makes it permanently, badge-lessly "in flight" in the UI. Settled by the reconciliation poller (`TransactionProcessor.reconcileProcessingZipitTransactions` → ENQUIRY, never a resend — a resend duplicates to `094`).
+  - ⚠️ **The poller gives up.** Each ENQUIRY bumps `Transaction.reconciliationAttempts` and the poller query filters on it. Past `zipitReconciliationEscalationHours` (24h) back office is warned by a loud, throttled log; at `zipitReconciliationMaxAttempts` (1440 ≈ 48h) the row is **parked** — one final once-only ERROR log, never polled again, status stays `PROCESSING` because that IS the truth (only back office can settle it against the switch). Without the cap, a row zimswitch answers `009` for forever (a `DEBIT_FAILED` row) sits at the head of the oldest-first, page-limited queue and starves newer sends.
+  - 📏 **A failed TRANSACTION takes `006` (`TRAN_PROCESSING_ERROR`), NEVER two-char `96`** (`SYSTEM_ERROR` is approval-workflow only) and **NEVER `096`** — that is zimswitch's code for an outcome it does not yet know. One string meaning both "it failed" and "we don't know" is how a stranded payment ends up looking settled.
+  - Gated by the runtime `ZIPIT_ENABLED` system setting (`SystemSettingService.isFeatureEnabled` — toggle from admin System Settings, no restart); bank-account sources only.
 - **AuthProfileInterface** - Banks list (incl. ZIPIT eligibility via `BankTranType.ZIPIT`), exchange rates
 - **Config Server** - Centralized configuration
 
 ### Database Conventions
 - All entities use **UUID** primary keys
 - **Soft delete** via `deleted` timestamp column
-- **Audit columns** - `created`, `modified` on all entities
+- **Audit columns** - `created` + **`updated`** (`@UpdateTimestamp`) on all entities, from `core`'s `AbstractEntity`. There is **no `modified` column** — do not write one into a query.
 - **Indexes** required on: `participant_id`, `status`, `created`
+- **Enum CHECK constraints SELF-HEAL — adding an enum value needs NO deploy SQL.** `EnumCheckConstraintReconciler` (a `CommandLineRunner` at `HIGHEST_PRECEDENCE`, so it runs before seeding) walks the JPA metamodel every boot and rebuilds the CHECK on every `@Enumerated(EnumType.STRING)` column from **the enum values ∪ the values already on disk** (`NOT VALID`, widen-only — so a renamed constant's historical literal is never rejected). Postgres only; no-ops on H2. ⚠️ This repo is therefore an **exception to the global "enum CHECK needs a one-time ALTER" rule** — do not hand-write that SQL here.
+- ⚠️ **A new NOT NULL primitive/enum column still needs `@ColumnDefault`.** That trap is unrelated to the CHECK and is still live: ddl-auto emits `ALTER TABLE … ADD COLUMN … NOT NULL`, which PostgreSQL rejects on a table that already has rows, and the app will not boot.
 
 ### Template Conventions
 - Layouts in `templates/layouts/`
@@ -424,7 +448,7 @@ if (transaction == null) {
 ## COMMON WORKFLOWS
 
 ### Adding a New Transaction Type
-1. Add enum value to `ExtendedType` in `domain/enums/ExtendedType.java` (current: `RTGS, ZIPIT, INTERNAL, OWN_ACCOUNT, WALLET_TO_BANK, BANK_TO_WALLET, PAYMENT`)
+1. Add enum value to `ExtendedType` in `domain/enums/ExtendedType.java` (current: `RTGS, ZIPIT, INTERNAL, OWN_ACCOUNT, WALLET_TO_BANK, BANK_TO_WALLET, PAYMENT, TELEGRAPHIC`). **No deploy SQL** — `EnumCheckConstraintReconciler` rebuilds the column's CHECK on boot (see Database Conventions).
 2. Add processing logic in `TransactionServiceImpl.processTransaction()`
 3. Add Feign client method if new external service needed
 4. Add scheduled job if batch processing required
@@ -445,7 +469,7 @@ if (transaction == null) {
 ### Adding a New Scheduled Job
 1. Create method in `jobs/TransactionProcessor.java` or new job class
 2. Add `@Scheduled` annotation with cron expression
-3. Job runs Mon-Fri 8am-5pm: `cron = "0 */5 8-17 ? * MON-FRI"`
+3. Prefer `fixedDelayString = "${app.job.schedule.<name>:<ms>}"` for money-path pollers (config-server tunable); use a cron only for windowed/report jobs. **Guard any job that mutates shared rows** with a Hazelcast `FencedLock` or an atomic status claim — the app runs multi-node, and an unguarded poller will double-debit.
 4. Document in `docs/guides/scheduled-jobs.md`
 
 ### Adding a New API Endpoint
@@ -563,9 +587,12 @@ Comprehensive documentation available in `docs/`:
 - **[API Endpoints](docs/guides/api-endpoints.md)** - REST endpoint reference
 - **[Scheduled Jobs](docs/guides/scheduled-jobs.md)** - Cron jobs and processing windows
 - **[Potential Issues](docs/guides/potential-issues.md)** - Known issues and gotchas
+- **[Role Access Matrix](docs/guides/role-access-matrix.md)** - Which permission reaches which screen
+- **[Document Attachments](docs/guides/document-attachments.md)** - Upload sessions, categories, policies
 - **[Authentication Flow](docs/flows/authentication-flow.md)** - Login, 2FA, session management
 - **[Transaction Flow](docs/flows/transaction-flow.md)** - Transaction lifecycle
 - **[Approval Workflow](docs/flows/approval-workflow.md)** - Multi-level approvals (SIMPLE/BASIC/EXTENDED/TIERED)
+- **[Multi-Profile Access](docs/flows/multi-profile-access-flow.md)** - One login, several companies: switching, per-company mandates, approver-discovery union
 - **[Batch Payment Flow](docs/flows/batch-payment-flow.md)** - CSV upload processing
 - **[Standing Order Flow](docs/flows/standing-order-flow.md)** - Recurring payment scheduling
 - **[Service Request Flow](docs/flows/service-request-flow.md)** - Client service requests
@@ -619,12 +646,26 @@ when(repository.findById(anyString())).thenAnswer(i -> Optional.of(entity));
 
 ### Coverage expectations
 
+Floors are a **ratchet, not a target**: each sits a couple of points BELOW actual so an unrelated refactor
+cannot redden the build, and is raised as coverage grows. **NEVER lower one.** Actuals below are LINE
+coverage at the 2026-07-14 review.
+
 | Area | Aspirational | Current floor (build fails below) |
 |------|-------------|----------------------------------|
-| Overall (`BUNDLE`) | — | **42%** (actual ~42.8%) |
-| `service/impl/` (PACKAGE) | 70% | **50%** (actual ~51.0%) |
-| `controller/api/client/` (PACKAGE) | 50% | **32%** (actual ~33.3%) |
-| `controller/api/admin/`, `/backoffice/` | 50% | *no floor yet — admin ~45.8%, backoffice ~42.5%; add rules once nudged past 50%* |
+| Overall (`BUNDLE`) | — | **53%** (actual 55.7%) |
+| `service/impl/` (PACKAGE) | 70% | **60%** (actual 62.3%) |
+| `controller/api/client/` (PACKAGE) | 50% | **38%** (actual 40.5%) |
+| `controller/api/admin/` (PACKAGE) | 50% | **60%** (actual 65.0% — past the aspiration) |
+| `controller/api/backoffice/` (PACKAGE) | 50% | **42%** (actual 46.0% — floored so it cannot slide while it climbs) |
+| `security/interceptor/` (PACKAGE) | 100% | **95%** (actual 100%) |
+
+The `security/interceptor/` floor is deliberately high. The package is small and holds
+`SessionValidityInterceptor` — the gate that makes deactivation and permission revocation bite on the NEXT
+REQUEST instead of at next sign-in. It is the enforcement point for every revocation in the app, and it sat
+at **0% coverage** until 2026-07-14. Its tests pin the graduated response (account invalid → END the
+session; mandate changed → re-issue the principal, do NOT log them out; profile access withdrawn → return
+them to their own profile) and that re-validation happens on **every** authenticated request — the moment
+someone "optimises" that into a cache, a revocation goes back to being a promise.
 
 Raise floors in `pom.xml` (never lower) as coverage grows. Each new test-covered controller package should gain its own rule.
 

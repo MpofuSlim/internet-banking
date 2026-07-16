@@ -1293,3 +1293,23 @@ html.theme-dark .text-warning {
         color: var(--bs-secondary-color);
     }
 }
+
+/* Profile switcher (topbar + the account menu on phones).
+   The toggle must still read as the page's profile heading, not a link: only the caret marks it as
+   clickable, so a single-profile user and a multi-profile user see the same name in the same colour. */
+.profile-switch-toggle,
+.profile-switch-toggle:hover,
+.profile-switch-toggle:focus {
+    color: inherit;
+    text-decoration: none;
+}
+
+.profile-switch-menu {
+    min-width: 15rem;
+}
+
+/* Switching profile is a touch action first — the phone entry point lives in the account menu, where
+   the default dropdown row is well under a comfortable target. */
+.profile-switch-item {
+    min-height: 44px;
+}

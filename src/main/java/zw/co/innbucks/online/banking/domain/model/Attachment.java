@@ -16,6 +16,7 @@ import zw.co.innbucks.online.banking.domain.enums.AttachmentCategory;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.ScanStatus;
 import zw.co.innbucks.online.banking.domain.enums.StorageKind;
+import zw.co.innbucks.online.banking.domain.enums.TelegraphicTransferDocumentType;
 import zw.co.innbucks.online.banking.domain.enums.UploadedRole;
 
 @Data
@@ -47,6 +48,13 @@ public class Attachment extends AbstractEntity {
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 50)
 	private AttachmentCategory category;
+
+	// What the client says this document is. Nullable — only TT supporting documents carry a type, and
+	// even there it is optional. Kept separate from `category`, which drives the upload policy and the
+	// back-office authorization gate (see TelegraphicTransferDocumentType).
+	@Enumerated(EnumType.STRING)
+	@Column(length = 50)
+	private TelegraphicTransferDocumentType documentType;
 
 	@Column(nullable = false, length = 64)
 	private String           sha256;

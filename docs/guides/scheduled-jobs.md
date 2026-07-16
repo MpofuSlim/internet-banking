@@ -1,6 +1,6 @@
 # Scheduled Jobs
 
-**Last Updated:** May 2026
+**Last Updated:** July 2026
 
 This document describes all background jobs that run automatically in the InnBucks Online Banking application. These jobs handle asynchronous transaction processing, maintenance tasks, and automated reporting.
 
@@ -9,6 +9,7 @@ This document describes all background jobs that run automatically in the InnBuc
 - [Overview](#overview)
 - [Transaction Processing Jobs](#transaction-processing-jobs)
 - [Maintenance Jobs](#maintenance-jobs)
+- [Audit Trail Jobs](#audit-trail-jobs)
 - [Reporting Jobs](#reporting-jobs)
 - [Job Configuration Summary](#job-configuration-summary)
 - [Performance Considerations](#performance-considerations)
@@ -28,8 +29,18 @@ The application uses **Spring Scheduler** (`@Scheduled` annotation) to run backg
 **Job Classes:**
 - `TransactionProcessor.java` - Transaction and batch processing
 - `TokenProcessor.java` - Token cleanup
-- `ReportsProcessor.java` - Automated report generation
+- `ReportsProcessor.java` - Automated report generation (prod profile only)
 - `StandingOrderProcessor.java` - Monthly standing-order execution
+- `AuditFallbackRetryJob.java` - Replays audit records that missed the database
+- `AuditPartitionManagementJob.java` - Keeps `audit_logs` partitions ahead of the calendar
+- `AttachmentSessionCleanupJob.java` - Purges expired attachment upload sessions
+
+**How the pollers dispatch work:** the `TransactionProcessor` jobs fan out on a **bounded, named thread
+pool** (`batch-processor-N`, sized by `service-config.batch-processor-threads`, default **10**) via
+`CompletableFuture.runAsync(…, batchExecutor)`, then `join()` before the tick ends. **They do NOT use
+`parallelStream()`** — and must not: `parallelStream` runs on the ForkJoin common pool, which is sized
+by CPU count. These tasks are I/O-bound calls to a bank, not CPU work, so CPU-count parallelism is both
+the wrong number and a pool shared with the rest of the JVM.
 
 
 
@@ -52,18 +63,29 @@ Processes approved batch transactions that are ready for execution.
 
 **Process:**
 1. Query database for transactions with status `AUTH_APPROVED` or `BULK_DEBIT_APPROVED`
-2. Filter for transfer types: `INTERNAL`, `BANK_TO_WALLET`, `WALLET_TO_BANK`, `RTGS`
-3. Limit results to `tranPollerLimit` (default: 100)
-4. For each transaction:
-   - If INTERNAL/BANK_TO_WALLET/WALLET_TO_BANK: Validate beneficiary account
-   - If RTGS: Validate beneficiary bank
-   - If valid: Process transaction via `processApprovedTransaction()`
-   - If invalid: Mark as COMPLETED with error
-5. Update transaction status in database
+2. Filter for transfer types: `INTERNAL`, `BANK_TO_WALLET`, `WALLET_TO_BANK`, `RTGS`, `ZIPIT`
+3. Limit results to `tranPollerLimit` (default: **200**)
+4. Fetch the RTGS and ZIPIT bank lists **once per cycle** (not per transaction)
+5. For each transaction:
+   - **CLAIM it first** (see below). Lost the claim → skip, touch nothing.
+   - Resolve the source account name if missing (multi-source batches)
+   - If INTERNAL/BANK_TO_WALLET/WALLET_TO_BANK: validate the beneficiary account
+   - If RTGS/ZIPIT: validate the beneficiary bank against **that rail's** eligibility list
+   - If valid: process via `processApprovedTransaction()`
+   - If invalid: mark COMPLETED with the error
+6. Persist status — **only for rows we claimed and did not dispatch**
 
-**Parallel Processing:**
-- Uses `parallelStream()` for concurrent processing
-- Each transaction processed independently
+**Atomic claim — this is what stops a double debit:**
+```java
+if (transactionService.claimForProcessing(transaction.getId()) == 0) return;   // another node won
+```
+On a multi-node cluster two pollers select the same approved rows. The claim flips
+`AUTH_APPROVED`/`BULK_DEBIT_APPROVED` → `PROCESSING` **in one statement**, so only the node whose UPDATE
+matched (rowcount 1) proceeds. A loser sees 0 and skips: no double debit, and no payable row wrongly
+`ERROR`ed by losing an optimistic-lock race mid-dispatch. The unclaimed row is **never saved** — the
+winner owns it, and writing our stale copy would clobber it.
+
+**Concurrency:** `CompletableFuture.runAsync(…, batchExecutor)` on the bounded `batch-processor-N` pool.
 
 **Error Handling:**
 - Exceptions caught per transaction
@@ -76,6 +98,10 @@ app:
   job:
     schedule:
       pending-batch-transactions: 3000
+
+service-config:
+  tran-poller-limit: 200
+  batch-processor-threads: 10
 ```
 
 
@@ -112,8 +138,11 @@ When batch entries are uploaded with entry-level validation mode, accounts need 
 app:
   job:
     schedule:
-      pending-beneficiary-verification: 2000
+      pending-beneficicary-verification: 2000   # sic — the typo is IN THE CODE
 ```
+⚠️ **Spell it exactly as the code reads it.** `TransactionProcessor` reads
+`${app.job.schedule.pending-beneficicary-verification:2000}` — "benefici**ca**ry". The correctly-spelt
+key is **inert**: set it and the job silently keeps its 2000ms default.
 
 
 
@@ -148,10 +177,14 @@ ELSE IF (verified + failed == total) AND status == PENDING_VERIFICATION THEN
         batch.status = COMPLETED
 ```
 
-**TODO Comment:**
-```java
-// Line 181: //todo generate report and send to initiator
-```
+**TODO:** `//todo generate report and send to initiator`
+
+**Also self-heals orphaned children:** an `@Async` `syncBatchApproval` can be lost, leaving children in
+`INITIATED`/`PENDING_BULK_DEBIT` while the batch sits `AUTH_APPROVED`/`BULK_DEBIT_APPROVED`. The reporter
+re-runs the sync (a no-op when already in step, because the update queries filter on source status).
+
+**Audit:** terminal batches are recorded — `BATCH_PROCESSED` on COMPLETED, `BATCH_FAILED` on
+BULK_DEBIT_FAILED/ERROR. In-flight passes are not, or the settlements would be buried in noise.
 
 **Configuration:**
 ```yaml
@@ -178,21 +211,40 @@ Processes bulk debit for batch payments (single debit for all batch entries).
 **Process:**
 1. Query batches with status `PENDING_BULK_DEBIT`
 2. For each batch:
-   - Get total amount from batch summary
-   - Create bulk debit transaction
-   - Process via core banking service
-   - If successful: Update status to `BULK_DEBIT_APPROVED`
-   - If failed: Update status to `BULK_DEBIT_FAILED`
+   - **CLAIM it**: `claimForBulkDebit(id, PENDING_BULK_DEBIT → PROCESSING_BULK_DEBIT)`. Only the node
+     whose UPDATE matches (rowcount 1) proceeds; every other node sees 0 and skips, so **the basket is
+     debited exactly once**.
+   - Heal any children stranded in `INITIATED` into `PENDING_BULK_DEBIT` **before** computing the
+     amount — otherwise they are dispatched but never funded
+   - Post ONE debit for the **fundable** amount
+   - If successful: `BULK_DEBIT_APPROVED`. If failed: `BULK_DEBIT_FAILED`
 3. Sync individual transaction statuses
 
-**Bulk Debit Transaction:**
+⚠️ **A crash after the claim PARKS the batch in `PROCESSING_BULK_DEBIT`. There is no auto-retry** — the
+poller only picks up `PENDING_BULK_DEBIT`. Back office reconciles it by hand. That is the deliberate
+trade: an automatic retry of a debit whose outcome we do not know is how a basket gets debited twice.
+
+**The basket carries the BATCH's own transfer type — not a generic bulk-debit one.** Bankers-realm picks
+the suspense off the envelope, and the debit must land in the same suspense the children are later paid
+out of:
+
+| Batch type | Basket `extendedType` | Lands in | Children paid by |
+|------------|----------------------|----------|------------------|
+| `ZIPIT_TRANSFER` | `ZIPIT` (via `postZipitBulkDebit`, **bypassing** `processRequest`, which routes all ZIPIT to zimswitch) | ZimSwitch suspense | zimswitch credits each child, sent `preApproved` |
+| `RTGS_TRANSFER` | `RTGS` | RTGS suspense | a Trustlink notification per child |
+| everything else | `INTERNAL_BULK_DEBIT` | the bulk disbursement pool | bankers-realm pays each child out of it (`BULK_DISBURSEMENT`) |
+
+**Amount = the FUNDABLE sum, not the batch total.** `batchSummary.getBulkDebitAmount()` sums only the
+`PENDING_BULK_DEBIT` children — per-entry rejected/failed children must not be charged.
+
 ```java
 TransactionDto.builder()
-    .amount(batchSummary.getTotalAmount())
+    .amount(TransactionUtil.getAmountInMinorCurrency(batchSummary.getBulkDebitAmount()))
     .sourceAccount(batch.getSourceAccount())
+    .reference(TransactionUtil.getStan())          // becomes batch.debitReference
     .narration("Bulk Debit - " + batch.getReference())
     .transactionType(TransactionTypeDto.TRANSFER)
-    .extendedType(ExtendedTypeDto.INTERNAL_BULK_DEBIT)
+    .extendedType(basketExtendedType)              // ZIPIT | RTGS | INTERNAL_BULK_DEBIT
     .build()
 ```
 
@@ -228,38 +280,32 @@ app:
 Creates Store-and-Forward (SAF) reversal entries for failed transactions.
 
 **Process:**
-1. Query failed transactions from last 2 hours with no SAF entries
-2. Based on response code, create reversal entry:
-   - If in `reverseDebitOnlyResponseCodes`: Create debit reversal
-   - If in `reverseCreditResponseCodes`: Create debit and credit reversal (TODO)
-3. Add SAF transaction to transaction entity
+1. Query failed transactions from the last 2 hours with no SAF entries
+2. If the credit response code is in `reverseDebitOnlyResponseCodes`, create a SAF entry:
+   - `DebitMode.BULK` → type `BULK_DEBIT_REVERSAL`, **status `ABORTED` immediately** (see below)
+   - otherwise → type `DEBIT_REVERSAL`, status `PENDING`
+3. If the code is in `reverseCreditResponseCodes` → **nothing happens** (unimplemented TODO)
+4. Add the SAF entry to the transaction
+
+⚠️ **A `BULK_DEBIT_REVERSAL` is born dead.** Bulk-debit reversals are disabled, so the entry is created
+`ABORTED` with "Bulk debit reversals are disabled" and a log line calling for manual intervention. It is
+never attempted. Reversing the basket debit would unwind the **whole** basket, so a child that fails
+after the basket debit strands its funds in the suspense until back office moves them by hand.
 
 **SAF Types:**
-- `DEBIT_REVERSAL` - For regular debits
-- `BULK_DEBIT_REVERSAL` - For bulk debits
-- (Credit reversal not yet implemented)
-
-**Response Code Logic:**
-```java
-if (reverseDebitOnlyResponseCodes.contains(transaction.getCreditResponseCode())) {
-    // Create debit reversal
-} else if (reverseCreditResponseCodes.contains(transaction.getCreditResponseCode())) {
-    // TODO: implement debit and credit reversal
-}
-```
-
-**TODO Comment:**
-```java
-// Line 304: //todo impl debit and credit reversal
-```
+- `DEBIT_REVERSAL` — individual debits; the only type that is actually posted upstream
+- `BULK_DEBIT_REVERSAL` — created `ABORTED`; manual intervention
+- Credit reversal — **not implemented** (`//todo impl debit and credit reversal`), so
+  `reverse-credit-response-codes` is configured but inert
 
 **Configuration:**
 ```yaml
 app:
-  job:
-    schedule:
-      saf-transactions: 30000
+  jobschedule:                 # sic — no dot after "job". The typo is IN THE CODE.
+    saf-transactions: 30000
 ```
+⚠️ The code reads `${app.jobschedule.saf-transactions:30000}`. The sane-looking
+`app.job.schedule.saf-transactions` is **inert** — set it and the job silently keeps its 30s default.
 
 
 
@@ -277,26 +323,27 @@ Processes pending SAF (Store-and-Forward) reversal transactions.
 
 **Process:**
 1. Query SAF transactions with status `PENDING`
-2. For each SAF transaction:
-   - Check if max reversal attempts not exceeded
-   - Increment attempt counter
-   - Based on SAF type:
-     - `DEBIT_REVERSAL`: Send reversal to BankersRealm
-     - `BULK_DEBIT_REVERSAL`: Mark as `INITIATED` for batch processing
-   - Update status based on response
-3. If max attempts exceeded: Mark as `ABORTED`
+2. **CLAIM** each row (`PENDING` → `PROCESSING`); a node that loses the claim skips, so an upstream
+   reversal is posted at most once per cycle
+3. If attempts remain: increment the counter, stamp `lastAttempt`, then by SAF type:
+   - `DEBIT_REVERSAL` — post the reversal to BankersRealm **only when the original was
+     `BANK_TO_WALLET`**; other extended types are not reversed here
+   - `BULK_DEBIT_REVERSAL` — set `ABORTED` ("Bulk debit reversals are disabled"); manual intervention
+4. If max attempts exceeded: `ABORTED`
+5. Persist **durably** (`put()`, not the lossy async update) — a lost write would leave a claimed row
+   stuck in `PROCESSING` and never re-polled
 
 **Reversal Logic:**
 ```java
-if (attempts < maxReversalAttempts) {
+if (maxReversalAttempts > safTransaction.getAttempts()) {
     switch (safTransaction.getType()) {
-        case DEBIT_REVERSAL:
-            // Send reversal request
-            var reversalResponse = bankersRealmClient.postTransaction(reversal);
-            mapSafResponse(reversalResponse, safTransaction, serviceConfig);
-        case BULK_DEBIT_REVERSAL:
-            // Mark for bulk processing
-            safTransaction.setStatus(TranStatus.INITIATED);
+        case DEBIT_REVERSAL -> {
+            var reversal = getReversalReversal(originalTran);
+            if (ExtendedType.BANK_TO_WALLET == originalTran.getExtendedType()) {
+                mapSafResponse(bankersRealmClient.postTransaction(reversal), safTransaction, serviceConfig);
+            }
+        }
+        case BULK_DEBIT_REVERSAL -> safTransaction.setStatus(TranStatus.ABORTED);   // disabled
     }
 } else {
     safTransaction.setStatus(TranStatus.ABORTED);
@@ -336,6 +383,12 @@ zimswitch ENQUIRY. Cluster-guarded by a Hazelcast `FencedLock` (only one node po
    - `009` / unknown → leave `PROCESSING` for a later cycle
 3. A send still unresolved past `zipitReconciliationEscalationHours` is logged loudly for back office.
    **ENQUIRY is read-only and safe to repeat — the transfer is NEVER re-sent (a resend duplicates to `094`).**
+4. Past `zipitReconciliationMaxAttempts` enquiries, **stop and PARK** the row for manual back-office
+   reconciliation. zimswitch answers `009` indefinitely for a `DEBIT_FAILED` row, so an unresolvable send
+   would otherwise be enquired forever at the head of the oldest-first, page-limited queue — starving
+   every send behind it. Each enquiry stamps `updated` and the grace window gates re-checks off
+   `updated`, so the effective interval is the grace window (2 min), not the 60s cron: 1440 ≈ 48h,
+   deliberately well past the 24h escalation so back office is warned long before we give up.
 
 **Configuration:**
 ```yaml
@@ -347,6 +400,7 @@ app:
 service-config:
   zipit-reconciliation-grace-minutes: 2
   zipit-reconciliation-escalation-hours: 24
+  zipit-reconciliation-max-attempts: 1440
 ```
 
 > **Rollout flag:** the ZIPIT on/off switch is a **runtime system setting** (`ZIPIT_ENABLED`), NOT a
@@ -358,16 +412,31 @@ service-config:
 
 
 
-### 7. Bulk Debit Reversals Processor
+### 7. Bulk Debit Reversals Processor — ⛔ DISABLED, DOES NOT RUN
 
 **Method:** `processPendingBulkDebitReversals()`
-**Schedule:** Fixed delay of 900000ms (15 minutes)
-**Initial Delay:** 600000ms (10 minutes)
+**Schedule:** **NONE — the `@Scheduled` annotation is commented out.** The method is never invoked.
 
-**Purpose:**
-Groups and processes bulk debit reversals by batch.
+> ```java
+> //	@Scheduled(fixedDelayString = "${app.job.schedule.bulk-debit-reversals:900000}", ...)
+> 	public void processPendingBulkDebitReversals() { … }
+> ```
 
-**Process:**
+**Why it is off — and must stay off.** Reversing a bulk debit unwinds the debit for the **whole basket**,
+including every child that settled successfully. There is no per-entry refund from a basket debit. So
+bulk reversal is disabled end-to-end and consistently:
+
+- `processFailedTransactions` creates `BULK_DEBIT_REVERSAL` entries **already `ABORTED`**
+- `processPendingReversals` `ABORT`s any it encounters
+- this job — which would have posted the actual bulk credit — is unscheduled
+
+A child that fails after the basket debit strands its funds in the relevant suspense until **back office
+moves them by hand** (ZIPIT logs a loud error naming child, batch, amount and source). It never reaches
+this job, because nothing ever leaves a `BULK_DEBIT_REVERSAL` in `INITIATED` for it to find.
+
+**What it WOULD do if re-enabled** (kept for reference — do not turn it on without redesigning the
+per-entry refund path):
+
 1. Query SAF transactions with status `INITIATED`
 2. Group transactions by `batchId`
 3. Calculate total reversal amount per batch
@@ -399,13 +468,8 @@ TransactionDto.builder()
     .build()
 ```
 
-**Configuration:**
-```yaml
-app:
-  job:
-    schedule:
-      bulk-debit-reversals: 900000
-```
+**Configuration:** `app.job.schedule.bulk-debit-reversals` (900000) — **inert while the annotation is
+commented out.**
 
 
 
@@ -428,14 +492,26 @@ app:
 ```
 
 **Purpose:**
-Sends SWIFT notification messages for RTGS transactions.
+Sends SWIFT notification messages for RTGS transactions. **This IS the RTGS credit leg** — the bank leg
+of an RTGS transfer is only the debit; the beneficiary bank is credited by this per-transaction Trustlink
+notification.
+
+**Cluster guard:** the whole run is wrapped in a Hazelcast `FencedLock` (`swift-message-poller`).
+Notification status has no intermediate in-flight value, so there is no per-row atomic claim to lean on —
+without the lock two members could both submit the same MT message. A node that misses the lock skips the
+cycle.
 
 **Process:**
-1. Query RTGS transactions pending SWIFT notification
+1. Query RTGS transactions pending SWIFT notification (capped at `tranPollerLimit`)
 2. For each transaction:
-   - Build SWIFT message with transaction details
-   - Add sender and receiver information
-   - Send via TrustlinkClient
+   - **STP manual-review gate:** for a non-back-office participant not already reviewed, if
+     `backOfficeRtgsService.requiresManualReview(...)` → set `NotificationStatus.PENDING_REVIEW` with a
+     reason code (`PARTICIPANT_FLAGGED` when the participant is not STP-enabled, otherwise
+     `AMOUNT_THRESHOLD`), email `service-config.rtgs-review-notification-recipients`, and **do NOT
+     dispatch.** It waits for a human. A transaction sitting in `PENDING_REVIEW` is not stuck — it is
+     held.
+   - Otherwise build the SWIFT message with sender/receiver detail
+   - Send via `TrustlinkClient`
    - Update notification status
 
 **Message Details:**
@@ -465,7 +541,7 @@ TransactionDto.builder()
 
 **Class:** `StandingOrderProcessor.java`
 **Method:** `processStandingOrders()`
-**Schedule:** `0 */1 7-17 * * MON-FRI` (every minute, Mon–Fri 07:00–17:59 Africa/Harare)
+**Schedule:** `0 */5 7-17 * * MON-FRI` (every **5 minutes**, Mon–Fri 07:00–17:59 Africa/Harare)
 **Override:** `app.job.schedule.standing-orders` config property
 
 **Purpose:**
@@ -524,6 +600,24 @@ service-config:
   default-token-expiry: 10  # minutes
 ```
 
+### Attachment Session Cleanup
+
+**Class:** `AttachmentSessionCleanupJob.java`
+**Method:** `purgeExpiredSessions()`
+**Schedule:** `app.job.schedule.attachment-session-cleanup`
+**Default:** `0 0 * * * *` (hourly, on the hour)
+
+**Purpose:**
+Reclaims disk from abandoned document uploads. An upload session holds a temp directory of files that
+were never attached to anything.
+
+**Process:**
+1. Find `AttachmentUploadSession`s still `OPEN` past their `expiresAt`
+2. Delete the session's temp directory recursively
+3. Mark the session `EXPIRED`
+
+Failures are logged per session and never stop the sweep.
+
 
 
 
@@ -555,6 +649,15 @@ spills them to a JSONL file (`service-config.auditFallbackFile`) rather than los
 
 A work file left behind by a dead run is finished before any new records are taken.
 
+**QUARANTINE — a poison record must not jam the queue.** If the bulk save fails, the job retries the
+records **individually** to find out what is actually wrong:
+
+- **Nothing replayed** → the database is still unwell. The records go **back** on the fallback file for
+  the next run.
+- **Some replayed, some refused** → the database is healthy and the fault is in *those records*. They are
+  **QUARANTINED**, not retried. Retrying a record the DB will never accept would jam the replay of every
+  good record behind it — the trail would keep the poison and lose everything else.
+
 **Alerting:** the job logs an ERROR when the fallback file passes 10 MB — audit records are not
 reaching the database.
 
@@ -563,6 +666,8 @@ reaching the database.
 **Method:** `ensurePartitions()`
 **Schedule:** `app.job.schedule.audit-partition-management`
 **Default:** `0 0 1 1 * *` (01:00 on the 1st of the month)
+**Also runs on startup** (`@EventListener(ApplicationReadyEvent.class)`) — an instance that boots into a
+month with no partition must not wait until the 1st to find out.
 
 **Purpose:**
 Keeps `audit_logs`' monthly partitions ahead of the calendar. **A row whose `created` falls outside
@@ -572,9 +677,10 @@ recording. The job keeps a two-month runway and logs an ERROR (with the exact SQ
 **Requires** DDL rights on `audit_logs` for the app's DB user. If ops policy denies that, ship the
 `CREATE TABLE … PARTITION OF` statements as scheduled deploy SQL instead.
 
-⚠️ **The job DELETES NOTHING.** Retention is a business decision, and dropping a partition destroys a
-month of audit history irreversibly. Partitions older than 12 months are reported at WARN; a human
-archives and drops them.
+⚠️ **The job DELETES NOTHING.** Retention is **6 months** (`service-config.audit-retention-months`), and
+partitions past that window are **named at WARN and left alone** — a human archives and drops them.
+Dropping a partition destroys a month of audit history irreversibly; a scheduled job must not do that on
+its own authority.
 
 ## Reporting Jobs
 
@@ -664,6 +770,19 @@ Generates daily report of payroll transactions.
 **Recipients (Configurable via ServiceConfig):**
 - To: `service-config.payroll-report-recipients`
 - CC: `service-config.payroll-report-cc-recipients`
+
+
+
+
+### 2b. Monthly Payroll Report
+
+**Method:** `monthlyPayrollReportExtract()`
+**Schedule:** Cron `0 0 7 1 * *` (7:00 AM on the 1st of each month)
+
+**Purpose:**
+The same payroll extract over the **previous calendar month**, for month-end reconciliation.
+
+**Recipients:** the payroll lists above (`payroll-report-recipients` / `payroll-report-cc-recipients`).
 
 
 
@@ -789,23 +908,28 @@ Provides management with a high-level view of transaction volumes and values acr
 
 | Job | Interval/Cron | Initial Delay | Purpose |
 |-----|---------------|---------------|---------|
-| **Pending Batch Transactions** | 3s | 4.5s | Process approved batches |
+| **Pending Batch Transactions** | 3s | 4.5s | Process approved batches (atomic claim per row) |
 | **Beneficiary Verification** | 2s | 2s | Verify account details |
 | **Batch Reporter** | 3s | 4.5s | Update batch status |
-| **Pending Bulk Debit** | 4.5s | 6s | Process bulk debits |
-| **Failed Transactions (SAF)** | 30s | 30s | Create reversals |
-| **Pending Reversals** | 70s | 45s | Process reversals |
-| **Bulk Debit Reversals** | 15min | 10min | Process bulk reversals |
-| **SWIFT Messages** | 5min (9-11 AM) + 12:10 PM | N/A | Send SWIFT notifications (12:10 PM is RTGS cut-off) |
-| **Standing Orders** | Every 1min, Mon–Fri 07:00–17:59 | N/A | Execute due monthly standing orders |
+| **Pending Bulk Debit** | 4.5s | 6s | One debit per basket, into the batch type's suspense |
+| **Failed Transactions (SAF)** | 30s | 30s | Create reversal entries |
+| **Pending Reversals** | 70s | 45s | Post individual `BANK_TO_WALLET` debit reversals |
+| **ZIPIT Reconciliation** | 60s | 30s | ENQUIRY sends left `PROCESSING`; park after 1440 attempts |
+| **~~Bulk Debit Reversals~~** | ⛔ **DISABLED — `@Scheduled` commented out; never runs** | — | Bulk reversals are disabled everywhere; manual intervention |
+| **SWIFT Messages** | 5min (9-11 AM) + 12:10 PM | N/A | RTGS credit leg via Trustlink (12:10 PM is the cut-off); STP review gate |
+| **Standing Orders** | Every 5min, Mon–Fri 07:00–17:59 | N/A | Execute due monthly standing orders |
 | **Token Cleanup** | Every 20min | N/A | Delete expired tokens |
-| **Audit Fallback Retry** | Every 5min | N/A | Replay audit records that missed the database |
-| **Audit Partition Management** | 01:00 1st of month | N/A | Keep audit_logs partitions two months ahead (deletes nothing) |
+| **Attachment Session Cleanup** | Hourly | N/A | Purge expired upload sessions + their temp files |
+| **Audit Fallback Retry** | Every 5min | N/A | Replay audit records that missed the database (quarantines poison records) |
+| **Audit Partition Management** | 01:00 1st of month **+ on startup** | N/A | Keep audit_logs partitions two months ahead (deletes nothing) |
 | **RTGS Reports** | 08:00, 10:00, 12:15 PM weekdays | N/A | Cumulative intra-day RTGS reports since previous cut-off |
-| **Payroll Report** | 6:05 AM daily | N/A | Daily payroll report |
+| **Payroll Report** | 6:00 AM daily | N/A | Daily payroll report |
+| **Monthly Payroll Report** | 7:00 AM 1st of month | N/A | Previous month's payroll extract |
 | **Transactions Extract** | 6:30 AM daily | N/A | Daily reconciliation |
 | **Usage Report** | 6:45 AM Monday | N/A | Weekly usage report |
 | **Transaction Summary** | 5:00 AM 1st of month | N/A | Monthly transaction summary |
+
+Reporting jobs are `@Profile({"prod"})` — they do not run anywhere else.
 
 
 
@@ -814,28 +938,25 @@ Provides management with a high-level view of transaction volumes and values acr
 
 ## Performance Considerations
 
-### Parallel Processing
+### Concurrency — a bounded pool, NOT parallelStream
 
-**Parallel Streams Used:**
 ```java
-transactions.parallelStream().forEach(transaction -> {
-    // Process each transaction concurrently
-});
+var futures = transactions.stream()
+        .map(t -> CompletableFuture.runAsync(() -> { /* … */ }, batchExecutor))
+        .toList();
+CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 ```
 
-**Pros:**
-- Faster processing for large batches
-- Better CPU utilization
+`batchExecutor` is a fixed pool of `service-config.batch-processor-threads` (default **10**) daemon
+threads named `batch-processor-N` — so a stuck upstream call is visible by name in a thread dump.
 
-**Cons:**
-- Potential thread contention
-- Database connection pool usage
-- Harder to debug
+**There is no `parallelStream()` anywhere in `src/main`, and none should be added.** `parallelStream`
+runs on the ForkJoin **common** pool, sized by CPU count. These tasks are I/O-bound calls to a bank, not
+CPU work: CPU-count parallelism is the wrong number, and the common pool is shared with the rest of the
+JVM, so a slow bank would starve unrelated work. The named, bounded pool also caps how many DB
+connections the pollers can hold at once.
 
-**Recommendation:**
-- Monitor thread pool size
-- Watch database connection pool
-- Consider sequential processing for high-traffic periods
+**Watch:** thread-pool saturation (tasks queueing), DB connection pool usage, upstream latency.
 
 
 
@@ -850,9 +971,9 @@ transactions.parallelStream().forEach(transaction -> {
 - Batch reporter (every 3s)
 
 **Mitigation:**
-- Limit query results (`tranPollerLimit = 100`)
+- Limit query results (`tranPollerLimit`, default **200**)
 - Use indexed queries
-- Proper connection pooling
+- Proper connection pooling; the bounded batch pool caps concurrent connections held by the jobs
 
 
 
@@ -863,21 +984,22 @@ transactions.parallelStream().forEach(transaction -> {
 
 **Per-Transaction Error Handling:**
 ```java
-transactions.parallelStream().forEach(transaction -> {
+CompletableFuture.runAsync(() -> {
     try {
         processTransaction(transaction);
     } catch (Exception e) {
         transaction.setStatus(ERROR);
         log.error("Error processing transaction", e);
     } finally {
-        updateTransactionAsync(transaction);
+        // only for rows WE claimed and did NOT dispatch — never clobber a row another node owns
+        if (claimed && !processed) transactionService.updateTransactionAsync(transaction);
     }
-});
+}, batchExecutor);
 ```
 
 **Benefit:**
 - One failed transaction doesn't stop others
-- All transactions get updated even on error
+- Every row we own gets resolved, even on error — and rows we don't own are left untouched
 
 
 
@@ -888,7 +1010,9 @@ transactions.parallelStream().forEach(transaction -> {
 
 ### Pending TODOs
 
-**1. Stale Batches Cleanup (Lines 264-270)**
+All in `TransactionProcessor.java` (line numbers deliberately omitted — they go stale; grep the text).
+
+**1. Stale Batches Cleanup**
 ```java
 //todo add job for stale batches
 //batches without transactions - mark as invalid
@@ -896,25 +1020,21 @@ transactions.parallelStream().forEach(transaction -> {
 //batches not actioned in 2 weeks will be expired
 ```
 
-**2. Stale Transactions Cleanup (Lines 269-270)**
+**2. Stale Transactions Cleanup**
 ```java
 //todo add job for stale transactions
 //transactions not actioned in 2 weeks will be expired
 ```
 
-**3. Batch Report Generation (Line 181)**
+**3. Batch Report Generation** (in `processBatchReporter`)
 ```java
 //todo generate report and send to initiator
 ```
 
-**4. Debit and Credit Reversal (Line 304)**
+**4. Debit and Credit Reversal** (in `processFailedTransactions`) — this is why
+`reverse-credit-response-codes` is configured but does nothing
 ```java
 //todo impl debit and credit reversal
-```
-
-**5. Transaction Processed Date (Lines 162, 166)**
-```java
-//todo set processed date and time here
 ```
 
 
@@ -1076,8 +1196,8 @@ public void testBatchProcessing() {
 
 ---
 
-**Document Version:** 1.0
-**Last Updated:** January 2026
+**Document Version:** 1.1
+**Last Updated:** July 2026
 **Related Documents:**
 - [Transaction Flow](../flows/transaction-flow.md)
 - [Batch Payment Flow](../flows/batch-payment-flow.md)

@@ -1,7 +1,7 @@
 # Online Banking Documentation
 
-**Last Updated:** January 2026
-**Version:** 1.0.5-SNAPSHOT
+**Last Updated:** July 2026
+**Version:** 1.1.7-SNAPSHOT
 
 This directory contains comprehensive documentation for the InnBucks Online Banking service.
 
@@ -32,10 +32,14 @@ Technical guides covering system architecture, configuration, and implementation
 - **[Integrations](guides/integrations.md)** - External services and backend microservices integration
 - **[Security](guides/security.md)** - Security implementation, authentication, authorization, and best practices
 - **[Security Analysis](guides/security-analysis.md)** - Security vulnerabilities and OWASP Top 10 assessment
+- **[Role Access Matrix](guides/role-access-matrix.md)** - Back office roles, permissions, and route gating
+- **[Audit Trail](guides/audit-trail.md)** - Append-only audit log, partitions, and the audit dashboard
 - **[Data Model](guides/data-model.md)** - Database schema, entities, relationships, and data patterns
 - **[API Endpoints](guides/api-endpoints.md)** - REST API and web UI route documentation
 - **[Scheduled Jobs](guides/scheduled-jobs.md)** - Background job processing, schedules, and task details
+- **[Document Attachments](guides/document-attachments.md)** - Chunked upload subsystem, storage SPI, quotas
 - **[Potential Issues](guides/potential-issues.md)** - Known issues, technical debt, and troubleshooting
+- **[UI Issues](guides/ui-issues.md)** - Frontend accessibility, mobile, and UX review
 
 ### Flows
 Process flow documentation showing how different features work end-to-end:
@@ -44,12 +48,14 @@ Process flow documentation showing how different features work end-to-end:
 - **[Transaction Flow](flows/transaction-flow.md)** - Individual transaction processing from initiation to completion
 - **[Batch Payment Flow](flows/batch-payment-flow.md)** - CSV upload, bulk debit, and batch transaction processing
 - **[Service Request Flow](flows/service-request-flow.md)** - Service requests for custodial accounts (e.g., cash instructions)
-- **[Approval Workflow](flows/approval-workflow.md)** - Multi-level approval system with SIMPLE, BASIC, and EXTENDED authorization
+- **[Standing Order Flow](flows/standing-order-flow.md)** - Recurring payment scheduling and per-occurrence emission
+- **[Multi-Profile Access](flows/multi-profile-access-flow.md)** - One login across several companies: switching and per-company mandates
+- **[Approval Workflow](flows/approval-workflow.md)** - Multi-level approval system with SIMPLE, BASIC, EXTENDED, and TIERED authorization
 
 ## Quick Links
 
 - [Main README](../README.md) - Project overview and quick start
-- [Health Check](http://localhost:8080/actuator/health) - Application health status (when running locally)
+- Local app: `http://localhost:7095` (there is no actuator starter in this service, so there is no `/actuator/health` probe)
 
 ## Project Overview
 
@@ -57,12 +63,14 @@ Process flow documentation showing how different features work end-to-end:
 
 **Key Features:**
 - Multi-factor authentication (2FA) with email/SMS delivery
-- Role-based access control (RBAC) with multiple user roles
-- Three-tier approval workflow (SIMPLE, BASIC, EXTENDED)
+- Role-based access control (RBAC) — granular back office permissions, client mandates
+- Four approval modes (SIMPLE, BASIC, EXTENDED, TIERED — TIERED bands approvals by amount)
 - Individual and batch payment processing
-- RTGS and internal transfer support
+- RTGS, ZIPIT, telegraphic and internal transfer support
 - CSV-based bulk payment uploads
 - Store-and-Forward (SAF) reversal mechanism
+- Multi-profile access — one login reaching several companies
+- Append-only audit trail with a back office search/export screen
 - Automated scheduled jobs for transaction processing
 - PDF/CSV report generation
 
@@ -117,18 +125,30 @@ docs/
 │   ├── transaction-flow.md            # Transaction processing
 │   ├── batch-payment-flow.md          # Batch payments
 │   ├── service-request-flow.md        # Service requests (cash instructions)
+│   ├── standing-order-flow.md         # Recurring payments
+│   ├── multi-profile-access-flow.md   # One login, several companies
 │   └── approval-workflow.md           # Multi-level approvals
-└── guides/
-    ├── architecture.md                # System architecture and design patterns
-    ├── configuration.md               # Configuration and deployment
-    ├── caching.md                     # Distributed caching strategy
-    ├── integrations.md                # External services integration
-    ├── security.md                    # Security implementation
-    ├── security-analysis.md           # Security vulnerabilities and OWASP analysis
-    ├── data-model.md                  # Database schema and entities
-    ├── api-endpoints.md               # REST API reference
-    ├── scheduled-jobs.md              # Background jobs
-    └── potential-issues.md            # Known issues and tech debt
+├── guides/
+│   ├── architecture.md                # System architecture and design patterns
+│   ├── configuration.md               # Configuration and deployment
+│   ├── caching.md                     # Distributed caching strategy
+│   ├── integrations.md                # External services integration
+│   ├── security.md                    # Security implementation
+│   ├── security-analysis.md           # Security vulnerabilities and OWASP analysis
+│   ├── role-access-matrix.md          # Roles, permissions, route gating
+│   ├── audit-trail.md                 # Append-only audit log
+│   ├── data-model.md                  # Database schema and entities
+│   ├── api-endpoints.md               # REST API reference
+│   ├── scheduled-jobs.md              # Background jobs
+│   ├── document-attachments.md        # Attachment upload subsystem
+│   ├── potential-issues.md            # Known issues and tech debt
+│   └── ui-issues.md                   # Frontend a11y / mobile / UX review
+├── db/                                # Deploy-time SQL scripts (run per release)
+├── deploy/                            # Release runbooks
+├── plans/                             # Feature plans and QA checklists
+├── requirements/                      # Client requirement documents
+├── uat/                               # UAT packs and client sign-off material
+└── qa-evidence/                       # Screenshots and evidence from QA runs
 ```
 
 ## Getting Started
@@ -207,18 +227,23 @@ When updating documentation:
 
 ## Security Considerations
 
-**Critical Security Issues Identified:**
-- Clear text 2FA token logging
-- Hardcoded API secrets in configuration
-- Username enumeration vulnerability
-- Missing rate limiting on endpoints
+**Open Security Issues (as at July 2026):**
+- No rate limiting on any endpoint — login, 2FA and token-resend are unthrottled
+- Password reset tokens stored unhashed (and indexed) in the database
+- Missing HTTP security headers — only `X-Frame-Options` is set (no CSP, HSTS, X-Content-Type-Options, Referrer-Policy)
+- Missing bean validation on several DTOs (e.g. `TransactionDto`) and on batch-upload request parameters
+- Under SIMPLE auth an initiator may approve their own action
+- Session cookie attributes not set in the repo's `application.yaml` — confirm the config-server profile sets them
 
 **Strengths:**
 - BCrypt password hashing (12 rounds)
 - Self-service password change from profile page
-- Session fixation protection
-- CSRF protection
-- Concurrent session limits
+- Session fixation protection (`newSession()`)
+- CSRF protection on all endpoints
+- Concurrent session limits, with live revalidation of every authenticated request
 - Account lockout after failed attempts
+- Append-only, partitioned audit trail with a back office search/export screen
+- Feign logging pinned to BASIC (never logs request/response bodies)
+- No actuator starter on the classpath — no `/actuator/**` surface to expose
 
 See **[Security](guides/security.md)** for security implementation details and **[Security Analysis](guides/security-analysis.md)** for OWASP Top 10 assessment and remediation steps.

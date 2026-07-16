@@ -45,6 +45,11 @@ public enum AuditAction {
 	SESSION_DESTROYED(SESSION),
 	SESSION_EXPIRED(SESSION),
 	CONCURRENT_SESSION_TERMINATED(SESSION),
+	/**
+	 * A multi-profile user swapped the session's active profile. Every record after it carries the NEW
+	 * participant, so these events are what stitch a multi-profile session back into one timeline.
+	 */
+	PROFILE_SWITCHED(SESSION),
 
 	// ----- user management -----
 	USER_CREATED(USER_MANAGEMENT),
@@ -57,6 +62,15 @@ public enum AuditAction {
 	/** A client profile created by back office — today only individuals. The login it is created with
 	 *  is recorded separately as USER_CREATED. */
 	CLIENT_ONBOARDED(USER_MANAGEMENT),
+
+	// ----- multi-profile access -----
+	// Who can act at which profile, and with what mandate. Granting a user access to a second
+	// profile is a change to who can move that profile's money — it belongs beside USER_CREATED.
+	PROFILE_ACCESS_GRANTED(USER_MANAGEMENT),
+	PROFILE_ACCESS_REMOVED(USER_MANAGEMENT),
+	PROFILE_ACCESS_SUSPENDED(USER_MANAGEMENT),
+	PROFILE_ACCESS_RESTORED(USER_MANAGEMENT),
+	PROFILE_ACCESS_CHANGED(USER_MANAGEMENT),
 
 	// ----- transactions -----
 	TRANSACTION_INITIATED(TRANSACTION),

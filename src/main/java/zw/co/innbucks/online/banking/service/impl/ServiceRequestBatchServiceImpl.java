@@ -18,8 +18,10 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.CashInstructionCsvLine;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.RequestType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -45,7 +47,9 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -80,6 +84,9 @@ public class ServiceRequestBatchServiceImpl extends AbstractJpaCrudService<Servi
 	protected final FileExportService             fileExportService;
 	protected final ApprovalDelegator             approvalDelegator;
 	protected final ClientFeatureService          clientFeatureService;
+	protected final AuditEventPublisher           auditEventPublisher;
+
+	protected static final String AUDIT_RESOURCE_TYPE = "ServiceRequestBatch";
 
 	@Override
 	public JpaCrudRepository<ServiceRequestBatch> getRepository() {
@@ -230,8 +237,18 @@ public class ServiceRequestBatchServiceImpl extends AbstractJpaCrudService<Servi
 			batch.setResponseCode(actionResponse.getResponseCode());
 			batch.setResponseDescription(actionResponse.getResponseDescription());
 			put(batch);
+			// A basket that could not be queued still ENTERED the system — record the refusal, or the only
+			// trace of a rejected CSV of cash instructions is an ERROR row nobody is looking at.
+			auditEventPublisher.publishFailure(AuditAction.SERVICE_REQUEST_BATCH_UPLOADED,
+					actionResponse.getResponseDescription(), batchDetails(batch));
 			return actionResponse;
 		}
+
+		// The basket is in the system and awaiting approval. Approvals are audited centrally in
+		// ApprovalDelegator; the UPLOAD is ours to record, and without it a CSV of cash instructions
+		// enters the bank leaving no trace of who put it there.
+		auditEventPublisher.publishSuccess(AuditAction.SERVICE_REQUEST_BATCH_UPLOADED, AUDIT_RESOURCE_TYPE,
+				batch.getId(), batchDetails(batch));
 
 		//notify the client's transaction approvers — one "batch approval needed" email
 		var approvers = userService.getClientUsersByPermission(batch.getClientId(),
@@ -306,7 +323,30 @@ public class ServiceRequestBatchServiceImpl extends AbstractJpaCrudService<Servi
 					actionService.put(action);
 				});
 
-		return put(batch);
+		var cancelled = put(batch);
+
+		auditEventPublisher.publishSuccess(AuditAction.SERVICE_REQUEST_CANCELLED, AUDIT_RESOURCE_TYPE,
+				cancelled.getId(), batchDetails(cancelled));
+
+		return cancelled;
+	}
+
+	/**
+	 * Business context for an audit record about a basket. Entry COUNT and total, never the entries
+	 * themselves — the question a reader asks is "what went in, and for how much", and the per-line
+	 * narrations are already on the children.
+	 */
+	protected Map<String, Object> batchDetails(ServiceRequestBatch batch) {
+
+		var details = new HashMap<String, Object>();
+		details.put("reference", batch.getReference());
+		details.put("fileName", batch.getFileName());
+		details.put("entryCount", batch.getEntries() != null ? batch.getEntries().size() : 0);
+		details.put("totalAmount", batch.getEntries() != null ? sumEntryAmounts(batch.getEntries()) : null);
+		details.put("currency", batch.getCurrency());
+		details.put("sourceAccount", batch.getSourceAccount());
+		details.put("status", batch.getStatus());
+		return details;
 	}
 
 	@Override

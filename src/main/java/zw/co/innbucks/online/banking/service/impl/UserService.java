@@ -39,6 +39,7 @@ import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TokenDeliveryChannel;
 import zw.co.innbucks.online.banking.domain.enums.Status;
 import zw.co.innbucks.online.banking.domain.model.AuthenticatedUser;
+import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.PasswordResetToken;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Role;
@@ -97,15 +98,6 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	// Uses strength 12 to match SecurityConfig.bCryptPasswordEncoder()
 	private static final String DUMMY_PASSWORD_HASH = "$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/X4.G" +
 			"gHgHqGQ2e6Oy";
-
-	// Valid client permission suffixes for permission update
-	private static final Set<String> VALID_CLIENT_PERMISSIONS = Set.of(
-			"ACCOUNT_BALANCE",
-			"ACCOUNT_STATEMENT",
-			"INITIATE_TRANSACTION",
-			"APPROVE_TRANSACTION",
-			"VIEW_TRANSACTIONS"
-	);
 
 	public UserService(UserRepository userRepository,
 	                   PermissionService permissionService, RoleService roleService,
@@ -183,16 +175,34 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findAllById(ids);
 	}
 
+	/**
+	 * Everyone who can act at this profile — its own users PLUS anyone holding active profile access to it.
+	 *
+	 * This backs the back office "users of this client" list AND the approval-tier member picker, so it must
+	 * be the truthful set: a linked approver who cannot be seen here cannot be made a tier member, and at a
+	 * TIERED client tier membership is what makes an approval eligible. They would be notified and then
+	 * refused.
+	 */
 	@Transactional(readOnly = true)
 	public Page<User> getClientUsersPaged(String clientId, Pageable pageable) {
 
-		return userRepository.findAllByParticipantId(clientId, pageable);
+		return userRepository.findProfileMembers(clientId, pageable);
 	}
 
 	@Transactional(readOnly = true)
 	public Page<User> searchClientUsers(String clientId, String search, Pageable pageable) {
 
-		return userRepository.searchClientUsers(clientId, ServiceUtils.escapeLikeWildcards(search), pageable);
+		return userRepository.searchProfileMembers(clientId, ServiceUtils.escapeLikeWildcards(search), pageable);
+	}
+
+	/**
+	 * One user, IF they can act at this profile — natively or through active profile access. Approval-tier
+	 * membership resolves through this, so a linked approver can be given an authority level.
+	 */
+	@Transactional(readOnly = true)
+	public Optional<User> getProfileMember(String clientId, String userId) {
+
+		return userRepository.findProfileMember(clientId, userId);
 	}
 
 	@Transactional(readOnly = true)
@@ -213,10 +223,12 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return userRepository.findUsersByParticipantIdAndPermissionAndGroupId(clientId, permission, groupId);
 	}
 
+	// Counts everyone who can act at the profile, not merely its own users — the number beside a corporate
+	// answers "how many people can move this client's money", and a linked signatory is one of them.
 	@Transactional(readOnly = true)
 	public long getNumberOfUsers(String client) {
 
-		return userRepository.countAllByParticipantId(client);
+		return userRepository.countProfileMembers(client);
 	}
 
 	public User assignRoleToUser(String userId, String role) {
@@ -521,34 +533,14 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 			throw new ValidationException("Individual profiles have a fixed permission set");
 		}
 
-		// 2. Validate all permission names
-		for (String perm : request.getPermissions()) {
-			if (!VALID_CLIENT_PERMISSIONS.contains(perm)) {
-				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-						"Invalid permission for client user: " + perm);
-			}
-		}
-
-		// 3. Build new permission set - always include ROLE_CLIENT
-		Set<Permission> newPermissions = new HashSet<>();
-
-		// Add base ROLE_CLIENT
-		permissionService.getPermissionByName(SystemPermission.ROLE_CLIENT)
-				.ifPresent(newPermissions::add);
-
-		// 4. Add requested permissions with ROLE_CLIENT_ prefix
-		Set<String> requestedPermissions = new HashSet<>(request.getPermissions());
-
-		// 5. Auto-include VIEW_TRANSACTIONS if INITIATE or APPROVE selected
-		if (requestedPermissions.contains("INITIATE_TRANSACTION") ||
-				requestedPermissions.contains("APPROVE_TRANSACTION")) {
-			requestedPermissions.add("VIEW_TRANSACTIONS");
-		}
-
-		for (String perm : requestedPermissions) {
-			SystemPermission systemPerm = SystemPermission.valueOf("ROLE_CLIENT_" + perm);
-			permissionService.getPermissionByName(systemPerm)
-					.ifPresent(newPermissions::add);
+		// 2-5. Validate the suffixes and resolve them to Permission rows. Shared with a user's profile
+		// links (UserProfileAccessService) so the same ticked boxes can never grant different things
+		// here and there. Re-thrown as a 400 to keep this endpoint's long-standing response contract.
+		Set<Permission> newPermissions;
+		try {
+			newPermissions = permissionService.resolveClientPermissions(new HashSet<>(request.getPermissions()));
+		} catch (ValidationException e) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
 		}
 
 		// 6. Check if any changes
@@ -816,9 +808,10 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				user.getRoles().stream().map(Role::getName).collect(Collectors.joining(", ")));
 	}
 
-	// userCache holds getNumberOfUsers() and has no TTL — without eviction on every
-	// create/delete the count is stale until restart. deleteUser carries its own evict
-	// because an internal delete() call would bypass this proxy annotation.
+	// userCache holds getNumberOfUsers(). Its 1h TTL (hazelcast.yaml) is only a safety net —
+	// without eviction on every create/delete the count would be stale for up to an hour.
+	// deleteUser carries its own evict because an internal delete() call would bypass this
+	// proxy annotation.
 	@Override
 	@CacheEvict(value = "userCache", allEntries = true)
 	public void delete(String id) {
@@ -858,6 +851,25 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 			throw new UsernameNotFoundException("Invalid client");
 		}
 
+		// Login always lands on the user's HOME profile, with the mandate on their own row.
+		return buildPrincipal(user, participantOptional.get(), user.getPermissions(), user.getRoles());
+	}
+
+	/**
+	 * Builds the session principal for a user AT a given profile.
+	 *
+	 * Login calls this with the default profile and the user's own permissions/roles. A profile switch calls it
+	 * with the target profile and THAT link's permissions, which is the whole mechanism: the principal is the
+	 * single source of the active profile, and everything downstream — account scoping, the approval engine,
+	 * the participant's own authType, tiered limits, audit capture — already reads it and needs no change.
+	 *
+	 * The permissions/roles are passed in rather than read off the user precisely so the two callers can
+	 * differ: a view-only link must yield view-only authorities even for someone who is a full signatory at
+	 * home. Nothing is ever unioned across profiles.
+	 */
+	public AuthenticatedUser buildPrincipal(User user, Participant participant,
+	                                        Set<Permission> permissions, Set<Role> roles) {
+
 		var credential = user.getCredential();
 		var preferredTokenDeliveryChannel = TokenDeliveryChannel.EMAIL;
 
@@ -876,8 +888,11 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return AuthenticatedUser.builder()
 				.id(user.getId())
 				.created(user.getCreated())
-				.participantId(user.getParticipantId())
-				.participantName(participantOptional.get().getName())
+				.participantId(participant.getId())
+				.participantName(participant.getName())
+				// Always the user's OWN profile, never the one being switched into — this is what a switch
+				// back home is resolved against.
+				.homeParticipantId(user.getParticipantId())
 				.groupId(user.getGroupId())
 				.groupName(groupName)
 				.firstName(user.getFirstName())
@@ -893,7 +908,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.termsAcceptedDate(user.getTermsAcceptedDate())
 				.isTwoFactorAuthEnabled(user.isTwoFactorAuthEnabled())
 				.isAccountNonExpired(user.isActive())
-				.authorities(getAuthorities(user.getPermissions(), user.getRoles()))
+				.authorities(getAuthorities(permissions, roles))
 				.preferedTokenDeliveryChannel(preferredTokenDeliveryChannel)
 				.build();
 	}
@@ -1011,7 +1026,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 	@SneakyThrows
 	private void validateUser(User user) {
 
-//the below is no longer needed because of multiple companies under same people
+//the below is no longer needed because of multiple profiles under same people
 //		var existingUser = userRepository.findFirstByEmail(user.getEmail());
 //
 //		if (existingUser != null) {

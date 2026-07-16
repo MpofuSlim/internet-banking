@@ -1,6 +1,6 @@
 # Security Implementation
 
-**Last Updated:** January 2026
+**Last Updated:** July 2026
 
 This document details the security mechanisms implemented in the Online Banking application.
 
@@ -14,9 +14,10 @@ This document details the security mechanisms implemented in the Online Banking 
 - [Layer 3: Session-Based Authentication](#layer-3-session-based-authentication)
 - [Layer 4: Two-Factor Authentication (2FA)](#layer-4-two-factor-authentication-2fa)
 - [Layer 5: Role-Based Access Control (RBAC)](#layer-5-role-based-access-control-rbac)
-- [Layer 6: Account Lockout & Failed Login Protection](#layer-6-account-lockout--failed-login-protection)
-- [Layer 7: Input Validation](#layer-7-input-validation)
-- [Layer 8: Audit Logging](#layer-8-audit-logging)
+- [Layer 6: Live Session Re-validation](#layer-6-live-session-re-validation)
+- [Layer 7: Account Lockout & Failed Login Protection](#layer-7-account-lockout--failed-login-protection)
+- [Layer 8: Input Validation](#layer-8-input-validation)
+- [Layer 9: Audit Logging](#layer-9-audit-logging)
 - [Security Headers](#security-headers)
 - [Secrets Management](#secrets-management)
 - [Security Best Practices](#security-best-practices)
@@ -44,11 +45,13 @@ The application implements defense in depth with multiple security layers:
    ↓
 5. Role-Based Access Control (RBAC)
    ↓
-6. Account Lockout & Failed Login Protection
+6. Live Session Re-validation (every authenticated request)
    ↓
-7. Input Validation
+7. Account Lockout & Failed Login Protection
    ↓
-8. Audit Logging
+8. Input Validation
+   ↓
+9. Audit Logging
 ```
 
 
@@ -62,7 +65,7 @@ The application implements defense in depth with multiple security layers:
 **Configuration:** Handled by load balancer or reverse proxy (Nginx, AWS ALB)
 
 **Spring Security Headers:**
-**Location:** `SecurityConfig.java:74-76`
+**Location:** `SecurityConfig.java` (`.headers(...)` on the filter chain)
 
 ```java
 .headers(headers -> headers
@@ -73,7 +76,9 @@ The application implements defense in depth with multiple security layers:
 **Security Headers Applied:**
 - `X-Frame-Options: SAMEORIGIN` - Prevents clickjacking
 - `X-Content-Type-Options: nosniff` - Prevents MIME sniffing
-- `X-XSS-Protection: 1; mode=block` - XSS protection (legacy browsers)
+- `X-XSS-Protection: 0` - Spring Security 6 emits `0` (**disabled**) by default, and that is deliberate: the
+  legacy browser XSS auditor introduced its own vulnerabilities and every current browser has removed it.
+  Do not "fix" this to `1; mode=block` — a CSP is the real answer.
 
 **Missing Security Headers (Recommended):**
 - `Strict-Transport-Security` (HSTS)
@@ -85,15 +90,23 @@ The application implements defense in depth with multiple security layers:
 
 ## Layer 2: Spring Security Filter Chain
 
-**Configuration:** `SecurityConfig.java:36-78`
+**Configuration:** `SecurityConfig.java`
 
 **Filter Chain Components:**
 1. **CSRF Protection** - Cross-Site Request Forgery tokens
 2. **Session Management** - Session creation, fixation protection, concurrent sessions
-3. **Authentication Entry Point** - Redirects to login on unauthorized access
-4. **Access Denied Handler** - Handles 403 Forbidden responses
+3. **Authentication Entry Point** — `AjaxAwareAuthenticationEntryPoint`. A browser navigation is redirected
+   to `/auth/login?error=unauth`; an **AJAX** request (detected by `X-Requested-With` / `Accept`) gets a
+   **JSON 401** instead, so a fetch never receives the login page's HTML as if it were data.
+4. **Access Denied Handler** — `AccessDeniedHandlerImpl`. **Every 403 is audited** (`AuditAction.ACCESS_DENIED`
+   via `AuditEventPublisher.publishDenied`, with the path and the denied authority) before the response is
+   written. Like the entry point, it answers AJAX with JSON rather than a redirect.
 5. **Form Login** - Processes login form submissions
-6. **Logout Handler** - Clears authentication and invalidates sessions
+6. **Logout Handler** — Spring's own handlers plus `AuditLogoutHandler`, which records `LOGOUT` **while the
+   principal is still in hand**. The session-destroyed event cannot tell a deliberate sign-out from a timeout,
+   so this is the only place the distinction can be captured.
+7. **Request Cache** — a custom `RequestCache` bean saves the page the user was on before they are bounced to
+   login, so they resume there afterwards.
 
 **Security Configuration Overview:**
 ```java
@@ -105,7 +118,7 @@ public class SecurityConfig {
 }
 ```
 
-**Location:** `SecurityConfig.java:25-108`
+Method security is *enabled*, but only two classes use it — see [Method vs URL security](#authorization-configuration).
 
 
 
@@ -129,9 +142,9 @@ Unlike stateless JWT authentication, this application uses **session-based authe
 
 ### Login Process
 
-**Location:** `SecurityConfig.java:52-56`
+**Location:** `SecurityConfig.java` (`.formLogin(...)`)
 
-**Login Endpoint:** `POST /auth/login`
+**Login Endpoint:** `POST /auth/login` (the page itself is `GET /auth/login`, template `auth/login.html`)
 
 **Configuration:**
 ```java
@@ -158,7 +171,7 @@ Unlike stateless JWT authentication, this application uses **session-based authe
 
 ### Authentication Provider
 
-**Location:** `SecurityConfig.java:80-87`
+**Location:** `SecurityConfig.daoAuthenticationProvider()`
 
 ```java
 @Bean
@@ -187,7 +200,7 @@ public AuthenticationProvider daoAuthenticationProvider() {
 
 **Algorithm:** BCrypt
 
-**Configuration:** `SecurityConfig.java:90-94`
+**Configuration:** `SecurityConfig.bCryptPasswordEncoder()`
 
 ```java
 @Bean
@@ -214,16 +227,21 @@ public BCryptPasswordEncoder bCryptPasswordEncoder() {
 
 ### Session Management
 
-**Configuration:** `SecurityConfig.java:63-69`
+**Configuration:** `SecurityConfig.java` (`.sessionManagement(...)`)
 
 ```java
+.requestCache(config -> config.requestCache(requestCache))
 .sessionManagement(config -> config
-    .invalidSessionUrl("/auth/login")
+    .invalidSessionStrategy(saveTargetThenRedirect(LOGIN_INVALID_URL))
     .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
     .sessionFixation().newSession() // SECURITY: Use newSession() to prevent session attribute poisoning
     .maximumSessions(serviceConfig.getUserMaxConcurrentSessions())
     .sessionRegistry(sessionRegistry())
-    .expiredUrl("/auth/login?expired=session"))
+    .expiredSessionStrategy(event -> {
+        recordConcurrentSessionTermination(event);   // audits CONCURRENT_SESSION_TERMINATED
+        saveTargetThenRedirect(LOGIN_EXPIRED_URL)
+                .onInvalidSessionDetected(event.getRequest(), event.getResponse());
+    }))
 ```
 
 **Key Settings:**
@@ -233,8 +251,22 @@ public BCryptPasswordEncoder bCryptPasswordEncoder() {
 | `sessionCreationPolicy` | `IF_REQUIRED` | Create session only when needed |
 | `sessionFixation` | `newSession` | Maximum session fixation protection (changed from migrateSession in January 2026) |
 | `maximumSessions` | Configurable (default: 1) | Concurrent session limit per user |
-| `invalidSessionUrl` | `/auth/login` | Redirect on invalid session |
-| `expiredUrl` | `/auth/login?expired=session` | Redirect on expired session |
+| `invalidSessionStrategy` | → `/auth/login?expired=invalid` | Dead session. **Not** `invalidSessionUrl` |
+| `expiredSessionStrategy` | → `/auth/login?expired=session` | Evicted by a concurrent login. **Not** `expiredUrl` |
+
+**Why strategies and not URLs.** Both bounces first **save the page the user was on** into the request cache,
+so that after signing back in they resume where they were. Spring's `HttpSessionRequestCache` keeps the saved
+request *in the session*, so a plain `invalidSessionUrl` / `expiredUrl` redirect would destroy it along with
+the session. The strategy also calls `request.getSession(true)`: without a fresh session the browser carries
+the dead session id into the redirect, the login page is itself judged invalid, and you get
+`ERR_TOO_MANY_REDIRECTS`.
+
+**Concurrent-login eviction is audited.** `expiredSessionStrategy` is the **only** place the eviction is
+knowable — the session-destroyed listener sees a dead session and cannot say why it died, while here the
+victim is still in hand. It publishes `AuditAction.CONCURRENT_SESSION_TERMINATED` naming the user and the
+session taken from them. "You were signed out because your account was used on another device" is a security
+signal; an ordinary timeout is not, and a trail that renders them identically hides the one an investigator
+is looking for.
 
 **Session Timeout:**
 ```yaml
@@ -252,7 +284,7 @@ server:
 
 ### Session Registry
 
-**Location:** `SecurityConfig.java:100-102`
+**Location:** `SecurityConfig.sessionRegistry()`
 
 ```java
 @Bean
@@ -274,7 +306,7 @@ public static ServletListenerRegistrationBean httpSessionEventPublisher() {
 }
 ```
 
-**Location:** `SecurityConfig.java:104-107`
+**Location:** `SecurityConfig.httpSessionEventPublisher()`
 
 **Function:** Publishes session lifecycle events to session registry
 
@@ -284,11 +316,14 @@ public static ServletListenerRegistrationBean httpSessionEventPublisher() {
 
 ### Logout
 
-**Configuration:** `SecurityConfig.java:57-62`
+**Configuration:** `SecurityConfig.java` (`.logout(...)`)
 
 ```java
 .logout(config -> config
     .logoutUrl("/auth/logout")
+    // Records LOGOUT while the principal is still in hand — Spring's own handler clears
+    // the context, and the session-destroyed event cannot tell a sign-out from a timeout.
+    .addLogoutHandler(auditLogoutHandler)
     .clearAuthentication(true)
     .invalidateHttpSession(true)
     .logoutSuccessUrl("/auth/login?logout=success")
@@ -297,12 +332,13 @@ public static ServletListenerRegistrationBean httpSessionEventPublisher() {
 
 **Logout Process:**
 1. User clicks logout
-2. Session invalidated
-3. Authentication cleared
-4. Cookies deleted
-5. Redirect to login page
+2. `AuditLogoutHandler` records the `LOGOUT` audit event — **first**, while the principal still exists
+3. Session invalidated
+4. Authentication cleared
+5. Cookies deleted
+6. Redirect to login page
 
-**Endpoint:** `GET/POST /auth/logout`
+**Endpoint:** `POST /auth/logout` (`AuthController` is mapped at `/auth`)
 
 
 
@@ -437,8 +473,39 @@ User ──many-to-many──> Permission                          (client model
 ```
 
 A session's authorities are the union of the user's direct permissions (client
-model) and the permissions of every assigned role (back office model), built once
-at login. Role edits therefore take effect at the user's **next** sign-in.
+model) and the permissions of every assigned role (back office model).
+
+⚠️ **They are NOT frozen at login.** Spring's session authentication builds the principal once and never
+looks again — so this application re-validates every authenticated request against the database and re-issues
+the principal when the mandate has changed. **A revoked permission bites on the very next request, not at the
+next sign-in.** See [Layer 6](#layer-6-live-session-re-validation) — it is the load-bearing detail of this
+whole layer.
+
+### Authorities are scoped to the ACTIVE company (multi-profile access)
+
+A user may hold access to more than one company (CR-04). The session principal carries exactly one
+**active** company, and its authorities are the mandate **at that company**:
+
+- **home company** → the user's own `users.permissions` (unchanged behaviour, and what every
+  single-company user has always had).
+- **a linked company** → the permissions on that `user_profile_access` row, **alone**.
+
+The two are **never unioned**. A full signatory at the parent who holds a view-only link at a subsidiary gets
+view-only authorities the instant they switch — this is the asymmetric-mandate promise, and it is the reason
+the switch re-issues the whole principal rather than swapping the participant id on it.
+
+Switching (`POST /api/client/profiles/switch`) is an **authorisation** decision, not an identity one — login
+already proved identity with password + 2FA — so it re-validates an **ACTIVE link, read fresh from the
+database, on every single call** and audits `PROFILE_SWITCHED`. A suspended link, a soft-deleted link, or an
+invented `participantId` are all refused and audited as DENIED.
+
+**Switching is the only endpoint that accepts a company id from the client.** The My Profiles page is rendered
+server-side from the caller's own links, so there is no cross-company *read* endpoint to probe — the IDOR
+surface was removed rather than guarded.
+
+Withdrawing a link bites immediately: `SessionValidityInterceptor` (Layer 6) sees the withdrawn access on the
+next request and returns the session to the user's **own** profile — as well as blocking further switches and
+cross-company reads. See [Multi-Profile Access flow](../flows/multi-profile-access-flow.md).
 
 ### Permission catalog rules
 
@@ -456,12 +523,30 @@ at login. Role edits therefore take effect at the user's **next** sign-in.
 
 ### Seeded system roles
 
-Seven roles are seeded at startup (insert-once by name; permission sets remain
-editable, names are locked): Teller, Teller Supervisor, Operations Officer,
-Operations Supervisor, System Support, System Support Supervisor, and the read-only
-Auditor. They replace the retired `ROLE_BACK_OFFICE_*` bundles; an idempotent
-startup hook (`AppConfig.migrateLegacyBackOfficeUsers`) converts users still holding
-legacy permission rows.
+**Nine** roles are seeded at startup by `SeededRole` (insert-once by name; permission sets remain editable at
+runtime, names are locked):
+
+| Role | Grants |
+|---|---|
+| Teller | Corporates list, transfers + batches (view/capture), RTGS view, ZIMRA view + process |
+| Teller Supervisor | Teller **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE` |
+| Operations Officer | As Teller, minus ZIMRA |
+| Operations Supervisor | Operations Officer **+** the three approve permissions |
+| International Banking Officer | `TELEGRAPHIC_TRANSFER_VIEW` + `_PROCESS` |
+| International Banking Supervisor | IB Officer **+** `TELEGRAPHIC_TRANSFER_APPROVE` |
+| System Support | Every back office `_VIEW` **+** corporate user/detail/account management, back office user management, ZIMRA process, profile-access management |
+| System Support Supervisor | System Support **+** system settings, approval tiers, roles, departments |
+| Auditor | Every back office `_VIEW`, read-only, nothing else |
+
+Note `AUDIT_EXPORT` does not end in `_VIEW`, so **no seeded role holds it** — not even Auditor. Only
+`ROLE_ADMIN` can export the trail until a custom role grants it.
+
+They replace the retired `ROLE_BACK_OFFICE_*` bundles, which survive in `SystemPermission` as
+`PermissionScope.LEGACY` values so that pre-migration database rows still resolve — **nothing checks them**.
+An idempotent startup hook (`AppConfig.migrateLegacyBackOfficeUsers`) converts users still holding a legacy
+permission row into the seeded role whose `legacyBundle` matches.
+
+Full per-role breakdown: [role-access-matrix.md](role-access-matrix.md).
 
 ### The admin bypass
 
@@ -482,14 +567,16 @@ permission matrix.
 
 ### Authorization Configuration
 
-**Method Security Enabled:** `SecurityConfig.java`
+**SecurityConfig is the single source of truth.** Method security is enabled —
 
 ```java
 @EnableMethodSecurity(securedEnabled = true, jsr250Enabled = true)
 ```
 
-`@Secured` remains in use on client controllers; back office enforcement is
-URL-rule based — SecurityConfig is the single source of truth there.
+— but **only two classes in the whole of `src/main` use it**: `ClientTransferController` and
+`ClientPaymentController`, both carrying a class-level `@Secured("ROLE_CLIENT_INITIATE_TRANSACTION")` on the
+transfer/payment **capture pages**. **No API controller has method security at all.** Do not read a
+"required permission" into a controller from its name — read the URL rule.
 
 ### URL-Based Authorization
 
@@ -497,7 +584,9 @@ URL-rule based — SecurityConfig is the single source of truth there.
 
 Every back office rule checks ONE granular authority plus the `ROLE_ADMIN` bypass;
 GET maps to the domain's `_VIEW` permission, mutations to the matching act
-permission. Rule order is significant — specific paths precede their catch-alls.
+permission. Rule order is significant — specific paths precede their catch-alls
+(e.g. `AUDIT_EXPORT` must precede the `AUDIT_VIEW` search rule, or an on-screen
+reader could walk out with the file).
 
 ```java
 // shape of every back office rule
@@ -507,10 +596,31 @@ permission. Rule order is significant — specific paths precede their catch-all
     .hasAnyAuthority("ROLE_ADMIN", "BATCH_APPROVE")
 ```
 
-A final backstop requires at least one back office `_VIEW` authority for any
-unmatched `/back-office/**` or `/admin/**` path (built from the enum, so new
-domains are covered automatically), and client rules are unchanged
-(`hasRole("CLIENT")`).
+**Two backstops, not one:**
+
+- `/back-office/**` + `/api/back-office/**` → any back office `_VIEW` authority (`backOfficeViewAuthorities()`,
+  built from the enum, so new domains are covered automatically). Every back office role grants at least one,
+  so this admits exactly the back office population and excludes client users.
+- `/admin/**` + `/api/admin/**` → a `_VIEW` from the **admin-section domains only** (`adminViewAuthorities()`:
+  Back office users, Roles, Departments, System settings). Deliberately tighter — a future unmatched `/admin`
+  endpoint must not become reachable by every back office `_VIEW` holder (a Teller, say).
+
+**Client authorization is coarse.** One rule covers the entire client surface:
+
+```java
+.requestMatchers("/accounts/**", "/batch-payments/**", "/service-request-batches/**", "/transactions/**",
+        "/transfer/**", "/beneficiaries/**", "/payment/**", "/profiles/**", "/api/client/**")
+    .hasRole("CLIENT")
+```
+
+So **every `/api/client/**` endpoint requires only `ROLE_CLIENT`.** The finer client permissions
+(`ROLE_CLIENT_INITIATE_TRANSACTION`, `ROLE_CLIENT_APPROVE_TRANSACTION`) gate the **sidebar links** and the two
+`@Secured` capture pages; they are **not** enforced at the client API layer. Maker-checker itself is enforced
+inside the approval workflow (`AuthorizationService` — a self-approval is refused, an approver must hold the
+mandate), not by an HTTP rule. Treat the client API as authenticated-client-scoped, and put any
+permission-level check where the business decision is actually made.
+
+The full rule table, in evaluation order, lives in [role-access-matrix.md](role-access-matrix.md).
 
 
 
@@ -518,22 +628,74 @@ domains are covered automatically), and client rules are unchanged
 
 ### Whitelisted Endpoints (No Auth Required)
 
-**Public Endpoints:**
-- `/auth/login` - Login page
-- `/auth/forgot-password` - Password reset initiation
-- `/auth/reset-password` - Password reset completion
-- `/actuator/**` - Spring Boot Actuator (⚠️ Should be secured in production)
-- Static resources: `/css/**`, `/js/**`, `/img/**`, `/svg/**`, `/vendor/**`
+**Public matchers (exactly these):**
 
-**Security Risk:** Actuator endpoints expose sensitive information and should be restricted in production
+```java
+.requestMatchers("/auth/**", "/api/auth/**", "/css/**", "/js/**",
+        "/img/**", "/svg/**", "/vendor/**")
+    .permitAll()
+```
 
-**Recommendation:** Add authentication for actuator endpoints or restrict to internal network only
+- `/auth/**` — the whole `AuthController` surface: `GET /auth/login`, `GET /auth/change-password/{token}`
+  (password-reset landing), `GET /auth/multi-factor-auth`, `GET /auth/resume`, plus the `POST /auth/login`
+  and `POST /auth/logout` processing URLs. **There are no `/auth/forgot-password` or `/auth/reset-password`
+  routes** — a reset is initiated by an admin (`POST /api/admin/user/{userId}/initiatePasswordReset`) and
+  completed by the user through the emailed `/auth/change-password/{token}` link.
+- `/api/auth/**` — `POST /api/auth/change-password` (token-based password change).
+- Static resources: `/css/**`, `/js/**`, `/img/**`, `/svg/**`, `/vendor/**`.
+
+**📝 Note on `/actuator/**` — it is deliberately NOT permitted, and the starter is not on the classpath.**
+`spring-boot-starter-actuator` does not appear in `pom.xml`, so there are no actuator endpoints to expose.
+`SecurityConfig` additionally carries an explicit comment keeping `/actuator/**` out of the `permitAll` list,
+so that adding the starter later cannot silently make `env` / `heapdump` / `loggers` world-readable — an
+unmatched `/actuator` path falls through to `anyRequest().authenticated()`. If probes are needed, permit
+**only** `health` and `info` and leave the rest authenticated.
+
+*(Earlier revisions of this document described actuator as a permitAll security risk. That was never true of
+this codebase — the finding was fictional and has been removed rather than carried forward.)*
 
 
 
 
 
-## Layer 6: Account Lockout & Failed Login Protection
+## Layer 6: Live Session Re-validation
+
+**The most important thing to know about authorisation here.** Session-based authentication builds the
+principal **once**, at login, and never consults the database again. Left alone, every revocation is only a
+promise:
+
+- Deactivate or delete a user and their session keeps working — they carry on moving money until they happen
+  to log out, while the back office screen says INACTIVE.
+- Strip a user's `APPROVE_TRANSACTION` and they keep approving all day, because the authorities were baked
+  into the principal at sign-in.
+- Suspend someone's access to another company while they are switched into it, and their principal keeps that
+  company's `participantId` and its authorities.
+
+All three are one defect wearing different clothes: **an authority that was withdrawn but still works.** A
+revocation that only takes effect at logout is not a revocation.
+
+**`SessionValidityInterceptor` re-validates EVERY authenticated request against the database.** The response
+is graduated, because these are not the same event:
+
+| What changed | What happens on the very next request |
+|---|---|
+| Account **deleted or deactivated** | The **session ENDS** — `SecurityContextLogoutHandler`, then a redirect to `/auth/login?expired=account`. It is the emergency stop, and it must stop things. |
+| **Mandate changed** (permission or role granted/revoked) | The principal is quietly **re-issued**. The user stays signed in and keeps working; they simply now hold exactly the authority they are supposed to. **A revoked permission bites on the NEXT REQUEST — not at next sign-in.** |
+| **Profile access withdrawn** while switched into that company | The session is **returned to the user's own profile** — somewhere they are always entitled to be. (With multi-profile off there is no switcher to get home with, so leaving them there would strand them.) |
+
+**Cost:** one indexed primary-key read per authenticated request. Permissions and roles are EAGER, so
+re-deriving the mandate comes back free on that same read.
+
+**Location:** `security/interceptor/SessionValidityInterceptor.java`, registered in `WebConfig`. The
+re-validation itself is `ProfileSwitchService.revalidateSession()`, returning a `SessionStatus`.
+
+⚠️ This is an **app-wide** behaviour, shipped alongside multi-profile access — it applies to every user,
+including single-company clients and back office staff who have never seen a profile switcher.
+
+
+
+
+## Layer 7: Account Lockout & Failed Login Protection
 
 ### Failed Login Tracking
 
@@ -551,11 +713,11 @@ private int maxLoginAttempts;
 1. Failed login attempt recorded in `Credential` entity
 2. Counter incremented on each failure
 3. Counter reset on successful login
-4. Account locked when counter reaches max attempts
+4. Account locked when counter reaches max attempts — the transition into locked is logged and audited
+   **once** (an already-locked account failing again is not a new event)
 
-**Lockout Duration:** 30 minutes (typical), configurable
-
-**Database Field:** `credential.failed_login_attempts`
+**Database Fields:** `credential.login_attempts` (the counter) and `credential.locked` (the boolean).
+There is no `failed_login_attempts` column, and no lock-expiry timestamp — because there is no expiry.
 
 
 
@@ -566,19 +728,25 @@ private int maxLoginAttempts;
 **Locked Account Behavior:**
 - User cannot log in even with correct password
 - Login page displays "Account locked" message
-- User must wait for lockout duration or contact administrator
+- User must contact an administrator
 
-**Unlocking:**
-- Automatic unlock after lockout duration expires
-- Manual unlock by administrator via back office
+**⚠️ The lock is PERMANENT — there is no timed auto-unlock.** No lockout duration is configured and nothing
+sweeps locked credentials. The **only** way out is an administrator calling
+`CredentialService.unlockCredential(...)` from the back office, which clears `locked`, resets the attempt
+counter, and audits who unlocked whom.
 
-**Location:** `Credential` entity (`locked` field), `UserService.java`
+That is a deliberate trade (a bank, three attempts), but it has an operational cost: a locked-out user is
+blocked until a human unlocks them. Do not tell users to "wait 30 minutes and try again" — there is no such
+path, and they will simply wait.
+
+**Location:** `CredentialServiceImpl.java` (`unlockCredential`, and the failure handler that sets `locked`),
+`Credential` entity.
 
 
 
 
 
-## Layer 7: Input Validation
+## Layer 8: Input Validation
 
 ### Bean Validation
 
@@ -617,7 +785,7 @@ public class LoginRequest {
 
 **Status:** ENABLED for all endpoints (Fixed January 2026)
 
-**Configuration:** `SecurityConfig.java:51`
+**Configuration:** `SecurityConfig.java`
 
 ```java
 .csrf(csrf -> {}) // CSRF protection enabled for all endpoints
@@ -709,29 +877,29 @@ public interface CredentialRepository extends JpaRepository<Credential, String> 
 
 
 
-## Layer 8: Audit Logging
+## Layer 9: Audit Logging
 
-### Security Event Logging
+The audit trail is a real subsystem, not a logging convention. **Full reference:
+[audit-trail.md](audit-trail.md)** — this section covers only the security-relevant surface.
 
-**Logged Events:**
-- User login attempts (success and failure)
-- User logout
-- Password reset requests
-- Account lockouts
-- 2FA token generation and validation
-- Transaction initiation
-- Approval actions (approve, reject)
-- Batch upload and processing
-- Permission denied (403) responses
-- Session expiration
+### The one rule
 
-**Log Format:** Structured logging with user context
+Publish through **`AuditEventPublisher`**. NEVER touch `AuditLog` or `AuditLogRepository` directly — the
+publisher captures the user / IP / session / user-agent from the calling thread, routes the write, swallows
+its own failures (audit must never break a business flow) and honours the `AUDIT_ENABLED` kill switch.
 
-**Example:**
-```
-2026-01-07 10:30:15.123 INFO  [SecurityService] User login successful: username=john.doe, ip=192.168.1.100, browser=Chrome
-2026-01-07 10:35:42.456 WARN  [SecurityService] Failed login attempt: username=jane.smith, ip=192.168.1.101, reason=invalid_password
-```
+### Where security events are recorded
+
+| Event | Recorded by |
+|---|---|
+| Login success / failure | the authentication event listener (`security/listener/`) |
+| Logout | `AuditLogoutHandler` — **before** Spring clears the principal, since the session-destroyed event cannot tell a sign-out from a timeout |
+| Concurrent-session eviction (`CONCURRENT_SESSION_TERMINATED`) | `SecurityConfig.expiredSessionStrategy` — the only point at which the victim is still in hand |
+| **Every 403** (`ACCESS_DENIED`) | `AccessDeniedHandlerImpl`, with the path and the denied authority |
+| Account lock / unlock | `CredentialServiceImpl` |
+| Approvals (approve / verify / reject) | **`ApprovalDelegator`, centrally.** A service must NEVER publish its own approve/reject — it would be double-recorded. New approvable actions are mapped in `audit/ApprovalAuditActions.java`; `ApprovalAuditActionsTest` fails the build if a mapping is missing |
+| Profile switch (`PROFILE_SWITCHED`), grant / suspend / revoke | the multi-profile services |
+| Everything else (initiated / cancelled / completed / failed) | the owning service, on the caller's thread |
 
 
 
@@ -739,20 +907,29 @@ public interface CredentialRepository extends JpaRepository<Credential, String> 
 
 ### Database Audit Trail
 
-**Audit Tables:**
-- `user_login_history` - Login/logout tracking
-- `transaction_log` - Transaction audit trail (if exists)
-- `queued_action` - Approval workflow tracking
+**One table: `audit_logs`** — append-only and **monthly-partitioned**. (There is no `user_login_history` or
+`transaction_log`; earlier revisions of this document listed tables that do not exist. `queued_action` is the
+approval-workflow table, not an audit table.)
 
-**Audit Fields:**
-- Created by (user ID)
-- Created date/time
-- Modified by (user ID)
-- Modified date/time
-- IP address
-- User agent
+Each record carries the action, its category and result, the actor (user id, username, full name), the active
+participant, the resource type + id, the IP address, session id, user agent, and a `details` payload.
 
-**Location:** JPA entities with `@CreatedBy`, `@CreatedDate`, `@LastModifiedBy`, `@LastModifiedDate` annotations (if using Spring Data JPA auditing)
+`AuditSanitizer` masks that payload on the way in: credentials (`password`, `token`, `otp`, …) are dropped
+entirely; identifiers (`account`, `pan`, `msisdn`, …) keep only their last four characters. A file-based
+fallback catches writes that cannot reach the database.
+
+⚠️ **Every failure mode of an audit trail is silent.** That is why `/admin/audit/dashboard` exists —
+recording on/off, last record written, fallback backlog, partition runway — so that "the trail stopped" looks
+different from "a quiet day". Reading the trail needs `AUDIT_VIEW`; **exporting** it needs the separate
+`AUDIT_EXPORT`, held by **no seeded role** — only `ROLE_ADMIN`.
+
+Two rules that are load-bearing — do not "tidy" them away:
+
+1. **Publish on the CALLER's thread**, never inside the async listener — the user / IP / session live in
+   thread-locals that no longer exist on the `ob-audit-*` threads.
+2. **Publish a FAILURE *before* the throw that rolls the transaction back.** A `SUCCESS` waits for the commit
+   (a change undone by a rollback must not be recorded as though it happened); a `FAILURE` / `DENIED` is
+   written immediately, precisely because the rollback is coming.
 
 
 
@@ -777,13 +954,13 @@ public interface CredentialRepository extends JpaRepository<Credential, String> 
 
 ## Security Headers
 
-**Configured in:** `SecurityConfig.java:74-76`
+**Configured in:** `SecurityConfig.java` (`.headers(...)`)
 
 | Header | Status | Purpose |
 |--------|--------|---------|
 | `X-Frame-Options` | ✓ Configured | `SAMEORIGIN` - Prevents clickjacking |
 | `X-Content-Type-Options` | ✓ Default | `nosniff` - Prevents MIME sniffing |
-| `X-XSS-Protection` | ✓ Default | `1; mode=block` - XSS protection (legacy) |
+| `X-XSS-Protection` | ✓ Default `0` | Spring Security 6 **disables** the legacy XSS auditor on purpose — it caused vulnerabilities of its own and no current browser ships it. Not a gap; do not "restore" `1; mode=block` |
 | `Strict-Transport-Security` | ⚠️ Missing | Should be added for HTTPS enforcement |
 | `Content-Security-Policy` | ⚠️ Missing | Should be added for XSS/injection protection |
 | `Referrer-Policy` | ⚠️ Missing | Recommended: `strict-origin-when-cross-origin` |
@@ -1020,6 +1197,9 @@ public interface CredentialRepository extends JpaRepository<Credential, String> 
 ## Related Documentation
 
 - **[security-analysis.md](security-analysis.md)** - Security vulnerabilities and OWASP Top 10 assessment
+- **[role-access-matrix.md](role-access-matrix.md)** - Every URL guard, sidebar guard and seeded role, in rule order
+- **[audit-trail.md](audit-trail.md)** - The audit subsystem in full
 - **[configuration.md](configuration.md)** - Security configuration details
 - **[authentication-flow.md](../flows/authentication-flow.md)** - Detailed authentication flow
+- **[multi-profile-access-flow.md](../flows/multi-profile-access-flow.md)** - Per-company mandates and session re-issue
 - **[potential-issues.md](potential-issues.md)** - Known security issues and workarounds

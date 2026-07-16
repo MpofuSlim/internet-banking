@@ -467,6 +467,53 @@ class BatchServiceImplTest {
 			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.INDIVIDUAL));
 		}
 
+		// A wallet source is debited by walletClient, which has no bulk path and cannot mark a child
+		// already-funded: the basket debit AND every child would each hit the wallet, charging the customer
+		// twice. So an RTGS batch from a wallet is refused outright — in BOTH debit modes, so that the guard
+		// can't be sidestepped by unticking bulk and can't silently reappear if the dispatch path changes.
+		private ActionResponseDto uploadRtgsBatchFromWallet(DebitMode debitMode) {
+			MockMultipartFile csv = csvFile(
+					"beneficiary_bank,beneficiary_account,beneficiary_name,narration,amount\n"
+							+ "607995,2000000002,Jane Doe,salary,100.00\n");
+			MockSecurityContext.setUserWithPermissions(SystemPermission.ROLE_CLIENT);
+			var wallet = TestFixtures.clientAccount("2630000000001", Currency.USD);
+			wallet.setAccountType("WALLET");
+			when(accountService.getClientAccount(anyString(), anyString())).thenReturn(Optional.of(wallet));
+
+			return service.processBatchUpload(csv, "REF", wallet.getId(), "Main", null,
+					BatchType.RTGS_TRANSFER, "None", debitMode,
+					BatchEntryValidationMode.PRE_APPROVAL, "false",
+					Optional.of(Currency.USD), false);
+		}
+
+		@Test
+		void walletSourcedRtgsBulkBatchIsRejectedAndNeverPersisted() {
+			ActionResponseDto result = uploadRtgsBatchFromWallet(DebitMode.BULK);
+
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(result.getResponseDescription()).contains("bank accounts only");
+			// The decisive assertion: no batch is persisted, so nothing ever reaches the double-debit path.
+			verify(repository, never()).saveAndFlush(any(Batch.class));
+			verify(transactionService, never()).postBatchTransactions(any(), anyString(), any());
+		}
+
+		@Test
+		void walletSourcedRtgsIndividualBatchIsRejectedToo() {
+			ActionResponseDto result = uploadRtgsBatchFromWallet(DebitMode.INDIVIDUAL);
+
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+			assertThat(result.getResponseDescription()).contains("bank accounts only");
+			verify(repository, never()).saveAndFlush(any(Batch.class));
+		}
+
+		@Test
+		void bankSourcedRtgsBulkBatchStillUploads() {
+			// The guard is about the SOURCE, not the type: a bank-sourced RTGS bulk batch is untouched.
+			uploadRtgsBatch();
+
+			verify(repository).saveAndFlush(argThat(b -> b.getDebitMode() == DebitMode.BULK));
+		}
+
 		@Test
 		void multiSourceInternalCarriesOptionalBranchColumnsRegardlessOfOrder() {
 			// Columns are bound by header NAME (Util.readCsvByHeader): branches appear in an arbitrary

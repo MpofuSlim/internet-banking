@@ -1,8 +1,25 @@
 # API Endpoints
 
-**Last Updated:** January 2026
+**Last Updated:** July 2026
 
 This document provides a comprehensive reference for all REST API endpoints and web UI routes in the InnBucks Online Banking system.
+
+> ### ⚠️ How endpoints are actually secured — read before trusting any "Required Permission" line
+>
+> **`SecurityConfig.java` is the single source of truth.** There are exactly **two** `@Secured` annotations
+> in the whole of `src/main` — on `ClientTransferController` and `ClientPaymentController` (the transfer /
+> payment **capture pages**, both `@Secured("ROLE_CLIENT_INITIATE_TRANSACTION")`). **No API controller has
+> method security at all.**
+>
+> - **Every `/api/client/**` endpoint is gated only by `hasRole("CLIENT")`.** The finer client permissions
+>   (`ROLE_CLIENT_INITIATE_TRANSACTION`, `ROLE_CLIENT_APPROVE_TRANSACTION`) gate sidebar links and the two
+>   capture pages — they are **not** enforced at the client API layer. Maker-checker is enforced *inside*
+>   `AuthorizationService`, which refuses an approval from a user without `ROLE_CLIENT_APPROVE_TRANSACTION`
+>   (response code `03`) and refuses self-approval. That is a **business-logic** check, not an HTTP rule.
+> - **Back-office and admin routes ARE granularly gated** — by authority, in `SecurityConfig`
+>   (`hasAnyAuthority("ROLE_ADMIN", "BATCH_VIEW")` and so on). Those permissions are named per endpoint below.
+>
+> The full rule table, in evaluation order, is in [role-access-matrix.md](role-access-matrix.md).
 
 ## Table of Contents
 
@@ -72,7 +89,7 @@ POST /api/auth/change-password
 - `400 BAD_REQUEST` - Missing required fields
 - `400 BAD_REQUEST` - Invalid or expired token
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/controller/api/AuthApiController.java:31-52`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/controller/api/AuthApiController.java`
 
 **Security Note:** Password is BCrypt hashed before storage
 
@@ -116,7 +133,7 @@ POST /api/user/change-password
 
 **Security Note:** User remains logged in after password change (session preserved)
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/controller/api/UserApiController.java:40-62`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/controller/api/UserApiController.java`
 
 
 
@@ -147,7 +164,7 @@ POST /api/multi-factor-auth
 }
 ```
 
-**Location:** `MultiFactorAuthApiController.java:30-37`
+**Location:** `MultiFactorAuthApiController.java`
 
 
 
@@ -179,7 +196,7 @@ POST /api/multi-factor-auth/resendToken
 }
 ```
 
-**Location:** `MultiFactorAuthApiController.java:39-44`
+**Location:** `MultiFactorAuthApiController.java`
 
 
 
@@ -197,7 +214,7 @@ POST /api/multi-factor-auth/resendToken/alternateChannel
 
 **Response:** Same as resendToken
 
-**Location:** `MultiFactorAuthApiController.java:46-51`
+**Location:** `MultiFactorAuthApiController.java`
 
 
 
@@ -207,8 +224,14 @@ POST /api/multi-factor-auth/resendToken/alternateChannel
 
 All transaction endpoints are under `/api/client/transaction/`
 
-**Required Permission:** `ROLE_CLIENT_INITIATE_TRANSACTION` (initiate)
-**Required Permission:** `ROLE_CLIENT_APPROVE_TRANSACTION` (approve)
+**Required Permission:** `ROLE_CLIENT` — nothing finer. See the banner at the top of this document: the client
+API has no method security. `ROLE_CLIENT_APPROVE_TRANSACTION` *is* required to approve, but it is checked by
+`AuthorizationService` (returning code `03`), not by an HTTP rule.
+
+Beyond the endpoints below, this controller also serves the telegraphic-transfer client surface:
+`GET {transactionId}/review`, `GET {transactionId}/telegraphic-transfer-application` (PDF),
+`GET {transactionId}/telegraphic-transfer-advice` (PDF) and `POST {transactionId}/respond` (client answers a
+back-office request for information).
 
 #### Initiate Transaction
 
@@ -245,7 +268,7 @@ POST /api/client/transaction/initiate
 
 **For SIMPLE auth type:** Transaction may auto-approve and process immediately
 
-**Location:** `ClientTransactionApiController.java:51-57`
+**Location:** `ClientTransactionApiController.java`
 
 
 
@@ -278,7 +301,7 @@ POST /api/client/transaction/initiate/approval
 }
 ```
 
-**Location:** `ClientTransactionApiController.java:59-65`
+**Location:** `ClientTransactionApiController.java`
 
 
 
@@ -320,7 +343,7 @@ POST /api/client/transaction/approve
 - `"01"` - Partially approved (EXTENDED auth, need one more approver)
 - `"02"` - Rejected
 
-**Location:** `ClientTransactionApiController.java:67-73`
+**Location:** `ClientTransactionApiController.java`
 
 
 
@@ -344,7 +367,7 @@ POST /api/client/transaction/reject
 
 **Response:** Transaction DTO with status REJECTED
 
-**Location:** `ClientTransactionApiController.java:82-94`
+**Location:** `ClientTransactionApiController.java`
 
 
 
@@ -369,43 +392,8 @@ POST /api/client/transaction/cancel
 
 **Eligible Statuses:** INITIATED, PENDING
 
-**Location:** `ClientTransactionApiController.java:75-80`
+**Location:** `ClientTransactionApiController.java`
 
-
-
-
-
-#### Get All Transactions
-
-```
-GET /api/client/transaction/all
-```
-
-**Purpose:** Retrieves all transactions for the current client
-
-**Query Parameters:** None
-
-**Response:** Array of transaction DTOs
-
-```json
-[
-  {
-    "id": "txn-id-1",
-    "amount": 1000.00,
-    "currency": "USD",
-    "status": "COMPLETED",
-    "beneficiaryName": "John Doe",
-    "created": "2024-01-07T10:00:00",
-    "processed": "2024-01-07T10:05:00"
-  }
-]
-```
-
-**Note:** Returns all non-batch transactions (batchId is null)
-
-**Location:** `ClientTransactionApiController.java:118-123`
-
-**Deprecation Note:** Use `/paginated` endpoint instead for better performance.
 
 
 
@@ -447,7 +435,7 @@ GET /api/client/transaction/paginated
 
 **Sorting:** Results sorted by `updated` descending (most recently modified first)
 
-**Location:** `ClientTransactionApiController.java:125-151`
+**Location:** `ClientTransactionApiController.java`
 
 
 
@@ -470,7 +458,7 @@ GET /api/client/transaction/{transactionId}/report
 
 **Filename:** `Payment-Confirmation-{timestamp}.pdf`
 
-**Location:** `ClientTransactionApiController.java:117-128`
+**Location:** `ClientTransactionApiController.java`
 
 
 
@@ -487,7 +475,7 @@ POST /api/client/transaction/resendToken/alternateChannel
 
 **Request/Response:** Same as multi-factor-auth resend endpoints
 
-**Location:** `ClientTransactionApiController.java:96-108`
+**Location:** `ClientTransactionApiController.java`
 
 
 
@@ -510,7 +498,7 @@ POST /api/client/batch/
 **Form Parameters:**
 - `batchFile` - CSV file (max 5MB)
 - `batchReference` - User reference/description
-- `batchType` - `INTERNAL_TRANSFER` or `RTGS_TRANSFER`
+- `batchType` - `INTERNAL_TRANSFER`, `RTGS_TRANSFER` or `ZIPIT_TRANSFER` (the full `BatchType` enum)
 - `batchImttWaiverReason` - Waiver reason or "None"
 - `debitMode` - `BULK` or `INDIVIDUAL`
 - `batchSourceAccountId` - Source account ID
@@ -531,7 +519,7 @@ POST /api/client/batch/
 - Maximum file size: 5MB
 - At least one valid entry required
 
-**Location:** `ClientBatchApiController.java:121-134`
+**Location:** `ClientBatchApiController.java`
 
 **See Also:** BATCH_PAYMENT_FLOW.md for CSV format details
 
@@ -556,7 +544,7 @@ POST /api/client/batch/initiate/approval
 
 **Response:** Same format as transaction approval initiation
 
-**Location:** `ClientBatchApiController.java:57-63`
+**Location:** `ClientBatchApiController.java`
 
 
 
@@ -589,7 +577,7 @@ POST /api/client/batch/approve
 
 **Effect:** Batch and all its transactions move to appropriate status based on debitMode
 
-**Location:** `ClientBatchApiController.java:65-71`
+**Location:** `ClientBatchApiController.java`
 
 
 
@@ -615,7 +603,7 @@ POST /api/client/batch/reject
 
 **Effect:** Batch and all transactions marked as REJECTED
 
-**Location:** `ClientBatchApiController.java:80-91`
+**Location:** `ClientBatchApiController.java`
 
 
 
@@ -640,7 +628,7 @@ POST /api/client/batch/cancel
 
 **Eligible Statuses:** INITIATED, PENDING, PARTIALLY_APPROVED
 
-**Location:** `ClientBatchApiController.java:73-78`
+**Location:** `ClientBatchApiController.java`
 
 
 
@@ -672,7 +660,7 @@ GET /api/client/batch/all
 ]
 ```
 
-**Location:** `ClientBatchApiController.java:114-119`
+**Location:** `ClientBatchApiController.java`
 
 **Deprecation Note:** Use `/paginated` endpoint instead for better performance.
 
@@ -717,7 +705,7 @@ GET /api/client/batch/paginated
 
 **Sorting:** Results sorted by `updated` descending (most recently modified first)
 
-**Location:** `ClientBatchApiController.java:121-147`
+**Location:** `ClientBatchApiController.java`
 
 
 
@@ -736,7 +724,7 @@ GET /api/client/batch/{batchId}/transactions
 
 **Response:** Array of transaction DTOs
 
-**Location:** `ClientBatchApiController.java:114-119`
+**Location:** `ClientBatchApiController.java`
 
 
 
@@ -759,7 +747,7 @@ GET /api/client/batch/{batchId}/report/summary
 
 **Filename:** `Batch-Payment-Summary-Report-{timestamp}.pdf`
 
-**Location:** `ClientBatchApiController.java:136-147`
+**Location:** `ClientBatchApiController.java`
 
 
 
@@ -782,7 +770,7 @@ GET /api/client/batch/{batchId}/report/detailed
 
 **Filename:** `Batch-Payment-Detailed-Report-{timestamp}.csv`
 
-**Location:** `ClientBatchApiController.java:149-160`
+**Location:** `ClientBatchApiController.java`
 
 
 
@@ -805,7 +793,7 @@ GET /api/client/batch/{batchId}/report/failed
 
 **Filename:** `Batch-Payment-Failed-Report-{timestamp}.csv`
 
-**Location:** `ClientBatchApiController.java:162-173`
+**Location:** `ClientBatchApiController.java`
 
 
 
@@ -822,7 +810,7 @@ POST /api/client/batch/resendToken/alternateChannel
 
 **Request/Response:** Same as transaction resend endpoints
 
-**Location:** `ClientBatchApiController.java:93-105`
+**Location:** `ClientBatchApiController.java`
 
 
 
@@ -831,7 +819,13 @@ POST /api/client/batch/resendToken/alternateChannel
 
 Recurring monthly payments (INTERNAL + RTGS). Schedule is approved once at creation per the participant's `AuthType`; each occurrence then auto-processes via `StandingOrderProcessor` cron — unless `requireAuthPerExecution=true`, in which case each monthly run goes through full maker-checker.
 
-**Required Permission:** `ROLE_CLIENT_INITIATE_TRANSACTION` (initiate, pause, resume, cancel) — `ROLE_CLIENT_APPROVE_TRANSACTION` (approve, reject)
+**Required Permission:** `ROLE_CLIENT` (see the banner at the top). Approve/reject additionally require
+`ROLE_CLIENT_APPROVE_TRANSACTION`, enforced by `AuthorizationService` rather than by an HTTP rule; the
+initiator-only actions (cancel / pause / resume) are enforced by an ownership check in the service.
+
+Note the client-facing standing-order **pages** (`/standing-orders/**`) are not in the `hasRole("CLIENT")`
+matcher list in `SecurityConfig` — they fall through to `anyRequest().authenticated()`. The API under
+`/api/client/standing-order/**` *is* covered by the client rule.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -855,7 +849,10 @@ Recurring monthly payments (INTERNAL + RTGS). Schedule is approved once at creat
 
 Per business decision, back-office cannot initiate / approve / reject / pause / resume / cancel a standing order — it's a customer mandate. Exceptional cancellations (fraud, deceased client, court order) are handled via internal escalation outside the app.
 
-**Required Permission:** Any back-office role per `SecurityConfig` `/api/back-office/**` matcher (`ADMIN`, `BACK_OFFICE`, `BACK_OFFICE_SYSTEM_SUPPORT`, `BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR`)
+**Required Permission:** `ROLE_ADMIN` **or** `CORPORATE_STANDING_ORDERS_VIEW` — a granular authority matched
+in `SecurityConfig` on `GET /api/back-office/client/*/standing-order/**`. (The old `ROLE_BACK_OFFICE_*`
+bundles are `PermissionScope.LEGACY` and are checked by **nothing**.) Seeded roles holding it: System Support,
+System Support Supervisor, Auditor.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -870,9 +867,20 @@ Per business decision, back-office cannot initiate / approve / reject / pause / 
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/api/back-office/utility/standing-orders/run-now?date=YYYY-MM-DD&orderId=...` | Manually trigger the standing-order processor for a specific date and/or single order. **Restricted to `ROLE_ADMIN` or `ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR`** via `@Secured`. Useful for surgical retry simulations or replaying a missed cron tick. |
+| `POST` | `/api/back-office/utility/standing-orders/run-now?date=YYYY-MM-DD&orderId=...` | Manually trigger the standing-order processor for a specific date and/or single order. Useful for surgical retry simulations or replaying a missed cron tick. |
+
+**Required Permission:** `ROLE_ADMIN` or `SYSTEM_SETTINGS_MANAGE`, matched in `SecurityConfig` (the rule sits
+**above** the `/api/back-office/utility/**` → `ZIMRA_PROCESS` catch-all). There is **no `@Secured`** on it.
+
+⚠️ **OFF by default.** The handler returns **404** — not 403 — unless `serviceConfig.qaStandingOrderRunNowEnabled`
+is true, and that flag defaults to `false`. It is a QA/ops back door that can **double-execute** standing
+orders, so it must never be reachable in production; the 404 is deliberate, so prod does not even reveal that
+the route exists.
 
 **Location:** `BackOfficeUtilityApiController.java`
+
+The other utility endpoints (`POST /api/back-office/utility/inquiry`, `POST .../register`) serve the ZIMRA
+flows and require `ROLE_ADMIN` or `ZIMRA_PROCESS`.
 
 ---
 
@@ -880,8 +888,7 @@ Per business decision, back-office cannot initiate / approve / reject / pause / 
 
 All service request endpoints are under `/api/client/service-request/`
 
-**Required Permission:** `ROLE_CLIENT_INITIATE_TRANSACTION` (initiate)
-**Required Permission:** `ROLE_CLIENT_APPROVE_TRANSACTION` (approve)
+**Required Permission:** `ROLE_CLIENT` (see the banner at the top — the client API has no method security).
 
 #### Initiate Service Request
 
@@ -914,7 +921,7 @@ POST /api/client/service-request/initiate
 **Validation:**
 - For CASH_INSTRUCTION: Source account must be read-only
 
-**Location:** `ClientServiceRequestApiController.java:40-46`
+**Location:** `ClientServiceRequestApiController.java`
 
 
 
@@ -943,7 +950,7 @@ POST /api/client/service-request/initiate/approval
 }
 ```
 
-**Location:** `ClientServiceRequestApiController.java:48-54`
+**Location:** `ClientServiceRequestApiController.java`
 
 
 
@@ -979,7 +986,7 @@ POST /api/client/service-request/approve
 - `"01"` - Partially approved (EXTENDED auth, need one more approver)
 - `"02"` - Rejected
 
-**Location:** `ClientServiceRequestApiController.java:56-62`
+**Location:** `ClientServiceRequestApiController.java`
 
 
 
@@ -1001,7 +1008,7 @@ POST /api/client/service-request/reject
 
 **Response:** ServiceRequestDto with status REJECTED
 
-**Location:** `ClientServiceRequestApiController.java:71-82`
+**Location:** `ClientServiceRequestApiController.java`
 
 
 
@@ -1024,21 +1031,39 @@ POST /api/client/service-request/cancel
 
 **Eligible Statuses:** INITIATED, PENDING, PARTIALLY_APPROVED
 
-**Location:** `ClientServiceRequestApiController.java:64-69`
+**Location:** `ClientServiceRequestApiController.java`
 
 
 
-#### Get All Service Requests
+#### Get Service Requests (Paginated)
 
 ```
-GET /api/client/service-request/all
+GET /api/client/service-request/paginated
 ```
 
-**Purpose:** Retrieves all service requests for the current client
+**Purpose:** DataTables-format page of the current client's service requests
 
-**Response:** Array of ServiceRequestDto
+**Query Parameters:** `draw`, `start`, `length`, `search` — see [Pagination](#pagination)
 
-**Location:** `ClientServiceRequestApiController.java:98-103`
+**Response:** `DataTableDto` of `ServiceRequestDto`
+
+**Location:** `ClientServiceRequestApiController.java`
+
+*(There is no `/api/client/service-request/all` — it was removed. Use `/paginated`.)*
+
+
+
+#### Download Service Request Report
+
+```
+GET /api/client/service-request/{requestId}/report
+```
+
+**Purpose:** Downloads the PDF for a single service request
+
+**Content-Type:** `application/pdf`
+
+**Location:** `ClientServiceRequestApiController.java`
 
 
 
@@ -1053,7 +1078,7 @@ POST /api/client/service-request/resendToken/alternateChannel
 
 **Request/Response:** Same as transaction resend endpoints
 
-**Location:** `ClientServiceRequestApiController.java:84-96`
+**Location:** `ClientServiceRequestApiController.java`
 
 
 
@@ -1065,7 +1090,10 @@ Authority-level configuration and approval progress for clients on `AuthType.TIE
 
 #### Back-office configuration
 
-**Required Permission:** Any back-office role per `SecurityConfig` `/api/back-office/**` matcher (`ADMIN`, `BACK_OFFICE`, `BACK_OFFICE_SYSTEM_SUPPORT`, `BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR`)
+**Required Permission:** `ROLE_ADMIN` **or** `APPROVAL_TIERS_VIEW` for the GETs; `ROLE_ADMIN` or
+`APPROVAL_TIERS_MANAGE` for the `PUT` (the GET rule is matched **first**, so a viewer can read but not save).
+Seeded roles: `APPROVAL_TIERS_VIEW` → System Support, System Support Supervisor, Auditor;
+`APPROVAL_TIERS_MANAGE` → System Support Supervisor only.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -1091,6 +1119,127 @@ Drives the approval-progress panel on the transaction details page (required aut
 
 ---
 
+### Multi-Profile Access
+
+One login reaching several companies. A user's **home** company stays on `users.participant_id`; additional
+companies are links carrying their **own** client permission set. Switching re-issues the session principal
+for the target company. Gated by the runtime flag `MULTI_PROFILE_ACCESS_ENABLED` — every endpoint below
+**refuses** (not merely hides) when it is off. See [Multi-Profile Access flow](../flows/multi-profile-access-flow.md).
+
+#### Back-office link management
+
+**Required Permission:** `PROFILE_ACCESS_VIEW` (reads) / `PROFILE_ACCESS_MANAGE` (writes) — matched
+*before* the generic `/api/back-office/client/*/user/**` rules.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/back-office/client/{clientId}/user/{userId}/profile-access` | Home company (first, `home=true`, no `linkId`) plus every link — **including suspended ones**, so the card can offer to restore them. |
+| `GET` | `.../profile-access/linkable-profiles` | Companies still grantable: **active** participants of any client type (corporate **or individual**), minus the home company and anything already linked. |
+| `GET` | `.../profile-access/duplicates?participantId=` | Users at the target company sharing this user's email or mobile — the separate per-company login this feature retires. A warning only; nothing is auto-merged. |
+| `POST` | `.../profile-access` | Grant access. Body: `{"participantId": "...", "permissions": ["APPROVE_TRANSACTION", ...]}` (the five client suffixes). Refuses back-office users/targets, the home company, and an existing link (restore it instead). |
+| `PUT` | `.../profile-access/{linkId}/permissions` | Change the mandate at ONE company. Body: `{"permissions": [...]}`. |
+| `PUT` | `.../profile-access/{linkId}/status` | Suspend or restore. Body: `{"active": true\|false}`. A suspended link blocks the next switch and every cross-company read. |
+| `DELETE` | `.../profile-access/{linkId}` | Soft-delete the link. The audit trail keeps the record that the access existed. |
+
+**Location:** `BackOfficeProfileAccessApiController.java`
+
+#### Client switching & My Profiles
+
+**Required Permission:** `ROLE_CLIENT`. Both are scoped to the **caller** — the user id comes from the
+principal, never the request. There is deliberately **no** endpoint that takes a company id and reads it: the
+My Profiles page is rendered server-side from the caller's own links, so there is no IDOR surface.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/client/profiles` | The companies the caller can switch into right now (home first). Read live, so a link granted or suspended mid-session shows up without a re-login. A single-company user gets exactly one entry. |
+| `POST` | `/api/client/profiles/switch` | Make `{"participantId": "..."}` the session's active company. Re-validates an **ACTIVE link (or home)** against the database on every call, rebuilds the principal from **that company's** permissions, and audits `PROFILE_SWITCHED`. No re-authentication; 2FA is not re-prompted. |
+
+**Location:** `ClientProfileApiController.java`
+
+---
+
+### Other client APIs
+
+All gated by `hasRole("CLIENT")` only.
+
+| Controller | Base path | Endpoints |
+|---|---|---|
+| `ClientBeneficiaryApiController` | `/api/client/beneficiary/` | `POST` (create) · `GET` (all) · `GET active` · `GET active/{type}` · `GET {id}` · `GET paginated` · `POST {id}/initiate-approval` · `POST approve` · `POST reject` · `POST resendToken[/alternateChannel]` · `POST {id}/cancel` · `DELETE {id}` (archive — beneficiaries are immutable, so "edit" is archive + re-create) |
+| `ClientAccountApiController` | `/api/client/{clientId}/account/` | `GET {accountId}/balance` · `GET {accountId}/statement` and `.../statement/{startDate}/{endDate}` · `GET {accountId}/details` · `GET {accountNumber}/inquiry` · `GET {accountId}/statement/{reference}/download/{reportType}` |
+| `ClientServiceRequestBatchApiController` | `/api/client/service-request-batch/` | `POST` (CSV upload) · `POST initiate/approval` · `POST approve` · `POST reject` · `POST cancel` · `POST resendToken[/alternateChannel]` · `GET paginated` · `GET {batchId}/instructions` · `GET {batchId}/report/summary` (PDF) · `GET {batchId}/report/detailed` (CSV) — one upload → one approval → one consolidated email/PDF |
+| `ClientAttachmentApiController` | `/api/client/attachments` | Chunked upload: `POST /sessions` · `GET /sessions/{sessionId}` · `PUT /sessions/{sessionId}/chunks/{chunkNumber}` · `POST /sessions/{sessionId}/complete` · `DELETE /sessions/{sessionId}`. Then `GET` (list) · `GET /{attachmentId}/download` · `DELETE /{attachmentId}` |
+| `ClientInternationalBankApiController` | `/api/client/international-banks` | `GET` — SWIFT/correspondent bank directory for telegraphic transfers |
+| `ClientUtilityApiController` | `/api/client/utility` | `POST inquiry` — utility/biller lookup (airtime, ZIMRA) |
+| `ClientApprovalTierApiController` | `/api/client/approval-tiers` | Documented under [Approval Tiers](#approval-tiers) |
+
+### Shared / session APIs
+
+| Controller | Endpoint | Access |
+|---|---|---|
+| `SessionController` | `POST /api/session/keep-alive` | Authenticated. Requires a CSRF token like every other endpoint — the front end supplies it via `initializeCsrf()` in `helper.js`. |
+| `ExchangeRatesApiController` | `GET /api/exchange-rates` | Authenticated (client and back office both use it). Cached 32 min. |
+| `UserApiController` | `POST /api/user/acceptTerms` · `POST /api/user/change-password` | Authenticated |
+| `AuthApiController` | `POST /api/auth/change-password` | **Public** (token-based reset) |
+| `MultiFactorAuthApiController` | `POST /api/multi-factor-auth` (+ `resendToken`, `resendToken/alternateChannel`) | Authenticated |
+
+---
+
+### Admin APIs
+
+All under `/api/admin/`. Each is gated on `ROLE_ADMIN` **or** the granular authority named — see
+[role-access-matrix.md](role-access-matrix.md) for the rules in evaluation order.
+
+| Controller | Endpoints | Permission |
+|---|---|---|
+| `AdminUserApiController` | `GET /api/admin/user/paginated` | `USERS_VIEW` |
+| | `POST /{userId}/initiatePasswordReset` · `PUT /{userId}/status` · `PUT /{userId}/roles` · `PUT /{userId}/details` | `USERS_MANAGE` |
+| `AdminRoleApiController` | `GET /api/admin/role/paginated` | `ROLES_VIEW` **or** `USERS_MANAGE` (the user form assigns roles, so it may list them) |
+| | `POST /api/admin/role` · `PUT /{roleId}` · `DELETE /{roleId}` | `ROLES_MANAGE` |
+| `AdminPermissionApiController` | `GET /api/admin/permission/all` | `ROLES_VIEW` **or** `USERS_MANAGE` |
+| `AdminDepartmentApiController` | `GET /api/admin/department/paginated` | `DEPARTMENTS_VIEW` |
+| | `POST` · `PUT /{departmentId}` · `DELETE /{departmentId}` | `DEPARTMENTS_MANAGE` |
+| `AdminSystemSettingApiController` | `GET /api/admin/system-settings/key/{key}` | `SYSTEM_SETTINGS_VIEW` |
+| | `PUT /api/admin/system-settings/key/{key}` | `SYSTEM_SETTINGS_MANAGE` — runtime feature flags (`ZIPIT_ENABLED`, `TELEGRAPHIC_TRANSFER_ENABLED`, `MULTI_PROFILE_ACCESS_ENABLED`, `AUDIT_ENABLED`); no restart needed |
+| `AuditLogApiController` | `GET /api/admin/audit/export` | **`AUDIT_EXPORT`** — this rule is matched **before** the one below, deliberately: taking a copy away is a different decision from reading on screen. No seeded role holds it; only `ROLE_ADMIN`. |
+| | `GET /api/admin/audit/paginated` · `/stats` · `/health` · `/{id}` | `AUDIT_VIEW` |
+
+### Back-office APIs
+
+All under `/api/back-office/`. Same rule: `ROLE_ADMIN` **or** the authority named.
+
+| Controller | Base path | Permission |
+|---|---|---|
+| `BackOfficeTransactionApiController` | `/api/back-office/transactions` — `GET paginated`, `GET {id}/report` | `TRANSFER_VIEW` |
+| | `POST initiate`, `POST cancel` | `TRANSFER_INITIATE` |
+| | `POST initiate/approval`, `POST approve`, `POST reject` | `TRANSFER_APPROVE` |
+| | `POST resend-token`, `POST resendToken/alternateChannel` | `TRANSFER_INITIATE` **or** `TRANSFER_APPROVE` (resends serve both 2FA flows) |
+| `BackOfficeRtgsTransactionApiController` | `/api/back-office/transactions/rtgs` — `GET`, `GET /{id}/report`, `GET /download` | `RTGS_VIEW` |
+| | `POST /{id}/approve`, `POST /{id}/reject` | `RTGS_APPROVE` |
+| `BackOfficeTelegraphicTransferApiController` | `/api/back-office/transactions/telegraphic-transfer` — `GET`, `GET /{id}/review`, `GET /download`, `GET /{id}/telegraphic-transfer-application` | `TELEGRAPHIC_TRANSFER_VIEW` |
+| | `POST /{id}/approve` | `TELEGRAPHIC_TRANSFER_APPROVE` |
+| | `POST /{id}/reject` | `TELEGRAPHIC_TRANSFER_PROCESS` **or** `_APPROVE` |
+| | `POST /{id}/process`, `/request-info`, `/resume`, `/notes` | `TELEGRAPHIC_TRANSFER_PROCESS`. Maker-checker is enforced in the service: the approver must differ from the processor. |
+| `BackOfficeBatchApiController` | `/api/back-office/batch` — `GET paginated`, `GET {id}/transactions`, `GET {id}/report/{summary\|detailed\|entries\|failed}` | `BATCH_VIEW` |
+| | `POST` (upload), `POST cancel` | `BATCH_INITIATE` |
+| | `POST initiate/approval`, `POST approve`, `POST reject` | `BATCH_APPROVE` |
+| | `POST resendToken[/alternateChannel]` | `BATCH_INITIATE` **or** `BATCH_APPROVE` |
+| `BackOfficeAccountApiController` | `GET /api/back-office/accounts/{accountNumber}/details` | `TRANSFER_INITIATE` **or** `CORPORATE_ACCOUNTS_VIEW` (account inquiry also serves the transfer capture form) |
+| | `GET /api/back-office/accounts/client/{clientId}` | `CORPORATE_ACCOUNTS_VIEW` |
+| | `DELETE /api/back-office/accounts/client/{clientId}/account/{accountId}` | `CORPORATE_ACCOUNTS_MANAGE` |
+| `BackOfficeClientUserApiController` | `/api/back-office/client/{clientId}/user` — `GET /paginated` | `CORPORATE_USERS_VIEW` |
+| | `POST /initiatePasswordReset` · `PUT /status` · `PUT /{userId}/details` · `PUT /{userId}/permissions` · `DELETE /{userId}/delete` | `CORPORATE_USERS_MANAGE` |
+| `BackOfficeProfileAccessApiController` | `/api/back-office/client/{clientId}/user/{userId}/profile-access` | `PROFILE_ACCESS_VIEW` / `PROFILE_ACCESS_MANAGE` — see [Multi-Profile Access](#multi-profile-access). Matched **before** the generic user rules. |
+| `BackOfficeBeneficiaryApiController` | `GET /api/back-office/client/{clientId}/beneficiary/paginated` | `CORPORATE_BENEFICIARIES_VIEW` |
+| `BackOfficeStandingOrderApiController` | `/api/back-office/client/{clientId}/standing-order` | `CORPORATE_STANDING_ORDERS_VIEW` (read-only — see [Standing Orders](#standing-orders)) |
+| `BackOfficeApprovalTierApiController` / `...AuditLogApiController` | `/api/back-office/client/{clientId}/approval-tiers[/history]` | `APPROVAL_TIERS_VIEW` / `APPROVAL_TIERS_MANAGE` |
+| `ClientApiController` (back office) | `GET /api/back-office/client/{clientType}/all`, `GET /{clientType}/paginated` | `CORPORATES_VIEW` |
+| | `PUT /{clientId}/details`, `PUT /status` | `CORPORATE_DETAILS_MANAGE` |
+| `BackOfficeAttachmentApiController` | `/api/back-office/attachments` (same chunked-upload shape as the client one) | Back-office backstop: any back-office `_VIEW` |
+| `BackOfficeUtilityApiController` | `POST /api/back-office/utility/inquiry`, `POST .../register` | `ZIMRA_PROCESS` |
+| | `POST /api/back-office/utility/standing-orders/run-now` | `SYSTEM_SETTINGS_MANAGE` + the `qaStandingOrderRunNowEnabled` flag (**off** by default → 404) |
+
+---
+
 
 
 ## Web UI Routes
@@ -1099,33 +1248,32 @@ All web UI routes serve server-rendered Thymeleaf templates.
 
 ### Authentication Routes
 
-#### Login Page
-```
-GET /login
-```
+`AuthController` is mapped at **`/auth`** — there are no bare `/login` or `/logout` routes.
 
-**Template:** `login.html`
+| Method | Path | Template / effect |
+|---|---|---|
+| `GET` | `/auth/login` | `auth/login.html`. Public. Query params `?error=`, `?expired=invalid\|session\|account`, `?logout=success` select the banner message. |
+| `POST` | `/auth/login` | Spring Security's `loginProcessingUrl`. |
+| `POST` | `/auth/logout` | Audits `LOGOUT`, invalidates the session, deletes `JSESSIONID`, redirects to `/auth/login?logout=success`. |
+| `GET` | `/auth/multi-factor-auth` | 2FA code entry page. |
+| `GET` | `/auth/change-password/{token}` | Password-reset landing, reached from the emailed link. There is **no** `/auth/forgot-password` or `/auth/reset-password` — a reset is initiated by an admin. |
+| `GET` | `/auth/resume` | Returns the user to the page they were on before the login bounce (MFA completion is AJAX, so it cannot rely on Spring's own saved-request redirect). |
 
-**Public Access:** Yes (pre-authentication)
+**Location:** `AuthController.java`
 
-#### Logout
-```
-POST /logout
-```
+### Home
 
-**Effect:** Terminates user session, redirects to login
+`HomeController` maps the bare root. **There is no `/dashboard` route.**
 
-### Home/Dashboard
+| Method | Path | Template |
+|---|---|---|
+| `GET` | `/` | `client/index` **or** `backoffice/index`, chosen by authority: a user holding `ROLE_CLIENT` gets the client home; a pure back-office user (any back-office permission, or `ROLE_ADMIN`) gets the back-office dashboard. A user holding **both** is treated as a client. |
+| `GET` | `/support` | `home/support` |
 
-#### Client Dashboard
-```
-GET /
-GET /dashboard
-```
+Both index templates receive `termsAccepted` — the terms interceptor redirects a non-accepting user back to
+`/`, so the back-office dashboard must host the same acceptance modal as the client home.
 
-**Template:** `client/dashboard.html`
-
-**Permission:** Authenticated client users
+**Location:** `HomeController.java`
 
 ### Transfers
 
@@ -1138,7 +1286,7 @@ GET /transfer/internal
 
 **Permission:** `ROLE_CLIENT_INITIATE_TRANSACTION`
 
-**Location:** `ClientTransferController.java:32-36`
+**Location:** `ClientTransferController.java`
 
 #### RTGS Transfer Page
 ```
@@ -1151,7 +1299,7 @@ GET /transfer/rtgs
 
 **Additional Data:** Bank directory loaded for beneficiary bank selection
 
-**Location:** `ClientTransferController.java:38-45`
+**Location:** `ClientTransferController.java`
 
 #### Own Account Transfer
 ```
@@ -1162,7 +1310,7 @@ GET /transfer/own
 
 **Purpose:** Transfer between user's own accounts
 
-**Location:** `ClientTransferController.java:47-51`
+**Location:** `ClientTransferController.java`
 
 #### ZIPIT Transfer
 ```
@@ -1173,7 +1321,7 @@ GET /transfer/zipit
 
 **Purpose:** ZIPIT instant payments
 
-**Location:** `ClientTransferController.java:53-57`
+**Location:** `ClientTransferController.java`
 
 #### Telegraphic Transfer
 ```
@@ -1184,7 +1332,7 @@ GET /transfer/telegraphic
 
 **Purpose:** International wire transfers
 
-**Location:** `ClientTransferController.java:59-63`
+**Location:** `ClientTransferController.java`
 
 ### Transactions
 
@@ -1197,7 +1345,7 @@ GET /transactions
 
 **Shows:** All client transactions (non-batch)
 
-**Location:** `ClientTransactionController.java:24-28`
+**Location:** `ClientTransactionController.java`
 
 #### Transaction Details
 ```
@@ -1211,7 +1359,7 @@ GET /transactions/{transactionId}
 
 **Shows:** Complete transaction details, status, approval history
 
-**Location:** `ClientTransactionController.java:31-44`
+**Location:** `ClientTransactionController.java`
 
 ### Batch Payments
 
@@ -1225,7 +1373,7 @@ GET /batches
 
 **Shows:** Upload form and batch list
 
-**Location:** `ClientBatchPaymentController.java:33-41`
+**Location:** `ClientBatchPaymentController.java`
 
 #### Batch Details
 ```
@@ -1240,7 +1388,7 @@ GET /batches/{batchId}
 
 **Shows:** Batch summary, transaction summary, links to reports
 
-**Location:** `ClientBatchPaymentController.java:44-63`
+**Location:** `ClientBatchPaymentController.java`
 
 ### Service Requests
 
@@ -1253,9 +1401,12 @@ GET /service-requests
 
 **Shows:** List of all service requests with initiation form
 
-**Permission:** `ROLE_CLIENT_INITIATE_TRANSACTION`
+**Permission:** Authenticated. `ClientServiceRequestController` carries **no `@Secured`**, and
+`/service-requests/**` is **not** in the `hasRole("CLIENT")` matcher list — it falls through to
+`anyRequest().authenticated()`. The sidebar link is shown only to clients with read-only accounts
+(`hasReadOnlyAccounts`), which is presentation, not access control.
 
-**Location:** `ClientServiceRequestController.java:27-37`
+**Location:** `ClientServiceRequestController.java`
 
 #### Service Request Details
 ```
@@ -1269,32 +1420,79 @@ GET /service-requests/{requestId}
 
 **Shows:** Request details, approval status, approve/reject/cancel actions
 
-**Permission:** `ROLE_CLIENT_APPROVE_TRANSACTION` (for approval actions)
+**Permission:** Authenticated (as above). The approve/reject **actions** require
+`ROLE_CLIENT_APPROVE_TRANSACTION`, enforced by `AuthorizationService` when the API is called — not by a guard
+on this page.
 
-**Location:** `ClientServiceRequestController.java:39-60`
+**Location:** `ClientServiceRequestController.java`
 
 ### Accounts
 
-#### Accounts List
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/accounts` | Linked accounts list |
+| `GET` | `/accounts/{accountId}/details` | Account detail |
+| `GET` | `/accounts/{accountId}/statement` | Statement view |
+
+**Location:** `ClientAccountController.java`
+
+### User Profile
+
 ```
-GET /accounts
-```
-
-**Template:** `client/accounts.html`
-
-**Shows:** All linked accounts with balances
-
-### Settings/Profile
-
-#### User Profile
-```
-GET /profile
-GET /settings
+GET /user/profile
 ```
 
-**Template:** `client/profile.html`
+**Purpose:** The signed-in user's own details, permission matrix and password change
 
-**Shows:** User details, preferences, 2FA settings
+**Location:** `UserController.java` — mapped at `/user/` (**not** `/profile`, and **not** `/settings`; neither
+route exists)
+
+⚠️ **Do not confuse this with `/profiles`** (plural) — that is the **multi-profile** "My Profiles" page
+(`ClientProfileController`), listing the companies a user can switch into. Different feature, different page.
+
+### Other client routes
+
+| Path | Controller | Notes |
+|---|---|---|
+| `GET /standing-orders`, `/standing-orders/new`, `/standing-orders/{orderId}` | `ClientStandingOrderController` | Recurring payments |
+| `GET /beneficiaries`, `/beneficiaries/{beneficiaryId}` | `ClientBeneficiaryController` | |
+| `GET /service-request-batches`, `/service-request-batches/{batchId}` | `ClientServiceRequestBatchController` | CSV cash-request batches |
+| `GET /profiles` | `ClientProfileController` | My Profiles (multi-profile). Redirects a single-profile user home. |
+| `GET /payment/airtime`, `/payment/zimra/domestic`, `/payment/zimra/customs` | `ClientPaymentController` | Class-level `@Secured("ROLE_CLIENT_INITIATE_TRANSACTION")` — one of only two `@Secured` classes in the codebase |
+| `GET /exchange-rates` | `ExchangeRatesController` | Shared by client and back office; authenticated, no permission |
+| `GET /support` | `HomeController` | |
+
+### Back-office pages
+
+Every one is gated by a granular authority in `SecurityConfig` (plus the `ROLE_ADMIN` bypass).
+
+| Path | Controller | Permission |
+|---|---|---|
+| `GET /back-office/clients/corporates` · `/individuals` | `BackOfficeClientController` | `CORPORATES_VIEW` |
+| `GET /back-office/clients/corporates/{id}` and `/{id}/accounts` | | `CORPORATE_ACCOUNTS_VIEW` (the bare landing renders the accounts tab) |
+| `GET /{id}/users`, `/{id}/users/{userId}` | | `CORPORATE_USERS_VIEW` |
+| `GET /{id}/beneficiaries`, `/{id}/beneficiaries/{beneficiaryId}` | | `CORPORATE_BENEFICIARIES_VIEW` |
+| `GET /{id}/standing-orders`, `/{id}/standing-orders/{orderId}` | | `CORPORATE_STANDING_ORDERS_VIEW` |
+| `GET /{id}/approval-tiers` | | `APPROVAL_TIERS_VIEW` |
+| `GET /{id}/zimra` | | `CORPORATE_ZIMRA_VIEW` |
+| `GET /{id}/details` | | `CORPORATE_DETAILS_VIEW` |
+| `GET /back-office/transactions`, `/{transactionId}` | `BackOfficeTransactionController` | `TRANSFER_VIEW` |
+| `GET /back-office/transactions/rtgs`, `/{transactionId}` | `BackOfficeRtgsTransactionController` | `RTGS_VIEW` |
+| `GET /back-office/transactions/telegraphic-transfer`, `/{transactionId}` | `BackOfficeTelegraphicTransferController` | `TELEGRAPHIC_TRANSFER_VIEW` |
+| `GET /back-office/batch-payments`, `/{batchId}` | `BackOfficeBatchPaymentController` | `BATCH_VIEW` |
+| `GET /back-office/transfer/rtgs` | `BackOfficeTransferController` | `TRANSFER_INITIATE` |
+| `GET /back-office/zimra/tin-verification`, `/customs` | `BackOfficeZimraController` | `ZIMRA_VIEW` |
+
+### Admin pages
+
+| Path | Controller | Permission |
+|---|---|---|
+| `GET /admin/users`, `/admin/users/{userId}` | `AdminUserController` | `USERS_VIEW` |
+| `GET /admin/roles` | `AdminRoleController` | `ROLES_VIEW` **or** `USERS_MANAGE` |
+| `GET /admin/permissions` | `AdminPermissionController` | `ROLES_VIEW` **or** `USERS_MANAGE` |
+| `GET /admin/departments` | `AdminDepartmentController` | `DEPARTMENTS_VIEW` |
+| `GET /admin/system-settings` | `AdminSystemSettingController` | `SYSTEM_SETTINGS_VIEW` |
+| `GET /admin/audit`, `/admin/audit/dashboard` | `AdminAuditController` | `AUDIT_VIEW`. The dashboard exists because **every failure mode of an audit trail is silent** — it shows recording on/off, last record, fallback backlog and partition runway, so that "the trail stopped" looks different from "a quiet day". |
 
 
 
@@ -1302,36 +1500,45 @@ GET /settings
 
 ## Response Codes
 
-### Success Codes
+Defined in `util/ResponseCodes.java`. **Two families coexist and MUST NOT be mixed up.** Their lengths are the
+tell: two characters = an approval-workflow outcome; three = a core-banking transaction outcome.
 
-| Code | Meaning | Context |
-|------|---------|---------|
-| `"00"` | Success/Approved | Action approved (transactions, batches) |
-| `"000"` | Success | Token operations, completed transactions |
+### Two-character action codes
 
-### Partial Success
+Approval-workflow outcomes on `ActionResponseDto`, `BalanceInquiryResponse` and entity `responseCode` fields.
+The front end branches on these via `isSuccessfulResponse` / `isResponseCode` in `helper.js`.
 
-| Code | Meaning | Context |
-|------|---------|---------|
-| `"01"` | Partially Approved | EXTENDED auth, need one more approver |
-| `"003"` | Pending | Transaction initiated, awaiting approval |
+| Constant | Code | Meaning |
+|---|---|---|
+| `SUCCESS` | `"00"` | Approved / succeeded |
+| `PARTIALLY_APPROVED` | `"01"` | EXTENDED auth — one more approver needed |
+| `REJECTED` | `"02"` | Rejected |
+| `FORBIDDEN` | `"03"` | Caller lacks the permission (e.g. approving without `ROLE_CLIENT_APPROVE_TRANSACTION`, or self-approval) |
+| `NOT_FOUND` | **`"04"`** | Resource not found |
+| `INVALID_REQUEST` | **`"06"`** | Invalid request or state |
+| `SYSTEM_ERROR` | `"96"` | **Approval-workflow** failures only. A failed *transaction* takes `"006"`, below. |
 
-### Rejection/Cancellation
+> ⚠️ **`04` is NOT_FOUND and `06` is INVALID_REQUEST.** Earlier revisions of this document had these two
+> **swapped**. Check `ResponseCodes.java`, not your memory.
 
-| Code | Meaning | Context |
-|------|---------|---------|
-| `"02"` | Rejected/Cancelled | Transaction/batch rejected or cancelled |
+### Three-character transaction codes
 
-### Errors
+The core-banking convention — `TransactionUtil.isSuccessful` checks `"000"`.
 
-| Code | Meaning | Context |
-|------|---------|---------|
-| `"03"` | Unauthorized | User lacks permission for action |
-| `"04"` | Invalid | Invalid request or state |
-| `"06"` | Not Found | Resource not found |
-| `"96"` | System Error | Unexpected error occurred |
+| Constant | Code | Meaning |
+|---|---|---|
+| `TRAN_SUCCESS` | `"000"` | Settled |
+| `TRAN_PENDING_AUTHORIZATION` | `"003"` | Stamped on a resource while it awaits authorization |
+| `TRAN_PENDING_BACK_OFFICE_PROCESSING` | `"003"` | Same wire value; a distinct name so back-office-processed flows (telegraphic transfers) read as "approved, awaiting back office" at the call site rather than the misleading "pending authorization" |
+| `TRAN_INVALID` | `"004"` | Invalid transaction |
+| `TRAN_PROCESSING_ERROR` | `"006"` | A transaction that **definitively failed** — ours or an upstream's |
 
-**Quirk:** Inconsistent use of "00" vs "000" for success throughout codebase
+> ⚠️ **A failed transaction is `"006"`, NEVER `"096"`.** `096` is zimswitch's code for *an outcome it does not
+> yet know* — the money may have moved, and `resolveZipitStatus` deliberately keeps polling on it. Using one
+> string for both "it failed" and "we don't know" is exactly how a stranded payment ends up looking settled.
+
+**Quirk:** the two families make `"00"` and `"000"` both mean success in different contexts. Parse on the
+field's family, not on a substring.
 
 
 
@@ -1345,17 +1552,31 @@ GET /settings
 
 ### Permission Requirements
 
-**Client Users:**
-- `ROLE_CLIENT` - Basic client access
-- `ROLE_CLIENT_INITIATE_TRANSACTION` - Can initiate transactions/batches
-- `ROLE_CLIENT_APPROVE_TRANSACTION` - Can approve transactions/batches
-- `ROLE_CLIENT_VIEW_REPORTS` - Can view reports
+**Client users** — the entire client API is gated by `hasRole("CLIENT")` and nothing else. The finer
+permissions exist and are meaningful, but they gate **sidebar links**, the two `@Secured` capture pages, and
+**business-logic checks inside the services** — not HTTP rules:
 
-**Back Office:**
-- `ROLE_BACK_OFFICE_TELLER` - Teller operations
-- `ROLE_BACK_OFFICE_TELLER_SUPERVISOR` - Supervisor approvals
-- `ROLE_BACK_OFFICE_SYSTEM_SUPPORT` - Account management
-- `ROLE_ADMIN` - Full system access
+- `ROLE_CLIENT` — base client access; the **only** thing the client API rule checks
+- `ROLE_CLIENT_ACCOUNT_BALANCE` / `ROLE_CLIENT_ACCOUNT_STATEMENT` — account views
+- `ROLE_CLIENT_INITIATE_TRANSACTION` — the `@Secured` transfer/payment capture pages + sidebar
+- `ROLE_CLIENT_APPROVE_TRANSACTION` — checked by `AuthorizationService` (returns `03` if absent)
+- `ROLE_CLIENT_VIEW_TRANSACTIONS` — sidebar/report visibility
+
+(There is no `ROLE_CLIENT_VIEW_REPORTS`; the enum value is `ROLE_CLIENT_VIEW_TRANSACTIONS`.)
+
+**Back office / admin** — gated by **granular authority** in `SecurityConfig`, one permission per business
+action per domain (`BATCH_VIEW`, `BATCH_APPROVE`, `RTGS_APPROVE`, `CORPORATE_USERS_MANAGE`,
+`APPROVAL_TIERS_MANAGE`, `SYSTEM_SETTINGS_MANAGE`, `AUDIT_VIEW`, `AUDIT_EXPORT`, …). Roles are **database
+bundles** of those permissions; nine are seeded (Teller, Teller Supervisor, Operations Officer, Operations
+Supervisor, International Banking Officer, International Banking Supervisor, System Support, System Support
+Supervisor, Auditor).
+
+⚠️ The old `ROLE_BACK_OFFICE_*` names are `PermissionScope.LEGACY` — retained so pre-migration database rows
+still resolve, but **checked by zero URL rules and zero sidebar expressions**. Do not gate anything on them.
+
+`ROLE_ADMIN` is the hardcoded break-glass authority allowed by every back-office rule.
+
+Full table: [role-access-matrix.md](role-access-matrix.md).
 
 
 
@@ -1455,7 +1676,16 @@ Server-side pagination has been implemented for the main listing endpoints. Thes
 |----------|---------|--------------|
 | `GET /api/client/transaction/paginated` | Client transactions | Beneficiary name, reference |
 | `GET /api/client/batch/paginated` | Client batch payments | Batch reference |
+| `GET /api/client/service-request/paginated` | Client service requests | Reference |
+| `GET /api/client/service-request-batch/paginated` | Client cash-request batches | Batch reference |
+| `GET /api/client/beneficiary/paginated` | Client beneficiaries | Name, account |
+| `GET /api/client/standing-order/paginated` | Client standing orders | Reference |
 | `GET /api/back-office/client/{type}/paginated` | Corporate/Individual clients | Client name |
+| `GET /api/back-office/transactions/paginated` | Back-office transactions | Reference |
+| `GET /api/back-office/batch/paginated` | Back-office batches | Batch reference |
+| `GET /api/back-office/client/{clientId}/standing-order/paginated` | Corporate standing orders | Reference |
+| `GET /api/back-office/client/{clientId}/beneficiary/paginated` | Corporate beneficiaries | Name |
+| `GET /api/admin/user/paginated`, `/role/paginated`, `/department/paginated`, `/audit/paginated` | Admin lists | Varies |
 
 ### Request Parameters
 
@@ -1483,13 +1713,13 @@ All paginated endpoints accept these query parameters:
 - `recordsTotal` - Total records in database (before filtering)
 - `recordsFiltered` - Total records after search filter applied
 
-### Legacy Endpoints
+### Legacy `/all` endpoints
 
-The `/all` endpoints remain available for backward compatibility but return unbounded results. Use `/paginated` endpoints for better performance with large datasets.
+Mostly **removed**. `GET /api/client/transaction/all` and `GET /api/client/service-request/all` no longer
+exist — use `/paginated`.
 
-### Implementation Guide
-
-See `docs/SERVER_SIDE_PAGINATION_GUIDE.md` for adding pagination to new tables.
+Still present and unbounded: `GET /api/client/batch/all`, `GET /api/client/beneficiary/all`,
+`GET /api/back-office/client/{clientType}/all`. Prefer `/paginated` for anything user-facing.
 
 
 
@@ -1590,7 +1820,7 @@ Response:
 
 1. **~~No Pagination~~** ✅ (Resolved January 2026)
    - Server-side pagination now available via `/paginated` endpoints
-   - Legacy `/all` endpoints retained for backward compatibility
+   - Most legacy `/all` endpoints have since been removed (transactions, service requests); a few remain
    - See [Pagination](#pagination) section for details
 
 

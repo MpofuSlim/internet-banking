@@ -72,6 +72,9 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 	List<Transaction> findAllByStatusAndProcessedBetweenOrderByProcessedAsc(TranStatus status, LocalDateTime startDateTime,
 	                                                           LocalDateTime endDateTime);
 
+	List<Transaction> findAllByStatusInAndProcessedBetweenOrderByProcessedAsc(Collection<TranStatus> statuses,
+	                                                           LocalDateTime startDateTime, LocalDateTime endDateTime);
+
 	List<Transaction> findAllByClientIdAndBatchIdOrderByCreatedDesc(String clientId, String batchId);
 
 	List<Transaction> findAllByClientIdAndBatchIdAndResponseCodeNotOrderByCreatedDesc(String clientId, String batchId,

@@ -285,8 +285,12 @@ const helper = {
             var meta = $('<div class="flex-grow-1" style="min-width:0;"/>');
             meta.append($('<span class="d-block text-dark fw-semi-bold text-truncate"/>')
                 .text(a.originalFileName).attr('title', a.originalFileName));
+            // Lead with what the client SAYS the document is, so a reviewer can find the invoice
+            // without opening every file. Unlabelled documents simply omit it.
             meta.append($('<small class="text-muted"/>')
-                .text(humaniseContentType(a.contentType) + ' · ' + formatBytes(a.sizeBytes)));
+                .text([telegraphicDocumentTypeLabel(a.documentType),
+                    humaniseContentType(a.contentType), formatBytes(a.sizeBytes)]
+                    .filter(Boolean).join(' · ')));
             row.append(meta);
             var actions = $('<div class="d-flex gap-1 flex-shrink-0"/>');
             actions.append('<a class="btn btn-soft-info btn-sm" target="_blank" title="Preview" ' +

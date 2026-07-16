@@ -80,12 +80,19 @@ public class ClientTransferController {
 	@GetMapping(value = "telegraphic")
 	public ModelAndView getTelegraphicTransfer() {
 
-		// Hiding the nav link does not stop direct navigation. Without this the client could fill in the
-		// whole form and only be refused on submit, losing the work. Mirrors the ZIPIT flag guard.
-		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.TELEGRAPHIC_TRANSFER)) {
+		// Telegraphic Transfer rolls out behind a flag — when off, the sidebar link is hidden; this guards
+		// direct navigation so the page can't be reached before the feature is live in this environment.
+		if (!systemSettingService.isFeatureEnabled(SystemSettingService.TELEGRAPHIC_TRANSFER_ENABLED_KEY)) {
 			return new ModelAndView("redirect:/");
 		}
 
+		// Two distinct gates: the system setting above is the environment-wide rollout; this one is the
+		// per-client-type feature matrix (individuals don't get telegraphic transfers). Hiding the nav link
+		// does not stop direct navigation — without this the client could fill in the whole form and only
+		// be refused on submit, losing the work.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.TELEGRAPHIC_TRANSFER)) {
+			return new ModelAndView("redirect:/");
+		}
 
 		var modelView = getModelView("Telegraphic");
 		modelView.addObject("telegraphicTransferSupportedCurrencies", serviceConfig.getTelegraphicTransferSupportedCurrencies());

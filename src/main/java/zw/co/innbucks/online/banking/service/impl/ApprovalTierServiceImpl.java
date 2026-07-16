@@ -541,12 +541,18 @@ public class ApprovalTierServiceImpl extends AbstractJpaCrudService<ApprovalTier
 		if (memberIds == null) return new HashSet<>();
 		Set<User> users = new HashSet<>();
 		for (String userId : memberIds) {
-			// Fail loud on an unknown / other-client user id. Silently skipping persisted FEWER
-			// members than validateTiers approved against — a tier could then have fewer eligible
-			// approvers than its quorum and every action routed there would stall.
-			users.add(userService.getClientUser(participantId, userId)
+			// A tier member is "someone who may approve at this client" — which, since multi-profile access,
+			// includes a user reaching this client through active profile access, not only its own users.
+			// Resolving through getClientUser (native members only) made a linked approver unaddable to any
+			// tier, so authorityLevelOf returned null, so isEligibleApprover refused them — while approver
+			// discovery went on emailing them. Notified, then refused.
+			//
+			// Fail loud on an unknown / ineligible user id. Silently skipping persists FEWER members than
+			// validateTiers approved against — a tier could then have fewer eligible approvers than its
+			// quorum and every action routed there would stall.
+			users.add(userService.getProfileMember(participantId, userId)
 					.orElseThrow(() -> new ValidationException(String.format(
-							"Approver with id %s is not an active user of this client", userId))));
+							"Approver with id %s cannot act at this client", userId))));
 		}
 		return users;
 	}

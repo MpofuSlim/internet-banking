@@ -17,6 +17,7 @@ public enum TelegraphicTransferReportCsvHeader {
 	swift_code,
 	purpose,
 	charge_type,
+	payment_basis,
 	payment_type,
 	narration,
 	status,

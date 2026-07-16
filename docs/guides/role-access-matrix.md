@@ -2,12 +2,19 @@
 
 What each back-office role can see and reach. Use this as the single reference when reviewing RBAC.
 
-**Last verified:** 2026-06-24 (Telegraphic Transfer / International Banking roles added after the develop merge)
+**Last verified:** July 2026 (re-derived from `SecurityConfig`, `SeededRole`, `sidebar.html` and
+`corporate-client.html` after the permissions/roles migration)
 
-> **Note (2026-07-07):** the Invoice Discounting rows and the Credit Officer (C) / Credit
-> Supervisor (CS) columns describe `feature/invoice-discounting`, which ships separately — those
-> roles, permissions and pages are NOT in this build (the develop merge stripped the IDC
-> carry-over). They are kept here so the matrix doesn't need re-deriving when IDC lands.
+> **Read this first.** Back-office access is **permission-based**, not role-name-based. Every URL rule and
+> every sidebar expression checks a **granular authority** (`hasAnyAuthority("ROLE_ADMIN", "BATCH_VIEW")`).
+> The old `ROLE_BACK_OFFICE_*` bundles still exist in `SystemPermission` as `PermissionScope.LEGACY` rows so
+> that pre-migration database records still resolve — but **nothing checks them**: zero URL rules, zero
+> sidebar expressions. A user's access is exactly the union of the permissions in their assigned roles.
+> Reason about access by **permission**; the role columns below are just the seeded bundles.
+>
+> **Invoice Discounting is NOT in this build.** It ships on `feature/invoice-discounting` — there are no
+> `CREDIT_*` permissions in `SystemPermission`, no IDC URL rules, no IDC sidebar entry and no IDC corporate
+> tab. Rows for it have been removed rather than kept as speculation.
 
 ---
 
@@ -17,129 +24,213 @@ When any of these change, the matrix below needs to be re-checked:
 
 | Layer | File | What it controls |
 |---|---|---|
-| **URL guards** (server-side, 403 if denied) | `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java` | Hard access control. Authoritative. |
-| **Sidebar visibility** | `src/main/resources/templates/fragments/sidebar.html` | What appears in the left nav. |
+| **URL guards** (server-side, 403 if denied) | `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java` | Hard access control. Authoritative. Locked by `SecurityConfigCoverageTest`. |
+| **Permission catalog** | `src/main/java/zw/co/innbucks/online/banking/domain/enums/SystemPermission.java` | Every authority that exists, its scope (SYSTEM / BACK_OFFICE / CLIENT / LEGACY) and its domain label. |
+| **Seeded roles** | `src/main/java/zw/co/innbucks/online/banking/domain/enums/SeededRole.java` | The nine bundles inserted at startup. Ops may edit their permission sets at runtime; names are locked. |
+| **Sidebar visibility** | `src/main/resources/templates/fragments/sidebar.html` | What appears in the left nav. All `hasAnyAuthority`. |
 | **In-page guards** | `src/main/resources/templates/fragments/corporate-client.html` (per-corporate tabs) and individual page templates | Buttons / tabs / sections inside a page. |
-| **Role definitions** | `src/main/java/zw/co/innbucks/online/banking/domain/enums/SystemPermission.java` | The full set of `ROLE_*` values that exist. |
-| **Role assignment** | `src/main/java/zw/co/innbucks/online/banking/service/impl/UserService.java` (`assignUserRole`) | How a user's `userPermissions` strings map to `SystemPermission` enum values at creation. |
 
 ---
 
 ## Roles
 
-Short codes used in the tables below.
+The nine roles seeded by `SeededRole` at startup, with the short codes used in the tables below.
+Roles are **data** — a custom role granting the same permissions gets the same access.
 
-| Code | Permission name | Notes |
+| Code | Seeded role | Permissions granted |
 |---|---|---|
-| **SA** | `ROLE_ADMIN` | Super Admin. Currently held only by `admin.WebBanking`. Distinct from `ROLE_BACK_OFFICE_ADMIN`. |
-| **SS** | `ROLE_BACK_OFFICE_SYSTEM_SUPPORT` | |
-| **SSS** | `ROLE_BACK_OFFICE_SYSTEM_SUPPORT_SUPERVISOR` | |
-| **T** | `ROLE_BACK_OFFICE_TELLER` | |
-| **TS** | `ROLE_BACK_OFFICE_TELLER_SUPERVISOR` | |
-| **O** | `ROLE_BACK_OFFICE_OPERATIONS_OFFICER` | |
-| **OS** | `ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR` | |
-| **C** | `ROLE_BACK_OFFICE_CREDIT_OFFICER` | Held by `malcom.InnBucks`. |
-| **CS** | `ROLE_BACK_OFFICE_CREDIT_SUPERVISOR` | Held by `beatrice.InnBucks`. |
-| **IB** | seeded role *International Banking Officer* → authorities `TELEGRAPHIC_TRANSFER_VIEW`, `TELEGRAPHIC_TRANSFER_PROCESS` | Granular (no legacy `ROLE_` bundle). Telegraphic transfers only. |
-| **IBS** | seeded role *International Banking Supervisor* → IB Officer authorities **+** `TELEGRAPHIC_TRANSFER_APPROVE` | Granular (no legacy `ROLE_` bundle). |
+| **SA** | *(not a role)* `ROLE_ADMIN` | Hardcoded break-glass authority listed in **every** back-office rule. Deliberately not editable data — admin access cannot be lost to a bad role edit. |
+| **T** | Teller | `CORPORATES_VIEW`, `TRANSFER_VIEW`, `TRANSFER_INITIATE`, `RTGS_VIEW`, `BATCH_VIEW`, `BATCH_INITIATE`, `ZIMRA_VIEW`, `ZIMRA_PROCESS` |
+| **TS** | Teller Supervisor | Teller **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE` |
+| **O** | Operations Officer | `CORPORATES_VIEW`, `TRANSFER_VIEW`, `TRANSFER_INITIATE`, `RTGS_VIEW`, `BATCH_VIEW`, `BATCH_INITIATE` (no ZIMRA) |
+| **OS** | Operations Supervisor | Operations Officer **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE` |
+| **IB** | International Banking Officer | `TELEGRAPHIC_TRANSFER_VIEW`, `TELEGRAPHIC_TRANSFER_PROCESS` — telegraphic transfers only |
+| **IBS** | International Banking Supervisor | IB **+** `TELEGRAPHIC_TRANSFER_APPROVE` |
+| **SS** | System Support | **every** back-office `_VIEW` **+** `CORPORATE_USERS_MANAGE`, `PROFILE_ACCESS_MANAGE`, `CORPORATE_DETAILS_MANAGE`, `CORPORATE_ACCOUNTS_MANAGE`, `USERS_MANAGE`, `ZIMRA_PROCESS` |
+| **SSS** | System Support Supervisor | System Support **+** `SYSTEM_SETTINGS_MANAGE`, `APPROVAL_TIERS_MANAGE`, `ROLES_MANAGE`, `DEPARTMENTS_MANAGE` |
+| **AU** | Auditor | **every** back-office `_VIEW`, and nothing else (read-only everywhere) |
 
-Every back-office user *also* implicitly has the base **`ROLE_BACK_OFFICE`** — assigned automatically by `UserService.assignUserRole` for users on a `BACK_OFFICE` participant. It's not user-visible in `/user/profile` (filtered out by `PermissionServiceImpl.getUserRoleMatrix`) but matters because the `/back-office/**` URL guard accepts it. Granting `BACK_OFFICE_ADMIN` via the user creation dropdown does **not** make someone Super Admin.
+"Every back-office `_VIEW`" = `CORPORATES_VIEW`, `CORPORATE_ACCOUNTS_VIEW`, `CORPORATE_TRANSACTIONS_VIEW`,
+`CORPORATE_AUTHORIZATIONS_VIEW`, `CORPORATE_USERS_VIEW`, `CORPORATE_BENEFICIARIES_VIEW`,
+`CORPORATE_STANDING_ORDERS_VIEW`, `CORPORATE_ZIMRA_VIEW`, `CORPORATE_DETAILS_VIEW`, `PROFILE_ACCESS_VIEW`,
+`TRANSFER_VIEW`, `RTGS_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW`, `BATCH_VIEW`, `ZIMRA_VIEW`, `APPROVAL_TIERS_VIEW`,
+`USERS_VIEW`, `ROLES_VIEW`, `DEPARTMENTS_VIEW`, `SYSTEM_SETTINGS_VIEW`, `AUDIT_VIEW`.
+
+⚠️ `AUDIT_EXPORT` does **not** end in `_VIEW`, so **no seeded role holds it** — not even Auditor. Only
+`ROLE_ADMIN` can export the trail until someone composes a custom role granting it. That is deliberate:
+reading the trail on screen and walking out with a copy of it are different decisions.
 
 ---
 
 ## Sidebar — left nav visibility
 
-`✓` = link is rendered for this role.
+`✓` = link is rendered for this role. Every guard is `sec:authorize="hasAnyAuthority(...)"`.
 
-| Menu entry | Path | SA | SS | SSS | T | TS | O | OS | C | CS | IB | IBS |
-|---|---|:-:|:-:|:-:|::|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **Back Office** (section heading) | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Corporates | `/back-office/clients/corporates` | ✓ | ✓ | ✓ |  |   |   |   | ✓ | ✓ |   |   |
-| Transfers → RTGS Transfer | `/back-office/transfer/rtgs` | ✓ |   |   | ✓ |   | ✓ |   |   |   |   |   |
-| Transactions | `/back-office/transactions` | ✓ |   |   | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
-| Batch Payments | `/back-office/batch-payments` | ✓ |   |   | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
-| RTGS Transactions | `/back-office/transactions/rtgs` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
-| Telegraphic Transfers | `/back-office/transactions/telegraphic-transfer` | ✓ |   |   |   |   |   |   |   |   | ✓ | ✓ |
-| ZIMRA TIN Verification | `/back-office/zimra/tin-verification` | ✓ | ✓ | ✓ | ✓ | ✓ |   |   |   |   |   |   |
-| Invoice Discounting → Suppliers / Debtors / Invoices | `/back-office/{suppliers,debtors,invoice-discounting}` | ✓ | ✓ | ✓ |   |   |   |   | ✓ | ✓ |   |   |
-| **Admin** (section heading) | — | ✓ | ✓ | ✓ |  |   |   |   |   |   |   |   |
-| Users | `/admin/users` | ✓ | ✓ | ✓ |  |   |   |   |   |   |   |   |
-| Roles | `/admin/roles` | ✓ | ✓ | ✓ |  |   |   |   |   |   |   |   |
-| Audit | `/admin/audit` | ✓ | ✓ | ✓ |  |   |   |   |   |   |   |   |
-| System Settings | `/admin/system-settings` | ✓ | ✓ | ✓ |  |   |   |   |   |   |   |   |
+| Menu entry | Path | Guard (besides `ROLE_ADMIN`) | T | TS | O | OS | IB | IBS | SS | SSS | AU |
+|---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **Back Office** (section heading) | — | any of `CORPORATES_VIEW`, `TRANSFER_INITIATE`, `TRANSFER_VIEW`, `BATCH_VIEW`, `RTGS_VIEW`, `ZIMRA_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Corporates | `/back-office/clients/corporates` | `CORPORATES_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
+| Transfers → RTGS Transfer | `/back-office/transfer/rtgs` | `TRANSFER_INITIATE` | ✓ | ✓ | ✓ | ✓ |   |   |   |   |   |
+| Transactions | `/back-office/transactions` | `TRANSFER_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
+| Batch Payments | `/back-office/batch-payments` | `BATCH_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
+| RTGS Review | `/back-office/transactions/rtgs` | `RTGS_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
+| Telegraphic Transfers | `/back-office/transactions/telegraphic-transfer` | `TELEGRAPHIC_TRANSFER_VIEW` |   |   |   |   | ✓ | ✓ | ✓ | ✓ | ✓ |
+| ZIMRA TIN Verification | `/back-office/zimra/tin-verification` | `ZIMRA_VIEW` | ✓ | ✓ |   |   |   |   | ✓ | ✓ | ✓ |
+| Exchange Rates | `/exchange-rates` | *(none — any authenticated user)* | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **Admin** (section heading) | — | any of `USERS_VIEW`, `ROLES_VIEW`, `DEPARTMENTS_VIEW`, `SYSTEM_SETTINGS_VIEW`, `AUDIT_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| Users | `/admin/users` | `USERS_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| Departments | `/admin/departments` | `DEPARTMENTS_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| Roles | `/admin/roles` | `ROLES_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| Permissions | `/admin/permissions` | `ROLES_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| System Settings | `/admin/system-settings` | `SYSTEM_SETTINGS_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| Audit Trail | `/admin/audit` | `AUDIT_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+
+The client section of the sidebar (`hasRole('ROLE_CLIENT')` and, inside it,
+`hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')`) is a separate tree and is not part of this matrix. Some of its
+entries are feature-flag or data driven rather than permission driven — Cash Requests / Service Requests need
+`hasReadOnlyAccounts`, ZIPIT and Telegraphic Transfer need their runtime system settings, My Profiles needs
+`hasMultipleProfiles`.
 
 ---
 
 ## In-page guards — per-corporate tabs
 
-`corporate-client.html` renders the tab strip when a back-office user opens a corporate's profile. All tabs render for every BO user *except* the IDC tab.
+`corporate-client.html` renders the tab strip when a back-office user opens a corporate's profile.
+**Only the Audit tab carries a `sec:authorize`** — the other tabs always render, and access is enforced
+server-side by the per-tab URL rules. A user who lacks a tab's permission sees the link and gets a **403**
+on clicking it.
 
-| Tab | SA | SS | SSS | T | TS | O | OS | C | CS | IB | IBS |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Accounts | ✓ | ✓ | ✓ |   |   |   |   |   |   |   |   |
-| Users | ✓ | ✓ | ✓ |   |   |   |   |   |   |   |   |
-| Beneficiaries | ✓ | ✓ | ✓ |   |   |   |   |   |   |   |   |
-| Standing Orders | ✓ | ✓ | ✓ |   |   |   |   |   |   |   |   |
-| **Invoice Discounting** (toggle supplier/debtor + facility limits) | ✓ |   |   |   |   |   |   | ✓ | ✓ |   |   |
-| ZIMRA Registration | ✓ | ✓ | ✓ |   |   |   |   |   |   |   |   |
-| Details | ✓ | ✓ | ✓ |   |   |   |   |   |   |   |   |
+| Tab | Server-side guard (besides `ROLE_ADMIN`) | T | TS | O | OS | IB | IBS | SS | SSS | AU |
+|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Accounts *(also the bare corporate landing)* | `CORPORATE_ACCOUNTS_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| Users | `CORPORATE_USERS_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| Beneficiaries | `CORPORATE_BENEFICIARIES_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| Standing Orders | `CORPORATE_STANDING_ORDERS_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| Approval Tiers | `APPROVAL_TIERS_VIEW` (edits need `APPROVAL_TIERS_MANAGE`) |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| ZIMRA Registration | `CORPORATE_ZIMRA_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| Details | `CORPORATE_DETAILS_VIEW` (edits need `CORPORATE_DETAILS_MANAGE`) |   |   |   |   |   |   | ✓ | ✓ | ✓ |
+| Audit *(the only tab with a `sec:authorize`)* | `AUDIT_VIEW` |   |   |   |   |   |   | ✓ | ✓ | ✓ |
 
-International Banking (IB/IBS) roles have no per-corporate access — they can't reach a corporate profile (URL guard #4 excludes them), so every tab is unavailable.
+⚠️ **Teller / Teller Supervisor / Operations hold `CORPORATES_VIEW` but no per-corporate `_VIEW`.** They see
+the Corporates **list** in the sidebar and can open it — but clicking through to a corporate 403s, because the
+bare landing renders the Accounts tab and needs `CORPORATE_ACCOUNTS_VIEW`. That is intended (the list is what
+they need to look a client up), but it is a rough edge worth knowing before someone reports it as a bug.
 
 ---
 
 ## URL guards — server-side (authoritative)
 
-These are evaluated before any template renders. A user without an allowed role gets a 403 even if they type the URL directly.
+Evaluated before any template renders; a user without the authority gets a 403 even typing the URL directly.
 
-Order matters — Spring Security evaluates request matchers top-to-bottom and uses the first match. The most specific rules are listed first.
+Spring Security uses the **first matching rule**, so **order matters** and the table below is in actual
+`SecurityConfig` order. Every rule allows `ROLE_ADMIN` in addition to the authority named.
 
-| Order | Path pattern | Allowed roles |
-| ----- | ------------ | ------------- |
-| 1 | `/auth/**`, `/api/auth/**`, `/actuator/**`, `/css/**`, `/js/**`, `/img/**`, `/svg/**`, `/vendor/**` | Public (no auth) |
-| 2 | `/back-office/clients/corporates/*/invoice-discounting` + `/api/back-office/client/*/invoice-discounting` | **SA, C, CS only** |
-| 3 | `/back-office/clients/corporates/*/{accounts,users,beneficiaries,standing-orders,zimra,details}/**` | SA, SS, SSS |
-| 4 | `/back-office/clients/corporates`, `/back-office/clients/corporates/*` (list + bare landing) | SA, SS, SSS, C, CS |
-| 5 | `/back-office/transactions/rtgs/**` + API | SA, T, TS, O, OS, SS, SSS |
-| 5.1 | `GET /back-office/transactions/telegraphic-transfer/**` + API GET | SA, IB, IBS — `TELEGRAPHIC_TRANSFER_VIEW` |
-| 5.2 | `POST /api/back-office/transactions/telegraphic-transfer/*/approve` | SA, IBS — `TELEGRAPHIC_TRANSFER_APPROVE` |
-| 5.3 | `POST /api/back-office/transactions/telegraphic-transfer/*/reject` | SA, IB, IBS — `TELEGRAPHIC_TRANSFER_PROCESS` or `_APPROVE` |
-| 5.4 | other `/api/back-office/transactions/telegraphic-transfer/**` | SA, IB, IBS — `TELEGRAPHIC_TRANSFER_PROCESS` |
-| 6 | `/back-office/transactions/**` + API (non-RTGS) | SA, T, TS, O, OS |
-| 7 | `/back-office/batch-payments/**` + API | SA, T, TS, O, OS |
-| 8 | `/back-office/zimra/**` + API | SA, T, TS, SS, SSS |
-| 9 | `/back-office/suppliers/**`, `/debtors/**`, `/invoice-discounting/**` + API | SA, SS, SSS, C, CS |
-| 10 | `/back-office/transfer/**` + API | SA, T, O |
-| 11 | `/back-office/**` + `/api/back-office/**` (fallback for unenumerated paths) | SA, **any BO user**, SS, SSS |
-| 12 | `/admin/**` + `/api/admin/**` | SA, SS, SSS |
-| 13 | `/accounts/**`, `/batch-payments/**`, `/transactions/**`, `/transfer/**`, `/beneficiaries/**`, `/payment/**`, `/invoice-discounting/**`, `/api/client/**` | CLIENT only |
-| 14 | Anything else | Authenticated |
+| # | Method | Path pattern | Authority required |
+|---|---|---|---|
+| 1 | any | `/auth/**`, `/api/auth/**`, `/css/**`, `/js/**`, `/img/**`, `/svg/**`, `/vendor/**` | **Public** (no auth). `/actuator/**` is deliberately **NOT** here. |
+| 2 | GET | `/admin/users/**`, `/api/admin/user/paginated` | `USERS_VIEW` |
+| 3 | any | `/api/admin/user/**` | `USERS_MANAGE` |
+| 4 | GET | `/admin/roles`, `/admin/permissions`, `/api/admin/role/paginated`, `/api/admin/permission/all` | `ROLES_VIEW` **or** `USERS_MANAGE` (the user form assigns roles, so it may list them) |
+| 5 | any | `/api/admin/role/**` | `ROLES_MANAGE` |
+| 6 | GET | `/admin/departments`, `/api/admin/department/paginated` | `DEPARTMENTS_VIEW` |
+| 7 | any | `/api/admin/department/**` | `DEPARTMENTS_MANAGE` |
+| 8 | GET | `/admin/system-settings`, `/api/admin/system-settings/**` | `SYSTEM_SETTINGS_VIEW` |
+| 9 | any | `/api/admin/system-settings/**` | `SYSTEM_SETTINGS_MANAGE` |
+| 10 | GET | `/api/admin/audit/export` | `AUDIT_EXPORT` — **must precede the audit search rule**, or an `AUDIT_VIEW` holder could walk out with the file |
+| 11 | GET | `/admin/audit/**`, `/api/admin/audit/**` | `AUDIT_VIEW` |
+| 12 | GET | `/back-office/transactions/rtgs/**`, `/api/back-office/transactions/rtgs/**` | `RTGS_VIEW` — must precede `/back-office/transactions` |
+| 13 | any | `/api/back-office/transactions/rtgs/**` | `RTGS_APPROVE` |
+| 14 | GET | `/back-office/transactions/telegraphic-transfer/**` + API | `TELEGRAPHIC_TRANSFER_VIEW` |
+| 15 | POST | `/api/back-office/transactions/telegraphic-transfer/*/approve` | `TELEGRAPHIC_TRANSFER_APPROVE` |
+| 16 | POST | `/api/back-office/transactions/telegraphic-transfer/*/reject` | `TELEGRAPHIC_TRANSFER_PROCESS` **or** `TELEGRAPHIC_TRANSFER_APPROVE` |
+| 17 | any | `/api/back-office/transactions/telegraphic-transfer/**` | `TELEGRAPHIC_TRANSFER_PROCESS` (process / request-info / resume / notes) |
+| 18 | any | `/back-office/transfer/**` | `TRANSFER_INITIATE` |
+| 19 | GET | `/back-office/transactions/**`, `/api/back-office/transactions/**` | `TRANSFER_VIEW` |
+| 20 | POST | `/api/back-office/transactions/initiate`, `.../cancel` | `TRANSFER_INITIATE` |
+| 21 | POST | `/api/back-office/transactions/initiate/approval`, `.../approve`, `.../reject` | `TRANSFER_APPROVE` |
+| 22 | POST | `/api/back-office/transactions/resend-token`, `.../resendToken/alternateChannel` | `TRANSFER_INITIATE` **or** `TRANSFER_APPROVE` (resends serve both 2FA flows) |
+| 23 | GET | `/back-office/batch-payments/**`, `/api/back-office/batch/**` | `BATCH_VIEW` |
+| 24 | POST | `/api/back-office/batch`, `/api/back-office/batch/cancel` | `BATCH_INITIATE` |
+| 25 | POST | `/api/back-office/batch/initiate/approval`, `.../approve`, `.../reject` | `BATCH_APPROVE` |
+| 26 | POST | `/api/back-office/batch/resendToken`, `.../resendToken/alternateChannel` | `BATCH_INITIATE` **or** `BATCH_APPROVE` |
+| 27 | GET | `/back-office/zimra/**` | `ZIMRA_VIEW` |
+| 28 | any | `/api/back-office/utility/standing-orders/run-now` | `SYSTEM_SETTINGS_MANAGE` (QA/ops back door — also 404s unless `serviceConfig.qaStandingOrderRunNowEnabled`, which is **off** by default) |
+| 29 | any | `/api/back-office/utility/**` | `ZIMRA_PROCESS` |
+| 30 | GET | `/back-office/clients/corporates/*/transactions` | `CORPORATE_TRANSACTIONS_VIEW` |
+| 31 | GET | `/back-office/clients/corporates/*/authorizations` | `CORPORATE_AUTHORIZATIONS_VIEW` |
+| 32 | GET | `/back-office/clients/corporates/*/approval-tiers` | `APPROVAL_TIERS_VIEW` |
+| 33 | GET | `/back-office/clients/corporates/*/users/**` | `CORPORATE_USERS_VIEW` |
+| 34 | GET | `/back-office/clients/corporates/*/beneficiaries/**` | `CORPORATE_BENEFICIARIES_VIEW` |
+| 35 | GET | `/back-office/clients/corporates/*/standing-orders/**` | `CORPORATE_STANDING_ORDERS_VIEW` |
+| 36 | GET | `/back-office/clients/corporates/*/details` | `CORPORATE_DETAILS_VIEW` |
+| 37 | GET | `/back-office/clients/corporates/*/zimra` | `CORPORATE_ZIMRA_VIEW` |
+| 38 | GET | `/back-office/clients/corporates/*/accounts`, `/back-office/clients/corporates/*` | `CORPORATE_ACCOUNTS_VIEW` (the bare landing renders the accounts tab) |
+| 39 | GET | `/back-office/clients/**` | `CORPORATES_VIEW` (the corporates + individuals lists) |
+| 40 | GET | `/api/back-office/client/*/approval-tiers/**` | `APPROVAL_TIERS_VIEW` |
+| 41 | any | `/api/back-office/client/*/approval-tiers/**` | `APPROVAL_TIERS_MANAGE` |
+| 42 | GET | `/api/back-office/client/*/user/*/profile-access`, `.../profile-access/**` | `PROFILE_ACCESS_VIEW` — must precede the generic user rules; granting a second profile is a bigger deal than editing details |
+| 43 | any | `/api/back-office/client/*/user/*/profile-access`, `.../profile-access/**` | `PROFILE_ACCESS_MANAGE` |
+| 44 | GET | `/api/back-office/client/*/user/**` | `CORPORATE_USERS_VIEW` |
+| 45 | any | `/api/back-office/client/*/user/**` | `CORPORATE_USERS_MANAGE` |
+| 46 | GET | `/api/back-office/client/*/beneficiary/**` | `CORPORATE_BENEFICIARIES_VIEW` |
+| 47 | GET | `/api/back-office/client/*/standing-order/**` | `CORPORATE_STANDING_ORDERS_VIEW` |
+| 48 | GET | `/api/back-office/client/**` | `CORPORATES_VIEW` |
+| 49 | any | `/api/back-office/client/**` | `CORPORATE_DETAILS_MANAGE` (corporate details + status updates) |
+| 50 | GET | `/api/back-office/accounts/*/details` | `TRANSFER_INITIATE` **or** `CORPORATE_ACCOUNTS_VIEW` (account inquiry also serves the transfer capture form) |
+| 51 | GET | `/api/back-office/accounts/**` | `CORPORATE_ACCOUNTS_VIEW` |
+| 52 | any | `/api/back-office/accounts/**` | `CORPORATE_ACCOUNTS_MANAGE` |
+| 53 | any | `/back-office/**`, `/api/back-office/**` | **Back-office backstop** — any back-office `_VIEW` authority (built from the enum, so new domains are covered automatically). Every back-office role grants at least one, so this admits exactly the back-office population and excludes client users. |
+| 54 | any | `/admin/**`, `/api/admin/**` | **Admin backstop** — a `_VIEW` from the admin-section domains only (`Back office users`, `Roles`, `Departments`, `System settings`). Deliberately **tighter** than the back-office backstop: an unmatched future `/admin` endpoint must not be reachable by, say, a Teller. |
+| 55 | any | `/accounts/**`, `/batch-payments/**`, `/service-request-batches/**`, `/transactions/**`, `/transfer/**`, `/beneficiaries/**`, `/payment/**`, `/profiles/**`, `/api/client/**` | `hasRole("CLIENT")` |
+| 56 | any | anything else | Authenticated |
+
+Note that `/standing-orders/**`, `/service-requests/**` and `/exchange-rates` are **not** in rule 55 — they
+fall through to rule 56 (authenticated).
 
 ---
 
 ## Quirks worth knowing
 
-1. **URL guards are more permissive than the sidebar.** `/back-office/**` only requires the base `BACK_OFFICE` role, so any BO sub-role can hit *any* `/back-office/*` URL by typing it directly. The sidebar is what hides links from sub-roles. Effective hard restrictions come from the more specific path rules (`/rtgs/**`, `/invoice-discounting`).
+1. **Every page and API is matched to its own permission — the sidebar is not the security boundary.**
+   There is no longer a permissive `/back-office/**` rule that any back-office user satisfies. The two
+   backstops (rules 53/54) only catch paths that no specific rule matched, and they still demand a
+   back-office (respectively admin-section) `_VIEW`. **A Teller typing `/admin/roles` gets a 403.** Hiding a
+   link is a courtesy; the server rule is the control.
 
-2. **Invoice Discounting is Credit + System Support only.** The sidebar menu (Suppliers / Debtors / Invoices) is restricted to Super Admin + System Support(s) + Credit Officer + Credit Supervisor. The per-corporate IDC tab inside a corporate is tighter still — Credit-only (no System Support there). Tellers and Operations may need menu visibility once Phase 6 disbursement is built and they begin processing approved invoices — re-open the sidebar guard at that point.
+2. **`AUDIT_EXPORT` is held by no seeded role.** Not even Auditor — `allViews()` filters on the `_VIEW`
+   suffix. Only `ROLE_ADMIN` can export the trail out of the box; grant it via a custom role if ops needs it.
+   Rule 10 must stay **above** rule 11 or the distinction evaporates.
 
-3. **"Admin" is ambiguous.** The user-creation dropdown has a `BACK_OFFICE_ADMIN` option (different from `ROLE_ADMIN`). The Spring `hasRole("ADMIN")` check in `SecurityConfig` matches `ROLE_ADMIN`, which is currently held only by `admin.WebBanking`. Granting `BACK_OFFICE_ADMIN` via the dropdown does **not** give Super Admin powers.
+3. **`CORPORATES_VIEW` gets you the list, not a client.** Teller / Teller Supervisor / Operations can open
+   the Corporates list but 403 on any individual corporate — the landing page needs `CORPORATE_ACCOUNTS_VIEW`.
+   See the tab table above.
 
-4. **Sidebar `sec:authorize` expressions list explicit role names with the `ROLE_` prefix** (e.g. `hasAnyRole('ROLE_ADMIN', 'ROLE_BACK_OFFICE_CREDIT_OFFICER')`). The `SecurityConfig` URL guards use the short form without `ROLE_` (e.g. `hasAnyRole("ADMIN", "BACK_OFFICE_CREDIT_OFFICER")`). Both refer to the same `ROLE_*` permission names — Spring strips/adds the prefix automatically. Don't be misled into thinking they're different.
+4. **Legacy `ROLE_BACK_OFFICE_*` values still exist but are checked nowhere.** They are
+   `PermissionScope.LEGACY` rows kept so pre-migration `permissions` records still resolve, and so the
+   startup hook (`AppConfig.migrateLegacyBackOfficeUsers`) can convert a user holding one into the seeded
+   role whose `legacyBundle` matches. Grepping for them will find the enum and nothing else. **Do not add a
+   new one** — new back-office capability ships as a *permission*, and ops composes it into a role at runtime.
 
-5. **Telegraphic Transfer is gated by granular *permissions*, not role bundles.** Its sidebar entry and URL guards check authorities `TELEGRAPHIC_TRANSFER_VIEW` / `_PROCESS` / `_APPROVE` directly (`hasAnyAuthority(...)`), not a `ROLE_BACK_OFFICE_*` name. The seeded **International Banking Officer** (VIEW + PROCESS) and **International Banking Supervisor** (+ APPROVE) roles bundle those permissions, but any custom role granting them gets the same access — so reason about TT access by permission, not by the IB/IBS columns alone. Maker-checker is enforced separately (the approver must differ from the processor). The retired pre-granular `ROLE_BACK_OFFICE_TT_*` bundles are purged by `docs/db/telegraphic-transfer-constraints.sql` STEP 2a.
+5. **Telegraphic Transfer maker-checker is enforced separately.** The approver must differ from the
+   processor — a check inside the service, not in `SecurityConfig`. Holding both
+   `TELEGRAPHIC_TRANSFER_PROCESS` and `_APPROVE` does not let one person do both legs on the same transfer.
+
+6. **`ROLE_ADMIN` ≠ `ROLE_BACK_OFFICE_ADMIN`.** `ROLE_ADMIN` is the hardcoded break-glass authority in every
+   rule. `ROLE_BACK_OFFICE_ADMIN` is a legacy bundle that nothing checks (see quirk 4) — granting it confers
+   nothing.
 
 ---
 
 ## How to update this doc
 
-1. Make the change (sidebar template, security config, or in-page guard).
-2. Find the relevant row(s) in the table above. Add or remove `✓` marks.
+1. Make the change (SecurityConfig rule, sidebar template, seeded role, or in-page guard).
+2. Find the relevant row(s) above. Add or remove `✓` marks; add the rule in **its actual position** in the
+   URL-guards table (order is load-bearing).
 3. Bump the **Last verified** date at the top.
-4. If a new role is introduced (e.g. a `BACK_OFFICE_AUDITOR`), add a column to all three tables and a row to the roles legend.
-5. If a new menu entry is added, add a row to the sidebar table.
-6. If a new URL guard is added in `SecurityConfig`, add a row to the URL-guards table.
-7. Verify in a browser as a non-Admin role (e.g. log in as `malcom.InnBucks` for Credit Officer) — `admin.WebBanking` will mask sidebar visibility issues because Super Admin sees everything.
+4. New *permission* → add it to the roles legend where a seeded role picks it up, and to the guard column of
+   any sidebar/tab row it now gates. New *seeded role* → add a column to all three tables.
+5. Verify in a browser as the **least-privileged** role that should reach the page — never as
+   `admin.WebBanking`. `ROLE_ADMIN` bypasses every rule and will mask exactly the defect you are looking for.
 
 ---
 
@@ -148,15 +239,17 @@ Order matters — Spring Security evaluates request matchers top-to-bottom and u
 If you suspect drift between this doc and the code:
 
 ```bash
-# Confirm sidebar role guards
+# URL guards, in order. (Grepping for hasRole/ROLE_ is now almost useless —
+# the only hasRole left is the client rule; everything back office is hasAnyAuthority.)
+grep -n "requestMatchers\|hasAnyAuthority\|hasRole" src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java
+
+# Sidebar guards
 grep -n "sec:authorize" src/main/resources/templates/fragments/sidebar.html
 
-# Confirm URL guards
-grep -n "hasAnyRole\|hasRole" src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java
-
-# Confirm per-corporate tab guards
+# Per-corporate tab guards (expect exactly ONE hit — the Audit tab)
 grep -n "sec:authorize" src/main/resources/templates/fragments/corporate-client.html
 
-# Confirm the enum of all possible roles
-grep -n "ROLE_" src/main/java/zw/co/innbucks/online/banking/domain/enums/SystemPermission.java
+# The permission catalog and the seeded bundles
+grep -n "BACK_OFFICE," src/main/java/zw/co/innbucks/online/banking/domain/enums/SystemPermission.java
+grep -n "EnumSet.of\|plus(\|allViews()" src/main/java/zw/co/innbucks/online/banking/domain/enums/SeededRole.java
 ```

@@ -366,6 +366,27 @@ function formatTransactionType(extendedType, type) {
     return humanizeWithAcronyms(`${extendedType || ''} ${type || ''}`);
 }
 
+// What a telegraphic transfer supporting document is, as labelled by the client. The single source of
+// truth for these labels: the wizard builds its picker from this list, and both the client and the
+// back-office details pages read the label back from it. Title-casing the raw enum instead would give
+// "Bill Of Entry" and "Rbz Declaration" — these are the names International Banking actually uses.
+const TELEGRAPHIC_DOCUMENT_TYPES = [
+    {value: 'INVOICE', label: 'Invoice'},
+    {value: 'BILL_OF_ENTRY', label: 'Bill of Entry'},
+    {value: 'RBZ_DECLARATION', label: 'RBZ Declaration'},
+    {value: 'EXCHANGE_CONTROL_APPROVAL', label: 'Prior Exchange Control Approval'},
+    {value: 'OTHER', label: 'Other'}
+];
+
+/** Label for a stored document type; null/unknown values render as nothing (the label is optional). */
+function telegraphicDocumentTypeLabel(value) {
+    if (isNullOrUndefined(value) || value === '') {
+        return '';
+    }
+    const match = TELEGRAPHIC_DOCUMENT_TYPES.find(type => type.value === value);
+    return match ? match.label : getDisplayText(value);
+}
+
 function getStatementAmountDisplay(amount, type) {
     const formattedAmount = formatAmount(amount);
     if (formattedAmount === '---') {
@@ -1188,8 +1209,12 @@ function uploadAttachment(file, ownerType, ownerId, category, options) {
     const basePath       = options.basePath       || '/api/client/attachments';
     const onProgress     = options.onProgress     || function () {};
     const deferComplete  = options.deferComplete  === true;
+    // Optional client label (TT supporting documents); null for invoice / POP / KYC uploads.
+    const documentType   = options.documentType   || null;
 
-    const fingerprint = `attach:${ownerType || ''}:${ownerId || ''}:${category}:${file.name}:${file.size}:${file.lastModified}`;
+    // documentType is part of the fingerprint: re-picking the SAME file under a different label must
+    // open a NEW session, not resume the one that would persist the old label.
+    const fingerprint = `attach:${ownerType || ''}:${ownerId || ''}:${category}:${documentType || ''}:${file.name}:${file.size}:${file.lastModified}`;
     const stored      = localStorage.getItem(fingerprint);
 
     return openOrResumeSession(stored).then(function (sessionInfo) {
@@ -1242,6 +1267,7 @@ function uploadAttachment(file, ownerType, ownerId, category, options) {
                 ownerType:           ownerType,
                 ownerId:             ownerId,
                 category:            category,
+                documentType:        documentType,
                 originalFileName:    file.name,
                 declaredContentType: file.type,
                 totalSizeBytes:      file.size

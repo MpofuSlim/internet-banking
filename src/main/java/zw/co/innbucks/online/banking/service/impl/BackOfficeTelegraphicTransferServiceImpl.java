@@ -278,6 +278,8 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryBankSwiftCode()) : "",
 									telegraphicTransferRequest != null ? telegraphicTransferRequest.getPurposeOfPayment() : "",
 									telegraphicTransferRequest != null ? telegraphicTransferRequest.getChargeType() : "",
+									telegraphicTransferRequest != null ? telegraphicTransferRequest.getPaymentBasis() : "",
+									// Blank on credit terms — the full/part split belongs to advance payments only.
 									telegraphicTransferRequest != null ? telegraphicTransferRequest.getPaymentType() : "",
 									transaction != null ? StringUtils.defaultString(transaction.getNarration()) : "",
 									review.getStatus(),

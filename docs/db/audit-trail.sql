@@ -13,6 +13,14 @@
 -- Deliberately NO CHECK constraint on action/category/result: adding an audit action must never
 -- need a DDL change.
 --
+-- ⛔ WHOEVER RUNS THIS SCRIPT OWNS audit_logs. This script grants the application NOTHING at the SQL
+-- level (STEP 5.2's "grant" is an application permission row, a different thing). If you run it as a
+-- DBA/superuser and the app connects as a different user, EVERY audit write fails with
+-- "permission denied for table audit_logs" (the records go to the fallback file, so nothing is lost —
+-- but nothing is recorded either). Note a plain GRANT is NOT enough: creating next month's partition
+-- requires OWNERSHIP of the parent. Run docs/db/audit-logs-ownership.sql afterwards — or run this
+-- script AS the application's DB user, in which case ownership is implicit.
+--
 -- Partitions cover 12 months from the deploy month (July 2026 → June 2027). After go-live,
 -- AuditPartitionManagementJob keeps the runway open — it creates each next month's partition, on
 -- startup and monthly. It DELETES NOTHING: it only NAMES partitions past the retention window in a

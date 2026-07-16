@@ -341,9 +341,13 @@ public class FileUtils {
 		addLabelledRow(paragraph, "Name", transaction.getBeneficiaryName());
 		addLabelledRow(paragraph, "Account / IBAN", transaction.getBeneficiaryAccount());
 		if (telegraphicTransfer != null) {
-			// Postal order: street, suburb, city, country
+			// Postal order: street, building name, suburb, city, country. All are mandatory on new
+			// requests; the hasText guards keep the document readable for any captured earlier.
 			if (StringUtils.hasText(telegraphicTransfer.getBeneficiaryStreet())) {
 				addLabelledRow(paragraph, "Street", telegraphicTransfer.getBeneficiaryStreet());
+			}
+			if (StringUtils.hasText(telegraphicTransfer.getBeneficiaryBuildingName())) {
+				addLabelledRow(paragraph, "Building Name", telegraphicTransfer.getBeneficiaryBuildingName());
 			}
 			if (StringUtils.hasText(telegraphicTransfer.getBeneficiarySuburb())) {
 				addLabelledRow(paragraph, "Suburb", telegraphicTransfer.getBeneficiarySuburb());
@@ -384,7 +388,13 @@ public class FileUtils {
 		if (telegraphicTransfer != null) {
 			addLabelledRow(paragraph, "Amount", WebUtil.formatAmount(transaction.getAmount(), telegraphicTransfer.getDestinationCurrency()));
 			addLabelledRow(paragraph, "Charge Type", telegraphicTransfer.getChargeType() != null ? telegraphicTransfer.getChargeType().name() : "");
-			addLabelledRow(paragraph, "Payment Type", telegraphicTransfer.getPaymentType() != null ? telegraphicTransfer.getPaymentType().name() : "");
+			addLabelledRow(paragraph, "Payment Basis", telegraphicTransfer.getPaymentBasis() != null
+					? WebUtil.getDisplayText(telegraphicTransfer.getPaymentBasis().name()) : "");
+			// Payment type is an advance-payment sub-choice — omit the row entirely on credit terms
+			// rather than print a blank one the reviewer has to interpret.
+			if (telegraphicTransfer.getPaymentType() != null) {
+				addLabelledRow(paragraph, "Payment Type", telegraphicTransfer.getPaymentType().name());
+			}
 			addLabelledRow(paragraph, "Purpose of Payment", telegraphicTransfer.getPurposeOfPayment());
 			if (StringUtils.hasText(telegraphicTransfer.getPurposeCode())) {
 				addLabelledRow(paragraph, "Purpose Code", telegraphicTransfer.getPurposeCode());

@@ -1,6 +1,6 @@
 # Service Request Flow
 
-**Last Updated:** January 25, 2026
+**Last Updated:** July 2026
 
 This document explains how service requests work in the InnBucks Online Banking system, covering the complete flow from initiation through approval and notification.
 
@@ -13,6 +13,8 @@ This document explains how service requests work in the InnBucks Online Banking 
 - [Approval Flow](#approval-flow)
 - [Rejection Flow](#rejection-flow)
 - [Cancellation Flow](#cancellation-flow)
+- [Service Request Batches (Batch Cash Requests)](#service-request-batches-batch-cash-requests)
+- [Audit Trail](#audit-trail)
 - [Email Notifications](#email-notifications)
 - [Configuration](#configuration)
 - [API Endpoints](#api-endpoints)
@@ -69,6 +71,8 @@ public class ServiceRequest extends AbstractEntity {
     private String id;
     private String clientId;
     private String reference;           // Auto-generated 8-char reference
+    private String batchId;             // NULL for a standalone request; set on a child of a
+                                        // Batch Cash Requests upload (see Service Request Batches)
 
     // Request details
     private RequestType type;           // CASH_INSTRUCTION, etc.
@@ -76,7 +80,7 @@ public class ServiceRequest extends AbstractEntity {
     private String sourceAccount;       // Account number
     private String feeAccount;          // Account for fee deductions
     private String narration;           // Brief summary for easy reference
-    private BigDecimal amount;          // Amount for the instruction (required, > 1)
+    private BigDecimal amount;          // Amount for the instruction (required, > 0)
     private Currency currency;          // Currency from source account (auto-populated)
     private String details;             // Delivery instructions / request details
 
@@ -113,7 +117,7 @@ Users navigate to `/service-requests` and submit a request with:
 - **Request Type** - e.g., CASH_INSTRUCTION
 - **Source Account** - Read-only custodial account
 - **Fee Account** - Account for fee deductions
-- **Amount** - The amount for the instruction (required, must be > 1)
+- **Amount** - The amount for the instruction (required, must be greater than 0)
 - **Narration** - Brief summary for easy reference (e.g., "USD 50,000 cash delivery to Branch X")
 - **Instructions** - Delivery/handling instructions (maps to `details` field)
 - **Notification Recipients** - Additional email addresses to CC
@@ -142,11 +146,19 @@ public ActionResponseDto initiate(ServiceRequest serviceRequest) {
         return error("Cash instructions can only be initiated for read-only custodial accounts");
     }
 
+    // 4. Validate fee account belongs to the client
+
+    // 5. Validate amount is present and greater than 0
+    if (serviceRequest.getAmount() == null
+        || serviceRequest.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+        return error("Amount must be greater than 0");
+    }
+
     // ... continue processing
 }
 ```
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/ServiceRequestServiceImpl.java:63-103`
+**Location:** `ServiceRequestServiceImpl.initiate()`
 
 
 
@@ -167,13 +179,16 @@ serviceRequest.setClientId(participant.getId());
 serviceRequest = this.post(serviceRequest);
 ```
 
-**Location:** `ServiceRequestServiceImpl.java:133-144`
+**Location:** `ServiceRequestServiceImpl.initiate()`
 
 
 
 ### Step 4: QueuedAction Creation
 
-A QueuedAction is created for the approval workflow:
+A QueuedAction is created for the approval workflow. It uses the **amount-aware `initiateAction(...)`
+overload** — a service request carries a value, so the required TIERED tier must be derived from it. Pass
+the amount and currency, or the action is queued as amount-less (tier 1) and a tier-1 approver could
+authorise an arbitrarily large cash instruction:
 
 ```java
 var queuedAction = QueuedAction.builder()
@@ -184,10 +199,19 @@ var queuedAction = QueuedAction.builder()
     .clientId(serviceRequest.getClientId())
     .build();
 
-var actionResponse = authorizationService.initiateAction(queuedAction);
+var actionResponse = authorizationService.initiateAction(
+        queuedAction, serviceRequest.getAmount(), serviceRequest.getCurrency());
+
+if (!"00".equalsIgnoreCase(actionResponse.getResponseCode())) {
+    serviceRequest.setStatus(TranStatus.ERROR);   // could not be queued — no approver will ever see it
+    // ... echo the response code/description onto the request and return
+}
+
+auditEventPublisher.publishSuccess(AuditAction.SERVICE_REQUEST_INITIATED, AUDIT_RESOURCE_TYPE,
+        serviceRequest.getId(), serviceRequestDetails(serviceRequest));
 ```
 
-**Location:** `ServiceRequestServiceImpl.java:116-133`
+**Location:** `ServiceRequestServiceImpl.initiate()`
 
 
 
@@ -211,7 +235,7 @@ if (!approvers.isEmpty()) {
 }
 ```
 
-**Location:** `ServiceRequestServiceImpl.java:135-146`
+**Location:** `ServiceRequestServiceImpl.initiate()`
 
 
 
@@ -250,7 +274,7 @@ public ActionResponseDto initiateApproval(String requestId) {
 }
 ```
 
-**Location:** `ServiceRequestServiceImpl.java:190-226`
+**Location:** `ServiceRequestServiceImpl.initiateApproval()`
 
 
 
@@ -262,44 +286,67 @@ Approver enters 2FA token and submits:
 POST /api/client/service-request/approve
 ```
 
+**`processApproval` owns no flow of its own — it delegates to `ApprovalDelegator`.** The delegator holds the
+order of the approval flow (resolve action → load resource → check eligibility → authorize the token →
+dispatch on the response code); the service supplies only the *variance points*, as an
+`ApprovalDelegator.Hooks` implementation:
+
 ```java
+@Override
 public ServiceRequest processApproval(ActionApprovalRequest request) {
-    // 1. Get QueuedAction and ServiceRequest
-    var queuedAction = actionService.get(request.getActionId());
-    var serviceRequest = get(queuedAction.getResourceId());
+    return approvalDelegator.process(request, new ApprovalFlowHooks());
+}
 
-    // 2. Authorize the action (validates token)
-    var authResponse = authorizationService.authorizeAction(request, queuedAction);
+private final class ApprovalFlowHooks implements ApprovalDelegator.Hooks<ServiceRequest, ServiceRequest> {
 
-    // 3. Handle response
-    if (authResponse.getResponseCode().equals("00")) {
-        // FULLY APPROVED
-        serviceRequest.getApprovedBy().add(WebUtil.getUserFullName());
-        return processApprovedRequest(serviceRequest);
+    @Override public Optional<QueuedAction> resolveAction(ActionApprovalRequest request) {
+        return approvalDelegator.resolveParticipantScopedAction(request);
+    }
 
-    } else if (authResponse.getResponseCode().equals("01")) {
-        // PARTIALLY APPROVED (EXTENDED auth - needs second approver)
-        serviceRequest.getApprovedBy().add(WebUtil.getUserFullName());
-        serviceRequest.setStatus(TranStatus.PARTIALLY_APPROVED);
+    @Override public boolean isEligible(ServiceRequest serviceRequest) {
+        return serviceRequest.getStatus() == TranStatus.INITIATED
+                || serviceRequest.getStatus() == TranStatus.PARTIALLY_APPROVED;
+    }
+
+    @Override public ServiceRequest approved(ServiceRequest serviceRequest, ActionApprovalRequest request,
+                                             ActionResponseDto authResponse) {
+        serviceRequest.setApprovedBy(WebUtil.prependCurrentUser(serviceRequest.getApprovedBy()));
+        put(serviceRequest);
+        return processApprovedRequest(serviceRequest);        // → COMPLETED + notifications
+    }
+
+    @Override public ServiceRequest partiallyApproved(ServiceRequest serviceRequest,
+                                                      ActionResponseDto authResponse) {
+        serviceRequest.setApprovedBy(WebUtil.prependCurrentUser(serviceRequest.getApprovedBy()));
+        serviceRequest.setStatus(TranStatus.PARTIALLY_APPROVED);   // EXTENDED — second approver still needed
         put(serviceRequest);
         return serviceRequest;
     }
+
+    // ... rejected(...), notEligible(...), resourceNotFound(...), actionNotFound(...), unhandled(...)
 }
 ```
 
-**Location:** `ServiceRequestServiceImpl.java:209-290`
+> ⚠️ **Approvals and rejections are audited CENTRALLY, in `ApprovalDelegator`.** The service must **NEVER**
+> publish an approve / verify / reject audit event of its own — it would be recorded twice. The mapping from
+> `Action.SERVICE_REQUEST` to its `SERVICE_REQUEST_APPROVED` / `_VERIFIED` / `_REJECTED` audit actions lives
+> in `audit/ApprovalAuditActions.java`, and `ApprovalAuditActionsTest` fails the build if a new approvable
+> `Action` arrives without one. The rest of the lifecycle (initiated, cancelled) IS the service's own job —
+> it publishes those directly.
+
+**Location:** `ServiceRequestServiceImpl.processApproval()` + its inner `ApprovalFlowHooks`
 
 
 
 ### Step 3: Final Processing
 
-Upon full approval, notifications are sent:
+Upon full approval, the request is completed and notifications are sent:
 
 ```java
 private ServiceRequest processApprovedRequest(ServiceRequest serviceRequest) {
     serviceRequest.setStatus(TranStatus.COMPLETED);
-    serviceRequest.setResponseCode("00");
-    serviceRequest.setResponseDescription("Service request has been approved and processed successfully");
+    serviceRequest.setResponseCode(ResponseCodes.SUCCESS);
+    serviceRequest.setResponseDescription("Request has been approved and submitted for processing");
     put(serviceRequest);
 
     sendApprovalNotifications(serviceRequest);
@@ -308,7 +355,7 @@ private ServiceRequest processApprovedRequest(ServiceRequest serviceRequest) {
 }
 ```
 
-**Location:** `ServiceRequestServiceImpl.java:312-323`
+**Location:** `ServiceRequestServiceImpl.processApprovedRequest()`
 
 
 
@@ -322,20 +369,35 @@ Approvers can reject requests with a reason:
 POST /api/client/service-request/reject
 ```
 
-```java
-// In processApproval() when authResponse.getResponseCode() == "02"
-serviceRequest.getRejectedBy().add(WebUtil.getUserFullName());
-serviceRequest.setStatus(TranStatus.REJECTED);
-serviceRequest.setRejectedReason(request.getMessage());
-put(serviceRequest);
+The delegator routes a rejection to the hooks' `rejected(...)`:
 
-// Notify initiator of rejection
-var initiator = userService.get(serviceRequest.getInitiatedBy());
-var notificationContent = getServiceRequestRejectedEmailNotification(serviceRequest);
-notificationService.sendEmail(new String[]{initiator.getEmail()}, subject, notificationContent, true);
+```java
+@Override
+public ServiceRequest rejected(ServiceRequest serviceRequest, ActionApprovalRequest request,
+                               ActionResponseDto authResponse) {
+    serviceRequest.setRejectedBy(WebUtil.prependCurrentUser(serviceRequest.getRejectedBy()));
+    serviceRequest.setStatus(TranStatus.REJECTED);
+    serviceRequest.setRejectedReason(request.getMessage());
+    put(serviceRequest);
+
+    // Notify the initiator — EXCEPT for a batch-entry rejection, where the batch-level outcome
+    // notifies them once instead of one email per rejected instruction.
+    if (!isBatchEntry(request)) {
+        var notificationContent = getServiceRequestRejectedEmailNotification(serviceRequest);
+        notificationService.sendEmail(new String[]{initiator.getEmail()}, subject, notificationContent, true);
+    }
+
+    return unhandled(authResponse);   // rejection echoes the auth response on a synthetic entity
+}
 ```
 
-**Location:** `ServiceRequestServiceImpl.java:267-286`
+The `REJECTED` audit record is published by `ApprovalDelegator`, not here.
+
+**Rejecting one instruction inside a batch:** the request carries both `requestId` (the parent batch) and
+`requestEntryId` (the child instruction). The queued action resolves to the parent's
+`SERVICE_REQUEST_BATCH` action, but the resource acted on is the single child.
+
+**Location:** `ServiceRequestServiceImpl.ApprovalFlowHooks.rejected()`
 
 
 
@@ -360,14 +422,137 @@ public ServiceRequest cancelRequest(String requestId) {
     }
 
     serviceRequest.setStatus(TranStatus.CANCELLED);
+
+    // Invalidate the queued action too, or a stale approval could still fire on it
+    actionService.getActionByResource(requestId, WebUtil.getParticipantId())
+            .ifPresent(action -> {
+                action.setStatus(ActionStatus.CANCELLED);
+                actionService.put(action);
+            });
+
+    auditEventPublisher.publishSuccess(AuditAction.SERVICE_REQUEST_CANCELLED, AUDIT_RESOURCE_TYPE,
+            serviceRequest.getId(), serviceRequestDetails(serviceRequest));
+
     return put(serviceRequest);
 }
 ```
 
 **Eligible Statuses:** INITIATED, PARTIALLY_APPROVED
 
-**Location:** `ServiceRequestServiceImpl.java:228-245`
+**Location:** `ServiceRequestServiceImpl.cancelRequest()`
 
+
+
+
+
+## Service Request Batches (Batch Cash Requests)
+
+A client with dozens of cash instructions should not approve them one at a time. **Batch Cash Requests**
+wraps many `CASH_INSTRUCTION` children under one `ServiceRequestBatch` parent, governed by a **single**
+`QueuedAction(Action.SERVICE_REQUEST_BATCH)` — so the whole basket takes **one approval** and produces **one
+consolidated email + combined PDF** to the Cash Management team.
+
+**Deliberately simpler than batch payments:** a cash instruction has no core-banking debit, so there is no
+bulk-debit, no async dispatch and no scheduled job. On full approval every child flips to `COMPLETED`
+synchronously, in one statement.
+
+### The shape
+
+```
+CSV upload  ──▶  ServiceRequestBatch (parent, status=INITIATED)
+                       │
+                       ├── ServiceRequest (batchId = parent.id)   ─┐
+                       ├── ServiceRequest (batchId = parent.id)    │  children — NO per-child
+                       └── ServiceRequest (batchId = parent.id)   ─┘  QueuedAction
+                       │
+                       └── ONE QueuedAction(Action.SERVICE_REQUEST_BATCH)
+                              tier derived from the BASKET TOTAL
+```
+
+### Upload
+
+`POST /api/client/service-request-batch/` (multipart: CSV + reference + source account + fee account +
+optional notification emails) → `ServiceRequestBatchServiceImpl.processBatchUpload(...)`.
+
+1. File must be a **CSV**, non-empty, **≤ 5MB**.
+2. Source account must belong to the client and be a **read-only custodial account** — the same rule a
+   standalone cash instruction obeys.
+3. Fee account must belong to the client.
+4. Parse the CSV; keep only rows carrying the required fields. **If every row is invalid the upload is
+   refused** — without that guard a file of all-bad rows would create an empty batch that looked successful.
+5. Persist the parent, then the children with `batchId` set. Children get no `QueuedAction` of their own.
+6. Queue **one** action for the parent.
+
+> ⚠️ **The TIERED tier comes from the BASKET TOTAL, not the per-entry amounts** — a basket routes to the
+> aggregate tier, mirroring batch payments. Ten $5,000 instructions are a $50,000 approval, and must not be
+> waved through by whoever can approve $5,000.
+
+```java
+BigDecimal basketTotal = sumEntryAmounts(validEntries);
+var actionResponse = authorizationService.initiateAction(queuedAction, basketTotal, batch.getCurrency());
+```
+
+### Approval / rejection / cancellation
+
+Same `ApprovalDelegator` + `Hooks` shape as a standalone request, acting on the parent:
+
+| Outcome | What happens to the parent | What happens to the children |
+|---|---|---|
+| **Approved** (full) | `COMPLETED` | Every child flipped to `COMPLETED` in one bulk statement (`approveByBatchId`), then ONE consolidated email + combined PDF |
+| **Partially approved** | `PARTIALLY_APPROVED` (EXTENDED — second approver still needed) | Untouched |
+| **Rejected** | `REJECTED` + reason | Every child bulk-rejected (`rejectByBatchId`); initiator notified **once** |
+| **Cancelled** by initiator | `CANCELLED` | Children bulk-cancelled; the queued action is invalidated so a stale approval cannot fire |
+
+A **single instruction inside a batch** can also be rejected on its own — see [Rejection Flow](#rejection-flow).
+
+### Where children live
+
+Children carry `batchId`; the standalone list deliberately filters **`batchId IS NULL`**, so a batch's
+instructions never double-appear in the standalone Service Requests list. They are read through the batch:
+`GET /api/client/service-request-batch/{batchId}/instructions`.
+
+### Endpoints & views
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/client/service-request-batch/` | CSV upload |
+| `POST …/initiate/approval` · `…/approve` · `…/reject` · `…/cancel` | Approval lifecycle (2FA, same as standalone) |
+| `POST …/resendToken` · `…/resendToken/alternateChannel` | OTP resend |
+| `GET …/paginated` | Batch list (server-side) |
+| `GET …/{batchId}/instructions` | The children of one batch |
+| `GET …/{batchId}/report/summary` · `…/report/detailed` | PDF exports |
+
+**Views:** `GET /service-request-batches` (list) and `GET /service-request-batches/{batchId}` (detail).
+
+**Location:** `ServiceRequestBatchServiceImpl`, `ClientServiceRequestBatchApiController`,
+`ClientServiceRequestBatchController`, `domain/model/ServiceRequestBatch.java`.
+
+
+
+
+## Audit Trail
+
+Service requests move money instructions, so their lifecycle is recorded. Everything is published through
+`AuditEventPublisher` — never `AuditLog` / `AuditLogRepository` directly.
+
+| Audit action | Published by | When |
+|---|---|---|
+| `SERVICE_REQUEST_INITIATED` | `ServiceRequestServiceImpl.initiate()` | The request was queued for approval |
+| `SERVICE_REQUEST_CANCELLED` | `ServiceRequestServiceImpl.cancelRequest()` | Initiator cancelled before approval |
+| `SERVICE_REQUEST_APPROVED` | **`ApprovalDelegator`** (centrally) | Final approval |
+| `SERVICE_REQUEST_VERIFIED` | **`ApprovalDelegator`** (centrally) | First of two approvers, under EXTENDED |
+| `SERVICE_REQUEST_REJECTED` | **`ApprovalDelegator`** (centrally) | Approver rejected |
+
+The three approval outcomes are mapped from `Action.SERVICE_REQUEST` **and** `Action.SERVICE_REQUEST_BATCH`
+in `audit/ApprovalAuditActions.java` (both resolve to the same three audit actions, with resource types
+`ServiceRequest` and `ServiceRequestBatch` respectively). **A service must never publish an approve / verify
+/ reject event itself** — the delegator already did, and it would be recorded twice.
+
+The `details` payload names the request in the terms a reader would recognise it by: reference, type, amount,
+currency, source account, narration, and `batchId` (null for a standalone request).
+
+⚠️ **Known gap:** `AuditAction.SERVICE_REQUEST_BATCH_UPLOADED` is declared on the enum but **nothing publishes
+it** — a batch upload currently leaves no "uploaded" record of its own (only the approval outcome is audited).
 
 
 
@@ -389,7 +574,7 @@ Sent to approvers when a request is initiated:
 - Instructions
 - Initiated By
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/util/ServiceUtils.java:205-232`
+**Location:** `ServiceUtils.getServiceRequestApprovalRequiredEmailNotification(...)`
 
 
 
@@ -419,7 +604,8 @@ Sent when request is fully approved:
 **Attachments:**
 - PDF confirmation with full request details including amount
 
-**Location:** `ServiceUtils.java:234-268` and `ServiceRequestServiceImpl.java:325-365`
+**Location:** `ServiceUtils.getServiceRequestApprovedEmailNotification(...)` and
+`ServiceRequestServiceImpl.sendApprovalNotifications()`
 
 
 
@@ -434,7 +620,7 @@ Sent to initiator when request is rejected:
 - Rejected By
 - Reason for Rejection
 
-**Location:** `ServiceUtils.java:182-203`
+**Location:** `ServiceUtils.getServiceRequestRejectedEmailNotification(...)`
 
 
 
@@ -488,7 +674,7 @@ POST /api/client/service-request/initiate
 ```
 
 **Validation:**
-- `amount` is required and must be greater than 1
+- `amount` is required and must be greater than 0
 - `sourceAccount` must be a read-only custodial account for CASH_INSTRUCTION type
 - Currency is automatically set from the source account
 
@@ -586,13 +772,26 @@ POST /api/client/service-request/cancel
 
 
 
-### Get All Requests
+### List Requests (server-side paginated)
 
 ```
-GET /api/client/service-request/all
+GET /api/client/service-request/paginated?draw=&start=&length=&search=
 ```
 
-**Response:** Array of ServiceRequestDto
+**Response:** `DataTableDto<ServiceRequestDto>` — feeds the DataTables list directly.
+
+⚠️ **Excludes batch children.** The query filters `batchId IS NULL`, so instructions belonging to a Batch
+Cash Requests upload do not appear in the standalone list — they are listed under their batch instead.
+
+
+
+### Download Confirmation (PDF)
+
+```
+GET /api/client/service-request/{requestId}/report
+```
+
+**Response:** `application/pdf` — the confirmation for a single request.
 
 
 

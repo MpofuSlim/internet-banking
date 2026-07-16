@@ -17,6 +17,7 @@ import zw.co.innbucks.online.banking.domain.dto.AttachmentSessionResponse;
 import zw.co.innbucks.online.banking.domain.enums.AttachmentCategory;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.enums.TelegraphicTransferDocumentType;
 import zw.co.innbucks.online.banking.domain.enums.UploadedRole;
 import zw.co.innbucks.online.banking.domain.model.Attachment;
 import zw.co.innbucks.online.banking.service.AttachmentService;
@@ -134,6 +135,46 @@ class BackOfficeAttachmentApiControllerTest {
 					.andExpect(status().isOk());
 
 			verify(accessLogger).log(eq(a), any());
+		}
+
+		@Test
+		void telegraphicDocumentLabelledInvoiceStaysWithTheTelegraphicPermission() throws Exception {
+			// The client's document LABEL must never leak into the access decision. Access keys on the
+			// category: an International Banking officer holds TELEGRAPHIC_TRANSFER_VIEW, not
+			// INVOICE_DISCOUNTING_VIEW, and must still reach a document their client labelled "Invoice".
+			MockSecurityContext.setUserWithPermissions(SystemPermission.TELEGRAPHIC_TRANSFER_VIEW);
+			Attachment a = Attachment.builder()
+					.category(AttachmentCategory.TELEGRAPHIC_TRANSFER_SUPPORTING)
+					.documentType(TelegraphicTransferDocumentType.INVOICE)
+					.originalFileName("invoice.pdf")
+					.contentType("application/pdf")
+					.sizeBytes(4)
+					.build();
+			when(service.getForDownload(eq("att-tt-inv"), any())).thenReturn(a);
+			when(service.openStream(a)).thenReturn(new ByteArrayInputStream("%PDF".getBytes(StandardCharsets.UTF_8)));
+
+			mockMvc.perform(get("/api/back-office/attachments/att-tt-inv/download"))
+					.andExpect(status().isOk());
+		}
+
+		@Test
+		void labellingADocumentInvoiceDoesNotOpenItToOtherRoles() throws Exception {
+			// The mirror image: the label must not become a back door. A back-office role without
+			// TELEGRAPHIC_TRANSFER_VIEW stays locked out of a TT document, whatever the client called it.
+			MockSecurityContext.setUserWithPermissions(SystemPermission.RTGS_VIEW);
+			when(service.getForDownload(eq("att-tt-inv"), any())).thenReturn(Attachment.builder()
+					.category(AttachmentCategory.TELEGRAPHIC_TRANSFER_SUPPORTING)
+					.documentType(TelegraphicTransferDocumentType.INVOICE)
+					.originalFileName("invoice.pdf")
+					.contentType("application/pdf")
+					.sizeBytes(1234)
+					.build());
+
+			assertThatThrownBy(() -> mockMvc.perform(get("/api/back-office/attachments/att-tt-inv/download")))
+					.hasRootCauseInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+
+			verify(service, never()).openStream(any());
+			verifyNoInteractions(accessLogger);
 		}
 
 		@Test

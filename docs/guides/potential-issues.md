@@ -1,10 +1,12 @@
 # Potential Issues & Technical Debt
 
-**Last Updated:** January 13, 2026 (Deep Security Review)
+**Last Updated:** July 2026
 
 This document tracks known issues, technical debt, code smells, and areas requiring improvement in the InnBucks Online Banking codebase. It serves as a central reference for future development work and code reviews.
 
-> **Note:** Items marked "NEW - January 2026" were identified in the deep security review on January 13, 2026.
+> **Re-verified against `develop`, July 2026.** Every finding below was checked against source. Items that
+> the code has since fixed are marked **RESOLVED** with the proof, so nobody spends a sprint fixing a
+> non-problem. What is still marked **OPEN** was confirmed open in the current tree.
 
 ## Table of Contents
 
@@ -28,44 +30,92 @@ This document tracks known issues, technical debt, code smells, and areas requir
 
 ## Critical Security Issues
 
-See `docs/guides/security-analysis.md` for comprehensive security assessment.
+See `docs/guides/security-analysis.md` for the comprehensive security assessment.
 
-> **Note:** Issues from early January 2026 have been resolved. New issues were identified in the January 13, 2026 deep security review.
+### 1. No Rate Limiting on Authentication
 
-### 1. ~~Clear Text Token Logging~~ (FIXED - January 2026)
+**Status:** **OPEN** — the single largest security gap in the service.
 
-**Status:** **RESOLVED**
+**Priority:** CRITICAL
 
-**Resolution:**
-- Changed `logClearToken` default to `false`
-- Removed `clearToken` field from `AuthToken.java`
-- Removed `setClearToken()` calls from `TokenServiceImpl.java`
-- Added production profile check to block logging even if flag is enabled
-- Changed log level to DEBUG and removed token values from logs
+**Location:** Every authentication and token endpoint
+
+**Issue:**
+There is no HTTP-level throttling anywhere in the service. A search of `src/main/java` and `pom.xml`
+finds **zero** occurrences of Bucket4j, `RateLimiter`, or any rate-limit filter. Unthrottled endpoints
+include:
+- `/auth/login`
+- `/api/auth/change-password`
+- `/api/multi-factor-auth/resendToken`
+- `/api/client/transaction/resendToken`, `/api/client/batch/resendToken`
+
+Account lockout (3 failed attempts) and the per-token attempt cap (5 attempts, 5 resends) blunt the
+naive attack, but nothing limits *request velocity* — an attacker can spray credentials across many
+usernames as fast as the network allows, and nothing slows enumeration or resource exhaustion.
+
+**Impact:**
+- Credential stuffing at scale
+- 2FA token brute forcing (6-digit = 1M combinations)
+- Resource exhaustion (DoS) — BCrypt at strength 12 makes each login expensive for *us*
+
+**Remediation:**
+Implement rate limiting with Bucket4j (backed by the existing Hazelcast cluster, so limits hold across
+nodes). See `docs/plans/add-rate-limiting.md`.
+
+**Effort:** 8 hours
 
 
 
 
-### NEW: Missing Session Cookie Security Attributes (NEW - January 2026)
+### 2. Password Reset Tokens Stored Unhashed
 
 **Status:** **OPEN**
 
 **Priority:** CRITICAL
 
-**Location:** Application configuration (missing from `application.yaml`)
+**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/model/PasswordResetToken.java`
 
 **Issue:**
-Session cookies lack explicit security attributes:
-- `HttpOnly` flag not explicitly set
-- `Secure` flag not explicitly set
-- `SameSite` attribute not configured
+Unlike 2FA tokens (BCrypt hashed), password reset tokens are stored in plaintext:
+```java
+private String        userId;
+private String        token;          // plaintext
+private LocalDateTime expiryDate;
+```
+The entity also carries a **database index on `token`** (`password_reset_token_index`) — the price of
+hashing is that the lookup must change from "find by token" to "find by user, then BCrypt-compare",
+so this is not a one-line fix.
 
 **Impact:**
-- Session hijacking via XSS attacks
-- Cookie interception over HTTP
-- CSRF attacks possible
+- Database breach = every live reset token is immediately usable
+- Complete account takeover with no brute-forcing
 
 **Remediation:**
+1. Store `bCryptPasswordEncoder.encode(token)`
+2. Change the lookup to key on `userId` (from the reset link) and BCrypt-compare the submitted token
+3. Drop the now-useless index on `token`
+
+**Effort:** 4 hours
+
+
+
+
+### 3. Missing Session Cookie Security Attributes
+
+**Status:** **OPEN — but confirm before acting**
+
+**Priority:** HIGH
+
+**Location:** Not present in `src/main/resources/application.yaml`
+
+**Issue:**
+No `server.servlet.session.cookie` block exists in the repo's `application.yaml` — so `HttpOnly`,
+`Secure` and `SameSite` are not set *here*. **This service takes its configuration from the config
+server**, which can supply these keys per environment. Check the deployed profile before assuming the
+cookies are unhardened in production; if config-server sets them, this issue is closed and only the
+local default is loose.
+
+**Remediation (wherever the properties are owned):**
 ```yaml
 server:
   servlet:
@@ -76,131 +126,151 @@ server:
         same-site: strict
 ```
 
-**Effort:** 30 minutes
+**Effort:** 30 minutes (plus confirming the config-server profile)
 
 
 
 
-### NEW: Password Reset Tokens Stored Unhashed (NEW - January 2026)
-
-**Status:** **OPEN**
-
-**Priority:** CRITICAL
-
-**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/model/PasswordResetToken.java:29`
-
-**Issue:**
-Unlike 2FA tokens which are BCrypt hashed, password reset tokens are stored in plaintext in the database.
-
-**Impact:**
-- Database breach = all active reset tokens compromised
-- Complete user account takeover
-
-**Remediation:**
-1. Hash tokens with BCrypt before storage
-2. Modify `UserService.sendPasswordResetNotification()` to store hashed token
-3. Update validation to BCrypt-compare submitted token
-
-**Effort:** 4 hours
-
-
-
-
-### NEW: Spring Boot Actuator Endpoints Exposed (NEW - January 2026)
+### 4. Missing HTTP Security Headers
 
 **Status:** **OPEN**
 
 **Priority:** HIGH
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java:40`
+**Location:** `SecurityConfig.filterChain()` — the `.headers(...)` block
 
 **Issue:**
-All actuator endpoints permitted without authentication:
+Only `X-Frame-Options` is configured:
 ```java
-.requestMatchers("/actuator/**").permitAll()
+.headers(headers -> headers
+        .frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
+);
 ```
+Missing: `Content-Security-Policy`, `Strict-Transport-Security`, `X-Content-Type-Options`,
+`Referrer-Policy`.
 
 **Impact:**
-- `/actuator/env` exposes database URLs, API keys
-- `/actuator/beans` exposes full application structure
-- Information disclosure enabling further attacks
+- No CSP means an injected script has nothing standing in its way
+- No HSTS enforcement at the application layer
+- MIME-sniffing and referrer leakage
 
-**Remediation:**
-```yaml
-management:
-  endpoints:
-    web:
-      exposure:
-        exclude: '*'
-```
-
-**Effort:** 1 hour
+**Effort:** 2 hours
 
 
 
 
-### NEW: Feign Client FULL Logging (NEW - January 2026)
+### 5. Missing Input Validation on DTOs and Batch Upload Parameters
 
 **Status:** **OPEN**
 
-**Priority:** CRITICAL
-
-**Location:** `src/main/java/zw/co/innbucks/online/banking/config/FeignClientConfig.java:16-18`
+**Priority:** MEDIUM
 
 **Issue:**
-```java
-@Bean
-Logger.Level feignLoggerLevel() {
-    return Logger.Level.FULL;
-}
-```
-
-Logs complete request/response bodies including sensitive financial data.
-
-**Impact:**
-- Transaction data exposed in logs
-- PCI-DSS compliance violation
-- Credential exposure
-
-**Remediation:**
-Change to `Logger.Level.BASIC` in production.
-
-**Effort:** 30 minutes
-
-
-
-
-### NEW: No Rate Limiting on Authentication (NEW - January 2026)
-
-**Status:** **OPEN**
-
-**Priority:** HIGH
-
-**Location:** Multiple authentication controllers
-
-**Issue:**
-No HTTP-level rate limiting on:
-- `/auth/login`
-- `/api/auth/change-password`
-- `/api/multi-factor-auth/resendToken`
-- Token resend endpoints
+- `TransactionDto` carries **zero** bean-validation annotations — no `@NotNull` on amount, no `@Size`
+  on narration, no `@Pattern` on the beneficiary account. Controllers annotate it `@Valid`, so the
+  annotation is doing nothing; the validation is *believed* to be there but is not.
+- `ClientBatchApiController.uploadBatch(...)` takes `batchReference`, `batchImttWaiverReason`,
+  `batchSourceAccountId` and `addBeneficiaryDetailsOnStatement` as bare unbounded `String`
+  `@RequestParam`s with no `@Size`, `@NotBlank` or `@Pattern`.
+- `RtgsCsvLine` / `TransferCsvLine` do a blank check only.
 
 **Impact:**
-- Brute force attacks at high velocity
-- Credential stuffing
-- 2FA token brute forcing
-
-**Remediation:**
-Implement rate limiting using Bucket4j or Spring Cloud Gateway.
+- Oversized or malformed values reach the service layer and the database
+- Business-logic bypasses through values nobody thought to bound
 
 **Effort:** 8 hours
 
 
 
 
+### 6. Same Initiator and Approver Under SIMPLE Auth
+
+**Status:** **OPEN** (a deliberate product decision, recorded here so it is not mistaken for an oversight)
+
+**Priority:** HIGH
+
+**Location:** `AuthorizationServiceImpl` — the maker-checker gate:
+```java
+if (AuthType.SIMPLE != queuedAction.getAuthType() && isInitiatorActing(queuedAction)) {
+    return ActionResponseDto.builder()
+            .responseCode(ResponseCodes.FORBIDDEN)
+            .responseDescription(SAME_INITIATOR_AND_APPROVER_ERROR)
+            .build();
+}
+```
+Under `SIMPLE`, the same user may initiate **and** approve. That is the point of SIMPLE (a sole trader
+has nobody else), but it means one compromised SIMPLE account can move money end-to-end with no second
+pair of eyes.
+
+**Remediation options:** an amount ceiling above which SIMPLE forces a second approver; mandatory 2FA
+on SIMPLE regardless of user setting; a notification to the account owner on every same-user approval.
+
+**Effort:** 8 hours (product decision required first)
 
 
-### 2. ~~Hardcoded API Secrets~~ (FIXED - January 2026)
+
+
+### 7. ~~Clear Text Token Logging~~ (PARTIALLY RESOLVED — the token IS still logged, deliberately)
+
+**Status:** **MITIGATED, NOT REMOVED** — read this before quoting it as fixed.
+
+The clear 2FA token is **still written to the log**, on purpose, so that QA and Playwright runs can
+complete a 2FA flow without a real inbox:
+```java
+boolean isProdProfile = Arrays.asList(environment.getActiveProfiles()).contains("prod");
+if (serviceConfig.isLogClearToken() && !isProdProfile) {
+    log.info("[QA] Token generated: ... clearToken [{}]", ..., clearToken);
+}
+```
+
+**What is actually true:**
+- Double-gated: it fires only when `logClearToken = true` **AND** the `prod` profile is NOT active, so
+  it cannot fire in production.
+- `logClearToken` defaults to `false`.
+- The `clearToken` **column** was removed from `AuthToken` — the token is not persisted.
+
+**What is NOT true:** earlier revisions of this document claimed the token value had been "removed from
+logs" and the level dropped to DEBUG. Neither is the case — it logs at INFO, with the token, whenever
+both gates open. That is an accepted dev-only trade-off, not a fix. Keep `logClearToken` OFF outside dev.
+
+
+
+
+### 8. ~~Spring Boot Actuator Endpoints Exposed~~ (RESOLVED)
+
+**Status:** **RESOLVED**
+
+**Proof:**
+- `/actuator/**` is **not** in the `permitAll()` matcher. `SecurityConfig` carries an explicit comment
+  saying so: *"NOTE: /actuator/** is deliberately NOT permitAll — if the actuator starter is ever added,
+  env/heapdump/loggers must not be world-readable."* Any `/actuator` path would fall through to
+  `.anyRequest().authenticated()`.
+- The actuator **starter is not a dependency at all** — zero occurrences of `actuator` in `pom.xml`.
+  There is no actuator surface to expose. (Which also means there is no `/actuator/health` probe; do
+  not link one.)
+
+
+
+
+### 9. ~~Feign Client FULL Logging~~ (RESOLVED)
+
+**Status:** **RESOLVED**
+
+**Proof:** `FeignClientConfig` returns `Logger.Level.BASIC`:
+```java
+@Bean
+Logger.Level feignLoggerLevel() {
+    // BASIC (method, status, timing) not FULL — FULL logs request/response BODIES, i.e. banking PII
+    return Logger.Level.BASIC;
+}
+```
+No request or response body — and therefore no customer PII or transaction detail — reaches the Feign
+log at any log level.
+
+
+
+
+### 10. ~~Hardcoded API Secrets~~ (RESOLVED - January 2026)
 
 **Status:** **RESOLVED**
 
@@ -214,7 +284,7 @@ Implement rate limiting using Bucket4j or Spring Cloud Gateway.
 
 
 
-### 3. ~~CSRF Partially Disabled~~ (FIXED - January 2026)
+### 11. ~~CSRF Partially Disabled~~ (RESOLVED - January 2026)
 
 **Status:** **RESOLVED**
 
@@ -233,7 +303,7 @@ Implement rate limiting using Bucket4j or Spring Cloud Gateway.
 
 ### 1. Stale Batch Cleanup Job
 
-**Location:** `TransactionProcessor.java:264-270`
+**Location:** `TransactionProcessor.java:473`
 
 **TODO Comment:**
 ```java
@@ -266,7 +336,7 @@ Implement rate limiting using Bucket4j or Spring Cloud Gateway.
 
 ### 2. Stale Transactions Cleanup Job
 
-**Location:** `TransactionProcessor.java:269-270`
+**Location:** `TransactionProcessor.java:478`
 
 **TODO Comment:**
 ```java
@@ -297,7 +367,7 @@ Implement rate limiting using Bucket4j or Spring Cloud Gateway.
 
 ### 3. Batch Report Generation
 
-**Location:** `TransactionProcessor.java:181`
+**Location:** `TransactionProcessor.java:343`
 
 **TODO Comment:**
 ```java
@@ -328,7 +398,7 @@ When batch processing completes, system should generate and email report to init
 
 ### 4. Debit and Credit Reversal
 
-**Location:** `TransactionProcessor.java:304`
+**Location:** `TransactionProcessor.java:518`
 
 **TODO Comment:**
 ```java
@@ -359,12 +429,12 @@ Only debit reversal implemented for specific response codes.
 
 ### 5. Transaction Processed Date
 
-**Location:** `TransactionServiceImpl.java:162, 166`
+**Location:** `TransactionServiceImpl.java:304, 307`
 
 **TODO Comments:**
 ```java
-//todo set processed date and time here  (Line 162)
-//todo set processed date and time here  (Line 166)
+//todo set processed date and time here  (Line 304)
+//todo set processed date and time here  (Line 307)
 ```
 
 **Context:**
@@ -391,49 +461,18 @@ batch.setProcessed(LocalDateTime.now());
 
 ## Hardcoded Values
 
-### 1. Email Recipients in ReportsProcessor
+### 1. ~~Email Recipients in ReportsProcessor~~ (RESOLVED)
 
-**Location:** `ReportsProcessor.java` (multiple lines)
+**Status:** **RESOLVED**
 
-**Issue:**
+**Proof:** `ReportsProcessor` reads every recipient list from `serviceConfig`, so recipients are changed
+in the config server without a deployment. No `@innbucks.co.zw` literal remains in the class:
 ```java
-// Line 112
-notificationService.sendEmail(
-    new String[]{"bjerahuni@innbucks.co.zw"},
-    new String[]{"perrence@innbucks.co.zw"},
-    subject, emailText, exportData, attachmentName
-);
-
-// Line 174
-new String[]{"reconciliations@innbucks.co.zw"}
-
-// Line 227
-new String[]{"rtgs@innbucks.co.zw"}
-
-// Line 298-299
-new String[]{"nmandingaisa@innbucks.co.zw", "tchikutirwe@innbucks.co.zw"}
+notificationService.sendEmail(serviceConfig.getPayrollReportRecipients().toArray(new String[0]), ...);
+notificationService.sendEmail(serviceConfig.getRtgsReportRecipients().toArray(new String[0]), ...);
+notificationService.sendEmail(serviceConfig.getTransactionsReportRecipients().toArray(new String[0]), ...);
 ```
-
-**Impact:**
-- Cannot change recipients without code deployment
-- Different emails needed for dev/staging/prod
-- Maintainability issue
-
-**Priority:** MEDIUM
-**Action Required:**
-- Move to configuration:
-```yaml
-reporting:
-  recipients:
-    payroll: ["email1@innbucks.co.zw"]
-    reconciliation: ["email2@innbucks.co.zw"]
-    rtgs: ["email3@innbucks.co.zw"]
-    usage: ["email4@innbucks.co.zw", "email5@innbucks.co.zw"]
-    cc: ["perrence@innbucks.co.zw"]
-```
-
-**Effort:** 3 hours
-**Dependencies:** None
+(also `getPrivateBankingActivityReportRecipients()` and `getTransactionSummaryReportRecipients()`).
 
 
 
@@ -442,14 +481,15 @@ reporting:
 
 ### 2. Hardcoded Suspense Accounts
 
-**Location:** `ServiceConfig.java:35-37`
+**Location:** `ServiceConfig.java:55-56`
 
 **Issue:**
 ```java
 private String walletToRtgsSuspense   = "2002256793030";
-private String walletToBankSuspense   = "2003726356628";
 private String bankToWalletSuspense   = "2005888155805";
 ```
+(An earlier revision of this doc also listed a `walletToBankSuspense` field — it does not exist. These
+two are the only suspense defaults.)
 
 **Impact:**
 - Suspense accounts hardcoded as defaults
@@ -472,7 +512,7 @@ private String bankToWalletSuspense   = "2005888155805";
 
 ### 3. Account Type Hardcoded in Usage Report
 
-**Location:** `ReportsProcessor.java:269`
+**Location:** `ReportsProcessor.java:339`
 
 **Issue:**
 ```java
@@ -499,34 +539,18 @@ var transactions = transactionService.getOnlineBankingActivity(accountType);
 
 ## Code Quality Issues
 
-### 1. Parallel Stream Usage Without Backpressure
+### 1. ~~Parallel Stream Usage Without Backpressure~~ (RESOLVED)
 
-**Location:** Multiple files in `jobs/` package
+**Status:** **RESOLVED**
 
-**Issue:**
+**Proof:** There is **no `parallelStream` left anywhere in `src/main/java`**. `TransactionProcessor` now
+dispatches each row through `CompletableFuture.runAsync(...)` onto a **bounded** pool sized from config:
 ```java
-transactions.parallelStream().forEach(transaction -> {
-    // Process transaction - may take significant time
-});
+batchExecutor = Executors.newFixedThreadPool(serviceConfig.getBatchProcessorThreads(), ...);
 ```
-
-**Files Affected:**
-- `TransactionProcessor.java` (multiple methods)
-
-**Impact:**
-- Uncontrolled parallelism
-- Potential thread pool exhaustion
-- Database connection pool saturation
-- Difficult to debug race conditions
-
-**Priority:** MEDIUM
-**Recommendation:**
-- Monitor thread pool usage
-- Consider using `CompletableFuture` with limited executor
-- Add circuit breaker pattern for external calls
-
-**Effort:** 16 hours (architectural change)
-**Dependencies:** Performance testing
+Parallelism is capped, so the DB connection pool can no longer be saturated by the common ForkJoin pool.
+Rows are additionally claimed atomically (`AUTH_APPROVED → PROCESSING` in one statement) before any
+dispatch work, so two nodes polling the same batch cannot double-debit.
 
 
 
@@ -539,7 +563,7 @@ transactions.parallelStream().forEach(transaction -> {
 
 **Issue:**
 ```java
-transactions.parallelStream().forEach(transaction -> {
+var futures = transactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
     try {
         processTransaction(transaction);
     } catch (Exception e) {
@@ -549,7 +573,7 @@ transactions.parallelStream().forEach(transaction -> {
     } finally {
         updateTransactionAsync(transaction);
     }
-});
+}, batchExecutor));
 ```
 
 **Impact:**
@@ -741,7 +765,7 @@ public void verifyAndValidateActionToken(ActionApprovalRequest request) {
 
 ### 3. Potential NPE in WebUtil
 
-**Location:** `WebUtil.java:157-163`
+**Location:** `WebUtil.java:206-212`
 
 **Issue:**
 ```java
@@ -777,79 +801,18 @@ public static String getUserId() {
 
 ## Missing Features
 
-### 1. Rate Limiting (UPDATED - January 2026)
+> Rate limiting, HTTP security headers and DTO validation are all still missing — they are documented
+> once, as OPEN issues #1, #4 and #5 under [Critical Security Issues](#critical-security-issues), rather
+> than repeated here.
 
-**Current State:** No HTTP-level rate limiting implemented
+### 1. ~~JavaScript XSS Sanitization~~ (RESOLVED)
 
-**Impact:**
-- Vulnerable to brute force attacks at high velocity
-- No IP-based throttling
-- No API rate limiting
-- Credential stuffing attacks possible
-- 2FA token brute forcing (6-digit = 1M combinations)
+**Status:** **RESOLVED**
 
-**Priority:** CRITICAL (Security)
-**Recommendation:**
-- Implement IP-based rate limiting for login (max 10 attempts/minute)
-- Rate limit token generation and verification
-- Rate limit password reset
-- Add exponential backoff for failed attempts
-- Use Bucket4j or Spring Cloud Gateway
-
-**Effort:** 8 hours
-**Dependencies:** Redis or Hazelcast for distributed rate limiting
-
-
-
-
-### NEW: HTTP Security Headers (NEW - January 2026)
-
-**Current State:** Only X-Frame-Options configured
-
-**Missing Headers:**
-- Content-Security-Policy (CSP) - No XSS mitigation
-- Strict-Transport-Security (HSTS) - No HTTPS enforcement
-- X-Content-Type-Options - MIME sniffing attacks possible
-- Referrer-Policy - Information leakage
-
-**Priority:** HIGH (Security)
-**Effort:** 2 hours
-**Dependencies:** None
-
-
-
-
-### NEW: Input Validation on DTOs (NEW - January 2026)
-
-**Current State:** Many DTOs lack validation annotations
-
-**Affected DTOs:**
-- `TransactionDto.java` - No @NotBlank, @Size, @Pattern
-- `BatchDto.java` - No validation
-- `RtgsCsvLine.java` - Basic isBlank check only
-- `TransferCsvLine.java` - Insufficient validation
-
-**Priority:** MEDIUM (Security)
-**Effort:** 8 hours
-**Dependencies:** None
-
-
-
-
-### NEW: JavaScript XSS Sanitization (NEW - January 2026)
-
-**Current State:** Direct innerHTML and jQuery .html() usage
-
-**Locations:**
-- `helper.js:328-329` - innerHTML with unsanitized data
-- `users.js:108` - jQuery .html() with user data
-- `exchange-rates.js` - Multiple .html() usages
-
-**Priority:** MEDIUM (Security)
-**Effort:** 4 hours
-**Dependencies:** DOMPurify library (optional)
-
-See `docs/guides/security-analysis.md` for implementation details.
+**Proof:** `helper.js` ships an `escapeHtml(text)` helper, and every interpolation of user-entered data
+into an HTML string passes through it (see `transactions.js`, which escapes the beneficiary name and
+narration before rendering). Toast rendering uses `textContent`, not `innerHTML`. Escaping user data
+before `.html()` is now a documented rule of the frontend paved path in `CLAUDE.md`.
 
 
 
@@ -893,58 +856,42 @@ See `docs/guides/security-analysis.md` for implementation details.
 - Display last login info on dashboard
 - Show active sessions in user settings
 
+**Note:** the *audit* side of this is already done — a concurrent-login eviction is recorded as its own
+`CONCURRENT_SESSION_TERMINATED` action (`SecurityConfig.recordConcurrentSessionTermination`), so an
+investigator can see it. What is missing is telling the **user**.
+
 **Effort:** 8 hours
 **Dependencies:** None
 
-See `Documentation/SECURITY_ANALYSIS.md` for implementation details.
+See [Security Analysis](security-analysis.md) for the assessment.
 
 
 
 
 
 
-### 4. Audit Trail Enhancement
+### 4. ~~Audit Trail~~ (RESOLVED — shipped)
 
-**Current State:**
-- Basic logging of authentication events
-- Transaction history stored
-- No centralized audit log
+**Status:** **RESOLVED**
 
-**Recommendation:**
-- Centralized audit table
-- Include: user, action, timestamp, IP, device, result
-- Searchable audit interface for admins
-
-**Priority:** MEDIUM
-**Effort:** 20 hours
-**Dependencies:** None
-
-**Detailed Plan:** See `docs/plans/add-audit-trail.md`
+**Proof:** The centralised audit trail is live. `AuditLog` (append-only, monthly-partitioned) plus the
+`audit/` package (`AuditEventPublisher`, `AuditEventListener`, `AuditSanitizer`, `ApprovalAuditActions`,
+`AuditPartitionCatalog`) record user, action, timestamp, IP, session, device and result. Back office
+searches it at `/admin/audit` (gated on `AUDIT_VIEW`; export needs `AUDIT_EXPORT`) and watches its health
+at `/admin/audit/dashboard`. See [Audit Trail](audit-trail.md).
 
 
 
-### 5. Change Password for Logged-in Users
 
-**Current State:**
-- Profile page shows "Functionality currently not available"
-- Password reset via email works
-- No in-app password change
+### 5. ~~Change Password for Logged-in Users~~ (RESOLVED — shipped)
 
-**Impact:**
-- Poor user experience
-- Users must use password reset flow to change password
-- Common banking feature missing
+**Status:** **RESOLVED**
 
-**Recommendation:**
-- Add inline form on profile page
-- Require current password verification
-- Invalidate all sessions after change
+**Proof:** `templates/user/user-profile.html` carries a `#changePasswordForm` — users change their own
+password in-app from the profile page, with the requirements shown before they start typing. The
+"Functionality currently not available" placeholder is gone. (The `docs/plans/change-password.md` this
+section used to link to no longer exists — the plan was consumed by the implementation.)
 
-**Priority:** MEDIUM
-**Effort:** 8 hours
-**Dependencies:** None
-
-**Detailed Plan:** See `docs/plans/change-password.md`
 
 
 
@@ -1023,31 +970,13 @@ See `Documentation/SECURITY_ANALYSIS.md` for implementation details.
 
 ## Performance Issues
 
-### 1. N+1 Query Problem
+### 1. ~~N+1 Query Problem in ReportsProcessor~~ (RESOLVED)
 
-**Location:** `ReportsProcessor.java:85-87, 199-201`
+**Status:** **RESOLVED**
 
-**Issue:**
-```java
-transactions.stream().forEach(tran -> {
-    var participantName = participantService.get(tran.getClientId())  // N queries!
-        .map(Participant::getName)
-        .orElse("");
-    // ...
-});
-```
-
-**Impact:**
-- One database query per transaction in loop
-- Slow report generation for large datasets
-
-**Priority:** MEDIUM
-**Recommendation:**
-- Fetch all participants before loop
-- Join in query or use DTO projection
-
-**Effort:** 4 hours
-**Dependencies:** None
+**Proof:** `ReportsProcessor` no longer references `ParticipantService` at all — the per-row
+`participantService.get(tran.getClientId())` lookup inside the report loop is gone; the participant name
+comes off the projected row (`tran.getName()`). No query-per-transaction remains in report generation.
 
 
 
@@ -1070,12 +999,10 @@ Server-side pagination has been implemented for the main listing endpoints:
 - `GET /api/back-office/client/{type}/paginated` - Corporate clients list
 
 **Implementation:**
-- DataTables server-side processing format
+- DataTables server-side processing format (see `initServerSideDataTable()` in `helper.js`)
 - Search support with 400ms debounce
 - Maximum 100 records per page
 - Results sorted by `updated` DESC
-
-**Documentation:** `docs/SERVER_SIDE_PAGINATION_GUIDE.md`
 
 **Note:** Legacy `/all` endpoints retained for backward compatibility
 
@@ -1115,21 +1042,17 @@ log.info("{} ({}) successfully logged in from {} with IP: {}", ...);
 
 ## Testing Gaps
 
-### 1. Missing Unit Tests
+### 1. Unit Test Coverage (LARGELY ADDRESSED — keep raising the floor)
 
 **Current State:**
-- Limited unit test coverage
-- Focus on integration tests
+- A JUnit 5 / AssertJ / Mockito suite now covers services, repositories (H2), controllers (MockMvc
+  standalone) and jobs — well over a thousand tests.
+- JaCoCo enforces coverage floors on `mvn verify`; the build fails below them.
 
-**Recommendation:**
-- Add unit tests for:
-  - Service layer business logic
-  - Security utilities
-  - Validation logic
-  - Mappers
+**Remaining gap:** the floors are still below the aspirational targets (70% on `service/impl/`, 50% on
+`controller/`). Raise the floors in `pom.xml` as coverage grows — never lower them.
 
-**Priority:** MEDIUM
-**Effort:** 40 hours
+**Priority:** LOW (ongoing)
 **Dependencies:** None
 
 
@@ -1270,45 +1193,55 @@ Secrets in configuration files:
 
 ## Technical Debt Summary
 
-### By Priority
+### Still Open, By Priority
 
-**CRITICAL (Action Required Immediately):**
-1. ~~Clear text token logging~~ - **FIXED January 2026**
-2. ~~Hardcoded API secrets~~ - **FIXED January 2026** (was dead code)
-3. Missing session cookie security attributes (NEW - January 2026)
-4. Password reset tokens stored unhashed (NEW - January 2026)
-5. Feign client FULL logging exposes sensitive data (NEW - January 2026)
+**CRITICAL:**
+1. No rate limiting anywhere in the service — 8h
+2. Password reset tokens stored unhashed (and indexed) — 4h
 
-**HIGH (Next Sprint):**
-6. ~~CSRF partially disabled~~ - **FIXED January 2026**
-7. ~~Username enumeration vulnerability~~ - **FIXED January 2026**
-8. Spring Boot actuator endpoints exposed (NEW - January 2026)
-9. No rate limiting on authentication endpoints (NEW - January 2026)
-10. Missing HTTP security headers - CSP, HSTS (NEW - January 2026)
-11. Batch report generation
-12. Debit and credit reversal
+**HIGH:**
+3. Session cookie attributes not set in this repo — **confirm the config-server profile first** — 0.5h
+4. Missing HTTP security headers (CSP, HSTS, X-Content-Type-Options, Referrer-Policy) — 2h
+5. Same initiator and approver permitted under SIMPLE auth — 8h
+6. Batch report generation (TODO in `TransactionProcessor`) — 8h
+7. Debit and credit reversal (TODO in `TransactionProcessor`) — 12h
+8. No automated security testing (OWASP ZAP, dependency scanning) — 12h
+9. No secrets management (Vault / Secrets Manager) — 16h
 
-**MEDIUM (Next Quarter):**
-13. XSS vulnerabilities in JavaScript code (NEW - January 2026)
-14. Missing input validation on DTOs (NEW - January 2026)
-15. Unvalidated batch upload parameters (NEW - January 2026)
-16. Stale batch/transaction cleanup jobs
-17. Hardcoded email recipients
-18. God class refactoring
-19. N+1 query problems
-20. CAPTCHA implementation
-21. Unbounded queries
-22. Session termination notifications
-23. Change password for logged-in users (see `docs/plans/change-password.md`)
-24. Login history & active sessions (see `docs/plans/add-login-history.md`)
-25. Audit trail enhancement (see `docs/plans/add-audit-trail.md`)
+**MEDIUM:**
+10. Missing DTO validation + unvalidated batch-upload request parameters — 8h
+11. Stale batch cleanup job — 6h
+12. Stale transaction cleanup job — 4h
+13. `TransactionServiceImpl` god class — 40h
+14. CAPTCHA after failed attempts — 12h
+15. Session termination notifications to the user — 8h
+16. Login history & active sessions (see `docs/plans/add-login-history.md`) — 16h
+17. Excessive INFO logging in production — 6h
+18. No performance / load tests — 16h
+19. No Swagger / OpenAPI specification — 12h
 
-**LOW (Backlog):**
-26. Code style inconsistencies
-27. Optional anti-pattern
-28. Documentation gaps
-29. Password expiry policy
-30. 2FA enhancements (TOTP, recovery codes)
+**LOW:**
+20. Transaction processed date not set on batch failure — 0.5h
+21. Hardcoded suspense-account defaults — 2h
+22. Hardcoded `"MPA"` account type in the usage report — 2h
+23. No error-rate alerting from jobs — 8h
+24. Inconsistent null-check style — 4h
+25. Optional anti-pattern — 8h
+26. Race condition in token verification — 4h
+27. Potential NPE in `WebUtil.getUserId()` — 1h
+28. Password expiry policy — 6h
+29. 2FA enhancements (TOTP, recovery codes) — 20h
+30. Missing environment-specific configs — 8h
+31. Database schema documentation / ER diagrams — 8h
+
+### Resolved Since the Last Review
+
+Feign FULL logging (now BASIC) · actuator exposure (no starter, not permitAll) · hardcoded report email
+recipients (now `serviceConfig`) · audit trail (shipped) · in-app change password (shipped) · JavaScript
+XSS (`escapeHtml`) · parallel-stream backpressure (bounded executor) · N+1 in report generation ·
+unbounded queries (server-side pagination) · CSRF · username enumeration · hardcoded API secrets ·
+BCrypt strength · session fixation · X-Forwarded-For trust. Clear-token logging is **mitigated, not
+removed** — see issue #7.
 
 
 
@@ -1319,11 +1252,11 @@ Secrets in configuration files:
 
 | Priority | Issues | Estimated Hours |
 |----------|--------|-----------------|
-| CRITICAL | 2 | 3 |
-| HIGH | 5 | 59 |
-| MEDIUM | 13 | 196 |
-| LOW | 5 | 57 |
-| **TOTAL** | **25** | **315 hours** (~8 weeks for 1 developer)
+| CRITICAL | 2 | 12 |
+| HIGH | 7 | 59 |
+| MEDIUM | 10 | 128 |
+| LOW | 12 | 72 |
+| **TOTAL** | **31** | **271 hours** (~7 weeks for 1 developer) |
 
 
 
@@ -1332,71 +1265,56 @@ Secrets in configuration files:
 
 ## Remediation Roadmap
 
-### Phase 1: Critical Security (COMPLETED - Early January 2026)
-- [x] Disable clear token logging
-- [x] Rotate and externalize API secrets (removed dead code)
-- [x] Fix CSRF protection
+### Phase 1: Security Foundations (COMPLETE)
+- [x] Disable clear-token logging by default; double-gate it behind a non-prod profile
+- [x] Remove hardcoded API secrets (dead code)
+- [x] Fix CSRF protection on all endpoints
 - [x] Fix username enumeration timing attack
-- [x] Improve session fixation protection
+- [x] Session fixation protection (`newSession()`)
 - [x] Fix X-Forwarded-For header validation
-- [x] Increase BCrypt strength to 12 rounds
+- [x] BCrypt strength 12
+- [x] Feign logging pinned to BASIC
+- [x] Keep actuator off the classpath and out of `permitAll()`
 
-### Phase 2: New Critical Issues (IMMEDIATE - January 2026)
-- [ ] Configure session cookie security attributes
-- [ ] Reduce Feign logging to BASIC
-- [ ] Disable/secure actuator endpoints
-- [ ] Hash password reset tokens
+### Phase 2: Open Critical Security (DO NEXT)
+- [ ] Implement rate limiting (see `docs/plans/add-rate-limiting.md`)
+- [ ] Hash password reset tokens (and drop the index on `token`)
+- [ ] Confirm session cookie attributes in the config-server profile; set them if absent
 
-### Phase 3: High Priority (This Week)
-- [ ] Add HTTP security headers (CSP, HSTS)
-- [ ] Implement rate limiting on authentication endpoints
+### Phase 3: High Priority
+- [ ] Add HTTP security headers (CSP, HSTS, X-Content-Type-Options, Referrer-Policy)
+- [ ] Decide and enforce the SIMPLE same-user-approval policy (ceiling / forced 2FA / owner notice)
 - [ ] Add batch report generation
-- [ ] Complete reversal logic
+- [ ] Complete debit + credit reversal logic
+- [ ] Stand up automated security scanning in CI
 
-### Phase 4: Medium Priority (This Month)
-- [ ] Fix XSS vulnerabilities in JavaScript code
-- [ ] Add input validation to DTOs
-- [ ] Validate batch upload parameters
-- [ ] Add CAPTCHA after failed attempts
-- [ ] Implement session termination notifications
-- [ ] **Change password for logged-in users** (see `docs/plans/change-password.md`)
+### Phase 4: Medium Priority
+- [ ] Add bean validation to `TransactionDto`, `BatchDto` and the batch-upload request parameters
+- [ ] Cleanup jobs for stale batches and transactions
+- [ ] CAPTCHA after failed attempts
+- [ ] Session termination notifications to the user
+- [ ] Login history & active-session management
 
-### Phase 5: Code Quality (Next Quarter)
-- [ ] Cleanup jobs for stale data
-- [ ] Externalize email recipients
-- [ ] Fix N+1 queries
-- [x] ~~Add pagination~~ ✅ (Completed January 2026)
-- [ ] Refactor god classes
-- [ ] **Audit trail system** (see `docs/plans/add-audit-trail.md`)
-- [ ] **Login history & session management** (see `docs/plans/add-login-history.md`)
-
-### Phase 6: Enhancements (Backlog)
-- [ ] Improve logging structure
-- [ ] Add unit tests
-- [ ] Code style standardization
+### Phase 5: Code Quality & Enhancements
+- [ ] Refactor the `TransactionServiceImpl` god class
+- [ ] Trim INFO logging in production
 - [ ] Password expiry policy
 - [ ] 2FA enhancements (TOTP support, recovery codes)
+- [ ] Swagger / OpenAPI documentation
 
 ---
 
-**Document Version:** 1.4
-**Last Updated:** January 21, 2026
+**Last Updated:** July 2026
 **Maintained By:** Development Team
-
-**Changelog:**
-- v1.4 (January 21, 2026): Added new feature items (change password, login history, password expiry, 2FA enhancements), linked to detailed planning docs
-- v1.3 (January 17, 2026): Marked pagination issue as resolved
-- v1.2 (January 13, 2026): Added new security issues from deep review, updated roadmap
-- v1.1 (January 2026): Marked security issues as fixed, updated roadmap
 
 **Related Documents:**
 - [Security Analysis](security-analysis.md)
+- [UI Issues](ui-issues.md)
+- [Audit Trail](audit-trail.md)
 - [Authentication Flow](../flows/authentication-flow.md)
 - [Scheduled Jobs](scheduled-jobs.md)
 
 **Feature Planning Documents:**
-- [Change Password](../plans/change-password.md) - Ready for implementation
-- [Audit Trail](../plans/add-audit-trail.md) - Comprehensive plan with 6 phases
-- [Login History](../plans/add-login-history.md) - Planning stage
 - [Rate Limiting](../plans/add-rate-limiting.md) - Planning stage
+- [Login History](../plans/add-login-history.md) - Planning stage
 - [Feature Ideas Catalog](../plans/feature-ideas.md) - Priority matrix for all features

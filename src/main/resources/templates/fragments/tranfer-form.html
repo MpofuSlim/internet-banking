@@ -326,30 +326,50 @@
       </div>
     </div>
   </div>
-  <!-- Structured beneficiary postal address in ISO 20022 order: street, suburb, then city + country.
-       Street -> beneficiary_street, Suburb -> beneficiary_suburb (both optional); City (town) +
-       Country stay mandatory — the ISO 20022 / CBPR+ minimum from Nov 2026.
+  <!-- Structured beneficiary postal address in ISO 20022 order: street, building name, suburb, then
+       city + country. EVERY component is mandatory — International Banking needs the full address on
+       the SWIFT message, and an incomplete one is the commonest cause of a returned wire.
        Full-width label-left rows (house style) so a 70-char street is fully visible. -->
   <div class="row mb-4">
     <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferStreet">
-      Street <span class="text-muted fw-normal">(optional)</span>
+      Street
     </label>
     <div class="col-sm-6">
-      <input type="text" class="form-control" id="telegraphicTransferStreet" maxlength="70"
-             data-char-counter="#telegraphicTransferStreetCounter"
-             placeholder="e.g. 10 Downing Street" aria-label="Beneficiary street">
-      <span id="telegraphicTransferStreetCounter" class="form-text small text-muted d-block"></span>
+      <div class="js-form-message">
+        <input type="text" class="form-control" id="telegraphicTransferStreet" maxlength="70"
+               data-char-counter="#telegraphicTransferStreetCounter"
+               placeholder="e.g. 10 Downing Street" required aria-label="Beneficiary street">
+        <span class="invalid-feedback">Please enter the beneficiary's street</span>
+        <span id="telegraphicTransferStreetCounter" class="form-text small text-muted d-block"></span>
+      </div>
+    </div>
+  </div>
+  <div class="row mb-4">
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferBuildingName">
+      Building Name
+    </label>
+    <div class="col-sm-6">
+      <div class="js-form-message">
+        <input type="text" class="form-control" id="telegraphicTransferBuildingName" maxlength="35"
+               data-char-counter="#telegraphicTransferBuildingNameCounter"
+               placeholder="e.g. Barclays House" required aria-label="Beneficiary building name">
+        <span class="invalid-feedback">Please enter the beneficiary's building name</span>
+        <span id="telegraphicTransferBuildingNameCounter" class="form-text small text-muted d-block"></span>
+      </div>
     </div>
   </div>
   <div class="row mb-4">
     <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferSuburb">
-      Suburb / area <span class="text-muted fw-normal">(optional)</span>
+      Suburb / Area
     </label>
     <div class="col-sm-6">
-      <input type="text" class="form-control" id="telegraphicTransferSuburb" maxlength="35"
-             data-char-counter="#telegraphicTransferSuburbCounter"
-             placeholder="e.g. Westminster" aria-label="Beneficiary suburb or area">
-      <span id="telegraphicTransferSuburbCounter" class="form-text small text-muted d-block"></span>
+      <div class="js-form-message">
+        <input type="text" class="form-control" id="telegraphicTransferSuburb" maxlength="35"
+               data-char-counter="#telegraphicTransferSuburbCounter"
+               placeholder="e.g. Westminster" required aria-label="Beneficiary suburb or area">
+        <span class="invalid-feedback">Please enter the beneficiary's suburb or area</span>
+        <span id="telegraphicTransferSuburbCounter" class="form-text small text-muted d-block"></span>
+      </div>
     </div>
   </div>
   <div class="row mb-4">
@@ -385,7 +405,7 @@
   <!-- Branch / sort code — optional bank-routing detail, collapsed to keep the default form short. -->
   <div class="row mb-4 form-check form-switch">
     <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferBankRoutingSwitch">
-      Add branch / sort code
+      Add Branch / Sort Code
     </label>
     <div class="col-sm-6">
       <input class="form-check-input is-valid" id="telegraphicTransferBankRoutingSwitch" type="checkbox">
@@ -394,20 +414,20 @@
   <div class="d-none" id="telegraphicTransferBankRoutingDiv">
     <div class="row mb-4">
       <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferBranchCode">
-        Branch code <span class="text-muted fw-normal">(optional)</span>
+        Branch Code <span class="text-muted fw-normal">(optional)</span>
       </label>
       <div class="col-sm-6">
         <input type="text" class="form-control" id="telegraphicTransferBranchCode" maxlength="50"
-               placeholder="e.g. 20-00-00" aria-label="Branch code">
+               placeholder="e.g. 20-00-00" aria-label="Branch Code">
       </div>
     </div>
     <div class="row mb-4">
       <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferSortCode">
-        Sort code <span class="text-muted fw-normal">(optional)</span>
+        Sort Code <span class="text-muted fw-normal">(optional)</span>
       </label>
       <div class="col-sm-6">
         <input type="text" class="form-control" id="telegraphicTransferSortCode" maxlength="50"
-               placeholder="e.g. 12-34-56" aria-label="Sort code">
+               placeholder="e.g. 12-34-56" aria-label="Sort Code">
       </div>
     </div>
   </div>
@@ -502,55 +522,87 @@
     </div>
   </div>
   <div class="row mb-4">
-    <label class="col-sm-3 offset-sm-1 col-form-label form-label">Payment Type</label>
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label">Payment Basis</label>
     <div class="col-sm-6">
-      <!-- Two mutually-exclusive options → radios (both visible, one click), consistent with Charge Type -->
+      <!-- The basis drives which references below are asked for and required — the branch the client
+           does not pick is hidden and its values are dropped on submit (see transfers.js). -->
       <div class="form-check form-check-inline">
-        <input class="form-check-input" type="radio" name="telegraphicTransferPaymentType"
-               id="telegraphicTransferPaymentFull" value="FULL" checked>
-        <label class="form-check-label" for="telegraphicTransferPaymentFull">Full payment</label>
+        <input class="form-check-input" type="radio" name="telegraphicTransferPaymentBasis"
+               id="telegraphicTransferBasisAdvance" value="ADVANCE_PAYMENT" checked>
+        <label class="form-check-label" for="telegraphicTransferBasisAdvance">Advance payment</label>
       </div>
       <div class="form-check form-check-inline">
-        <input class="form-check-input" type="radio" name="telegraphicTransferPaymentType"
-               id="telegraphicTransferPaymentPart" value="PART">
-        <label class="form-check-label" for="telegraphicTransferPaymentPart">Part payment</label>
+        <input class="form-check-input" type="radio" name="telegraphicTransferPaymentBasis"
+               id="telegraphicTransferBasisCredit" value="CREDIT_TERMS">
+        <label class="form-check-label" for="telegraphicTransferBasisCredit">Credit terms</label>
       </div>
     </div>
   </div>
+  <!-- Required under both bases, so it sits outside the two branch blocks. -->
   <div class="row mb-4">
     <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferInvoiceNo">
-      Invoice No. <span class="text-muted fw-normal">(optional)</span>
+      Invoice No.
     </label>
     <div class="col-sm-6">
-      <input type="text" class="form-control" id="telegraphicTransferInvoiceNo" maxlength="100"
-             placeholder="e.g. INV-2026-001" aria-label="Invoice number">
+      <div class="js-form-message">
+        <input type="text" class="form-control" id="telegraphicTransferInvoiceNo" maxlength="100"
+               placeholder="e.g. INV-2026-001" required aria-label="Invoice number">
+        <span class="invalid-feedback">Please enter the invoice number</span>
+      </div>
     </div>
   </div>
-  <div class="row mb-4">
-    <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferBillOfEntryNo">
-      Bill of Entry No. <span class="text-muted fw-normal">(optional)</span>
-    </label>
-    <div class="col-sm-6">
-      <input type="text" class="form-control" id="telegraphicTransferBillOfEntryNo" maxlength="100"
-             placeholder="e.g. BOE-2026-001" aria-label="Bill of entry number">
+  <div id="telegraphicTransferAdvanceFields">
+    <div class="row mb-4">
+      <label class="col-sm-3 offset-sm-1 col-form-label form-label">Payment Type</label>
+      <div class="col-sm-6">
+        <!-- Two mutually-exclusive options → radios (both visible, one click), consistent with Charge Type -->
+        <div class="form-check form-check-inline">
+          <input class="form-check-input" type="radio" name="telegraphicTransferPaymentType"
+                 id="telegraphicTransferPaymentFull" value="FULL" checked>
+          <label class="form-check-label" for="telegraphicTransferPaymentFull">Full payment</label>
+        </div>
+        <div class="form-check form-check-inline">
+          <input class="form-check-input" type="radio" name="telegraphicTransferPaymentType"
+                 id="telegraphicTransferPaymentPart" value="PART">
+          <label class="form-check-label" for="telegraphicTransferPaymentPart">Part payment</label>
+        </div>
+      </div>
+    </div>
+    <div class="row mb-4">
+      <label for="telegraphicTransferDeliveryPeriod"
+             class="col-sm-3 offset-sm-1 col-form-label form-label">
+        Delivery Period (days)
+      </label>
+      <div class="col-sm-6">
+        <div class="js-form-message">
+          <input type="number" class="form-control" id="telegraphicTransferDeliveryPeriod" min="1" max="999"
+                 placeholder="e.g. 30" required aria-label="Delivery period in days">
+          <span class="invalid-feedback">Please enter the delivery period in days</span>
+        </div>
+      </div>
     </div>
   </div>
-  <div class="row mb-4">
-    <label for="telegraphicTransferDeliveryPeriod"
-           class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Delivery Period (days) <span class="text-muted fw-normal">(optional)</span>
-    </label>
-    <div class="col-sm-6">
-      <input type="number" class="form-control" id="telegraphicTransferDeliveryPeriod" min="1" max="999"
-             placeholder="e.g. 30" aria-label="Delivery period in days">
+  <div id="telegraphicTransferCreditFields" class="d-none">
+    <div class="row mb-4">
+      <label class="col-sm-3 offset-sm-1 col-form-label form-label" for="telegraphicTransferBillOfEntryNo">
+        Bill of Entry No.
+      </label>
+      <div class="col-sm-6">
+        <div class="js-form-message">
+          <input type="text" class="form-control" id="telegraphicTransferBillOfEntryNo" maxlength="100"
+                 placeholder="e.g. BOE-2026-001" aria-label="Bill of entry number">
+          <span class="invalid-feedback">Please enter the Bill of Entry number</span>
+        </div>
+      </div>
     </div>
   </div>
 
   <hr class="my-4">
   <h5 class="mb-1 offset-sm-1">Supporting documents</h5>
   <p class="text-muted offset-sm-1 mb-4">
-    At least 1 document is required (invoices, bills of entry) — up to 10 files,
-    PDF/JPG/PNG, 50&nbsp;MB per file. Documents cannot be removed after submission.
+    At least 1 document is required — up to 10 files, PDF/JPG/PNG, 50&nbsp;MB per file. Tell us what
+    each document is so International Banking can find it quickly. Documents cannot be removed after
+    submission.
   </p>
   <div class="row mb-4">
     <label for="telegraphicTransferDocumentsInput"
