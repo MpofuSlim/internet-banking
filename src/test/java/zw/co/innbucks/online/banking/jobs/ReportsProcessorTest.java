@@ -12,6 +12,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
+import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -131,6 +133,7 @@ class ReportsProcessorTest {
 			var child = TestFixtures.transferTransaction();
 			child.setProcessed(LocalDateTime.of(2026, 7, 10, 9, 30));
 			child.setReference("CHILD-REF-1");
+			child.setDebitMode(DebitMode.BULK);           // funded by the one basket debit
 			child.setDebitReference("BULK-DEBIT-REF");
 			child.setUpstreamReference("RRN-12345678");   // what ZimSwitch calls this payment
 			child.setBatchId("batch-1");
@@ -141,8 +144,18 @@ class ReportsProcessorTest {
 			standalone.setDebitReference(null);       // not part of a basket
 			standalone.setUpstreamReference(null);    // never left us / upstream never answered
 
+			// A standalone (non-bulk) two-leg wallet transfer: debitReference holds the DEBIT LEG's upstream
+			// reference (here the bank leg's batchId:serialId), NOT a bulk reference. It must NOT leak into
+			// the bulk_debit_reference column just because the field is populated.
+			var walletTransfer = TestFixtures.transferTransaction();
+			walletTransfer.setProcessed(LocalDateTime.of(2026, 7, 10, 9, 32));
+			walletTransfer.setExtendedType(ExtendedType.BANK_TO_WALLET);
+			walletTransfer.setReference("OB-WALLET-1");
+			walletTransfer.setDebitReference("7470:296755");                 // debit-leg upstream, not a bulk ref
+			walletTransfer.setUpstreamReference("veengu-credit-id-9876");    // credit-leg upstream
+
 			when(transactionService.getProcessedTransactions(any(), any()))
-					.thenReturn(List.of(child, standalone));
+					.thenReturn(List.of(child, standalone, walletTransfer));
 			when(serviceConfig.getTransactionsReportRecipients()).thenReturn(List.of("recon@innbucks.co.zw"));
 			when(serviceConfig.getTransactionsReportCcRecipients()).thenReturn(Collections.emptyList());
 
@@ -175,6 +188,15 @@ class ReportsProcessorTest {
 			assertThat(standaloneRow[bulkRef]).isEmpty();
 			assertThat(standaloneRow[upstreamRef]).isEmpty();
 			assertThat(standaloneRow[systemRef]).isEqualTo("SOLO-REF-1");
+
+			// The mislabel guard: a standalone wallet transfer's debit-leg upstream reference must NOT appear
+			// in bulk_debit_reference. That column carries its own upstream (the credit leg) as always.
+			String[] walletRow = lines[3].split(",", -1);
+			assertThat(walletRow[systemRef]).isEqualTo("OB-WALLET-1");
+			assertThat(walletRow[bulkRef])
+					.as("a non-bulk wallet transfer must not show its debit-leg upstream ref as a bulk reference")
+					.isEmpty();
+			assertThat(walletRow[upstreamRef]).isEqualTo("veengu-credit-id-9876");
 		}
 	}
 }

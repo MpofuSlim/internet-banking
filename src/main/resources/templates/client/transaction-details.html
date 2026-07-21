@@ -325,7 +325,12 @@
                                                 th:if="${transaction.type.name() == 'UTILITY' and transaction.upstreamReference != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Provider Reference</span>
-                                                    <span th:text="${transaction.upstreamReference}"></span>
+                                                    <span class="text-end">
+                                                        <span th:text="${transaction.upstreamReference}"></span>
+                                                        <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                                           th:attr="data-copy-value=${transaction.upstreamReference}" title="Copy provider reference"
+                                                           aria-label="Copy provider reference"><i class="bi-clipboard"></i></a>
+                                                    </span>
                                                 </div>
                                             </li>
                                             <!-- The RRN the switch assigns the payment. It is what the beneficiary's

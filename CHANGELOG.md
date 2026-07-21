@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.9] - 2026-07-21
+
+### Added
+- Copy a payment's provider reference straight from its transaction details page
+
+### Fixed
+- The daily transactions report reconciles more cleanly
+  - Each payment in a bank-to-wallet batch now carries the batch's reference, so every payment ties back to the single debit that funded them — a payment that fails partway keeps it too
+  - Individual wallet transfers no longer show a batch reference they were never part of
+
 ## [1.1.8] - 2026-07-15
 
 ### Changed
@@ -740,7 +750,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.1.8...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.1.9...HEAD
+[1.1.9]: https://github.com/innbucks/online-banking/compare/1.1.8...1.1.9
 [1.1.8]: https://github.com/innbucks/online-banking/compare/1.1.7...1.1.8
 [1.1.7]: https://github.com/innbucks/online-banking/compare/1.1.6...1.1.7
 [1.1.6]: https://github.com/innbucks/online-banking/compare/1.1.5...1.1.6
