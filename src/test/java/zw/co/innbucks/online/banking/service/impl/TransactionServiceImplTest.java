@@ -847,9 +847,9 @@ class TransactionServiceImplTest {
 					.isFalse();
 		}
 
-		// The rule: a basket's children may share the ONE bulk-debit reference only while the movement stays
-		// INTERNAL. INTERNAL is the only bulk batch type reachable today (the UI shows the bulk-debit switch
-		// for INTERNAL_TRANSFER alone), so this pins the existing behaviour unchanged.
+		// The rule: a basket's children may share the ONE bulk-debit reference only when no leg is deduplicated
+		// downstream on the reference we send — INTERNAL (stays in the BR ledger) and the two in-InnBucks
+		// wallet crossings (safe while Veengu validateDuplicates is off). This pins the INTERNAL case.
 		@Test
 		@DisplayName("bulk child: an INTERNAL child still sends the shared bulk-debit reference")
 		void internalBulkChildStillSharesTheBulkReference() {
@@ -863,6 +863,28 @@ class TransactionServiceImplTest {
 			var sent = org.mockito.ArgumentCaptor.forClass(TransactionDto.class);
 			verify(bankClient).postTransaction(sent.capture());
 			assertThat(sent.getValue().getReference()).isEqualTo("BULK-DEBIT-REF");
+		}
+
+		// A BANK_TO_WALLET basket stays inside InnBucks and crosses only into Veengu, whose reference dedup
+		// (processDeposit) is gated OFF by validateDuplicates for our wallet participants. So — like INTERNAL —
+		// its children reuse the ONE bulk-debit reference, which is what lets recon tie every wallet credit
+		// back to the single bank debit. (A bulk child's bank debit is skipped — the basket already funded it
+		// — so only the wallet credit leg goes out, carrying the shared reference.)
+		@Test
+		@DisplayName("bulk child: a BANK_TO_WALLET child sends the shared bulk-debit reference to the wallet")
+		void bankToWalletBulkChildSharesTheBulkReference() {
+			Transaction tx = bulkChild(ExtendedType.BANK_TO_WALLET);
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(walletClient.postTransaction(any())).thenReturn(response("000"));
+
+			service.processApprovedTransaction(tx);
+
+			var sent = org.mockito.ArgumentCaptor.forClass(TransactionDto.class);
+			verify(walletClient).postTransaction(sent.capture());
+			assertThat(sent.getValue().getReference())
+					.as("with Veengu validateDuplicates off, a bank-to-wallet basket shares one reference")
+					.isEqualTo("BULK-DEBIT-REF");
 		}
 
 		// ...but anything leaving us for ANOTHER bank must carry its OWN reference: every downstream keys
@@ -1237,6 +1259,31 @@ class TransactionServiceImplTest {
 			// A TRANSACTION carries the three-char core-banking family, so a definitive failure is "006".
 			// "96" is the two-char approval-workflow code and does not belong on a transaction.
 			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.TRAN_PROCESSING_ERROR);
+		}
+
+		// REGRESSION — recon ties a basket entry back to its single bulk debit by the shared reference. The
+		// outgoing reference is written to our row BEFORE dispatch, so a transport error (Feign timeout /
+		// unreachable bank) that jumps to the catch cannot strand the ERRORed child with the STAN it was
+		// minted at initiation. Without the pre-dispatch write the failed child keeps its own reference and
+		// recon can no longer match it to the debit. Fails before the pre-dispatch write, passes after.
+		@Test
+		@DisplayName("bulk child: a dispatch that THROWS still records the shared bulk-debit reference")
+		void internalBulkChildKeepsBulkReferenceWhenDispatchThrows() {
+			Transaction tx = TestFixtures.transferTransaction();   // INTERNAL
+			tx.setDebitMode(DebitMode.BULK);
+			tx.setBatchId("batch-1");                              // suppress the per-transaction notification
+			tx.setDebitReference("BULK-DEBIT-REF");   // stamped on every child when the basket debit lands
+			tx.setReference("OWN-INIT-STAN");         // initiation STAN — must be overwritten before dispatch
+			recordSavedStatuses(tx);
+			when(bankClient.postTransaction(any(TransactionDto.class)))
+					.thenThrow(new RuntimeException("bank down"));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			assertThat(result.getReference())
+					.as("a failed INTERNAL bulk child must still carry the shared bulk-debit reference")
+					.isEqualTo("BULK-DEBIT-REF");
 		}
 
 		// End-to-end through processApproval: hook records the approver, the claim
