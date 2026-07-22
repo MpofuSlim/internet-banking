@@ -20,6 +20,7 @@ import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.RequestType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -32,6 +33,7 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ServiceRequestService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
@@ -60,6 +62,7 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 	protected final ActionService            actionService;
 	protected final ClientAccountService     accountService;
 	protected final ParticipantService       participantService;
+	protected final ClientFeatureService     clientFeatureService;
 	protected final NotificationService      notificationService;
 	protected final AuthorizationService     authorizationService;
 	protected final FileExportService        fileExportService;
@@ -91,6 +94,17 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 		}
 
 		var participant = participantOptional.get();
+
+		// Server-side half of the client feature matrix — hiding the nav is not security, since every
+		// client user holds the same ROLE_CLIENT authorities whatever their type.
+		if (!clientFeatureService.isEnabled(ClientFeature.SERVICE_REQUESTS, participant)) {
+			log.warn("Service request blocked — not enabled for clientId: {}, requestedBy: {}",
+					serviceRequest.getClientId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.INVALID_REQUEST)
+					.responseDescription("Service requests are not available on this profile")
+					.build();
+		}
 
 		//validate client accounts for clients
 		var accountOptional = accountService.getClientAccount(WebUtil.getParticipantId(),

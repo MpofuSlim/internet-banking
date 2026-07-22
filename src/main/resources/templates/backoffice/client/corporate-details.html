@@ -54,6 +54,11 @@
                                     <i class="bi-gear nav-icon"></i> Options
                                 </a>
                             </li>
+                            <li class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'SYSTEM_SETTINGS_VIEW')">
+                                <a class="nav-link" href="#featureExceptionsCard">
+                                    <i class="bi-toggles nav-icon"></i> Feature exceptions
+                                </a>
+                            </li>
                         </ul>
                     </div>
                     <!-- End Navbar Collapse -->
@@ -191,6 +196,9 @@
                         </div>
                     </div>
                     <!-- End Options Card -->
+
+                    <!-- Feature exceptions (shared with the individual profile) -->
+                    <div th:replace="~{fragments/client-feature-exceptions :: featureExceptions ('corporates')}"></div>
                 </div>
                 <!-- Sticky Block End Point -->
                 <div id="stickyBlockEndPoint"></div>
@@ -212,6 +220,7 @@
     </script>
 
     <script th:src="@{/js/controllers/backoffice/corporate-details.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/client-feature-exceptions.js}"></script>
 
     <script>
         (function () {

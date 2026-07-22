@@ -1,6 +1,8 @@
 package zw.co.innbucks.online.banking.controller.view.client;
 
 import lombok.RequiredArgsConstructor;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,9 +29,17 @@ public class ClientStandingOrderController {
 	private final StandingOrderMapper  standingOrderMapper;
 	private final AuthProfileService   authProfileService;
 	private final ClientAccountService clientAccountService;
+	protected final ClientFeatureService clientFeatureService;
 
 	@GetMapping
 	public ModelAndView index() {
+
+		// Hiding the nav link does not stop direct navigation. Without this the client could fill in the
+		// whole form and only be refused on submit, losing the work. Mirrors the ZIPIT flag guard.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.STANDING_ORDERS)) {
+			return new ModelAndView("redirect:/");
+		}
+
 		var modelView = new ModelAndView("client/standing-orders");
 		modelView.addObject("clientId", WebUtil.getParticipantId());
 		return modelView;

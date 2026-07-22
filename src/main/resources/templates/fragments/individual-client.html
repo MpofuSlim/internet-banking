@@ -1,0 +1,78 @@
+<!--
+  Header + tabs for an individual (retail) client. Deliberately NOT the corporate fragment: an individual
+  has exactly one user (shown inline on Details, so there is no Users tab), no approval levels (there is
+  no second approver to configure) and no ZIMRA registration (a corporate-tax flow). Its authorization is
+  always simple, so it reads as a fact rather than a configurable field.
+-->
+<div class="page-header" th:fragment="individualClient (activeClientPage)">
+  <div class="d-flex mb-3">
+    <div class="flex-shrink-0">
+      <div class="avatar avatar-lg avatar-4x3">
+        <img class="avatar-img" th:src="@{/svg/brands/guideline-icon.svg}" alt="">
+      </div>
+    </div>
+    <div class="flex-grow-1 ms-4">
+      <div class="row">
+        <div class="col-lg mb-3 mb-lg-0">
+          <h1 class="page-header-title" th:text="${client.name}"></h1>
+          <!-- List -->
+          <ul class="list-inline list-px-2">
+            <li class="list-inline-item">
+              <i class="bi-calendar-week me-1"></i>
+              <span th:text="'Onboarded ' + ${#temporals.format(client.created,'dd MMM yyyy')}">Onboarded</span>
+            </li>
+
+            <li class="list-inline-item">
+              <i class="bi-envelope-at me-1"></i>
+              <span th:text="${client.email}"></span>
+            </li>
+
+            <li class="list-inline-item">
+              <span th:if="${client.isActive}" class="badge bg-soft-success text-success">ACTIVE</span>
+              <span th:if="${!client.isActive}" class="badge bg-soft-danger text-danger">INACTIVE</span>
+            </li>
+
+            <li class="list-inline-item">
+              <i class="bi bi-shield-check me-1"></i>
+              <span th:if="${client.twoFactorAuthEnabled}">Transactions confirmed with a code</span>
+              <span th:unless="${client.twoFactorAuthEnabled}">Transactions confirmed without a code</span>
+            </li>
+
+            <li class="list-inline-item">
+              <i class="bi-credit-card-2-front me-1"></i>
+              <span th:text="${client.numberOfAccounts} + ' linked accounts'"></span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="js-nav-scroller hs-nav-scroller-horizontal">
+          <span class="hs-nav-scroller-arrow-prev" style="display: none;">
+            <a class="hs-nav-scroller-arrow-link" href="javascript:;">
+              <i class="bi-chevron-left"></i>
+            </a>
+          </span>
+    <span class="hs-nav-scroller-arrow-next" style="display: none;">
+            <a class="hs-nav-scroller-arrow-link" href="javascript:;">
+              <i class="bi-chevron-right"></i>
+            </a>
+          </span>
+    <ul class="nav nav-tabs page-header-tabs" id="individualTab" role="tablist">
+      <li class="nav-item">
+        <a class="nav-link"
+           th:classappend="${activeClientPage == 'accounts' ? 'active' : ''}"
+           th:href="@{/back-office/clients/individuals/{individualId}/accounts(individualId=${client.id})}">
+          Accounts
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link"
+           th:classappend="${activeClientPage == 'details' ? 'active' : ''}"
+           th:href="@{/back-office/clients/individuals/{individualId}/details(individualId=${client.id})}">
+          Details
+        </a>
+      </li>
+    </ul>
+  </div>
+</div>

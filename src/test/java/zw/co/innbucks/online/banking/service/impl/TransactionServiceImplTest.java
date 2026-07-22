@@ -60,6 +60,7 @@ import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -84,6 +85,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 
 /**
  * Focused unit tests for TransactionServiceImpl. The service aggregates many
@@ -112,6 +114,7 @@ class TransactionServiceImplTest {
 	@Mock private UtilityAggregatorClient utilityAggregatorClient;
 	@Mock private SystemSettingService systemSettingService;
 	@Mock private TelegraphicTransferRequestRepository telegraphicTransferRequestRepository;
+	@Mock private ClientFeatureService clientFeatureService;
 	@Mock private AttachmentService attachmentService;
 	@Mock private BackOfficeReviewService reviewService;
 	@Mock private PlatformTransactionManager transactionManager;
@@ -128,11 +131,17 @@ class TransactionServiceImplTest {
 		org.mockito.Mockito.lenient().when(transactionManager.getTransaction(any()))
 				.thenReturn(new SimpleTransactionStatus());
 		service = new TransactionServiceImpl(bankClient, repository, userService, walletClient, zimSwitchClient,
-				serviceConfig, actionService, accountService, fileExportService, participantService, notificationService,
+				serviceConfig, actionService, accountService, fileExportService, participantService,
+				clientFeatureService, notificationService,
 				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService,
 				telegraphicTransferRequestRepository, attachmentService, reviewService,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
 				new TransactionTemplate(transactionManager), auditEventPublisher);
+		// Gated transfer types (telegraphic, utility payments) are on for this client unless a test says
+		// otherwise — a bare mock returns false and would trip the feature gate before initiate() runs.
+		org.mockito.Mockito.lenient()
+				.when(clientFeatureService.isEnabled(any(ClientFeature.class), any(Participant.class)))
+				.thenReturn(true);
 	}
 
 	@Nested

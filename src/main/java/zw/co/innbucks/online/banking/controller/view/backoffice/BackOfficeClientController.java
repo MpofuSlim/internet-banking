@@ -200,6 +200,34 @@ public class BackOfficeClientController {
 		return modelView;
 	}
 
+	/** The individual's landing tab: linked accounts, same as the corporate landing. */
+	@GetMapping(value = {"individuals/{individualId}", "individuals/{individualId}/accounts"})
+	public ModelAndView getIndividual(@PathVariable String individualId) {
+
+		var modelView = new ModelAndView("backoffice/client/individual-overview");
+		mapIndividual(individualId, modelView);
+		return modelView;
+	}
+
+	/**
+	 * Profile, the single login user, and any feature exceptions. An individual has no Users tab (there
+	 * is exactly one user, shown inline here), no Approval Levels (nobody to approve against) and no
+	 * ZIMRA registration (a corporate-tax flow).
+	 */
+	@GetMapping(value = "individuals/{individualId}/details")
+	public ModelAndView getIndividualDetails(@PathVariable String individualId) {
+
+		var modelView = new ModelAndView("backoffice/client/individual-details");
+		mapIndividual(individualId, modelView);
+
+		// Exactly one user by construction, but tolerate a profile whose user creation failed rather than
+		// blowing up the page — the card renders an empty state and back office can see something is wrong.
+		userService.getClientUsers(individualId).stream().findFirst()
+				.ifPresent(user -> modelView.addObject("user", userMapper.mapFromDomain(user)));
+
+		return modelView;
+	}
+
 	@SneakyThrows
 	private void mapClient(String corporateId, ModelAndView modelView) {
 
@@ -210,6 +238,22 @@ public class BackOfficeClientController {
 		}
 
 		modelView.addObject("client", participantMapper.mapFromDomain(clientOptional.get()));
+	}
+
+	/**
+	 * As {@link #mapClient} but refuses a corporate id. The individual pages hide the corporate-only
+	 * surface (users, approval levels, ZIMRA) and lock the auth type to simple — serving a corporate
+	 * through them would quietly present it as something it is not.
+	 */
+	@SneakyThrows
+	private void mapIndividual(String individualId, ModelAndView modelView) {
+
+		var client = participantService.get(individualId)
+				.filter(participant -> ParticipantType.INDIVIDUAL == participant.getParticipantType())
+				.orElseThrow(() -> new ValidationException(
+						String.format("Unknown individual id %s", individualId)));
+
+		modelView.addObject("client", participantMapper.mapFromDomain(client));
 	}
 
 }

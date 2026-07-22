@@ -1,6 +1,8 @@
 package zw.co.innbucks.online.banking.controller.view.client;
 
 import lombok.RequiredArgsConstructor;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.annotation.Secured;
 import org.springframework.stereotype.Controller;
@@ -37,6 +39,7 @@ public class ClientTransferController {
 	protected final BeneficiaryMapper    beneficiaryMapper;
 	protected final ServiceConfig        serviceConfig;
 	protected final SystemSettingService systemSettingService;
+	protected final ClientFeatureService clientFeatureService;
 
 	@GetMapping(value = "internal")
 	public ModelAndView getInternalTransfer() {
@@ -80,6 +83,14 @@ public class ClientTransferController {
 		// Telegraphic Transfer rolls out behind a flag — when off, the sidebar link is hidden; this guards
 		// direct navigation so the page can't be reached before the feature is live in this environment.
 		if (!systemSettingService.isFeatureEnabled(SystemSettingService.TELEGRAPHIC_TRANSFER_ENABLED_KEY)) {
+			return new ModelAndView("redirect:/");
+		}
+
+		// Two distinct gates: the system setting above is the environment-wide rollout; this one is the
+		// per-client-type feature matrix (individuals don't get telegraphic transfers). Hiding the nav link
+		// does not stop direct navigation — without this the client could fill in the whole form and only
+		// be refused on submit, losing the work.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.TELEGRAPHIC_TRANSFER)) {
 			return new ModelAndView("redirect:/");
 		}
 

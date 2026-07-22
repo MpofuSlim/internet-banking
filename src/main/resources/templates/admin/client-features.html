@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Client Features</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" href="#">Admin</a></li>
+                            <li class="breadcrumb-item active" aria-current="page">Client Features</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">Client Features</h1>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Card -->
+        <div class="card">
+            <div class="card-header">
+                <div class="row align-items-center">
+                    <div class="col">
+                        <h4 class="card-header-title">Availability by client type</h4>
+                        <p class="card-text text-secondary small mb-0">
+                            Switch a feature off and it disappears from that client type's menu and is
+                            refused if attempted. Changes apply immediately &mdash; no restart needed.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="table-responsive datatable-custom">
+                <table id="clientFeaturesTable"
+                       class="table table-hover table-borderless table-thead-bordered card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <th>Feature</th>
+                        <th class="text-center">Corporate</th>
+                        <th class="text-center">Individual</th>
+                    </tr>
+                    </thead>
+                    <tbody id="clientFeaturesTableBody">
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Loading -->
+            <div id="clientFeaturesLoader" class="text-center p-5">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading&hellip;</span>
+                </div>
+            </div>
+
+            <!-- Empty / error state -->
+            <div id="clientFeaturesEmpty" class="text-center p-5 d-none">
+                <i class="bi-toggles text-secondary mb-2" style="font-size: 2rem;"></i>
+                <p class="text-secondary mb-0">Client features could not be loaded. Please refresh the page.</p>
+            </div>
+
+            <div class="card-footer">
+                <div class="d-flex justify-content-end gap-3">
+                    <button id="featuresResetBtn" type="button" class="btn btn-white">Discard changes</button>
+                    <button id="featuresSaveBtn" type="button" class="btn btn-primary" disabled>Save changes</button>
+                </div>
+            </div>
+        </div>
+        <!-- End Card -->
+
+        <div class="alert alert-soft-secondary mt-3" role="alert">
+            <i class="bi-info-circle me-2"></i>
+            Some features can also be granted to a single client as an exception &mdash; open that client's
+            profile and use the <strong>Feature exceptions</strong> card on its Details tab.
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/js/controllers/admin/client-features.js}"></script>
+</section>
+</body>
+</html>

@@ -90,6 +90,8 @@ import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
@@ -173,6 +175,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final ClientAccountService  accountService;
 	protected final FileExportService     fileExportService;
 	protected final ParticipantService    participantService;
+	protected final ClientFeatureService  clientFeatureService;
 	protected final NotificationService   notificationService;
 	protected final AuthorizationService      authorizationService;
 	protected final BeneficiaryService        beneficiaryService;
@@ -350,6 +353,23 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		return repository.approveBatchTransactions(batchId, approvedBy, PENDING_BULK_DEBIT);
 	}
 
+	/**
+	 * The feature a transfer type sits behind, or null when it is always available. Only the types
+	 * business can withdraw from a client type are listed — the everyday transfer rails are not gateable.
+	 */
+	private ClientFeature featureGate(ExtendedType extendedType) {
+
+		if (extendedType == null) {
+			return null;
+		}
+
+		return switch (extendedType) {
+			case TELEGRAPHIC -> ClientFeature.TELEGRAPHIC_TRANSFER;
+			case PAYMENT -> ClientFeature.UTILITY_PAYMENTS;
+			case RTGS, ZIPIT, INTERNAL, OWN_ACCOUNT, WALLET_TO_BANK, BANK_TO_WALLET -> null;
+		};
+	}
+
 	@Override
 	public ActionResponseDto initiate(Transaction transaction) {
 
@@ -366,6 +386,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var participant = participantOptional.get();
 		var accountType = "";
+
+		// Server-side half of the client feature matrix. Hiding the nav is not security: every client
+		// user holds the same ROLE_CLIENT authorities regardless of type, so a withdrawn feature must
+		// also be refused here. Core transfers (RTGS/ZIPIT/internal/own-account/wallet) carry no gate.
+		var gatedFeature = featureGate(transaction.getExtendedType());
+
+		if (gatedFeature != null && !clientFeatureService.isEnabled(gatedFeature, participant)) {
+			log.warn("{} blocked — not enabled for clientId: {}, requestedBy: {}",
+					gatedFeature, transaction.getClientId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.INVALID_REQUEST)
+					.responseDescription(String.format("%s are not available on this profile",
+							gatedFeature.getLabel()))
+					.build();
+		}
 
 		//validate account for clients
 		if (WebUtil.hasPermission(String.valueOf(ROLE_CLIENT))) {
