@@ -571,6 +571,15 @@ public class ServiceUtils {
 			return String.format("%s%s", referencePrefix, generateShortReference(Util.getUUId(),
 					16 - referencePrefix.length()));
 
+		} else if (ExtendedType.ZIPIT == transaction.getExtendedType()) {
+			// 12-char alphanumeric so zimswitch-integration can use it verbatim as the switch RRN
+			// (ISO field 37, an-12) instead of re-minting one. That makes a single reference carry the
+			// whole ZIPIT: the bankers-realm/Veengu debit leg, the switch credit leg, the ENQUIRY key and
+			// the recon system_reference all hold this same value, which is what reconciliation needs.
+			// Base62 over a random UUID -> practically unique; resolved once up front and persisted, so a
+			// retry or reconciliation ENQUIRY reuses the identical reference.
+			return generateShortReference(Util.getUUId(), 12);
+
 		} else {
 			var tranRefPrefix = StringUtils.isNotBlank(transaction.getBatchId()) ? "OBBP" : "OB";
 			return TransactionUtil.getStan(tranRefPrefix);
