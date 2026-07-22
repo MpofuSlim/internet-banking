@@ -100,6 +100,7 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -109,6 +110,7 @@ import java.net.NoRouteToHostException;
 import java.net.UnknownHostException;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVED;
@@ -149,6 +151,19 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	// Once a ZIPIT is past its escalation window, warn on every Nth enquiry rather than every one. Enquiries
 	// are gated by the reconciliation grace window (2 min by default), so this is roughly hourly.
 	private static final int ESCALATION_LOG_EVERY_N_ATTEMPTS = 30;
+
+	// A basket's children may REUSE the one bulk-debit reference only when NO leg is deduplicated by a
+	// downstream on the reference we send. INTERNAL stays inside the BR ledger (children separated by
+	// destination account). BANK_TO_WALLET / WALLET_TO_BANK stay inside InnBucks and cross only into Veengu,
+	// whose sole reference-based dedup (VeenguServiceImpl.processDeposit) is gated by the participant's
+	// validateDuplicates flag — OFF for our wallet participants — so a shared reference credits every child
+	// and lets recon tie all of them to the single debit by reference. ⚠️ LOAD-BEARING PRECONDITION: if
+	// validateDuplicates is ever turned ON for a wallet participant, remove the two wallet types from this
+	// set, or every bulk wallet batch will pay only its FIRST entry (children 2..n rejected as "94 Duplicate
+	// request"). RTGS and ZIPIT are deliberately absent: other banks / zimswitch dedup UNCONDITIONALLY, so
+	// each of their children must carry its own reference (see the bulk-child reference tests).
+	private static final Set<ExtendedType> BULK_SHARED_REFERENCE_TYPES =
+			EnumSet.of(ExtendedType.INTERNAL, ExtendedType.BANK_TO_WALLET, ExtendedType.WALLET_TO_BANK);
 
 	protected final BankersRealmClient    bankClient;
 	protected final TransactionRepository repository;
@@ -1862,23 +1877,29 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// matches its ENQUIRY on it). The dispatch below only writes the reference back on the SUCCESS
 		// path, so a Feign timeout — the very case the poller exists for — would otherwise strand the row
 		// with a null reference and it could never be settled. Persist it before we dispatch.
-		// Anything leaving us for ANOTHER bank must carry its OWN reference — a reference is only allowed to
-		// be shared across a basket's children when the movement stays INTERNAL. Every downstream keys its
-		// duplicate detection off the reference we send, so a shared reference on an outbound basket means
-		// the second and every later child looks like a retry of the first, and only ONE beneficiary in the
-		// whole basket is ever paid. That applies to ZIPIT (zimswitch dedups preApproved sends on it) and
-		// equally to RTGS. The basket debit is still carried with each child — as debitReference on our row,
-		// and as additionalUpstreamReference on a ZIPIT send (below) — so the entry and its funding are
-		// never disconnected.
+		// A basket's children may reuse the shared bulk-debit reference only when NO leg is deduplicated
+		// downstream on the reference we send — the types in BULK_SHARED_REFERENCE_TYPES (INTERNAL and the two
+		// in-InnBucks wallet crossings, safe while Veengu validateDuplicates is off). Anything leaving us for
+		// ANOTHER bank (RTGS, ZIPIT) must carry its OWN reference: those downstreams dedup unconditionally, so
+		// a shared reference makes every child after the first look like a retry of the first and only ONE
+		// beneficiary in the whole basket is ever paid. The basket debit is still carried with each child — as
+		// debitReference on our row, and as additionalUpstreamReference on a ZIPIT send (below) — so the entry
+		// and its funding are never disconnected.
 		final String outgoingReference =
 				(DebitMode.BULK == transaction.getDebitMode() && Objects.nonNull(transaction.getBatchId())
-						&& ExtendedType.INTERNAL == transaction.getExtendedType())
+						&& BULK_SHARED_REFERENCE_TYPES.contains(transaction.getExtendedType()))
 						? transaction.getDebitReference()
 						: getReference(transaction);
 
-		if (ZIPIT == transaction.getExtendedType()) {
-			transaction.setReference(outgoingReference);
-		}
+		// Record the outgoing reference on our row BEFORE we dispatch, for EVERY type — not only ZIPIT.
+		// The dispatch below writes the reference back only on the return path, so a transport error
+		// (Feign timeout / unreachable upstream) that jumps to the catch would otherwise leave the row
+		// with the STAN it was minted at initiation — different from the reference we actually sent. For
+		// an INTERNAL basket child that strands the ERRORed entry without the shared bulk-debit reference
+		// its settled siblings carry, breaking recon's tie back to the single debit. This changes only
+		// WHEN our own row records the value, not what we send upstream (tranRequest already carries
+		// outgoingReference), so it adds no new duplicate-detection risk.
+		transaction.setReference(outgoingReference);
 
 		// CLAIM — the user-approval path (processApproval) runs WITHOUT a wrapping
 		// transaction, so this put commits PROCESSING before the core-banking call:
