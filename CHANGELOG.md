@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Back office can convert a company profile into an individual (personal) profile
+  - Turns a company into a one-person profile: it approves its own payments with no second approver, keeps its single login, and is shown the individual menu
+  - Offered only to staff who manage individual profiles, and only when the company has a single active user and no payments in progress — otherwise it says what to tidy up first
+  - Cannot be undone, and every conversion is recorded in the audit trail
+
+- Back office can permanently delete an individual (personal) profile
+  - Removes the profile and its single login for good, from the profile's Options
+  - Refused while the profile still has linked accounts or payments in progress, so no history or funds are ever left behind
+  - Cannot be undone, and every deletion is recorded in the audit trail
+  - The individual profile page now uses the same familiar layout as the company pages — a side menu that jumps to Basic information, Login user, Feature exceptions and Options
+
 - Individual (retail) banking — a personal profile for banking as yourself, alongside the existing company profiles
   - Back office can onboard an individual in one step: capture their name, email, mobile and username, and the profile and its login are created together
   - The client gets an email with their username and a link to set a password, just as company users do

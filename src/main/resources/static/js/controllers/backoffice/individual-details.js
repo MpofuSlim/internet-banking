@@ -1,6 +1,6 @@
 let detailsForm, detailsSaveBtn, detailsResetBtn;
 let clientNameInput, clientEmailInput, clientTwoFactorToggle, clientRtgsStpToggle;
-let resetPasswordBtn, activateUserBtn, deactivateUserBtn, blockClientBtn, unblockClientBtn;
+let resetPasswordBtn, activateUserBtn, deactivateUserBtn, blockClientBtn, unblockClientBtn, deleteProfileBtn;
 
 const setup = {
     bindUI: () => {
@@ -16,6 +16,7 @@ const setup = {
         deactivateUserBtn = $('#deactivateUserBtn');
         blockClientBtn = $('#blockClientBtn');
         unblockClientBtn = $('#unblockClientBtn');
+        deleteProfileBtn = $('#deleteProfileBtn');
     },
 
     onClickEvents: () => {
@@ -49,6 +50,13 @@ const setup = {
         unblockClientBtn.on('click', function () {
             confirmationPrompt(() => events.updateClientStatus('ACTIVE'),
                 'Unblock profile', 'The client will be able to sign in and transact again. Continue?');
+        });
+
+        deleteProfileBtn.on('click', function () {
+            confirmationPrompt(() => events.deleteProfile(),
+                'Permanently delete profile',
+                'This removes the profile and its login for good, and cannot be undone. It is refused if the '
+                + 'profile still has linked accounts or payments in progress. Continue?');
         });
     },
 
@@ -127,6 +135,24 @@ const events = {
             },
             error: function (xhr) {
                 const message = getSafeErrorMessage(xhr, 'Failed to update the user.');
+                displayToaster('Request failed', message, 'error');
+            }
+        });
+    },
+
+    deleteProfile: () => {
+        $.ajax({
+            type: 'DELETE',
+            url: `/api/back-office/individual/${clientId}`,
+            success: function () {
+                displayToaster('Request processed', 'Profile permanently deleted', 'success');
+                // The profile is gone — send the operator back to the Individuals list.
+                setTimeout(function () {
+                    window.location.href = '/back-office/clients/individuals';
+                }, 1500);
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Failed to delete the profile.');
                 displayToaster('Request failed', message, 'error');
             }
         });
