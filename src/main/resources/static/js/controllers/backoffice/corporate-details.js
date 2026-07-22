@@ -6,7 +6,7 @@
 // DOM element references
 let clientDetailsForm, saveDetailsBtn;
 let clientNameInput, clientEmailInput, authTypeSelect, twoFactorAuthEnabledCheckbox, rtgsStpEnabledCheckbox;
-let activateBtn, deactivateBtn;
+let activateBtn, deactivateBtn, convertToIndividualBtn;
 
 // Field mapping: DTO field names to HTML element IDs
 const fieldMap = {
@@ -29,6 +29,7 @@ const setup = {
         rtgsStpEnabledCheckbox = $('#rtgsStpEnabled');
         activateBtn = $('#activateBtn');
         deactivateBtn = $('#deactivateBtn');
+        convertToIndividualBtn = $('#convertToIndividualBtn');
     },
 
     attachListeners: () => {
@@ -46,6 +47,16 @@ const setup = {
         if (deactivateBtn.length) {
             deactivateBtn.on('click', function () {
                 events.updateClientStatus('INACTIVE');
+            });
+        }
+
+        if (convertToIndividualBtn.length) {
+            convertToIndividualBtn.on('click', function () {
+                confirmationPrompt(
+                    () => events.convertToIndividual(),
+                    'Convert to individual?',
+                    'This turns the company profile into a personal one. It will approve its own payments '
+                    + 'with no second approver, and this cannot be undone. Continue?');
             });
         }
 
@@ -138,6 +149,30 @@ const events = {
                 } else {
                     displayToaster('Request failed', 'Failed to update client status', 'error');
                 }
+            }
+        });
+    },
+
+    convertToIndividual: () => {
+        disableFormSubmit(true, convertToIndividualBtn);
+
+        $.ajax({
+            type: 'POST',
+            url: `/api/back-office/client/${clientId}/convert-to-individual`,
+            contentType: 'application/json; charset=utf-8',
+            success: function () {
+                displayToaster('Request processed', 'Profile converted to an individual', 'success');
+                // The client is now an individual — send the operator to the individual profile page.
+                setTimeout(function () {
+                    window.location.href = `/back-office/clients/individuals/${clientId}`;
+                }, 1500);
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Failed to convert this profile. Please try again.');
+                displayToaster('Request failed', message, 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, convertToIndividualBtn);
             }
         });
     }

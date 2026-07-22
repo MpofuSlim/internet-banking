@@ -10,12 +10,17 @@ import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 public interface BatchRepository extends JpaCrudRepository<Batch> {
 
 	List<Batch> findAllByClientIdOrderByUpdatedDesc(String clientId);
+
+	// True if the client still has any batch in a non-terminal state — excludes the terminal set so a
+	// new intermediate status is caught automatically. Refuses corporate→individual conversion mid-batch.
+	boolean existsByClientIdAndStatusNotIn(String clientId, Collection<TranStatus> statuses);
 
 	Page<Batch> findAllByClientId(String clientId, Pageable pageable);
 
