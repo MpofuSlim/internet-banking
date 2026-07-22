@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-07-22
+
 ### Added
 - Individual (retail) banking — a personal profile for banking as yourself, alongside the existing company profiles
   - Back office can onboard an individual in one step: capture their name, email, mobile and username, and the profile and its login are created together
@@ -767,7 +769,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.1.9...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.0...HEAD
+[1.2.0]: https://github.com/innbucks/online-banking/compare/1.1.9...1.2.0
 [1.1.9]: https://github.com/innbucks/online-banking/compare/1.1.8...1.1.9
 [1.1.8]: https://github.com/innbucks/online-banking/compare/1.1.7...1.1.8
 [1.1.7]: https://github.com/innbucks/online-banking/compare/1.1.6...1.1.7
