@@ -6,6 +6,7 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -20,6 +21,7 @@ import zw.co.innbucks.online.banking.domain.dto.UpdateClientDetailsDto;
 import zw.co.innbucks.online.banking.domain.enums.Status;
 import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.service.IndividualOnboardingService;
+import zw.co.innbucks.online.banking.service.IndividualProfileService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.impl.UserService;
 
@@ -41,6 +43,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 public class BackOfficeIndividualApiController {
 
 	private final IndividualOnboardingService onboardingService;
+	private final IndividualProfileService    individualProfileService;
 	private final ParticipantService          participantService;
 	private final UserService                 userService;
 	private final ParticipantMapper           mapper;
@@ -96,6 +99,18 @@ public class BackOfficeIndividualApiController {
 		userService.updateUserStatus(clientId, request);
 
 		return ResponseEntity.ok().build();
+	}
+
+	/**
+	 * Permanently deletes the whole individual profile — its single login and the participant. An
+	 * individual IS its one user, so there is no "delete user" that leaves a usable profile behind. The
+	 * service owns validation (individual, no linked accounts, nothing in flight) so a refusal is audited.
+	 */
+	@DeleteMapping("/{clientId}")
+	ResponseEntity<Void> deleteProfile(@PathVariable String clientId) {
+
+		individualProfileService.deleteProfile(clientId);
+		return ResponseEntity.noContent().build();
 	}
 
 	@SneakyThrows
