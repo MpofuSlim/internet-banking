@@ -138,9 +138,11 @@ const events = {
                     displayToaster('Request processed', successNote, 'success');
                     events.reloadTableData();
                 },
-                error: function (response) {
-                    newCorporateClientModal.modal('hide');
-                    displayToaster('Request failed', null, 'error');
+                error: function (xhr) {
+                    // Keep the modal open so the operator can fix the input, and tell them WHY it failed
+                    // (e.g. a duplicate/validation reason) instead of a reason-less "Request failed".
+                    const message = getSafeErrorMessage(xhr, 'Something went wrong saving the corporate. Please try again.');
+                    displayToaster('Request failed', message, 'error');
                 },
                 complete: function (data) {
                     disableFormSubmit(false, formSubmitBtn, formResetBtn);

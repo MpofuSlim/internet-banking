@@ -149,9 +149,12 @@
               <input type="text" class="form-control form-control-light" name="username"
                      id="username"
                      placeholder="john.doe" aria-label="Username" required
+                     autocomplete="off" data-lpignore="true"
                      minlength="5" maxlength="25"
                      pattern="^[a-zA-Z0-9][a-zA-Z0-9_.]*[a-zA-Z0-9]$">
-              <span class="invalid-feedback">Please enter a valid username.</span>
+              <!-- id lets the JS write a specific reason (e.g. "Username already exists") here, both from the
+                   live availability check and the create response — see corporate-users.js -->
+              <span class="invalid-feedback" id="usernameError">Please enter a valid username.</span>
               <small class="form-text text-muted">
                 5-25 characters. Letters, numbers, underscores and dots allowed. Must start and end with a letter or number.
               </small>

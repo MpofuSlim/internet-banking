@@ -69,6 +69,16 @@ public class BackOfficeClientUserApiController extends AbstractApi<UserDto, User
 				.build());
 	}
 
+	// Username availability for the create form's inline check. A literal path segment outranks the
+	// inherited {id} GET, so this routes here (like /paginated). Usernames are globally unique, so the
+	// {clientId} scopes access only, not the check. Read-only — no state change, nothing to audit.
+	@GetMapping(value = "/username-available")
+	ResponseEntity<Map<String, Boolean>> isUsernameAvailable(@PathVariable String clientId,
+	                                                         @RequestParam String username) {
+
+		return ResponseEntity.ok(Map.of("available", userService.isUsernameAvailable(username)));
+	}
+
 	@PostMapping(value = "/initiatePasswordReset")
 	ResponseEntity<String> initiatePasswordReset(@PathVariable String clientId,
 	                                             @RequestBody Map<String, String> request) {

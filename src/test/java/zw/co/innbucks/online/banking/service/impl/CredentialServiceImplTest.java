@@ -142,4 +142,32 @@ class CredentialServiceImplTest {
 
 		verify(auditEventPublisher, never()).publish(any(AuditEvent.class));
 	}
+
+	@Test
+	@DisplayName("a username in use (case-insensitively) is reported taken")
+	void reportsTakenUsername() {
+
+		when(repository.findFirstByUsernameIgnoreCase("john.doe")).thenReturn(Credential.builder().build());
+
+		assertThat(service.isUsernameTaken("  john.doe  ")).isTrue();   // also proves it trims first
+	}
+
+	@Test
+	@DisplayName("a free username is reported available")
+	void reportsFreeUsername() {
+
+		when(repository.findFirstByUsernameIgnoreCase("john.doe")).thenReturn(null);
+
+		assertThat(service.isUsernameTaken("john.doe")).isFalse();
+	}
+
+	@Test
+	@DisplayName("a blank username is never 'taken' and never hits the database")
+	void blankUsernameIsNeverTaken() {
+
+		assertThat(service.isUsernameTaken("   ")).isFalse();
+		assertThat(service.isUsernameTaken(null)).isFalse();
+
+		verify(repository, never()).findFirstByUsernameIgnoreCase(anyString());
+	}
 }
