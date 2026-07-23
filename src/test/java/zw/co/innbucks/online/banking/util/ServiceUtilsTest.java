@@ -184,6 +184,36 @@ class ServiceUtilsTest {
 
 			assertThat(tx.getExtendedType()).isEqualTo(ExtendedType.PAYMENT);
 		}
+
+		// Regression: a back-office / multi-source batch carries no linked-account type, so the caller
+		// passes "" here. Before the fix the wallet source went unrecognised, the child stayed INTERNAL,
+		// and the dispatcher rewrote it to P2P (PAYMENT/NONE) — veengu then failed with "user is not
+		// registered". The wallet account number alone must be enough to promote to WALLET_TO_BANK.
+		@Test
+		void walletSourceToBankWithoutAccountTypePromotesToWalletToBank() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.INTERNAL);
+			tx.setSourceAccount("3008243126494");   // wallet (starts with 3)
+			tx.setBeneficiaryAccount("0063331182401"); // bank (starts with 0)
+
+			ServiceUtils.mapTransferType(tx, "");
+
+			assertThat(tx.getExtendedType()).isEqualTo(ExtendedType.WALLET_TO_BANK);
+		}
+
+		// A genuine wallet-to-wallet (own-account / P2P) must stay INTERNAL even with a wallet source —
+		// the dispatcher's INTERNAL + wallet branch legitimately routes these to veengu as a P2P transfer.
+		@Test
+		void walletToWalletStaysInternal() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.INTERNAL);
+			tx.setSourceAccount("3008243126494");      // wallet
+			tx.setBeneficiaryAccount("3003957289371"); // wallet
+
+			ServiceUtils.mapTransferType(tx, "");
+
+			assertThat(tx.getExtendedType()).isEqualTo(ExtendedType.INTERNAL);
+		}
 	}
 
 	@Nested

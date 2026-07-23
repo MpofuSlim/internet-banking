@@ -562,15 +562,22 @@ public class ServiceUtils {
 	public static void mapTransferType(Transaction transaction, String sourceAccountType) {
 
 		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
+			// A wallet source is signalled either by the linked-account type (individual flow, which
+			// resolves a real "WALLET" string) or by the account number itself (batch flow, where
+			// back-office and multi-source uploads carry no account type and pass "" here). Consulting
+			// isWalletAccount keeps promotion in step with the dispatcher — processRequest already routes
+			// on isWalletAccount(source) — otherwise a wallet-sourced batch child stays INTERNAL and is
+			// dispatched as P2P (PAYMENT/NONE) instead of WALLET_TO_BANK.
+			boolean walletSource = "WALLET".equalsIgnoreCase(sourceAccountType)
+					|| isWalletAccount(transaction.getSourceAccount());
+
 			//map wallet to bank
-			if ("WALLET".equalsIgnoreCase(sourceAccountType) &&
-					!isWalletAccount(transaction.getBeneficiaryAccount())) {
+			if (walletSource && !isWalletAccount(transaction.getBeneficiaryAccount())) {
 				transaction.setExtendedType(ExtendedType.WALLET_TO_BANK);
 			}
 
 			//map bank to wallet
-			if (!"WALLET".equalsIgnoreCase(sourceAccountType) &&
-					isWalletAccount(transaction.getBeneficiaryAccount())) {
+			if (!walletSource && isWalletAccount(transaction.getBeneficiaryAccount())) {
 				transaction.setExtendedType(ExtendedType.BANK_TO_WALLET);
 			}
 		}

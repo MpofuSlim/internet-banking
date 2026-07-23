@@ -58,6 +58,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Start typing the company's name to filter the list, instead of scrolling through every company
 - Saving a new company now keeps the form open and explains what went wrong, so you can correct it without re-entering everything
 
+### Fixed
+- Bulk payments from a wallet to bank accounts now go through, instead of failing with "user is not registered"
+  - A batch that pays salaries or suppliers out of a wallet is now sent the same way as a single wallet-to-bank payment, so every beneficiary is paid
+  - Single payments were never affected — only batches, including back-office uploads and batches that draw on more than one source account
+
 ## [1.1.9] - 2026-07-21
 
 ### Added
