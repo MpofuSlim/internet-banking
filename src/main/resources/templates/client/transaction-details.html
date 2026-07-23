@@ -215,6 +215,13 @@
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark"
+                                                    th:if="${transaction.telegraphicTransferRequest.sourceOfFunds != null}">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span>Source of Funds</span>
+                                                        <span th:text="${transaction.telegraphicTransferRequest.sourceOfFunds.label}"></span>
+                                                    </div>
+                                                </li>
+                                                <li class="list-group-item text-dark"
                                                     th:if="${transaction.telegraphicTransferRequest.invoiceNo != null or transaction.telegraphicTransferRequest.billOfEntryNo != null}">
                                                     <div class="row gy-3">
                                                         <div class="col-6">

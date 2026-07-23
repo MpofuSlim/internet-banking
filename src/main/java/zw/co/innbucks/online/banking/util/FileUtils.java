@@ -387,6 +387,9 @@ public class FileUtils {
 		paragraph.add(Chunk.NEWLINE);
 		if (telegraphicTransfer != null) {
 			addLabelledRow(paragraph, "Amount", WebUtil.formatAmount(transaction.getAmount(), telegraphicTransfer.getDestinationCurrency()));
+			if (telegraphicTransfer.getSourceOfFunds() != null) {
+				addLabelledRow(paragraph, "Source of Funds", telegraphicTransfer.getSourceOfFunds().getLabel());
+			}
 			addLabelledRow(paragraph, "Charge Type", telegraphicTransfer.getChargeType() != null ? telegraphicTransfer.getChargeType().name() : "");
 			addLabelledRow(paragraph, "Payment Basis", telegraphicTransfer.getPaymentBasis() != null
 					? WebUtil.getDisplayText(telegraphicTransfer.getPaymentBasis().name()) : "");

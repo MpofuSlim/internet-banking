@@ -155,11 +155,12 @@ function getTranDisplayBadge(displayText, state, responseCode, isBatch = false, 
         legendColor = 'bg-danger';
         badgeColor = 'bg-soft-danger text-danger';
     } else if (extendedType === 'TELEGRAPHIC' && state === 'COMPLETED') {
-        // TELEGRAPHIC is approved by International Banking (back office), not settled through
-        // core banking — it deliberately keeps a non-"000" response code, so it must NOT fall
-        // through to the generic "TRAN FAILED" branch below. Reuses the existing back-office
-        // approval label ("BANK APPROVED", as used by invoice discounting).
-        displayText = "BANK APPROVED";
+        // TELEGRAPHIC is settled off-system by International Banking (SWIFT), not through core
+        // banking — it deliberately keeps a non-"000" response code, so it must NOT fall through
+        // to the generic "TRAN FAILED" branch below. COMPLETED here means the wire was sent on
+        // SWIFT and confirmed (the "Processed" step); "Processed" (not "completed") is deliberate
+        // for a cross-border wire whose beneficiary credit is downstream of the bank.
+        displayText = "PROCESSED";
         legendColor = 'bg-success';
         badgeColor = 'bg-soft-success text-success';
     } else if (extendedType === 'TELEGRAPHIC' && state === 'AUTH_APPROVED') {
@@ -287,18 +288,26 @@ function getStandingOrderStatusBadge(status) {
     return getStatusBadge(standingOrderStatusMap, status);
 }
 
-// Back-office review workflow statuses (telegraphic transfers) — one map so the
-// list and details pages colour the same status identically.
-const backOfficeReviewStatusMap = {
-    'PENDING_PROCESSING':    'bg-soft-warning text-warning',
-    'PENDING_APPROVAL':      'bg-soft-info text-info',
-    'PENDING_CLIENT_ACTION': 'bg-soft-warning text-warning',
-    'APPROVED':              'bg-soft-success text-success',
-    'REJECTED':              'bg-soft-danger text-danger'
+// Back-office review workflow statuses (telegraphic transfers) — one map so the list and details pages
+// colour AND label the same status identically. Custom labels (not the raw enum) so the two-step
+// maker-checker reads like the client's tiered flow and "Processed" means the wire has gone out on SWIFT:
+//   PENDING_APPROVAL → "Partially Approved" (officer did the first of two approvals)
+//   APPROVED         → "Approved"           (supervisor authorised; awaiting SWIFT processing)
+//   SETTLED          → "Processed"          (settled/sent on SWIFT — the terminal done state)
+const backOfficeReviewStatusDisplay = {
+    'PENDING_PROCESSING':    {label: 'Pending Review',     badge: 'bg-soft-warning text-warning'},
+    'PENDING_APPROVAL':      {label: 'Partially Approved', badge: 'bg-soft-info text-info'},
+    'PENDING_CLIENT_ACTION': {label: 'Action Required',    badge: 'bg-soft-warning text-warning'},
+    'APPROVED':              {label: 'Approved',           badge: 'bg-soft-info text-info'},
+    'SETTLED':               {label: 'Processed',          badge: 'bg-soft-success text-success'},
+    'REJECTED':              {label: 'Rejected',           badge: 'bg-soft-danger text-danger'}
 };
 
 function getBackOfficeReviewStatusBadge(status) {
-    return getStatusBadge(backOfficeReviewStatusMap, status);
+    var display = backOfficeReviewStatusDisplay[status]
+        || {label: (status || '- - -').replaceAll('_', ' '), badge: 'bg-soft-secondary text-secondary'};
+    return '<span class="badge ' + display.badge + '">'
+        + $('<span>').text(display.label).html() + '</span>';
 }
 
 function getDisplayText(text) {
@@ -378,10 +387,15 @@ const TELEGRAPHIC_DOCUMENT_TYPES = [
     {value: 'OTHER', label: 'Other'}
 ];
 
-/** Label for a stored document type; null/unknown values render as nothing (the label is optional). */
+/** Label for a stored document type; null/unknown values render as nothing (the label is optional).
+ *  SWIFT_MESSAGE is back-office-only (the settlement proof) — labelled here for display but deliberately
+ *  kept out of TELEGRAPHIC_DOCUMENT_TYPES so it never appears in the client's own label picker. */
 function telegraphicDocumentTypeLabel(value) {
     if (isNullOrUndefined(value) || value === '') {
         return '';
+    }
+    if (value === 'SWIFT_MESSAGE') {
+        return 'SWIFT Message';
     }
     const match = TELEGRAPHIC_DOCUMENT_TYPES.find(type => type.value === value);
     return match ? match.label : getDisplayText(value);

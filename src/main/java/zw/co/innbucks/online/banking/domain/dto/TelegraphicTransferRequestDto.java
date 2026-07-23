@@ -11,6 +11,7 @@ import zw.co.innbucks.core.dto.BaseDto;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
+import zw.co.innbucks.online.banking.domain.enums.SourceOfFunds;
 
 /**
  * TT-specific form fields, nested on TransactionDto for TELEGRAPHIC transfers.
@@ -59,6 +60,7 @@ public class TelegraphicTransferRequestDto extends BaseDto {
 	private Integer     deliveryPeriodDays;
 	@Size(max = 10)
 	private String      destinationCurrency;
+	private SourceOfFunds sourceOfFunds;
 
 	@Size(max = 100)
 	private String      beneficiaryBankCountry;

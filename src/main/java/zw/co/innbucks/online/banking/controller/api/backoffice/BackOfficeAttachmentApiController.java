@@ -134,7 +134,7 @@ public class BackOfficeAttachmentApiController {
 	// generic) keep the existing back-office-view default until their owning features grow their own.
 	private void assertCanAccess(AttachmentCategory category) {
 		String required = switch (category) {
-			case TELEGRAPHIC_TRANSFER_SUPPORTING, TELEGRAPHIC_TRANSFER_RESPONSE -> "TELEGRAPHIC_TRANSFER_VIEW";
+			case TELEGRAPHIC_TRANSFER_SUPPORTING, TELEGRAPHIC_TRANSFER_RESPONSE, TELEGRAPHIC_TRANSFER_SWIFT -> "TELEGRAPHIC_TRANSFER_VIEW";
 			case INVOICE, BILL_OF_ENTRY -> "INVOICE_DISCOUNTING_VIEW";
 			default -> null;
 		};

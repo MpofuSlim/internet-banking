@@ -39,6 +39,7 @@ import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
+import zw.co.innbucks.online.banking.domain.enums.SourceOfFunds;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
@@ -55,6 +56,7 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
+import zw.co.innbucks.online.banking.service.ReferenceSequenceService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
@@ -114,6 +116,7 @@ class TransactionServiceImplTest {
 	@Mock private TelegraphicTransferRequestRepository telegraphicTransferRequestRepository;
 	@Mock private AttachmentService attachmentService;
 	@Mock private BackOfficeReviewService reviewService;
+	@Mock private ReferenceSequenceService referenceSequenceService;
 	@Mock private PlatformTransactionManager transactionManager;
 
 	@Mock private AuditEventPublisher auditEventPublisher;
@@ -127,10 +130,13 @@ class TransactionServiceImplTest {
 		// reach a templated block and would otherwise fail strict-stub verification.
 		org.mockito.Mockito.lenient().when(transactionManager.getTransaction(any()))
 				.thenReturn(new SimpleTransactionStatus());
+		// TT references are minted from the sequence service; stub it so approved-TT paths get a reference.
+		org.mockito.Mockito.lenient().when(referenceSequenceService.nextTelegraphicTransferReference())
+				.thenReturn("260722INNTT01");
 		service = new TransactionServiceImpl(bankClient, repository, userService, walletClient, zimSwitchClient,
 				serviceConfig, actionService, accountService, fileExportService, participantService, notificationService,
 				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService,
-				telegraphicTransferRequestRepository, attachmentService, reviewService,
+				telegraphicTransferRequestRepository, attachmentService, reviewService, referenceSequenceService,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
 				new TransactionTemplate(transactionManager), auditEventPublisher);
 	}
@@ -1349,6 +1355,7 @@ class TransactionServiceImplTest {
 							.invoiceNo("INV-2026-001")
 							.deliveryPeriodDays(30)
 							.destinationCurrency("USD")
+							.sourceOfFunds(SourceOfFunds.FCA_NOSTRO_FUNDS)
 							.build())
 					.attachmentSessionIds(List.of("session-1", "session-2"))
 					.build();
@@ -1480,6 +1487,17 @@ class TransactionServiceImplTest {
 				assertThatThrownBy(() -> service.initiate(tx))
 						.isInstanceOf(ValidationException.class)
 						.hasMessageContaining("supporting document");
+			}
+
+			@Test
+			void rejectsMissingSourceOfFunds() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setSourceOfFunds(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Source of funds is required");
 			}
 
 			@Test

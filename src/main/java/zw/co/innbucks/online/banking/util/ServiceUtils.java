@@ -255,6 +255,27 @@ public class ServiceUtils {
 				"</div>";
 	}
 
+	/** TT Email #6 — the wire has been processed (sent on SWIFT); the SWIFT message is on the portal. */
+	public static String getTelegraphicTransferSettledEmailNotification(Transaction transaction) {
+
+		var currency = transaction.getTelegraphicTransferRequest() != null
+				? transaction.getTelegraphicTransferRequest().getDestinationCurrency() : String.valueOf(transaction.getCurrency());
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				String.format("Hi %s,<br/><br/>", escapeEmailHtml(transaction.getInitiatorName())) +
+				"Your telegraphic transfer has been processed and sent by International Banking:" +
+				String.format("<h4>Reference: %s</h4>", transaction.getReference()) +
+				String.format("<h4>Amount: %s %s</h4>", currency, transaction.getAmount()) +
+				String.format("<h4>Beneficiary: %s</h4>", escapeEmailHtml(transaction.getBeneficiaryName())) +
+				"<p>The SWIFT confirmation for this transfer is now available on your online banking " +
+				"portal under the transaction's supporting documents.</p>" +
+				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
 	/** TT Email #3 — the client's request was rejected by International Banking. */
 	public static String getTelegraphicTransferRejectedEmailNotification(Transaction transaction, String reason) {
 
