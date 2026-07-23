@@ -17,6 +17,7 @@ import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
+import zw.co.innbucks.online.banking.domain.enums.SourceOfFunds;
 
 /**
  * TT form data the shared Transaction cannot carry — one-to-one with a TELEGRAPHIC
@@ -110,6 +111,14 @@ public class TelegraphicTransferRequest extends AbstractEntity {
 	private Integer deliveryPeriodDays;
 	@Column(name = "destination_currency", nullable = false, length = 10)
 	private String destinationCurrency;
+
+	// Where the FCA funds the wire draws on come from — mandatory for exchange-control reporting.
+	// DB-nullable on purpose: a nullable enum column ADDs cleanly to a table that already holds wires,
+	// whereas a NOT NULL enum ADD needs a @ColumnDefault and still risks the ALTER. The rule that it is
+	// required lives in TransactionServiceImpl.validateTelegraphicTransfer, alongside the other TT rules.
+	@Enumerated(EnumType.STRING)
+	@Column(name = "source_of_funds", length = 40)
+	private SourceOfFunds sourceOfFunds;
 
 	// Beneficiary bank country (name + SWIFT live on Transaction, as with RTGS)
 	@Column(name = "beneficiary_bank_country", length = 100)

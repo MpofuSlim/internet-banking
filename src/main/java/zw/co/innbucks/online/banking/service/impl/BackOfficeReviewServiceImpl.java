@@ -109,6 +109,20 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 
 	@Override
 	@SneakyThrows
+	public BackOfficeReview confirmSettlement(String reviewId, String comment) {
+
+		var review = getReview(reviewId);
+		requireState(review, BackOfficeReviewStatus.APPROVED);
+
+		// Client-visible — this is the event that tells the client the transfer actually completed.
+		appendEvent(review, ReviewEventType.SETTLED, ReviewActorType.BACK_OFFICE,
+				ReviewVisibility.CLIENT_VISIBLE, comment, actingRole());
+		review.setStatus(BackOfficeReviewStatus.SETTLED);
+		return reviewRepository.saveAndFlush(review);
+	}
+
+	@Override
+	@SneakyThrows
 	public BackOfficeReview reject(String reviewId, String reason) {
 
 		var review = getReview(reviewId);

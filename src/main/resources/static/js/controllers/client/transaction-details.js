@@ -516,7 +516,12 @@ function renderTtReview(review) {
         PENDING_PROCESSING: {label: 'Submitted for Processing', badge: 'bg-soft-info text-info'},
         PENDING_APPROVAL: {label: 'Submitted for Processing', badge: 'bg-soft-info text-info'},
         PENDING_CLIENT_ACTION: {label: 'Action Required', badge: 'bg-soft-warning text-warning'},
-        APPROVED: {label: 'Completed', badge: 'bg-soft-success text-success'},
+        // The client sees a single generic "in progress" label through both back-office approval steps —
+        // the maker-checker internals are not exposed. "Processed" (not "Completed") is deliberate for an
+        // international wire: the bank has sent the payment on SWIFT, but the beneficiary's credit depends
+        // on correspondent banks downstream, so "Completed" would over-promise.
+        APPROVED: {label: 'Submitted for Processing', badge: 'bg-soft-info text-info'},
+        SETTLED: {label: 'Processed', badge: 'bg-soft-success text-success'},
         REJECTED: {label: 'Rejected', badge: 'bg-soft-danger text-danger'}
     };
     var display = statusMap[review.status]
@@ -542,7 +547,8 @@ function renderTtReview(review) {
         CLIENT_ACTION_REQUESTED: 'Information requested',
         RESUMED: 'Response received',
         REJECTED: 'Rejected',
-        APPROVED: 'Completed',
+        APPROVED: 'Approved by International Banking',
+        SETTLED: 'Processed',
         NOTE: 'Note from International Banking'
     };
 

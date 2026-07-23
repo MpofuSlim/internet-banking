@@ -245,6 +245,32 @@ class BackOfficeReviewServiceImplTest {
 	}
 
 	@Nested
+	class ConfirmSettlement {
+
+		@Test
+		void approvedReviewSettlesWithClientVisibleEvent() {
+			review.setStatus(BackOfficeReviewStatus.APPROVED);
+			asUser("officer-1", OFFICER_ROLE);
+
+			var settled = service.confirmSettlement("review-1", "SWIFT ref ABC123");
+
+			assertThat(settled.getStatus()).isEqualTo(BackOfficeReviewStatus.SETTLED);
+			assertThat(lastEvent().getEventType()).isEqualTo(ReviewEventType.SETTLED);
+			assertThat(lastEvent().getVisibility()).isEqualTo(ReviewVisibility.CLIENT_VISIBLE);
+		}
+
+		@Test
+		void onlyFromApprovedState() {
+			// still awaiting approval — cannot jump straight to settled
+			review.setStatus(BackOfficeReviewStatus.PENDING_APPROVAL);
+			asUser("officer-1", OFFICER_ROLE);
+
+			assertThatThrownBy(() -> service.confirmSettlement("review-1", "x"))
+					.isInstanceOf(ValidationException.class);
+		}
+	}
+
+	@Nested
 	class Reject {
 
 		@Test

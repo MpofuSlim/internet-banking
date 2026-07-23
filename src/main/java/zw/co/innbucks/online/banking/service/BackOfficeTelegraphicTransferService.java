@@ -40,8 +40,19 @@ public interface BackOfficeTelegraphicTransferService {
 	/** Officer advances the review; the transaction stays AUTH_APPROVED. */
 	void process(String transactionId, String comment);
 
-	/** Supervisor approves: review APPROVED, transaction COMPLETED, Email #2. */
+	/**
+	 * Supervisor approves (authorises): review APPROVED, transaction stays AUTH_APPROVED (awaiting
+	 * settlement), Email #2. The wire is NOT completed here — see {@link #confirmSettlement}.
+	 */
 	void approve(String transactionId, String comment);
+
+	/**
+	 * Officer confirms the wire has been settled off-system: binds the uploaded SWIFT/MT103 proof
+	 * (TELEGRAPHIC_TRANSFER_SWIFT, shared with the client), advances the review APPROVED → SETTLED,
+	 * marks the transaction COMPLETED and emails the client that the transfer is complete. At least one
+	 * SWIFT message document is required.
+	 */
+	void confirmSettlement(String transactionId, String comment, List<String> swiftMessageSessionIds);
 
 	/** Either role rejects: review REJECTED, transaction REJECTED with reason, Email #3. */
 	void reject(String transactionId, String reason);

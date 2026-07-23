@@ -84,6 +84,7 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
+import zw.co.innbucks.online.banking.service.ReferenceSequenceService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
@@ -184,6 +185,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final TelegraphicTransferRequestRepository       telegraphicTransferRequestRepository;
 	protected final AttachmentService         attachmentService;
 	protected final BackOfficeReviewService   reviewService;
+	protected final ReferenceSequenceService  referenceSequenceService;
 	protected final ApprovalDelegator         approvalDelegator;
 	protected final TransactionTemplate       transactionTemplate;
 	protected final AuditEventPublisher       auditEventPublisher;
@@ -917,6 +919,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				|| serviceConfig.getTelegraphicTransferSupportedCurrencies().stream()
 						.noneMatch(c -> c.equalsIgnoreCase(telegraphicTransferRequest.getDestinationCurrency()))) {
 			throw new ValidationException("Destination currency is not supported for telegraphic transfers");
+		}
+		if (telegraphicTransferRequest.getSourceOfFunds() == null) {
+			throw new ValidationException("Source of funds is required");
 		}
 		if (StringUtils.hasText(telegraphicTransferRequest.getPurposeCode())
 				&& !CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferPurposeCodes())
@@ -1845,7 +1850,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (TELEGRAPHIC == transaction.getExtendedType()) {
 			transaction.setStatus(AUTH_APPROVED);
 			transaction.setProcessed(LocalDateTime.now());
-			transaction.setReference(getReference(transaction));
+			// TT references follow International Banking's own register (YYMMDD + INNTT + running number),
+			// not the generic OB+STAN — minted from a persistent, node-safe counter in its own transaction.
+			transaction.setReference(referenceSequenceService.nextTelegraphicTransferReference());
 			transaction.setResponseCode(ResponseCodes.TRAN_PENDING_BACK_OFFICE_PROCESSING);
 			transaction.setResponseDescription("Request approved and submitted for processing");
 

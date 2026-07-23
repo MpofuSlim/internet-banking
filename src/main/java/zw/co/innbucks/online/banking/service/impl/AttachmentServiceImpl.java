@@ -203,12 +203,18 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 
 	@Override
 	public AttachmentCompleteResponse completeSession(String sessionId) {
-		return completeSession(sessionId, null, null);
+		return completeSession(sessionId, null, null, null);
+	}
+
+	@Override
+	public AttachmentCompleteResponse completeSession(String sessionId, OwnerType ownerType, String ownerId) {
+		return completeSession(sessionId, ownerType, ownerId, null);
 	}
 
 	@Override
 	@SneakyThrows
-	public AttachmentCompleteResponse completeSession(String sessionId, OwnerType ownerType, String ownerId) {
+	public AttachmentCompleteResponse completeSession(String sessionId, OwnerType ownerType, String ownerId,
+			String ownerParticipantId) {
 
 		AttachmentUploadSession session = loadOwnedSession(sessionId);
 
@@ -283,7 +289,9 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 		};
 
 		Attachment attachment = Attachment.builder()
-				.participantId(session.getParticipantId())
+				// Normally the uploader's participant owns the file; an explicit ownerParticipantId
+				// re-homes it to the owning client (back-office SWIFT proof shared with the client).
+				.participantId(StringUtils.hasText(ownerParticipantId) ? ownerParticipantId : session.getParticipantId())
 				.ownerType(effectiveOwnerType)
 				.ownerId(effectiveOwnerId)
 				.category(session.getCategory())

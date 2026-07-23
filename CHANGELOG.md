@@ -38,8 +38,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Company clients keep everything they have today; nothing is switched off by this change
   - Every switch is recorded in the audit trail — who changed it, what it was before, and whether it was for a whole client type or one client as an exception
 
+- Telegraphic transfers now confirm the payment has actually been sent, with the SWIFT message shared with you
+  - After International Banking authorise your transfer, they come back once the wire has been sent and mark it as processed, attaching the SWIFT confirmation
+  - You can view and download that SWIFT message from your transfer's supporting documents, and you're emailed when it's ready
+  - Your transfer now reads "Processed" only once the payment has actually gone out — not the moment it was approved
+- Tell us where the funds for your telegraphic transfer come from
+  - A new Source of Funds choice (FCA Nostro Funds, Interbank – RBZ Funds, Interbank – Market Purchases) replaces the domestic tax-waiver prompt, which doesn't apply to an international wire
+  - It appears on your application, the printable PDF, and on the back-office review
+- Telegraphic transfer references now follow International Banking's own numbering, so a payment ties back to their register at a glance
+
 ### Changed
 - ZIPIT transfers now carry a single reference from end to end — the reference shown on your transfer is the same one recorded at the receiving bank and used for reconciliation, so a ZIPIT payment is easier to trace and match
+- The back office telegraphic transfer report now includes the source of funds, the beneficiary's country, and both the account and payment currencies
+- Back office review steps for telegraphic transfers read more clearly — a first approval, a second approval, then "Processed" once the wire is sent
 
 ## [1.1.9] - 2026-07-21
 
