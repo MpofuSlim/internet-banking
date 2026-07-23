@@ -140,6 +140,34 @@ class SecurityConfigCoverageTest {
 	}
 
 	@Test
+	void everyClientPageTreeRequiresTheClientRole() {
+		// A client page tree left out of this rule does not become public — it falls through to
+		// anyRequest().authenticated(), which means ANY signed-in user reaches it, back office included.
+		// /service-requests and /standing-orders were missing exactly that way.
+		int clientRule = positionOf("hasRole(\"CLIENT\")");
+		String clientRuleLine = source.substring(source.lastIndexOf(".requestMatchers(", clientRule), clientRule);
+
+		assertThat(clientRuleLine)
+				.as("every client-only page tree must sit in the hasRole(\"CLIENT\") matcher")
+				.contains("/accounts/**")
+				.contains("/batch-payments/**")
+				.contains("/service-request-batches/**")
+				.contains("/service-requests/**")
+				.contains("/standing-orders/**")
+				.contains("/transactions/**")
+				.contains("/transfer/**")
+				.contains("/beneficiaries/**")
+				.contains("/payment/**")
+				.contains("/profiles/**");
+
+		// /exchange-rates is deliberately NOT client-gated: the back office sidebar links to it too, and
+		// the controller serves a public view to an anonymous caller. Gating it would lock out back office.
+		assertThat(clientRuleLine)
+				.as("/exchange-rates is shared with the back office — it must NOT require ROLE_CLIENT")
+				.doesNotContain("/exchange-rates");
+	}
+
+	@Test
 	void adminBackstopIsSeparateFromTheBackOfficeBackstop() {
 		// /admin paths get their own admin-scoped backstop, not the broad back office one.
 		assertRule(".requestMatchers(\"/admin/**\", \"/api/admin/**\")", "adminViewAuthorities()");

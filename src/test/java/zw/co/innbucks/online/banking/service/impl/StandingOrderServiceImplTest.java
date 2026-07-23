@@ -38,6 +38,8 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
@@ -62,6 +64,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import zw.co.innbucks.online.banking.domain.model.Participant;
 
 @ExtendWith({MockitoExtension.class, MockSecurityContextExtension.class})
 class StandingOrderServiceImplTest {
@@ -71,6 +74,7 @@ class StandingOrderServiceImplTest {
 	@Mock private UserService userService;
 	@Mock private ActionService actionService;
 	@Mock private ParticipantService participantService;
+	@Mock private ClientFeatureService clientFeatureService;
 	@Mock private ClientAccountService clientAccountService;
 	@Mock private NotificationService notificationService;
 	@Mock private AuthorizationService authorizationService;
@@ -98,10 +102,14 @@ class StandingOrderServiceImplTest {
 		TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
 		service = new StandingOrderServiceImpl(
 				repository, transactionRepository, userService, actionService, participantService,
-				clientAccountService, notificationService, authorizationService, transactionService,
-				hazelcastInstance, serviceConfig, systemSettingService, transactionTemplate,
+				clientFeatureService, clientAccountService, notificationService, authorizationService,
+				transactionService, hazelcastInstance, serviceConfig, systemSettingService, transactionTemplate,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
 				auditEventPublisher);
+		// Standing orders are on for this client unless a test says otherwise — a bare mock would
+		// return false and trip the feature gate before any behaviour under test runs.
+		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.STANDING_ORDERS), any(Participant.class)))
+				.thenReturn(true);
 	}
 
 	private void stubLockAcquired() {

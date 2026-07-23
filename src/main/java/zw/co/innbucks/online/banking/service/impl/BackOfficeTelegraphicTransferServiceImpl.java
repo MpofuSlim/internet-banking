@@ -56,6 +56,7 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTran
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferClientRespondedEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferInfoRequestedEmailNotification;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferRejectedEmailNotification;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTransferSettledEmailNotification;
 
 @Slf4j
 @Service
@@ -154,17 +155,49 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 
 		reviewService.approve(reviewFor(transactionId).getId(), comment);
 
+		// Approval AUTHORISES the wire; it does NOT complete it. The money only moves once International
+		// Banking settle it off-system and confirm (confirmSettlement), so the transaction stays
+		// AUTH_APPROVED ("submitted for processing" to the client) and is NOT marked COMPLETED here —
+		// otherwise the client is told "Completed" hours before the funds actually leave (Round 2 UAT).
 		var transaction = transaction(transactionId);
-		transaction.setStatus(TranStatus.COMPLETED);
-		transaction.setProcessed(LocalDateTime.now());
-		// responseCode stays "003" deliberately — "000" means core-banking success, and the
-		// client badge reads COMPLETED + non-000 TELEGRAPHIC as "BANK APPROVED".
-		transaction.setResponseDescription("Telegraphic transfer processed by International Banking");
+		transaction.setResponseDescription("Authorised by International Banking — awaiting settlement");
 		transactionService.put(transaction);
 
 		notifyClient(transaction,
 				String.format("Telegraphic Transfer Approved - %s", transaction.getReference()),
 				getTelegraphicTransferApprovedEmailNotification(transaction));
+	}
+
+	@Override
+	@SneakyThrows
+	public void confirmSettlement(String transactionId, String comment, List<String> swiftMessageSessionIds) {
+
+		if (CollectionUtils.isEmpty(swiftMessageSessionIds)) {
+			throw new ValidationException("The SWIFT message document is required to confirm settlement");
+		}
+
+		// Validate state (must be APPROVED) and advance to SETTLED first — a wrong-state confirmation
+		// fails before any file is bound.
+		reviewService.confirmSettlement(reviewFor(transactionId).getId(), comment);
+
+		var transaction = transaction(transactionId);
+
+		// Bind the SWIFT/MT103 proof to the transaction, stamped with the CLIENT's participant so it
+		// appears in the client's own documents list and download (the upload was done by back office).
+		for (String sessionId : swiftMessageSessionIds) {
+			attachmentService.completeSession(sessionId, OwnerType.TRANSACTION, transactionId, transaction.getClientId());
+		}
+
+		transaction.setStatus(TranStatus.COMPLETED);
+		transaction.setProcessed(LocalDateTime.now());
+		// responseCode stays "003" deliberately — "000" means core-banking success, and the
+		// client badge reads COMPLETED + non-000 TELEGRAPHIC as "BANK APPROVED".
+		transaction.setResponseDescription("Telegraphic transfer settled by International Banking");
+		transactionService.put(transaction);
+
+		notifyClient(transaction,
+				String.format("Telegraphic Transfer Processed - %s", transaction.getReference()),
+				getTelegraphicTransferSettledEmailNotification(transaction));
 	}
 
 	@Override
@@ -270,14 +303,22 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 									review.getCreated() != null ? review.getCreated().format(CSV_DATE_FORMAT) : "",
 									StringUtils.defaultString(review.getParticipantName()),
 									transaction != null ? transaction.getSourceAccount() : "",
+									// funding_currency = the source account's currency (what is debited);
+									// payment_currency = the wire's own currency (what the beneficiary receives).
+									transaction != null && transaction.getCurrency() != null ? transaction.getCurrency().name() : "",
 									telegraphicTransferRequest != null ? telegraphicTransferRequest.getDestinationCurrency() : "",
 									transaction != null ? transaction.getAmount() : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryBankName()) : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryAccount()) : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryName()) : "",
+									telegraphicTransferRequest != null ? StringUtils.defaultString(telegraphicTransferRequest.getBeneficiaryCountryName()) : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryBankSwiftCode()) : "",
+									telegraphicTransferRequest != null && telegraphicTransferRequest.getSourceOfFunds() != null
+											? telegraphicTransferRequest.getSourceOfFunds().getLabel() : "",
 									telegraphicTransferRequest != null ? telegraphicTransferRequest.getPurposeOfPayment() : "",
 									telegraphicTransferRequest != null ? telegraphicTransferRequest.getChargeType() : "",
+									telegraphicTransferRequest != null ? telegraphicTransferRequest.getPaymentBasis() : "",
+									// Blank on credit terms — the full/part split belongs to advance payments only.
 									telegraphicTransferRequest != null ? telegraphicTransferRequest.getPaymentType() : "",
 									transaction != null ? StringUtils.defaultString(transaction.getNarration()) : "",
 									review.getStatus(),

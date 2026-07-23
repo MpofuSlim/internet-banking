@@ -15,6 +15,7 @@ import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewActorType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
@@ -48,6 +49,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -102,7 +104,10 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 						.destinationCurrency("USD")
 						.purposeOfPayment("Machinery import")
 						.chargeType(ChargeType.OUR)
+						.paymentBasis(PaymentBasis.ADVANCE_PAYMENT)
 						.paymentType(PaymentType.FULL)
+						.invoiceNo("INV-2026-001")
+						.deliveryPeriodDays(30)
 						.build())
 				.build();
 		transaction.setId("tx-1");
@@ -122,14 +127,13 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 	class Approve {
 
 		@Test
-		void syncsTransactionToCompletedAndEmailsTheClient() {
+		void authorisesWithoutCompletingAndEmailsTheClient() {
 			service.approve("tx-1", "all checks passed");
 
 			verify(reviewService).approve("review-1", "all checks passed");
-			assertThat(transaction.getStatus()).isEqualTo(TranStatus.COMPLETED);
-			assertThat(transaction.getProcessed()).isNotNull();
-			// "000" is core-banking success; the client badge depends on COMPLETED + non-000
-			assertThat(transaction.getResponseCode()).isNotEqualTo("000");
+			// Approval AUTHORISES only — the wire is NOT completed here (that happens at confirmSettlement,
+			// once International Banking settle it off-system). The transaction stays AUTH_APPROVED.
+			assertThat(transaction.getStatus()).isEqualTo(TranStatus.AUTH_APPROVED);
 			verify(transactionService).put(transaction);
 			verify(notificationService).sendEmail(
 					eq(new String[]{"initiator@acme.co.zw"}), anyString(), anyString(), eq(true));
@@ -143,6 +147,41 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 
 			verify(transactionService).put(transaction);
 			verifyNoInteractions(notificationService);
+		}
+	}
+
+	@Nested
+	class ConfirmSettlement {
+
+		@BeforeEach
+		void authorised() {
+			transaction.setClientId("participant-1");
+			review.setStatus(BackOfficeReviewStatus.APPROVED);
+		}
+
+		@Test
+		void bindsSwiftProofToClientCompletesTransactionAndEmailsTheClient() {
+			service.confirmSettlement("tx-1", "SWIFT ref ABC123", java.util.List.of("swift-1"));
+
+			// SWIFT proof bound to the transaction, stamped with the CLIENT's participant so the client sees it.
+			verify(attachmentService).completeSession("swift-1", OwnerType.TRANSACTION, "tx-1", "participant-1");
+			verify(reviewService).confirmSettlement("review-1", "SWIFT ref ABC123");
+			assertThat(transaction.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(transaction.getProcessed()).isNotNull();
+			// keeps a non-"000" response code — the client badge reads COMPLETED + non-000 TELEGRAPHIC as "PROCESSED"
+			assertThat(transaction.getResponseCode()).isNotEqualTo("000");
+			verify(transactionService).put(transaction);
+			verify(notificationService).sendEmail(
+					eq(new String[]{"initiator@acme.co.zw"}), anyString(), anyString(), eq(true));
+		}
+
+		@Test
+		void requiresAtLeastOneSwiftDocument() {
+			assertThatThrownBy(() -> service.confirmSettlement("tx-1", "no doc", java.util.List.of()))
+					.isInstanceOf(ValidationException.class);
+
+			verifyNoInteractions(attachmentService);
+			verify(reviewService, never()).confirmSettlement(anyString(), anyString());
 		}
 	}
 
@@ -293,6 +332,32 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 		// RTGS-style headers (lowercase_snake) + the joined data
 		assertThat(csv).contains("system_reference", "client_name", "beneficiary_account",
 				"TT-0001", "Acme Ltd", "Barclays Bank", "BARCGB22", "APPROVED");
+		// The payment basis International Banking reconciles against the invoice / Bill of Entry.
+		assertThat(csv).contains("payment_basis", "ADVANCE_PAYMENT");
+	}
+
+	@Test
+	void csvReportLeavesPaymentTypeBlankOnCreditTerms() throws Exception {
+		// Full/part is an advance-payment sub-choice — a credit-terms row must not invent one.
+		review.setStatus(BackOfficeReviewStatus.APPROVED);
+		var request = transaction.getTelegraphicTransferRequest();
+		request.setPaymentBasis(PaymentBasis.CREDIT_TERMS);
+		request.setPaymentType(null);
+		request.setDeliveryPeriodDays(null);
+		request.setBillOfEntryNo("BOE-2026-001");
+		when(reviewService.findReviews(eq(ReviewResourceType.TELEGRAPHIC_TRANSFER), any(), any(), any(),
+				any(), any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(review)));
+		when(transactionRepository.findAllById(List.of("tx-1"))).thenReturn(List.of(transaction));
+
+		var stream = service.generateTelegraphicTransferCsvReport(
+				LocalDateTime.now().minusDays(7), LocalDateTime.now());
+
+		var out = new ByteArrayOutputStream();
+		stream.transferTo(out);
+		var csv = out.toString(StandardCharsets.UTF_8);
+
+		assertThat(csv).contains("CREDIT_TERMS");
+		assertThat(csv).doesNotContain("FULL", "PART");
 	}
 
 	@Test

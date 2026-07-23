@@ -9,7 +9,9 @@ import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import zw.co.innbucks.core.dto.BaseDto;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
+import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
+import zw.co.innbucks.online.banking.domain.enums.SourceOfFunds;
 
 /**
  * TT-specific form fields, nested on TransactionDto for TELEGRAPHIC transfers.
@@ -31,6 +33,8 @@ public class TelegraphicTransferRequestDto extends BaseDto {
 	@Size(max = 70)
 	private String      beneficiaryStreet;
 	@Size(max = 35)
+	private String      beneficiaryBuildingName;
+	@Size(max = 35)
 	private String      beneficiarySuburb;
 
 	/** Human-readable country for display (derived from the ISO code; not persisted/sent). */
@@ -47,6 +51,7 @@ public class TelegraphicTransferRequestDto extends BaseDto {
 	@Size(max = 35)
 	private String      purposeCode;
 	private ChargeType  chargeType;
+	private PaymentBasis paymentBasis;
 	private PaymentType paymentType;
 	@Size(max = 100)
 	private String      invoiceNo;
@@ -55,6 +60,7 @@ public class TelegraphicTransferRequestDto extends BaseDto {
 	private Integer     deliveryPeriodDays;
 	@Size(max = 10)
 	private String      destinationCurrency;
+	private SourceOfFunds sourceOfFunds;
 
 	@Size(max = 100)
 	private String      beneficiaryBankCountry;

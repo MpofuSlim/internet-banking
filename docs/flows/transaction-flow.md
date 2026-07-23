@@ -1,6 +1,6 @@
 # Transaction Flow
 
-**Last Updated:** January 2026
+**Last Updated:** July 2026
 
 This document explains the complete lifecycle of transactions in the InnBucks Online Banking system, from initiation through approval, processing, and completion.
 
@@ -13,6 +13,9 @@ This document explains the complete lifecycle of transactions in the InnBucks On
 - [Transaction Initiation Flow](#transaction-initiation-flow)
 - [Transaction Approval Processing](#transaction-approval-processing)
 - [Transaction Processing (Execution)](#transaction-processing-execution)
+- [Outgoing Reference Rule](#outgoing-reference-rule)
+- [ZIPIT Settlement and Reconciliation](#zipit-settlement-and-reconciliation)
+- [Telegraphic Transfer (International Wire)](#telegraphic-transfer-international-wire)
 - [Store-and-Forward (SAF) Reversal Mechanism](#store-and-forward-saf-reversal-mechanism)
 - [Batch Transaction Processing](#batch-transaction-processing)
 - [Transaction Cancellation](#transaction-cancellation)
@@ -33,11 +36,12 @@ This document explains the complete lifecycle of transactions in the InnBucks On
 The Online Banking system handles various types of financial transactions with a multi-stage approval workflow. All transactions go through several status transitions from initiation to completion, with built-in safeguards for approval requirements, validation, and error handling.
 
 **Key Features:**
-- Multi-type transaction support (RTGS, Internal, Wallet transfers)
-- Multi-level approval workflow integration
+- Multi-type transaction support (RTGS, ZIPIT, Telegraphic, Internal, Wallet transfers, Utility payments)
+- Multi-level approval workflow integration (SIMPLE / BASIC / EXTENDED / TIERED)
 - Store-and-Forward (SAF) reversal mechanism
 - Dual-leg transaction processing (debit/credit separation)
 - Bulk and individual debit modes
+- Asynchronous ZIPIT settlement with an ENQUIRY-based reconciliation poller
 - Automatic notification on completion
 
 
@@ -48,10 +52,12 @@ The Online Banking system handles various types of financial transactions with a
 
 ### Transaction Types (TranType)
 
-Currently, the system supports one main transaction type:
-- **TRANSFER** - All money movement operations
+| Type | Description |
+|------|-------------|
+| **TRANSFER** | All money movement between accounts (internal, RTGS, ZIPIT, telegraphic, wallet legs) |
+| **UTILITY** | Bill / airtime / ZIMRA payments — routed to the utility aggregator, never to core banking |
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/TranType.java:4`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/TranType.java`
 
 
 
@@ -63,14 +69,18 @@ Extended types provide sub-classification for transfers:
 
 | Type | Description | Processing Method |
 |------|-------------|------------------|
-| **RTGS** | Real-Time Gross Settlement transfers to other banks | Single upstream transaction to BankersRealm |
+| **RTGS** | Real-Time Gross Settlement transfers to other banks | Bank debit via BankersRealm; the credit to the other bank is a per-entry Trustlink SWIFT notification |
+| **ZIPIT** | ZimSwitch instant interbank sends | Single `TRANSFER + ZIPIT` request to **zimswitch-integration**, which orchestrates BOTH legs and owns all reversals. Never routed to `bankClient` |
+| **TELEGRAPHIC** | International SWIFT wire | **Never reaches core banking.** Approval opens a back-office review; International Banking executes the wire by hand |
 | **INTERNAL** | Internal transfers within InnBucks accounts | Direct account-to-account transfer |
 | **OWN_ACCOUNT** | Transfers between user's own accounts | Simplified validation, same owner |
 | **BANK_TO_WALLET** | Bank account to mobile wallet transfers | Dual-leg: bank debit + wallet credit |
 | **WALLET_TO_BANK** | Mobile wallet to bank account transfers | Dual-leg: wallet debit + bank credit |
-| **PAYMENT** | Utility / bill payments (`TranType.UTILITY`) | Amount bounded $0.50–$500 (ZIMRA exempt); routed to the utility/wallet client |
+| **PAYMENT** | Utility / bill payments (`TranType.UTILITY`) | Amount bounded $0.50–$500 (ZIMRA exempt); routed to the utility aggregator client |
 
 **Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/ExtendedType.java`
+
+ZIPIT and TELEGRAPHIC are each gated by a runtime system setting (`ZIPIT_ENABLED`, `TELEGRAPHIC_TRANSFER_ENABLED`), checked server-side at initiation — the UI hiding the option is not the control. ZIPIT additionally accepts **bank-account sources only**.
 
 
 
@@ -95,15 +105,51 @@ Transactions can be processed in two debit modes:
 
 Transactions progress through various statuses during their lifecycle:
 
+> ⚠️ **COMPLETED means FINISHED, not PAID.** `processApprovedTransaction` sets COMPLETED on every
+> non-ZIPIT dispatch that did not throw — **including one the bank DECLINED**. What separates a payment
+> that moved money from one that did not is the **response code** (`"000"` = the money moved; anything
+> else on a COMPLETED row is a decline). This is why the audit trail, the UI badge and the recon extract
+> all read the code, never the status alone. Read the status alone and a declined payment looks like a
+> successful one.
+
 ### Status Progression Diagram
 
 ```
-INITIATED → PENDING → PARTIALLY_APPROVED → AUTH_APPROVED → BULK_DEBIT_APPROVED → COMPLETED
-                ↓                              ↓                    ↓               ↓
-            CANCELLED                      REJECTED          BULK_DEBIT_FAILED   ERROR
-                                                                    ↓
-                                                                 ERROR
+Single transfer
+  INITIATED → PARTIALLY_APPROVED* → AUTH_APPROVED → PROCESSING → COMPLETED (code "000" = paid)
+                                                              ↘ COMPLETED (non-"000" = declined)
+                                                              ↘ ERROR
+
+Telegraphic transfer (never reaches core banking)
+  INITIATED → … → AUTH_APPROVED (code "003") → [back-office review queue] → wire sent by hand
+
+ZIPIT (asynchronous settlement)
+  INITIATED → … → AUTH_APPROVED → PROCESSING → COMPLETED   (enquiry/response "000")
+                                            ↘ ERROR        (definitive failure, incl. declines)
+                                            ↘ PROCESSING   (ambiguous — reconciliation poller settles)
+
+Bulk / batch child
+  INITIATED → AUTH_APPROVED → PENDING_BULK_DEBIT → BULK_DEBIT_APPROVED → PROCESSING → COMPLETED
+                                     ↓
+                          (basket debit failed)
+                                     ↓
+                          COMPLETED with code "001"        ← NOT "BULK_DEBIT_FAILED"
+
+Batch (parent only)
+  PENDING_BULK_DEBIT → PROCESSING_BULK_DEBIT → BULK_DEBIT_APPROVED
+                                             ↘ BULK_DEBIT_FAILED
+
+Standing order:  SCHEDULED (awaiting next run) → INITIATED per occurrence
+Terminal:        COMPLETED, REJECTED, CANCELLED, EXPIRED, ERROR, ABORTED
 ```
+
+`*` PARTIALLY_APPROVED is where an EXTENDED or mid-quorum TIERED transaction rests between approvals.
+
+> ⚠️ **A TRANSACTION never reaches `BULK_DEBIT_FAILED` or `PROCESSING_BULK_DEBIT`** — those are **batch
+> (parent) statuses**. When a basket's bulk debit fails, the children are set **COMPLETED with response
+> code `"001"`** ("Bulk Debit Failed") by `failBulkDebitBatchTransactions`, *not* ERROR. On the batch's
+> `ERROR` branch the children take the same COMPLETED path with code `"006"`
+> (`TRAN_PROCESSING_ERROR`). Both are "finished, unpaid" — again, the code carries the truth.
 
 
 
@@ -111,22 +157,31 @@ INITIATED → PENDING → PARTIALLY_APPROVED → AUTH_APPROVED → BULK_DEBIT_AP
 
 ### Status Definitions
 
-| Status | Description | Next Possible Statuses |
-|--------|-------------|----------------------|
-| **INITIATED** | Transaction created, pending approval | PENDING, AUTH_APPROVED, CANCELLED, REJECTED |
-| **PENDING** | Awaiting approval action | PARTIALLY_APPROVED, AUTH_APPROVED, CANCELLED, REJECTED |
-| **PARTIALLY_APPROVED** | Some approvers approved, more needed | AUTH_APPROVED, REJECTED |
-| **AUTH_APPROVED** | Fully approved, ready for processing | PENDING_BULK_DEBIT, COMPLETED, ERROR |
-| **PENDING_BULK_DEBIT** | Waiting for bulk debit to complete | BULK_DEBIT_APPROVED, BULK_DEBIT_FAILED |
-| **BULK_DEBIT_APPROVED** | Bulk debit successful, individual processing starts | COMPLETED, ERROR |
-| **BULK_DEBIT_FAILED** | Bulk debit failed | Terminal status |
-| **COMPLETED** | Transaction fully processed | Terminal status |
-| **REJECTED** | Approver(s) rejected the transaction | Terminal status |
-| **CANCELLED** | Initiator cancelled before approval | Terminal status |
-| **ERROR** | Unexpected error during processing | Terminal status |
-| **PENDING_VERIFICATION** | Batch entry awaiting beneficiary verification | INITIATED |
+| Status | Applies to | Description | Next Possible Statuses |
+|--------|-----------|-------------|----------------------|
+| **PENDING** | Transaction | Draft, not yet initiated (the state the mapper stamps on a not-yet-submitted transaction) | INITIATED, CANCELLED |
+| **INITIATED** | Both | Created and queued for approval | PARTIALLY_APPROVED, AUTH_APPROVED, PENDING_BULK_DEBIT, CANCELLED, REJECTED |
+| **PARTIALLY_APPROVED** | Both | Quorum part-filled (EXTENDED first approval, TIERED mid-quorum). Still approvable **and still cancellable** | AUTH_APPROVED, REJECTED, CANCELLED |
+| **AUTH_APPROVED** | Both | Fully approved, ready for dispatch. Terminal resting state for a TELEGRAPHIC transfer awaiting back office | PROCESSING, PENDING_BULK_DEBIT |
+| **PROCESSING** | Transaction | Atomically **claimed** for dispatch (only one cluster node wins the row); also where an ambiguous ZIPIT parks awaiting reconciliation | COMPLETED, ERROR |
+| **PENDING_BULK_DEBIT** | Both | Awaiting the basket debit | BULK_DEBIT_APPROVED, COMPLETED ("001"), PROCESSING_BULK_DEBIT *(batch)* |
+| **PROCESSING_BULK_DEBIT** | **Batch only** | A node has atomically claimed the batch for bulk debit | BULK_DEBIT_APPROVED, BULK_DEBIT_FAILED, ERROR |
+| **BULK_DEBIT_APPROVED** | Both | Basket debited; children now dispatch individually | PROCESSING, COMPLETED, ERROR |
+| **BULK_DEBIT_FAILED** | **Batch only** | The basket debit failed. Children go **COMPLETED / "001"**, never here | Terminal |
+| **COMPLETED** | Both | **Finished — not necessarily paid.** Response code `"000"` = the money moved; any other code is a decline | Terminal |
+| **REJECTED** | Both | Approver(s) rejected | Terminal |
+| **CANCELLED** | Both | Initiator withdrew before full approval | Terminal |
+| **ERROR** | Both | Definitive processing failure (incl. a ZIPIT decline) | Terminal |
+| **ABORTED** | SAF | Reversal abandoned — manual intervention required (all bulk-debit reversals land here) | Terminal |
+| **EXPIRED** | Both | Never actioned within its window | Terminal |
+| **APPROVED** | — | Legacy value; the live flows use AUTH_APPROVED | — |
+| **SCHEDULED** | Standing order | Awaiting its next run; emits an INITIATED transaction per occurrence | INITIATED |
+| **SUBMITTED** | Batch | CSV accepted, children not yet created | PENDING_VERIFICATION, INITIATED |
+| **PENDING_VERIFICATION** | Both | Awaiting beneficiary and/or source-account verification | INITIATED, COMPLETED (failed verification) |
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/TranStatus.java:3-24`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/TranStatus.java`
+
+When a value is added here, `TranStatusTest`'s terminal/intermediate partitioning fails on purpose — it forces the author to decide which bucket the new state belongs to.
 
 
 
@@ -272,14 +327,14 @@ public ActionResponseDto initiate(Transaction transaction) {
         }
     }
 
-    // 4. Validate transaction details (currently a TODO)
+    // 4. Feature gates (ZIPIT / TELEGRAPHIC rollout flags + ZIPIT bank-source-only rule)
+    validateZipitSource(transaction, accountType);
+    validateTelegraphicTransferEnabled(transaction);
+
+    // 5. Validate transaction details — fully implemented (see below)
     validateTransaction(transaction);
 
-    // 5. Set initial status
-    transaction.setStatus(TranStatus.INITIATED);
-    transaction.setResponseDescription("Request initiated and now pending authorization");
-
-    // 6. Persist transaction
+    // 6. Persist transaction (stamping the initiator's department as groupId)
     transaction = post(transaction);
 
     // 7. Create QueuedAction for approval workflow
@@ -291,33 +346,59 @@ public ActionResponseDto initiate(Transaction transaction) {
         .clientId(WebUtil.getParticipantId())
         .build();
 
-    // 8. Initiate approval process
-    var actionResponse = authorizationService.initiateAction(queuedAction);
+    // 8. Initiate approval — AMOUNT-AWARE overload. The amount + currency are what let a
+    //    TIERED participant route the action to the right authority level; passing the
+    //    no-arg overload would leave every transaction unroutable (and dead on submit).
+    var actionResponse = authorizationService.initiateAction(
+            queuedAction, transaction.getAmount(), transaction.getCurrency());
 
     if ("00".equalsIgnoreCase(actionResponse.getResponseCode())) {
-        // 9a. If SIMPLE auth, auto-approve
+
+        transaction.setStatus(TranStatus.INITIATED);
+
+        // Audited here — BEFORE the SIMPLE-auth path dives straight into approval + dispatch,
+        // or a same-breath auto-approval is recorded as approved and completed with no record
+        // of anyone ever having asked for it.
+        auditEventPublisher.publishSuccess(AuditAction.TRANSACTION_INITIATED, ...);
+
+        // 9a. SIMPLE auth — approve and process immediately
         if (AuthType.SIMPLE == participant.getAuthType()) {
             return authorizationService.initiateActionApproval(queuedAction);
         }
-        // 9b. Otherwise, notify approvers
-        else {
-            var approvers = userService.getClientUsersByPermission(
-                participant.getId(),
-                SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION
-            );
 
-            // Send email notification to approvers
-            notificationService.sendEmail(approverEmails, subject, content, true);
-
-            return success("Transaction initiated and pending authorization");
-        }
+        // 9b. Otherwise park it pending authorization ("003") and notify approvers.
+        //     Back-office-initiated work scopes the recipients to the initiator's department
+        //     when segregation is on, so notify and approve agree.
+        transaction.setResponseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION);   // "003"
+        put(transaction);
+        notificationService.sendEmail(approverEmails, subject, content, true);
+        return success("...pending authorization from another user.");
     }
+
+    // Initiation refused (e.g. TIERED could not route the amount) — the resource must not be
+    // left as an orphan with no queued action.
+    transaction.setStatus(TranStatus.ERROR);
+    put(transaction);
+    return actionResponse;
 }
 ```
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:179-302`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java` (`initiate`)
 
-**Known Issue:** Transaction validation is incomplete (TODO at line 437).
+### Transaction Validation
+
+`validateTransaction()` is **fully implemented** and enforces:
+
+- **Amount** — must be greater than zero.
+- **Utility PAYMENT band** — `$0.50`–`$500.00`, **ZIMRA-exempt** (ZIMRA tax payments are unbounded).
+- **Source account branch** — validated against the known branch codes.
+- **Telegraphic transfer** — the full structured ruleset (`validateTelegraphicTransfer`): beneficiary
+  name / account / bank; **SWIFT code regex** (8 or 11 chars); **IBAN mod-97 checksum** when the account
+  is IBAN-shaped (plain account numbers pass through untouched); the full structured address (country,
+  town, street, building name, suburb); purpose of payment; charge type; a supported destination
+  currency; a recognised purpose code; a distinct intermediary bank when one is declared; and **at least
+  one supporting document**. Payment-basis rules are covered in the
+  [Telegraphic Transfer](#telegraphic-transfer-international-wire) section.
 
 
 
@@ -332,8 +413,11 @@ After initiation, transactions enter the approval workflow based on the particip
 | **SIMPLE** | None - auto-approved | Yes |
 | **BASIC** | One approver required | No |
 | **EXTENDED** | Two approvers required | No |
+| **TIERED** | Quorum at the authority level the **amount** routes to (1-5 levels) | No |
 
-The approval process is handled by the `AuthorizationService` (see APPROVAL_WORKFLOW.md for details).
+The approval process is handled by the `AuthorizationService` (see [Approval Workflow](approval-workflow.md)
+for details). TIERED is why `initiate()` calls the amount-aware `initiateAction(...)` overload — the
+required level is derived from the amount + currency at initiation.
 
 
 
@@ -376,50 +460,48 @@ public ActionResponseDto initiateApproval(String transactionId) {
 
 ### Processing Approval Response
 
-After the approver provides their 2FA token:
+After the approver provides their 2FA token, `processApproval` **delegates to `ApprovalDelegator`** —
+the shared approval skeleton every approvable resource routes through. The service supplies only its
+variance, through `Hooks`:
 
 ```java
+// NOT_SUPPORTED — deliberately runs with NO wrapping transaction. authorizeAction commits and
+// releases the QueuedAction row lock in milliseconds instead of holding it across the core-banking
+// HTTP call, and the approved() hook's PROCESSING claim commits BEFORE the external dispatch.
+// The cost: the approval event and the resource update are no longer one atomic unit — a crash
+// between them PARKS the row for back-office reconciliation. That is the intended trade: better a
+// parked row than a rolled-back record of money that actually moved.
+@Override
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
 public Transaction processApproval(ActionApprovalRequest request) {
-    // 1. Retrieve QueuedAction and Transaction
-    var queuedAction = actionService.get(request.getActionId());
-    var transaction = repository.findFirstByIdAndClientId(
-        queuedAction.getResourceId(),
-        queuedAction.getClientId()
-    );
+    return approvalDelegator.process(request, new ApprovalFlowHooks());
+}
 
-    // 2. Authorize the action
-    var authResponse = authorizationService.authorizeAction(request, queuedAction);
+private final class ApprovalFlowHooks implements ApprovalDelegator.Hooks<Transaction, Transaction> {
 
-    // 3. Handle response based on outcome
-    if (authResponse.getResponseCode().equals("00")) {
-        // APPROVED - Process transaction
-        transaction.getApprovedBy().add(WebUtil.getUserFullName());
-        put(transaction);
-        return processApprovedTransaction(transaction);
+    // A batch-ENTRY decision carries the parent batch id (resourceId) AND the child transaction
+    // id (resourceEntryId); the action itself resolves to the parent batch.
+    public Optional<Transaction> loadResource(QueuedAction action, ActionApprovalRequest request) { ... }
 
-    } else if (authResponse.getResponseCode().equals("01")) {
-        // PARTIALLY APPROVED - Record approval, wait for more
-        transaction.getApprovedBy().add(WebUtil.getUserFullName());
-        transaction.setResponseDescription("Partially approved, pending final authorization");
-        put(transaction);
-        return transaction;
-
-    } else if (authResponse.getResponseCode().equals("02")) {
-        // REJECTED - Mark as rejected
-        transaction.getRejectedBy().add(WebUtil.getUserFullName());
-        transaction.setStatus(REJECTED);
-        transaction.setRejectedReason(request.getMessage());
-        transaction.setProcessed(LocalDateTime.now());
-        put(transaction);
-
-        // Notify initiator of rejection
-        notificationService.sendEmail(initiatorEmail, subject, content, true);
-        return transaction;
+    // Eligible resting states — INITIATED or PARTIALLY_APPROVED. (NOT "PENDING": a PENDING
+    // transaction is an un-submitted draft, not something awaiting a decision.)
+    public boolean isEligible(Transaction transaction) {
+        return transaction.getStatus() == TranStatus.INITIATED
+                || transaction.getStatus() == TranStatus.PARTIALLY_APPROVED;
     }
+
+    public Transaction approved(...)          { /* record approver → processApprovedTransaction */ }
+    public Transaction partiallyApproved(...) { /* record approver → status PARTIALLY_APPROVED */ }
+    public Transaction rejected(...)          { /* status REJECTED + notify the initiator */ }
 }
 ```
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:343-434`
+The delegator fixes the ORDER — `resolve action → load resource → eligibility gate → authorizeAction →
+dispatch on 00 / 01 / 02` — and **audits the approval decision centrally**, before the hook runs. A
+service must NEVER publish its own approve/verify/reject event; it would be double-recorded.
+
+**Location:** `service/impl/TransactionServiceImpl.java` (`processApproval`, `ApprovalFlowHooks`) ·
+`service/impl/ApprovalDelegator.java`
 
 
 
@@ -432,67 +514,85 @@ Once approved, transactions are processed to execute the actual money movement.
 ### Processing Approved Transactions
 
 ```java
+@Transactional(propagation = Propagation.NOT_SUPPORTED)   // don't hold a DB connection across the Feign call
 public Transaction processApprovedTransaction(Transaction transaction) {
+
+    // 0. TELEGRAPHIC SHORT-CIRCUITS. It NEVER reaches core banking — the wire is executed by hand by
+    //    International Banking after their own review. Client approval hands the request to the
+    //    back-office review queue and stops. The AUTH_APPROVED write and the review-open must be ONE
+    //    transaction (this path has no wrapping one): a crash between them would leave a wire the
+    //    client believes is submitted that never reached the IB queue, with nothing to reconcile it.
+    if (TELEGRAPHIC == transaction.getExtendedType()) {
+        transaction.setStatus(AUTH_APPROVED);
+        transaction.setResponseCode(ResponseCodes.TRAN_PENDING_BACK_OFFICE_PROCESSING);   // "003"
+        transactionTemplate.executeWithoutResult(status -> {
+            put(transaction);
+            reviewService.openReview(ReviewResourceType.TELEGRAPHIC_TRANSFER, ...);
+        });
+        notifyBackOfficeOfTelegraphicTransfer(...);   // after the commit — a mail outage must not roll it back
+        return transaction;
+    }
+
+    // 1. Resolve the outgoing reference ONCE, up front — getReference() mints a FRESH STAN on every
+    //    call. See the OUTGOING REFERENCE RULE below: only an INTERNAL bulk child may reuse the
+    //    basket's debit reference; everything outbound mints its own.
+    final String outgoingReference = (BULK && batchId != null && INTERNAL == extendedType)
+            ? transaction.getDebitReference()
+            : getReference(transaction);
+
+    // 2. CLAIM the row as PROCESSING — and this put() COMMITS BEFORE the dispatch. The row is visibly
+    //    in-flight, the approval/cancellation eligibility gates shut, and a crash mid-call parks the
+    //    row in PROCESSING for back office rather than erasing all evidence of a transfer that may
+    //    have happened.
+    transaction.setStatus(TranStatus.PROCESSING);
+    final Transaction tran = put(transaction);
+
     try {
-        // 1. Build transaction request DTO
-        var tranRequest = TransactionDto.builder()
-            .currency(transaction.getCurrency())
-            .amount(TransactionUtil.getAmountInMinorCurrency(transaction.getAmount()))
-            .sourceAccount(transaction.getSourceAccount())
-            .destinationAccount(transaction.getBeneficiaryAccount())
-            .messageType(MessageType.REQUEST)
-            .reference(getReference(transaction))
-            .narration(transaction.getNarration())
-            .transactionType(TransactionTypeDto.TRANSFER)
-            .extendedType(ExtendedTypeDto.valueOf(transaction.getExtendedType()))
-            .additionalData(new HashMap<>())
-            .build();
+        var tranRequest = TransactionDto.builder()...build();   // + IMTT waiver, beneficiary-on-statement,
+                                                               //   UTILITY fields, ZIPIT sender/bank fields
+        var tranResponse = processRequest(tranRequest, Optional.of(tran));
 
-        // 2. Handle IMTT waiver if applicable
-        if (transaction.isImttWaived()) {
-            tranRequest.getAdditionalData().put(IMTT_WAIVED, "TRUE");
-            tranRequest.getAdditionalData().put(IMTT_WAIVER_REASON, waiver);
-        }
+        // 3. ZIPIT is settled asynchronously by zimswitch-integration, so its RESPONSE CODE — not a
+        //    blanket COMPLETED — decides the status. Every other type keeps COMPLETED (which, again,
+        //    means FINISHED: a decline lands COMPLETED with a non-"000" code).
+        tran.setStatus(ZIPIT == tran.getExtendedType()
+                ? resolveZipitStatus(tranResponse.getResponseCode())
+                : TranStatus.COMPLETED);
+        tran.setResponseCode(tranResponse.getResponseCode());
+        tran.setUpstreamReference(tranResponse.getUpstreamReference());
 
-        // 3. Add beneficiary details to narration if requested
-        if (transaction.isBeneficiaryDetailsOnStatement()) {
-            tranRequest.setNarration(narration + " - " + beneficiaryName);
-        }
-
-        // 4. Process request through appropriate client
-        var tranResponse = processRequest(tranRequest, Optional.of(transaction));
-
-        // 5. Update transaction with results
-        transaction.setStatus(TranStatus.COMPLETED);
-        transaction.setReference(tranRequest.getReference());
-        transaction.setUpstreamReference(tranResponse.getUpstreamReference());
-        transaction.setResponseCode(tranResponse.getResponseCode());
-        transaction.setResponseDescription(tranResponse.getResponseDescription());
-        transaction.setProcessed(LocalDateTime.now());
-        put(transaction);
-
-        // 6. Handle notifications
-        if (isSuccessful(tranResponse)) {
-            if (RTGS == transaction.getExtendedType()) {
-                transaction.setNotificationStatus(NotificationStatus.PENDING);
-            }
-
-            // Send confirmation email with PDF attachment
-            var attachmentData = fileExportService.generateTransactionConfirmation(id);
-            notificationService.sendEmail(userEmail, subject, content, attachmentData, fileName);
+        if (isSuccessful(tranResponse)) {                       // i.e. code == "000"
+            tran.setNotificationStatus(RTGS == tran.getExtendedType() && rtgsNotificationsEnabled
+                    ? NotificationStatus.PENDING              // → Trustlink SWIFT notification job
+                    : NotificationStatus.NOT_REQUIRED);
+            sendTransactionConfirmation(tran);                 // customer receipt + PDF
         }
 
     } catch (Exception e) {
-        transaction.setStatus(TranStatus.ERROR);
-        transaction.setResponseCode("96");
-        transaction.setResponseDescription("Unexpected error occurred");
+        // A ZIPIT read timeout MAY have reached the switch (money may have moved) → park PROCESSING
+        // for the reconciliation poller. A connection never established → definitively failed.
+        if (ZIPIT == tran.getExtendedType() && mayHaveReachedZimSwitch(e)) {
+            tran.setStatus(TranStatus.PROCESSING);
+        } else {
+            tran.setStatus(TranStatus.ERROR);
+            tran.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);   // "006" — NOT "96", NOT "096"
+        }
+    } finally {
+        tran.setProcessed(LocalDateTime.now());
+        put(tran);
+        recordTransactionOutcome(tran);   // the ONE place a dispatch's outcome is audited
     }
 
-    return transaction;
+    return tran;
 }
 ```
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:835-908`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java`
+(`processApprovedTransaction`)
+
+`recordTransactionOutcome` decides SUCCESS vs FAILURE on the **response code**, not the status — a
+COMPLETED row with a declined code is audited as `TRANSACTION_FAILED`. PROCESSING is deliberately not
+recorded as an outcome; a parked ZIPIT gets its record later, from the reconciliation path.
 
 
 
@@ -508,45 +608,105 @@ public TransactionDto processRequest(TransactionDto request, Optional<Transactio
 
     switch (request.getTransactionType()) {
         case TRANSFER -> {
-            if (ExtendedType.RTGS == request.getExtendedType()) {
-                // RTGS: Debit wallet, move to RTGS suspense account
+            if (ExtendedTypeDto.RTGS == request.getExtendedType()) {
+                // Wallet source: debit wallet into the wallet-to-RTGS suspense
                 if (isWalletTransaction(sourceAccount, currency)) {
                     request.setTransactionType(TransactionTypeDto.PAYMENT);
                     request.setDestinationAccount(walletToRtgsSuspense);
                     return walletClient.postTransaction(request);
                 }
-            }
 
-            else if (ExtendedType.INTERNAL == request.getExtendedType()) {
-                // Internal transfer from wallet
+                // A BULK RTGS child SKIPS THE BANK DEBIT ENTIRELY. The basket total was already
+                // debited into the RTGS suspense, so posting the child to bankers-realm would debit
+                // the customer a SECOND time. RTGS's bank leg IS only the debit — the credit to the
+                // other bank is a per-child Trustlink NOTIFICATION (processPendingSwiftMessages).
+                // So report success and let the child fall through to that notification.
+                if (BULK && hasBatchId) {
+                    persistedTran.setDebitResponseCode("000");
+                    TransactionUtil.setResponse(request, "000", "Bulk debit approved");
+                    return request;                       // ← no upstream call at all
+                }
+
+            } else if (ExtendedTypeDto.INTERNAL == request.getExtendedType()) {
                 if (isWalletTransaction(sourceAccount, currency)) {
                     request.setTransactionType(TransactionTypeDto.PAYMENT);
                     return walletClient.postTransaction(request);
                 }
-
-                // Bulk debit mode - use bulk disbursement
-                if (DebitMode.BULK == debitMode && hasBatchId) {
+                // Bulk child: paid out of the bulk disbursement pool the basket debit funded
+                if (BULK && hasBatchId) {
                     request.setExtendedType(ExtendedTypeDto.BULK_DISBURSEMENT);
                     return bankClient.postTransaction(request);
                 }
-            }
 
-            else if (ExtendedType.BANK_TO_WALLET == request.getExtendedType()) {
+            } else if (ExtendedTypeDto.ZIPIT == request.getExtendedType()) {
+                // ALWAYS zimswitch, NEVER bankClient. zimswitch-integration orchestrates BOTH legs
+                // and owns all reversals — online-banking stays thin, exactly like RTGS.
+                return zimSwitchClient.postTransaction(request);
+
+            } else if (ExtendedTypeDto.BANK_TO_WALLET == request.getExtendedType()) {
                 return processBankToWallet(request, persistedTran);
-            }
 
-            else if (ExtendedType.WALLET_TO_BANK == request.getExtendedType()) {
+            } else if (ExtendedTypeDto.WALLET_TO_BANK == request.getExtendedType()) {
                 return processWalletToBank(request, persistedTran);
             }
         }
+        case UTILITY -> {
+            return utilityAggregatorClient.postTransaction(request);
+        }
     }
 
-    // Default: Send to bank client
+    // Default: core banking
     return bankClient.postTransaction(request);
 }
 ```
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:651-701`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java`
+(`processRequest`)
+
+| Route | Client |
+|-------|--------|
+| `TRANSFER` + `ZIPIT` (any source) | `zimSwitchClient` — **never** `bankClient` |
+| `TRANSFER` + `RTGS`, BULK child | **no upstream call** — already funded; credit is a Trustlink notification |
+| `TRANSFER` + `INTERNAL`, BULK child | `bankClient` as `BULK_DISBURSEMENT` |
+| Any wallet-sourced transfer | `walletClient` (Veengu) |
+| `UTILITY` | `utilityAggregatorClient` |
+| Everything else | `bankClient` (BankersRealm) |
+
+> **`postZipitBulkDebit` deliberately bypasses `processRequest`.** The basket debit for a ZIPIT batch is a
+> *bank-side* movement (customer → ZimSwitch suspense GL) and must reach **bankers-realm**. `processRequest`
+> routes every ZIPIT to zimswitch — correct for a child send, wrong for the basket debit — so the bulk-debit
+> job calls `postZipitBulkDebit`, which posts straight to `bankClient`.
+
+
+
+
+## Outgoing Reference Rule
+
+> ⛔ **A basket's children may share the ONE bulk-debit reference ONLY for INTERNAL.** Anything sent
+> upstream to **another bank** — **RTGS and ZIPIT** — MUST carry its **own** reference.
+
+Every downstream keys its duplicate detection off the reference *we* send. So a shared reference on an
+outbound basket makes the second and every later child look like a **retry of the first** — and **only
+ONE beneficiary in the whole basket is ever paid**. The rest are silently deduplicated away.
+
+This is enforced in `processApprovedTransaction`, where the outgoing reference is resolved **once**, up
+front (`getReference()` mints a fresh STAN on every call, so it must not be re-derived later):
+
+```java
+final String outgoingReference =
+        (DebitMode.BULK == transaction.getDebitMode() && transaction.getBatchId() != null
+                && ExtendedType.INTERNAL == transaction.getExtendedType())
+                ? transaction.getDebitReference()      // INTERNAL only — the movement stays in-house
+                : getReference(transaction);           // RTGS / ZIPIT / everything else — mint our own
+```
+
+The basket and its children are never disconnected despite the distinct references: the basket debit is
+carried on each child as `debitReference` (and, on a ZIPIT send, as `additionalUpstreamReference`), and
+recon's daily extract emits **both**.
+
+Persisting the reference **before** the dispatch also matters for ZIPIT: the reconciliation poller
+enquires zimswitch by this exact value, so a send that times out — the very case the poller exists for —
+must not be left with a null reference that could never be settled.
 
 
 
@@ -597,9 +757,12 @@ private TransactionDto processBankToWallet(TransactionDto dto, Optional<Transact
 }
 ```
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:703-763`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java`
+(`processBankToWallet`)
 
-**Known Issue:** Credit failure should trigger a reversal (TODO at line 809).
+A failed credit leg here is picked up by the SAF mechanism: the failed-transactions job creates a
+`DEBIT_REVERSAL` for an INDIVIDUAL bank-to-wallet transfer whose credit response code is in
+`reverseDebitOnlyResponseCodes`.
 
 
 
@@ -612,10 +775,11 @@ private TransactionDto processWalletToBank(TransactionDto dto, Optional<Transact
     var transaction = persistedTran.get();
 
     try {
-        // LEG 1: Debit the wallet
+        // LEG 1: Debit the wallet — a WITHDRAWAL booked against the wallet-to-bank participant.
+        // (There is NO "wallet-to-bank suspense" account: the participant id is what routes it.)
         var debitRequest = SerializationUtils.clone(dto);
-        debitRequest.setTransactionType(TransactionTypeDto.PAYMENT);
-        debitRequest.setDestinationAccount(walletToBankSuspense);
+        debitRequest.setTransactionType(TransactionTypeDto.WITHDRAWAL);
+        debitRequest.setParticipantId(serviceConfig.getWalletToBankParticipantId());
         var debitResponse = walletClient.postTransaction(debitRequest);
 
         transaction.setDebitResponseCode(debitResponse.getResponseCode());
@@ -632,7 +796,7 @@ private TransactionDto processWalletToBank(TransactionDto dto, Optional<Transact
 
         transaction.setCreditResponseCode(creditResponse.getResponseCode());
         transaction.setCreditReference(creditResponse.getUpstreamReference());
-        return creditResponse;
+        return creditResponse;   //todo maybe credit failure should trigger a reversal
 
     } finally {
         put(transaction);  // Always save transaction state
@@ -640,8 +804,124 @@ private TransactionDto processWalletToBank(TransactionDto dto, Optional<Transact
 }
 ```
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:765-820`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java`
+(`processWalletToBank`)
 
+**Known gap:** the outstanding "credit failure should trigger a reversal" TODO lives **here**, in
+`processWalletToBank` — not in the bank-to-wallet path.
+
+
+
+
+
+## ZIPIT Settlement and Reconciliation
+
+ZIPIT is the only transfer type that settles **asynchronously**. zimswitch-integration orchestrates both
+legs and owns all reversals, so online-banking's job is to map the outcome honestly — and, crucially, to
+keep saying "I don't know" while it genuinely does not know.
+
+### Mapping the send response — `resolveZipitStatus`
+
+| Response code | Status | Why |
+|---------------|--------|-----|
+| `000` | **COMPLETED** | Both legs settled |
+| `009` · `096` · `094` · *missing* | **PROCESSING** | **Genuinely ambiguous** — still processing / system error / duplicate reference / no code at all. Money may already have moved |
+| **everything else** — incl. `006` and declines like `051` (insufficient funds) | **ERROR** | A **definitive** failure. zimswitch owns the reversal on `006`; on a pass-through decline no money moved |
+
+Only ambiguity stays PROCESSING. Marking a definitive decline PROCESSING left it badge-less and
+permanently "in flight" in the UI; marking an ambiguous outcome ERROR would declare a live transfer dead.
+
+### Mapping a transport failure — `mayHaveReachedZimSwitch`
+
+Feign wraps both "never connected" and "connected, then no reply" in the same `RetryableException`, but
+they are **opposite outcomes for the customer**:
+
+- **Read timeout** → the request MAY have arrived and zimswitch may have paid → **PROCESSING**, settle by ENQUIRY.
+- **Connection never established** (`UnknownHostException`, `ConnectException`, `NoRouteToHostException` — no
+  instance registered, unknown host, refused) → the request never left this service, nothing is in flight →
+  **ERROR**.
+
+Defaults to *ambiguous* for any cause it does not recognise: wrongly parking a dead transfer is
+recoverable; wrongly declaring a live one failed is not.
+
+### The reconciliation poller
+
+`TransactionProcessor.reconcileProcessingZipitTransactions` (fixedDelay 60s, guarded by a cluster-wide
+Hazelcast lock so only one node enquires per cycle) picks up PROCESSING ZIPIT rows older than the grace
+window (`zipitReconciliationGraceMinutes`, default **2 min**), oldest first, and settles each via
+`reconcileZipitTransaction`.
+
+> **ENQUIRY is never a resend.** It is read-only and safe to repeat. **NEVER blind-retry a ZIPIT** — a
+> resend duplicates, and comes back `094`.
+
+| ENQUIRY result | Outcome |
+|----------------|---------|
+| `000` | COMPLETED — captures the switch RRN (the only handle treasury has on this leg, and a send that timed out never got one), audits the outcome, sends the customer receipt |
+| `006` | ERROR — failed |
+| `004` | ERROR — zimswitch has no record of the reference, so the send never reached it: **safe** to fail |
+| `009` / `096` / unknown | Still in flight. Stay PROCESSING, **count the attempt**, re-check next cycle |
+
+### The attempt cap — why it exists
+
+Each unresolved enquiry bumps `reconciliationAttempts`, and the poller's query **filters on that count**:
+
+- Past `zipitReconciliationEscalationHours` (default **24h**), back office gets a **throttled** loud log
+  (every Nth enquiry, roughly hourly) — one stuck transfer must not bury the log for the two days it
+  takes to reach the cap.
+- At `zipitReconciliationMaxAttempts` (default **1440**, ≈48h), the row is **PARKED**: it logs once,
+  loudly, and is **never polled again**. It **stays PROCESSING, because that is the truth** — only back
+  office can settle it by hand against the switch.
+
+Without the cap, a row zimswitch answers `009` for *forever* (e.g. a DEBIT_FAILED row) sits at the head
+of the **oldest-first, page-limited** queue and eventually **starves newer sends** out of the poller
+entirely.
+
+**Location:** `TransactionServiceImpl` (`resolveZipitStatus`, `mayHaveReachedZimSwitch`,
+`reconcileZipitTransaction`) · `jobs/TransactionProcessor` (`reconcileProcessingZipitTransactions`)
+
+
+
+
+## Telegraphic Transfer (International Wire)
+
+A telegraphic transfer is an outbound international SWIFT wire. **It never touches core banking from this
+service.** Client approval does not move money — it hands the request to International Banking, who
+execute the wire **by hand** after their own review.
+
+On approval, `processApprovedTransaction` short-circuits before any dispatch and, **in ONE transaction**:
+
+1. sets the transaction to **`AUTH_APPROVED`** with response code **`"003"`**
+   (`TRAN_PENDING_BACK_OFFICE_PROCESSING` — same wire value as "pending authorization", named distinctly
+   so the call site reads as *"approved, awaiting back office"*),
+2. mints the reference, and
+3. **opens a back-office review** (`ReviewResourceType.TELEGRAPHIC_TRANSFER`).
+
+The atomicity is deliberate: the approval path runs with **no wrapping transaction**, so without an
+explicit `TransactionTemplate` the status write and the review-open would commit separately — and a crash
+between them would leave a wire the client believes is submitted that **never reached the International
+Banking queue**, with nothing to reconcile it. (The "park the row" rationale used elsewhere does not apply
+here: there is no external call whose outcome must survive a rollback.)
+
+The back-office notification email is sent **after** the commit — a mail outage must never roll back a
+queued review, and back office still sees the request in their list.
+
+### Payment basis
+
+The payment basis decides which trade references the customer must supply. International Banking reads
+them against the invoice and the Bill of Entry at review, so a missing one sends the request back.
+
+| Basis | Settles | Required references |
+|-------|---------|---------------------|
+| **ADVANCE_PAYMENT** | Goods **not yet delivered** | Payment type (full/part), invoice number, delivery period (> 0 days) |
+| **CREDIT_TERMS** | Goods **already imported** | Invoice number, **Bill of Entry number** |
+
+Immediately before the save, `applyPaymentBasis` **clears the references belonging to the basis the
+customer did not choose**. The wizard hides those inputs, but a customer who fills one basis, switches,
+and submits still carries the stale value in the payload — persisting it would show International Banking
+a Bill of Entry on an advance payment.
+
+**Location:** `TransactionServiceImpl` (`processApprovedTransaction`, `validateTelegraphicTransfer`,
+`validatePaymentBasis`, `applyPaymentBasis`)
 
 
 
@@ -654,12 +934,21 @@ When a transaction leg fails, the system creates a SAF transaction to reverse th
 
 | Type | Description | Created When |
 |------|-------------|--------------|
-| **DEBIT_REVERSAL** | Reverses a successful debit | Credit leg failed after debit succeeded |
+| **DEBIT_REVERSAL** | Reverses a successful debit | Credit leg failed after debit succeeded (INDIVIDUAL mode) |
 | **CREDIT_REVERSAL** | Reverses a successful credit | Not commonly used |
-| **BULK_DEBIT_REVERSAL** | Reverses a bulk debit | Batch processing failed after bulk debit |
+| **BULK_DEBIT_REVERSAL** | *(disabled — see below)* | A bulk-debited child failed |
 | **BULK_CREDIT_REVERSAL** | Reverses bulk credits | Not commonly used |
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/SafType.java:3-8`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/SafType.java`
+
+> ⛔ **Bulk debit reversals are DISABLED.** There is **no per-entry refund from a basket debit** — the
+> basket was debited as one movement, so reversing it would unwind the *whole* basket, not the one child
+> that failed. `processFailedTransactions` therefore creates the `BULK_DEBIT_REVERSAL` SAF **already in
+> `ABORTED`** status ("Bulk debit reversals are disabled"), and `processPendingReversals` aborts any it
+> encounters. A child that fails after its basket was debited **strands its funds in the relevant
+> suspense** (bulk pool / RTGS suspense / ZimSwitch suspense) until back office moves them by hand. This
+> is why a failed child must still appear in the recon extract — recon is who finds that money, and it
+> cannot find what it is never shown.
 
 ### SAF Entity Model
 
@@ -696,36 +985,49 @@ Transactions can be part of a batch payment (see BATCH_PAYMENT_FLOW.md for detai
 
 ```java
 public void postBatchTransactions(Batch batch, String sourceAccountType, BatchService batchService) {
-    if (BatchType.INTERNAL_TRANSFER == batch.getType()) {
-        var batchEntries = batch.getInternalTransferEntries();
-        var partitionList = ListUtils.partition(batchEntries, partitionSize);
 
-        // Process in parallel partitions
-        partitionList.parallelStream().forEach(partition ->
-            partition.parallelStream()
-                .filter(TransferCsvLive::isValidRequest)
-                .forEach(batchEntry -> {
-                    var transaction = Transaction.builder()
+    // Children start PENDING_VERIFICATION when the batch is multi-source (source account names must be
+    // resolved) or PRE_APPROVAL (beneficiaries must be verified); otherwise straight to INITIATED.
+    boolean needsVerification = batch.isMultiSourceAccount()
+            || BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode();
+
+    if (BatchType.INTERNAL_TRANSFER == batch.getType()) {
+        var transactions = batch.getInternalTransferEntries().stream()
+                .filter(TransferCsvLive::isValidRequest)          // invalid rows are dropped
+                .map(batchEntry -> Transaction.builder()
                         .batchId(batch.getId())
+                        .groupId(batch.getGroupId())
                         .debitMode(batch.getDebitMode())
                         .clientId(batch.getClientId())
                         .currency(batch.getCurrency())
-                        .status(TranStatus.INITIATED)
+                        .status(needsVerification ? PENDING_VERIFICATION : INITIATED)
                         .type(TranType.TRANSFER)
                         .extendedType(INTERNAL)
-                        .build();
+                        .build())
+                .toList();
 
-                    BeanUtils.copyProperties(batchEntry, transaction);
-                    this.post(transaction);
-                })
-        );
+        saveBatchTransactions(transactions);   // partitioned saveAll → JDBC batching
+
+    } else if (RTGS_TRANSFER == batch.getType() || ZIPIT_TRANSFER == batch.getType()) {
+        // RTGS and ZIPIT batches share the same CSV shape and child structure — only the
+        // extendedType differs, which is what routes the child to the right rails at dispatch.
+        var childExtendedType = ZIPIT_TRANSFER == batch.getType() ? ZIPIT : RTGS;
+        ...
     }
+
+    batch.setStatus(needsVerification ? PENDING_VERIFICATION : INITIATED);
+    batchService.put(batch);
 }
 ```
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:503-569`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java`
+(`postBatchTransactions`)
 
-**Quirk:** Uses parallel streams for performance, which can make debugging difficult if errors occur.
+Children are built with a plain sequential stream and written with a partitioned `saveAll` (batch size
+`partitionSize`, default **50**) for JDBC batching. **There are no parallel streams anywhere in the
+service** — background work is dispatched instead on a *bounded* pool (`batch-processor-N`, size
+`batchProcessorThreads`, default **10**) via `CompletableFuture.runAsync`, so concurrency is capped and
+attributable rather than borrowed from the common ForkJoinPool.
 
 
 
@@ -745,28 +1047,39 @@ public void syncBatchApproval(Batch batch) {
         // Updates only PENDING_BULK_DEBIT transactions
         repository.approveBulkDebitBatchTransactions(batch.getId(), batch.getStatus(), batch.getDebitReference());
     }
+    else if (BULK_DEBIT_FAILED == batch.getStatus()) {
+        // Children are set COMPLETED with code "001" — NOT ERROR, and never BULK_DEBIT_FAILED
+        // (that is a BATCH status). COMPLETED here means "finished, unpaid".
+        repository.failBulkDebitBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
+    }
+    else if (ERROR == batch.getStatus()) {
+        // Same COMPLETED path, but code "006" (TRAN_PROCESSING_ERROR). NEVER "096": that is
+        // zimswitch's code for an outcome it does NOT yet know (money may have moved), and giving
+        // one string two opposite meanings leaves recon unable to tell "we don't know" from "it
+        // failed".
+        repository.failBulkDebitBatchTransactions(batch.getId(), ResponseCodes.TRAN_PROCESSING_ERROR,
+                "Unexpected error occurred processing bulk debit");
+    }
     else if (REJECTED == batch.getStatus()) {
         // Updates only INITIATED or PENDING_VERIFICATION transactions
         repository.rejectBatchTransactions(batch.getId(), batch.getRejectedBy(), batch.getRejectedReason());
-    }
-    else if (BULK_DEBIT_FAILED == batch.getStatus() || ERROR == batch.getStatus()) {
-        // Updates only PENDING_BULK_DEBIT transactions
-        repository.failBulkDebitBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
     }
 }
 ```
 
 **Query Status Filters:**
-| Method | Filters For | Preserves |
-|--------|-------------|-----------|
-| `approveBatchTransactions` | `INITIATED` | Rejected/cancelled/error entries |
-| `approveBulkDebitBatchTransactions` | `PENDING_BULK_DEBIT` | Rejected/cancelled/error entries |
-| `rejectBatchTransactions` | `INITIATED` or `PENDING_VERIFICATION` | Cancelled/error entries |
-| `failBulkDebitBatchTransactions` | `PENDING_BULK_DEBIT` | Rejected/cancelled/error entries |
+| Method | Filters For | Sets children to | Preserves |
+|--------|-------------|------------------|-----------|
+| `approveBatchTransactions` | `INITIATED` | AUTH_APPROVED / PENDING_BULK_DEBIT | Rejected/cancelled/error entries |
+| `approveBulkDebitBatchTransactions` | `PENDING_BULK_DEBIT` | BULK_DEBIT_APPROVED (+ debitReference) | Rejected/cancelled/error entries |
+| `rejectBatchTransactions` | `INITIATED` or `PENDING_VERIFICATION` | REJECTED | Cancelled/error entries |
+| `failBulkDebitBatchTransactions` | `PENDING_BULK_DEBIT` | **COMPLETED** with `"001"` / `"006"` | Rejected/cancelled/error entries |
+| `cancelBatchTransactions` | `INITIATED` or `PENDING_VERIFICATION` | CANCELLED | Rejected/error entries |
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:155-171`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java`
+(`syncBatchApproval`) · `repository/TransactionRepository.java`
 
-**Known Issue:** Processed date/time not set when batch fails (TODO at lines 162, 165).
+**Known gap:** the processed date/time is not set when a batch fails (TODOs in `syncBatchApproval`).
 
 
 
@@ -783,23 +1096,36 @@ public Transaction cancelTransaction(String transactionId) {
         WebUtil.getParticipantId()
     );
 
-    // Validate status is eligible for cancellation
-    if (INITIATED != transaction.getStatus() && PENDING != transaction.getStatus()) {
-        throw new ValidationException("Transaction no longer eligible for cancellation");
+    // Validate status is eligible for cancellation. PARTIALLY_APPROVED is cancellable — partial
+    // approvals park the transaction there (TIERED / EXTENDED), and the initiator must still be able
+    // to withdraw it mid-approval.
+    if (INITIATED != transaction.getStatus() && PENDING != transaction.getStatus()
+            && PARTIALLY_APPROVED != transaction.getStatus()) {
+        throw new ValidationException("The transaction is no longer eligible for cancellation");
     }
 
-    transaction.setResponseCode("02");
+    transaction.setResponseCode(ResponseCodes.REJECTED);   // "02"
     transaction.setStatus(TranStatus.CANCELLED);
     transaction.setProcessed(LocalDateTime.now());
+    transaction.setReference(getReference(transaction));
     transaction.setResponseDescription("Request cancelled by initiator");
 
-    return put(transaction);
+    // Invalidate the queued action so a stale approval can't resurrect it
+    actionService.getActionByResource(transactionId, WebUtil.getParticipantId())
+            .ifPresent(action -> { action.setStatus(ActionStatus.CANCELLED); actionService.put(action); });
+
+    var cancelled = put(transaction);
+    auditEventPublisher.publish(TRANSACTION_CANCELLED event);
+    return cancelled;
 }
 ```
 
-**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java:120-146`
+**Location:** `src/main/java/zw/co/innbucks/online/banking/service/impl/TransactionServiceImpl.java`
+(`cancelTransaction`)
 
-Only transactions in **INITIATED** or **PENDING** status can be cancelled.
+Cancellable in **INITIATED**, **PENDING** (draft) or **PARTIALLY_APPROVED**. Cancelling also **cancels the
+linked QueuedAction** — otherwise an approver holding a live 2FA token could still approve a cancelled
+transaction.
 
 
 
@@ -813,7 +1139,9 @@ Successful transactions trigger email notifications with PDF confirmations.
 
 1. **Approval Required** - Sent to approvers when transaction is initiated
    - Subject: "Transaction Approval Needed for Your Online Banking"
-   - Sent when AuthType is BASIC or EXTENDED
+   - Sent for every non-SIMPLE AuthType (BASIC, EXTENDED, TIERED)
+   - Back-office-initiated work is scoped to the initiator's department when department segregation is
+     on — otherwise every approve-permission holder is notified of work they cannot approve
 
 2. **Transaction Completed** - Sent to initiator when transaction succeeds
    - Subject: "Online Banking Payment Confirmation - Reference: {ref}"
@@ -849,20 +1177,42 @@ These are processed by the SWIFT message scheduled job (see SCHEDULED_JOBS.md).
 
 ## Response Codes
 
-The system uses ISO 8583-style response codes:
+**TWO FAMILIES COEXIST and MUST NOT be mixed up.** This is not an inconsistency to be "tidied" — the
+length tells you which system is speaking.
 
-| Code | Meaning | Description |
-|------|---------|-------------|
-| **000** | Success | Transaction approved and completed successfully |
-| **00** | Success | Action approved (approval workflow) |
-| **01** | Partial | Partially approved, more approvers needed |
-| **02** | Rejected | Transaction rejected by approver or cancelled |
-| **003** | Pending | Transaction initiated, pending authorization |
-| **004** | Invalid | Invalid transaction or request |
-| **06** | Not Found | Resource not found (account, transaction, etc.) |
-| **96** | System Error | Unexpected system error occurred |
+### Two-char — approval-workflow codes
 
-**Quirk:** Inconsistent use of "000" vs "00" for success codes throughout the codebase.
+Returned on `ActionResponseDto` / `BalanceInquiryResponse` and stamped on entities by approval outcomes.
+The frontend branches on these (`helper.js` `isSuccessfulResponse` / `isResponseCode`).
+
+| Code | Constant | Meaning |
+|------|----------|---------|
+| **00** | `SUCCESS` | Action approved |
+| **01** | `PARTIALLY_APPROVED` | Partially approved, more approvers needed |
+| **02** | `REJECTED` | Rejected by approver, or cancelled by the initiator |
+| **03** | `FORBIDDEN` | User unauthorized for the requested action |
+| **04** | `NOT_FOUND` | Resource not found |
+| **06** | `INVALID_REQUEST` | Invalid request |
+| **96** | `SYSTEM_ERROR` | **Approval-workflow failures ONLY** |
+
+### Three-char — core-banking transaction codes
+
+The core-banking convention (`TransactionUtil.isSuccessful` checks `"000"`).
+
+| Code | Constant | Meaning |
+|------|----------|---------|
+| **000** | `TRAN_SUCCESS` | The money moved |
+| **003** | `TRAN_PENDING_AUTHORIZATION` / `TRAN_PENDING_BACK_OFFICE_PROCESSING` | Submitted, not settled. Same wire value; the second name exists so back-office-processed flows (telegraphic transfer, invoice discounting) read as *"approved, awaiting back office"* at the call site |
+| **004** | `TRAN_INVALID` | Invalid transaction |
+| **006** | `TRAN_PROCESSING_ERROR` | The transaction **definitively failed** |
+
+> ⚠️ **A failed TRANSACTION is `"006"` — NEVER `"96"` and NEVER `"096"`.**
+> `"96"` is the *approval-workflow* system error, a different family. `"096"` is **zimswitch's code for an
+> outcome it does not yet know** (money may have moved — `resolveZipitStatus` keeps polling on it). Using
+> one string for both *"it failed"* and *"we don't know"* is how a stranded payment ends up looking
+> settled, and it puts recon in front of a row they cannot interpret.
+
+**Location:** `src/main/java/zw/co/innbucks/online/banking/util/ResponseCodes.java`
 
 
 
@@ -930,21 +1280,35 @@ List<Transaction> getFailedTransactions(LocalDateTime createdAfter);
 
 Transaction processing uses several configuration properties:
 
+All keys sit under the **`service-config`** prefix (`@ConfigurationProperties("service-config")`).
+
 ```properties
-# Partition size for parallel processing
-service.partition-size=100
+# Chunk size for partitioned saveAll of batch children
+service-config.partition-size=50
 
-# RTGS notifications
-service.rtgs-notifications-enabled=true
+# Max rows a poller claims per run
+service-config.tran-poller-limit=200
 
-# Suspense accounts for cross-system transfers
-service.bank-to-wallet-suspense=<account>
-service.wallet-to-bank-suspense=<account>
-service.wallet-to-rtgs-suspense=<account>
+# Bounded pool for background batch work (batch-processor-N threads)
+service-config.batch-processor-threads=10
 
-# External system participant ID
-service.bank-to-wallet-participant-id=<participant-id>
+# RTGS notifications (Trustlink SWIFT messages)
+service-config.rtgs-notifications-enabled=true
+
+# ZIPIT reconciliation
+service-config.zipit-reconciliation-grace-minutes=2       # don't enquire before the send can land
+service-config.zipit-reconciliation-escalation-hours=24   # after this, warn back office (throttled)
+service-config.zipit-reconciliation-max-attempts=1440     # ≈48h — then PARK the row, never poll again
+
+# Suspense accounts / participant ids for cross-system transfers
+service-config.wallet-to-rtgs-suspense=<account>
+service-config.bank-to-wallet-suspense=<account>
+service-config.bank-to-wallet-participant-id=<participant-id>
+service-config.wallet-to-bank-participant-id=<participant-id>
 ```
+
+**Note:** there is **no `wallet-to-bank-suspense`** account. The wallet-to-bank debit is a `WITHDRAWAL`
+routed by `wallet-to-bank-participant-id`, not a transfer into a suspense account.
 
 **Location:** `src/main/java/zw/co/innbucks/online/banking/config/ServiceConfig.java`
 
@@ -956,23 +1320,24 @@ service.bank-to-wallet-participant-id=<participant-id>
 
 ### Critical Issues
 
-1. **Incomplete Transaction Validation**
-   - Location: `TransactionServiceImpl.java:437`
-   - Issue: `validateTransaction()` method is empty (TODO)
-   - Impact: No validation of transaction limits, thresholds, or business rules
-   - Risk: HIGH - Could allow invalid transactions to be processed
+1. **No per-entry refund from a basket debit**
+   - Bulk debit reversals are **disabled** (the SAF is created already `ABORTED`)
+   - Impact: a child that fails after its basket was debited strands funds in suspense until back
+     office moves them by hand
+   - Risk: HIGH - requires manual intervention; recon must be shown failed children (which is why
+     `getProcessedTransactions` includes ERROR as well as COMPLETED)
 
-2. **Missing Reversal Logic**
-   - Location: `TransactionServiceImpl.java:809`
-   - Issue: Credit failure in dual-leg transactions should trigger debit reversal (TODO)
-   - Impact: Failed credit legs leave the system in inconsistent state
-   - Risk: HIGH - Financial discrepancies
+2. **Missing Wallet-to-Bank Reversal Logic**
+   - Location: `TransactionServiceImpl.processWalletToBank`
+   - Issue: a failed **credit** leg after a successful wallet debit should trigger a debit reversal (TODO)
+   - Impact: failed credit legs leave the system inconsistent
+   - Risk: HIGH - financial discrepancies
 
 3. **Batch Processing Date Not Set**
-   - Location: `TransactionServiceImpl.java:162, 165`
-   - Issue: Processed date/time not set when batch fails
-   - Impact: Cannot track when batch failures occurred
-   - Risk: MEDIUM - Audit trail incomplete
+   - Location: `TransactionServiceImpl.syncBatchApproval`
+   - Issue: processed date/time not set when a batch fails
+   - Impact: cannot track when batch failures occurred
+   - Risk: MEDIUM - audit trail incomplete
 
 
 
@@ -980,37 +1345,31 @@ service.bank-to-wallet-participant-id=<participant-id>
 
 ### Quirks and Workarounds
 
-1. **Parallel Stream Usage**
-   - Used for batch transaction creation for performance
-   - Makes debugging difficult when errors occur
-   - No transaction isolation between parallel operations
-   - Location: `TransactionServiceImpl.java:512, 539`
+1. **"COMPLETED" does not mean "paid"**
+   - Every non-ZIPIT dispatch that does not throw lands COMPLETED — **including a bank decline**
+   - Always read the **response code** (`"000"` = paid). Use `TransactionUtil.isSuccessful()`, never a
+     bare status check
+   - This is the single most dangerous misreading in the model
 
-2. **Response Code Inconsistency**
-   - Some methods use "000" for success, others use "00"
-   - Can cause confusion when checking success conditions
-   - Use `TransactionUtil.isSuccessful()` helper instead of direct checks
+2. **Two response-code families**
+   - Two-char = approval workflow; three-char = core banking. NOT an inconsistency to be tidied
+   - See [Response Codes](#response-codes) — `"96"` ≠ `"006"` ≠ `"096"`
 
 3. **Read-Only Accounts**
    - Accounts can be marked read-only to prevent transactions
-   - This check only happens during initiation, not during approval
-   - Location: `TransactionServiceImpl.java:211-218`
+   - Checked at **initiation only**, not again at approval
 
 4. **IMTT Waiver for Payroll**
-   - Payroll transactions identified by reason "Salaries Payment"
+   - Payroll transactions identified by the reason string "Salaries Payment"
    - Hardcoded string comparison, not configurable
-   - Location: `TransactionServiceImpl.java:451-453`
 
 5. **Beneficiary Details on Statement**
-   - When enabled, appends beneficiary name to narration
-   - Concatenation format: `"{narration} - {beneficiaryName}"`
-   - Could cause narration field length overflow
-   - Location: `TransactionServiceImpl.java:862`
+   - When enabled, appends the beneficiary name to the narration: `"{narration} - {beneficiaryName}"`
+   - Could overflow the narration field for long values
 
-6. **Transaction Reference Generation**
-   - References only generated at completion, not initiation
-   - Makes it difficult to track pending transactions
-   - Location: Multiple - search for `getReference(transaction)`
+6. **`getReference()` mints a fresh STAN on every call**
+   - So it must be resolved **once** and reused — see the [Outgoing Reference Rule](#outgoing-reference-rule).
+     Re-deriving it after dispatch would send one reference and store another
 
 
 
@@ -1023,19 +1382,24 @@ service.bank-to-wallet-participant-id=<participant-id>
 ## Summary
 
 The transaction flow is the core of the Online Banking system, handling money movement with:
-- ✅ Multi-stage approval workflow integration
-- ✅ Support for various transfer types (RTGS, Internal, Wallet)
-- ✅ Dual-leg transaction processing for cross-system transfers
-- ✅ Store-and-Forward reversal mechanism
+- ✅ Multi-stage approval workflow integration (SIMPLE / BASIC / EXTENDED / TIERED), via `ApprovalDelegator`
+- ✅ Support for RTGS, ZIPIT, Telegraphic, Internal, Own-account, Wallet and Utility flows
+- ✅ Full validation at initiation (amount, payment band, branch, SWIFT/IBAN for wires)
+- ✅ Atomic row claiming (`PROCESSING`) so only one cluster node dispatches a payment
+- ✅ Asynchronous ZIPIT settlement with an ENQUIRY reconciliation poller and an attempt cap
+- ✅ Dual-leg processing for cross-system transfers, with SAF reversal for individual debits
 - ✅ Bulk and individual debit modes
-- ✅ Comprehensive status tracking
 
-However, several critical issues need addressing:
-- ⚠️ Transaction validation is incomplete
-- ⚠️ Reversal logic for dual-leg failures is missing
-- ⚠️ Batch failure tracking needs improvement
+Load-bearing invariants — do not "tidy" these away:
+- 🔑 **COMPLETED means finished, not paid.** The response code carries the truth.
+- 🔑 **Outbound basket children each mint their own reference** (RTGS/ZIPIT), or only one beneficiary is paid.
+- 🔑 **A failed transaction is `"006"`** — never `"96"` (approval family), never `"096"` (zimswitch's "unknown").
+- 🔑 **ENQUIRY, never resend**, for a ZIPIT in flight.
 
-The system handles thousands of transactions daily but would benefit from completing the TODO items and addressing the identified quirks.
+Outstanding gaps:
+- ⚠️ Wallet-to-bank credit failure does not yet trigger a debit reversal
+- ⚠️ No per-entry refund from a basket debit (bulk reversals disabled; manual intervention)
+- ⚠️ Batch failure tracking does not set the processed timestamp
 
 
 

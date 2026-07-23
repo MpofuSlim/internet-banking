@@ -15,7 +15,9 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.RequestType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
@@ -31,6 +33,7 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
@@ -39,17 +42,20 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -73,6 +79,7 @@ class ServiceRequestBatchServiceImplTest {
 	@Mock private NotificationService notificationService;
 	@Mock private AuthorizationService authorizationService;
 	@Mock private FileExportService fileExportService;
+	@Mock private ClientFeatureService clientFeatureService;
 
 	@Mock private AuditEventPublisher auditEventPublisher;
 
@@ -82,7 +89,12 @@ class ServiceRequestBatchServiceImplTest {
 	void setUp() {
 		service = new ServiceRequestBatchServiceImpl(repository, serviceRequestRepository, serviceConfig,
 				userService, actionService, accountService, notificationService, authorizationService,
-				fileExportService, new ApprovalDelegator(actionService, authorizationService, auditEventPublisher));
+				fileExportService, new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
+				clientFeatureService, auditEventPublisher);
+		// Cash request batches are on for this client unless a test says otherwise — a bare mock would
+		// return false and trip the feature gate before any behaviour under test runs.
+		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.CASH_REQUEST_BATCHES), anyString()))
+				.thenReturn(true);
 	}
 
 	private ClientAccount custodialAccount(String number) {
@@ -171,6 +183,64 @@ class ServiceRequestBatchServiceImplTest {
 				assertThat(child.getFeeAccount()).isEqualTo("1009000001");
 				assertThat(child.getReference()).isNotBlank();
 			});
+		}
+
+		@Test
+		void uploadIsRecordedInTheAuditTrail() {
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "src"))
+					.thenReturn(Optional.of(custodialAccount("2637000001")));
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "fee"))
+					.thenReturn(Optional.of(fullAccount("1009000001")));
+			when(repository.saveAndFlush(any(ServiceRequestBatch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(userService.getClientUsersByPermission(TestFixtures.PARTICIPANT_ID,
+					SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION)).thenReturn(List.of());
+
+			service.processBatchUpload(csv(VALID_CSV), "Magya 25-Jun", "src", "fee", List.of());
+
+			// A CSV of cash instructions entering the bank MUST leave a record of who put it there.
+			@SuppressWarnings("unchecked")
+			ArgumentCaptor<Map<String, Object>> detailsCaptor = ArgumentCaptor.forClass(Map.class);
+			verify(auditEventPublisher).publishSuccess(eq(AuditAction.SERVICE_REQUEST_BATCH_UPLOADED),
+					eq("ServiceRequestBatch"), eq("batch-1"), detailsCaptor.capture());
+
+			var details = detailsCaptor.getValue();
+			assertThat(details).containsEntry("reference", "Magya 25-Jun");
+			assertThat(details).containsEntry("entryCount", 2);
+			assertThat(details).containsEntry("currency", Currency.USD);
+			assertThat(details).containsEntry("sourceAccount", "2637000001");
+			assertThat((BigDecimal) details.get("totalAmount")).isEqualByComparingTo("1500.00");
+		}
+
+		@Test
+		void basketThatCannotBeQueuedIsRecordedAsAFailure() {
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "src"))
+					.thenReturn(Optional.of(custodialAccount("2637000001")));
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "fee"))
+					.thenReturn(Optional.of(fullAccount("1009000001")));
+			when(repository.saveAndFlush(any(ServiceRequestBatch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			// the ERROR branch re-saves via put(), which reads the entity back first
+			when(repository.findById(anyString())).thenAnswer(i -> {
+				var existing = ServiceRequestBatch.builder().reference("Magya 25-Jun").build();
+				existing.setId("batch-1");
+				return Optional.of(existing);
+			});
+			// e.g. a TIERED client whose basket total is above the top tier's ceiling
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("96")
+							.responseDescription("Approval tier could not be determined").build());
+
+			var response = service.processBatchUpload(csv(VALID_CSV), "Magya 25-Jun", "src", "fee", List.of());
+
+			assertThat(response.getResponseCode()).isEqualTo("96");
+			// the refusal is recorded too — otherwise a rejected basket leaves only an ERROR row nobody reads
+			verify(auditEventPublisher).publishFailure(eq(AuditAction.SERVICE_REQUEST_BATCH_UPLOADED),
+					eq("Approval tier could not be determined"), anyMap());
+			verify(auditEventPublisher, never()).publishSuccess(eq(AuditAction.SERVICE_REQUEST_BATCH_UPLOADED),
+					any(), any(), any());
 		}
 
 		@Test

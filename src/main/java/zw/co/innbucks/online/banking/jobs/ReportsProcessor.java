@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.ActivityReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.PayrollReportCsvHeader;
@@ -230,8 +231,16 @@ public class ReportsProcessor {
 										// An entry of a bulk-debited basket carries its own system_reference AND
 										// the shared reference of the one debit that funded it — recon needs both
 										// to tie N payments back to a single line on the customer's statement.
-										// Blank for anything not debited as part of a basket.
-										StringUtils.defaultString(tran.getDebitReference()),
+										// ONLY a genuine bulk-debit child (DebitMode.BULK with a batch) gets a value:
+										// for a standalone two-leg wallet transfer debitReference holds the DEBIT
+										// LEG's upstream reference, which is NOT a bulk reference and must never
+										// masquerade as one here. Blank for anything not funded by a basket debit.
+										isBulkDebitChild(tran) ? StringUtils.defaultString(tran.getDebitReference()) : "",
+										// What the OTHER side calls this payment — the ZimSwitch RRN for a
+										// ZIPIT, the provider's reference for a utility payment. Recon matches
+										// our row against theirs by this; our own reference means nothing to
+										// them. Blank for a payment that never left us.
+										StringUtils.defaultString(tran.getUpstreamReference()),
 										tran.getResponseCode(),
 										tran.getResponseDescription()
 								);
@@ -439,5 +448,15 @@ public class ReportsProcessor {
 	 */
 	private static boolean isExternalBankTransfer(zw.co.innbucks.online.banking.domain.model.Transaction tran) {
 		return tran.getExtendedType() == ExtendedType.RTGS || tran.getExtendedType() == ExtendedType.ZIPIT;
+	}
+
+	/**
+	 * True only when the entry was funded by a basket's single bulk debit, in which case debitReference is
+	 * the shared bulk-debit reference. For a standalone transfer it is empty; for a standalone two-leg wallet
+	 * transfer it is the DEBIT LEG's upstream reference — neither is a bulk reference, so the recon report's
+	 * bulk_debit_reference column stays blank for them.
+	 */
+	private static boolean isBulkDebitChild(Transaction tran) {
+		return DebitMode.BULK == tran.getDebitMode() && StringUtils.isNotBlank(tran.getBatchId());
 	}
 }

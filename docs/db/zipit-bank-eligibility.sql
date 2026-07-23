@@ -1,61 +1,42 @@
 -- =====================================================================================
--- ZIPIT bank eligibility — auth-profile database
+-- ZIPIT bank eligibility — auth-profile database — VERIFY ONLY
 -- =====================================================================================
--- Run this against the AUTH-PROFILE service database (NOT online-banking), in every
--- environment, BEFORE enabling the ZIPIT_ENABLED system setting (admin System Settings
--- screen, in the online-banking DB — runtime toggle, no restart). Until a bank is marked
--- ZIPIT-eligible here, the ZIPIT wizard / beneficiary / standing-order / batch bank lists
--- are empty (online-banking derives them from BankDto.tranTypes containing 'ZIPIT').
+-- ⚠️ THIS SCRIPT NO LONGER INSERTS ANYTHING, AND MUST NOT.
 --
--- Eligibility is stored on the @ElementCollection Bank.tranTypes — a collection table in
--- the auth-profile schema. Adding 'ZIPIT' is pure data: no auth-profile or online-banking
--- code change. (BankTranType.ZIPIT already exists in core.)
+-- ZIPIT is already live on other channels and the eligible banks are ALREADY CONFIGURED
+-- in the auth-profile database. There is nothing to seed. An earlier revision of this
+-- script carried an INSERT with a placeholder bin list; running it would have written
+-- junk eligibility rows into a live database. It has been reduced to a read-only
+-- pre-flight check.
 --
--- ⚠️ NEVER run this from an agent — hand it to a human to execute. Fill in the eligible
---    bank bins in STEP 2 (list supplied by the business) before running.
+-- Run this against the AUTH-PROFILE service database (NOT online-banking) BEFORE flipping
+-- the ZIPIT_ENABLED system setting in an environment, to confirm that environment can
+-- actually offer ZIPIT. Online-banking derives every ZIPIT bank list (wizard, beneficiary,
+-- standing order, batch) from BankDto.tranTypes containing 'ZIPIT' — so if this returns no
+-- rows, the ZIPIT bank picker will be EMPTY and the feature is unusable.
+--
+-- If it DOES return no rows, do NOT invent a bin list here: go back to the business for
+-- the eligible banks, and treat it as a go-live blocker.
+--
+-- ⚠️ NEVER run this from an agent — hand it to a human to execute.
 -- =====================================================================================
 
 
--- STEP 1 — DISCOVERY: confirm the collection table + column names (they are convention-
--- derived, so verify per environment). Expected something like:
---   table  = bank_tran_types
---   columns = bank_id (FK to bank.bin / bank.id) , tran_types (the enum value)
--- Run this first and read the output; adjust STEP 2/3 identifiers if they differ.
-SELECT table_name, column_name, data_type
-FROM information_schema.columns
-WHERE column_name ILIKE '%tran_type%'
-   OR table_name  ILIKE '%tran_type%'
-ORDER BY table_name, ordinal_position;
-
--- Confirm how the collection joins back to the bank (bin vs id):
-SELECT c.table_name, c.column_name
-FROM information_schema.columns c
-WHERE c.table_name = 'bank_tran_types'          -- adjust if STEP 1 shows a different name
-ORDER BY c.ordinal_position;
-
-
--- STEP 2 — INSERT eligibility rows. Idempotent: only inserts where the ('ZIPIT') row is
--- not already present. Replace the VALUES list with the ZIPIT-eligible bank bins for THIS
--- environment (business-supplied). Adjust the table/column identifiers to match STEP 1.
---
--- If the collection joins by bank.bin:
-INSERT INTO bank_tran_types (bank_id, tran_types)
-SELECT b.bin, 'ZIPIT'
-FROM bank b
-WHERE b.bin IN (
-    -- <<< REPLACE with the eligible bank bins, e.g.:
-    -- '61010', '61012', '61018'
-    NULL
-)
-AND NOT EXISTS (
-    SELECT 1 FROM bank_tran_types t
-    WHERE t.bank_id = b.bin AND t.tran_types = 'ZIPIT'
-);
-
-
--- STEP 3 — VERIFY: list every bank now marked ZIPIT-eligible. This is exactly what
--- online-banking's getBanksByTranType(ZIPIT) will return and what the UI bank lists show.
+-- STEP 1 — Every bank this environment will offer for ZIPIT. This is exactly what
+-- online-banking's getBanksByTranType(ZIPIT) returns and what the UI bank lists show.
+-- Expect a non-empty list (dev showed 27 banks, including the mobile-money participants).
 SELECT b.bin, b.name, b.swift_code
 FROM bank b
 JOIN bank_tran_types t ON t.bank_id = b.bin AND t.tran_types = 'ZIPIT'
 ORDER BY b.name;
+
+
+-- STEP 2 — Sanity-check the count against RTGS. ZIPIT should be BROADER than RTGS: it adds
+-- the mobile-money participants (Ecocash, OneMoney, O'mari, Telecel, InnBucks …) and drops
+-- banks that are RTGS-only. A ZIPIT count of zero, or one suspiciously equal to RTGS, means
+-- the eligibility data is wrong — stop and check with the business before enabling ZIPIT.
+SELECT t.tran_types AS tran_type, COUNT(*) AS bank_count
+FROM bank_tran_types t
+WHERE t.tran_types IN ('ZIPIT', 'RTGS')
+GROUP BY t.tran_types
+ORDER BY t.tran_types;

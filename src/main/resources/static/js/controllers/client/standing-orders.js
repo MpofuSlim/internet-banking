@@ -24,6 +24,7 @@ const setup = {
             },
             {
                 data: 'amount',
+                className: 'text-end text-nowrap fw-semibold',
                 render: function (data, type, row) {
                     if (data == null) return '-';
                     return formatAmount(data, row.currency ? row.currency + ' ' : undefined);
@@ -58,7 +59,15 @@ const setup = {
             {
                 ordering: false,
                 pagination: 'datatablePagination',
-                info: {totalQty: '#datatableWithPaginationInfoTotalQty'}
+                info: {totalQty: '#datatableWithPaginationInfoTotalQty'},
+                createdRow: function (row, data) {
+                    // Whole row opens the standing order; guards leave links/buttons and text selections alone.
+                    $(row).css('cursor', 'pointer').on('click', function (e) {
+                        if ($(e.target).closest('a, button').length) return;
+                        if (window.getSelection().toString().length) return;
+                        window.location.href = '/standing-orders/' + data.id;
+                    });
+                }
             }
         );
     }

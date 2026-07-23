@@ -37,6 +37,7 @@ function initializeExecutionsTable() {
         {data: 'reference', render: function (data) { return data || '-'; }},
         {
             data: 'amount',
+            className: 'text-end text-nowrap fw-semibold',
             render: function (data, type, row) {
                 if (data == null) return '-';
                 return (row.currency ? row.currency + ' ' : '') + Number(data).toFixed(2);

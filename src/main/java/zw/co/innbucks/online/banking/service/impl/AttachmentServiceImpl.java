@@ -132,6 +132,7 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 				.ownerType(req.getOwnerType())
 				.ownerId(req.getOwnerId())
 				.category(req.getCategory())
+				.documentType(req.getDocumentType())
 				.originalFileName(req.getOriginalFileName())
 				.declaredContentType(req.getDeclaredContentType())
 				.totalSizeBytes(req.getTotalSizeBytes())
@@ -210,12 +211,18 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 
 	@Override
 	public AttachmentCompleteResponse completeSession(String sessionId) {
-		return completeSession(sessionId, null, null);
+		return completeSession(sessionId, null, null, null);
+	}
+
+	@Override
+	public AttachmentCompleteResponse completeSession(String sessionId, OwnerType ownerType, String ownerId) {
+		return completeSession(sessionId, ownerType, ownerId, null);
 	}
 
 	@Override
 	@SneakyThrows
-	public AttachmentCompleteResponse completeSession(String sessionId, OwnerType ownerType, String ownerId) {
+	public AttachmentCompleteResponse completeSession(String sessionId, OwnerType ownerType, String ownerId,
+			String ownerParticipantId) {
 
 		AttachmentUploadSession session = loadOwnedSession(sessionId);
 
@@ -290,10 +297,13 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 		};
 
 		Attachment attachment = Attachment.builder()
-				.participantId(session.getParticipantId())
+				// Normally the uploader's participant owns the file; an explicit ownerParticipantId
+				// re-homes it to the owning client (back-office SWIFT proof shared with the client).
+				.participantId(StringUtils.hasText(ownerParticipantId) ? ownerParticipantId : session.getParticipantId())
 				.ownerType(effectiveOwnerType)
 				.ownerId(effectiveOwnerId)
 				.category(session.getCategory())
+				.documentType(session.getDocumentType())
 				.sha256(sha256)
 				.sizeBytes(sizeBytes)
 				.contentType(detectedType)
@@ -515,6 +525,7 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 				.ownerType(a.getOwnerType())
 				.ownerId(a.getOwnerId())
 				.category(a.getCategory())
+				.documentType(a.getDocumentType())
 				.originalFileName(a.getOriginalFileName())
 				.sizeBytes(a.getSizeBytes())
 				.contentType(a.getContentType())

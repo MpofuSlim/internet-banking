@@ -59,6 +59,15 @@ public enum AuditAction {
 	USER_DELETED(USER_MANAGEMENT),
 	ROLE_ASSIGNED(USER_MANAGEMENT),
 	ROLE_REVOKED(USER_MANAGEMENT),
+	/** A client profile created by back office — today only individuals. The login it is created with
+	 *  is recorded separately as USER_CREATED. */
+	CLIENT_ONBOARDED(USER_MANAGEMENT),
+	/** A corporate profile converted to an individual (retail) profile — changes who can move the
+	 *  client's money and how it is approved, so it belongs beside onboarding. */
+	CORPORATE_CONVERTED_TO_INDIVIDUAL(USER_MANAGEMENT),
+	/** An individual (retail) profile permanently deleted — its single login and the profile itself.
+	 *  The inverse of onboarding; recorded so "who removed this client" is answerable. */
+	INDIVIDUAL_PROFILE_DELETED(USER_MANAGEMENT),
 
 	// ----- multi-profile access -----
 	// Who can act at which profile, and with what mandate. Granting a user access to a second
@@ -140,6 +149,11 @@ public enum AuditAction {
 	// ----- system -----
 	/** A system setting created or changed — the runtime switches, including the audit kill switch. */
 	CONFIG_CHANGED(SYSTEM),
+	/** A feature switched on or off for a whole client type — it withdraws or restores a capability
+	 *  for every client of that type at once. */
+	CLIENT_FEATURE_CHANGED(SYSTEM),
+	/** A feature granted to, or withdrawn from, a single client as an exception to its type's rule. */
+	CLIENT_FEATURE_EXCEPTION_CHANGED(SYSTEM),
 	TERMS_ACCEPTED(SYSTEM),
 
 	// ----- audit of the auditors -----

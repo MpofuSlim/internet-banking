@@ -65,6 +65,7 @@ import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
+import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -83,12 +84,15 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
+import zw.co.innbucks.online.banking.service.ReferenceSequenceService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
@@ -97,12 +101,17 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import static zw.co.innbucks.core.util.AdditionalDataTags.IMTT_WAIVED;
@@ -144,6 +153,19 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	// are gated by the reconciliation grace window (2 min by default), so this is roughly hourly.
 	private static final int ESCALATION_LOG_EVERY_N_ATTEMPTS = 30;
 
+	// A basket's children may REUSE the one bulk-debit reference only when NO leg is deduplicated by a
+	// downstream on the reference we send. INTERNAL stays inside the BR ledger (children separated by
+	// destination account). BANK_TO_WALLET / WALLET_TO_BANK stay inside InnBucks and cross only into Veengu,
+	// whose sole reference-based dedup (VeenguServiceImpl.processDeposit) is gated by the participant's
+	// validateDuplicates flag — OFF for our wallet participants — so a shared reference credits every child
+	// and lets recon tie all of them to the single debit by reference. ⚠️ LOAD-BEARING PRECONDITION: if
+	// validateDuplicates is ever turned ON for a wallet participant, remove the two wallet types from this
+	// set, or every bulk wallet batch will pay only its FIRST entry (children 2..n rejected as "94 Duplicate
+	// request"). RTGS and ZIPIT are deliberately absent: other banks / zimswitch dedup UNCONDITIONALLY, so
+	// each of their children must carry its own reference (see the bulk-child reference tests).
+	private static final Set<ExtendedType> BULK_SHARED_REFERENCE_TYPES =
+			EnumSet.of(ExtendedType.INTERNAL, ExtendedType.BANK_TO_WALLET, ExtendedType.WALLET_TO_BANK);
+
 	protected final BankersRealmClient    bankClient;
 	protected final TransactionRepository repository;
 	protected final UserService           userService;
@@ -154,6 +176,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final ClientAccountService  accountService;
 	protected final FileExportService     fileExportService;
 	protected final ParticipantService    participantService;
+	protected final ClientFeatureService  clientFeatureService;
 	protected final NotificationService   notificationService;
 	protected final AuthorizationService      authorizationService;
 	protected final BeneficiaryService        beneficiaryService;
@@ -162,6 +185,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final TelegraphicTransferRequestRepository       telegraphicTransferRequestRepository;
 	protected final AttachmentService         attachmentService;
 	protected final BackOfficeReviewService   reviewService;
+	protected final ReferenceSequenceService  referenceSequenceService;
 	protected final ApprovalDelegator         approvalDelegator;
 	protected final TransactionTemplate       transactionTemplate;
 	protected final AuditEventPublisher       auditEventPublisher;
@@ -170,6 +194,14 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 	/** Core banking's "the money moved". Any other code on a COMPLETED transaction is a decline. */
 	private static final String SUCCESS_RESPONSE_CODE = "000";
+
+	/**
+	 * What a customer is told when a transfer failed and the upstream gave no reason of its own. One string
+	 * for every rail: a failure is a failure, and which of our services could not reach which other one is
+	 * our plumbing, not something to narrate on the customer's screen. Where an upstream DOES give a reason
+	 * ("Invalid account at POSB"), that always wins — it is the only thing that tells them what to fix.
+	 */
+	private static final String TRANSFER_FAILED_DESCRIPTION = "Unexpected error occurred processing request";
 
 	@Override
 	@SneakyThrows
@@ -301,7 +333,10 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			repository.failBulkDebitBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
 		} else if (ERROR == batch.getStatus()) {
 			//todo set processed date and time here
-			repository.failBulkDebitBatchTransactions(batch.getId(), "096",
+			// NOT "096": that is zimswitch's code for an AMBIGUOUS outcome (may have moved money, keep
+			// polling), and stamping it on a child we know definitively failed gave one string two opposite
+			// meanings — and put it in front of recon, who cannot then tell "we don't know" from "it failed".
+			repository.failBulkDebitBatchTransactions(batch.getId(), ResponseCodes.TRAN_PROCESSING_ERROR,
 					"Unexpected error occurred processing bulk debit");
 		} else if (REJECTED == batch.getStatus()) {
 			repository.rejectBatchTransactions(batch.getId(), batch.getRejectedBy(), batch.getRejectedReason());
@@ -320,6 +355,23 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		return repository.approveBatchTransactions(batchId, approvedBy, PENDING_BULK_DEBIT);
 	}
 
+	/**
+	 * The feature a transfer type sits behind, or null when it is always available. Only the types
+	 * business can withdraw from a client type are listed — the everyday transfer rails are not gateable.
+	 */
+	private ClientFeature featureGate(ExtendedType extendedType) {
+
+		if (extendedType == null) {
+			return null;
+		}
+
+		return switch (extendedType) {
+			case TELEGRAPHIC -> ClientFeature.TELEGRAPHIC_TRANSFER;
+			case PAYMENT -> ClientFeature.UTILITY_PAYMENTS;
+			case RTGS, ZIPIT, INTERNAL, OWN_ACCOUNT, WALLET_TO_BANK, BANK_TO_WALLET -> null;
+		};
+	}
+
 	@Override
 	public ActionResponseDto initiate(Transaction transaction) {
 
@@ -336,6 +388,21 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var participant = participantOptional.get();
 		var accountType = "";
+
+		// Server-side half of the client feature matrix. Hiding the nav is not security: every client
+		// user holds the same ROLE_CLIENT authorities regardless of type, so a withdrawn feature must
+		// also be refused here. Core transfers (RTGS/ZIPIT/internal/own-account/wallet) carry no gate.
+		var gatedFeature = featureGate(transaction.getExtendedType());
+
+		if (gatedFeature != null && !clientFeatureService.isEnabled(gatedFeature, participant)) {
+			log.warn("{} blocked — not enabled for clientId: {}, requestedBy: {}",
+					gatedFeature, transaction.getClientId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.INVALID_REQUEST)
+					.responseDescription(String.format("%s are not available on this profile",
+							gatedFeature.getLabel()))
+					.build();
+		}
 
 		//validate account for clients
 		if (WebUtil.hasPermission(String.valueOf(ROLE_CLIENT))) {
@@ -435,6 +502,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (TELEGRAPHIC == transaction.getExtendedType() && stagedTelegraphicTransferRequest != null
 				&& telegraphicTransferRequestRepository.findFirstByTransactionId(transaction.getId()).isEmpty()) {
 			stagedTelegraphicTransferRequest.setTransactionId(transaction.getId());
+			applyPaymentBasis(stagedTelegraphicTransferRequest);
 			telegraphicTransferRequestRepository.saveAndFlush(stagedTelegraphicTransferRequest);
 			// Re-attach the now-persistent form data so downstream reads in this same request
 			// (validation already ran; SIMPLE-auth processing + Email #1) see the TT details.
@@ -829,19 +897,31 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			// Structured minimum per ISO 20022/FATF R16 — country + town, never one free-text blob.
 			throw new ValidationException("Beneficiary country and town are required");
 		}
+		// International Banking requires the FULL structured address on the SWIFT message, not just the
+		// ISO 20022 minimum above — an incomplete address is the commonest cause of a returned wire.
+		if (!StringUtils.hasText(telegraphicTransferRequest.getBeneficiaryStreet())) {
+			throw new ValidationException("Beneficiary street is required");
+		}
+		if (!StringUtils.hasText(telegraphicTransferRequest.getBeneficiaryBuildingName())) {
+			throw new ValidationException("Beneficiary building name is required");
+		}
+		if (!StringUtils.hasText(telegraphicTransferRequest.getBeneficiarySuburb())) {
+			throw new ValidationException("Beneficiary suburb is required");
+		}
 		if (!StringUtils.hasText(telegraphicTransferRequest.getPurposeOfPayment())) {
 			throw new ValidationException("Purpose of payment is required");
 		}
 		if (telegraphicTransferRequest.getChargeType() == null) {
 			throw new ValidationException("Charge type is required");
 		}
-		if (telegraphicTransferRequest.getPaymentType() == null) {
-			throw new ValidationException("Payment type is required");
-		}
+		validatePaymentBasis(telegraphicTransferRequest);
 		if (!StringUtils.hasText(telegraphicTransferRequest.getDestinationCurrency())
 				|| serviceConfig.getTelegraphicTransferSupportedCurrencies().stream()
 						.noneMatch(c -> c.equalsIgnoreCase(telegraphicTransferRequest.getDestinationCurrency()))) {
 			throw new ValidationException("Destination currency is not supported for telegraphic transfers");
+		}
+		if (telegraphicTransferRequest.getSourceOfFunds() == null) {
+			throw new ValidationException("Source of funds is required");
 		}
 		if (StringUtils.hasText(telegraphicTransferRequest.getPurposeCode())
 				&& !CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferPurposeCodes())
@@ -861,6 +941,59 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 		if (CollectionUtils.isEmpty(transaction.getAttachmentSessionIds())) {
 			throw new ValidationException("At least one supporting document is required");
+		}
+	}
+
+	/**
+	 * The payment basis decides which trade references the customer must supply — International
+	 * Banking reads them against the invoice and the Bill of Entry at review, so a missing one sends
+	 * the request back. Advance payments settle goods not yet delivered (hence the delivery period
+	 * and the full/part split); credit terms settle goods already imported (hence the Bill of Entry).
+	 */
+	@SneakyThrows
+	private void validatePaymentBasis(TelegraphicTransferRequest request) {
+		if (request.getPaymentBasis() == null) {
+			throw new ValidationException("Payment basis is required");
+		}
+		switch (request.getPaymentBasis()) {
+			case ADVANCE_PAYMENT -> {
+				if (request.getPaymentType() == null) {
+					throw new ValidationException("Payment type is required for advance payments");
+				}
+				if (!StringUtils.hasText(request.getInvoiceNo())) {
+					throw new ValidationException("Invoice number is required for advance payments");
+				}
+				if (request.getDeliveryPeriodDays() == null) {
+					throw new ValidationException("Delivery period is required for advance payments");
+				}
+				if (request.getDeliveryPeriodDays() <= 0) {
+					throw new ValidationException("Delivery period must be greater than 0 days");
+				}
+			}
+			case CREDIT_TERMS -> {
+				if (!StringUtils.hasText(request.getInvoiceNo())) {
+					throw new ValidationException("Invoice number is required for credit terms payments");
+				}
+				if (!StringUtils.hasText(request.getBillOfEntryNo())) {
+					throw new ValidationException("Bill of Entry number is required for credit terms payments");
+				}
+			}
+		}
+	}
+
+	/**
+	 * Clears the references that belong to the basis the customer did NOT choose. The wizard hides
+	 * those inputs, but a customer who fills one basis, switches, and submits still carries the stale
+	 * value in the payload — persisting it would show International Banking a Bill of Entry on an
+	 * advance payment. Run immediately before the save, so what reaches the reviewer is exactly what
+	 * the chosen basis allows.
+	 */
+	private void applyPaymentBasis(TelegraphicTransferRequest request) {
+		if (PaymentBasis.ADVANCE_PAYMENT == request.getPaymentBasis()) {
+			request.setBillOfEntryNo(null);
+		} else if (PaymentBasis.CREDIT_TERMS == request.getPaymentBasis()) {
+			request.setPaymentType(null);
+			request.setDeliveryPeriodDays(null);
 		}
 	}
 
@@ -1004,12 +1137,23 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				TranType.TRANSFER, "000", startDateTime, endDateTime, "Salaries Payment");
 	}
 
+	/**
+	 * Everything that reached a terminal outcome in the window, for the daily recon extract — the
+	 * SETTLED and the FAILED alike, each carrying its response code so recon can tell them apart.
+	 *
+	 * <p>ERROR belongs here as much as COMPLETED: a failed RTGS/INTERNAL transfer already lands
+	 * terminal-COMPLETED with a non-"000" code (COMPLETED means finished, not paid) and so has always
+	 * been in this report, but ZIPIT maps its failures to ERROR — which used to drop them out of the
+	 * extract entirely. Those are precisely the entries whose money can be sitting in a suspense account:
+	 * a bulk child that failed after its basket was debited is not refunded automatically. Recon is who
+	 * finds that money, and it cannot find what it is never shown.
+	 */
 	@Override
 	@Transactional(readOnly = true)
 	public List<Transaction> getProcessedTransactions(LocalDateTime startDateTime, LocalDateTime endDateTime) {
 
-		return repository.findAllByStatusAndProcessedBetweenOrderByProcessedAsc(
-				TranStatus.COMPLETED, startDateTime, endDateTime);
+		return repository.findAllByStatusInAndProcessedBetweenOrderByProcessedAsc(
+				List.of(TranStatus.COMPLETED, TranStatus.ERROR), startDateTime, endDateTime);
 	}
 
 	@Override
@@ -1099,10 +1243,15 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		if (ResponseCodes.TRAN_PROCESSING_ERROR.equals(code)) {
-			transaction.setStatus(TranStatus.ERROR);
+			// The switch DECLINED it — an answer, not an error. Terminal-COMPLETED carrying the non-"000"
+			// code, exactly as a declined RTGS or internal transfer lands: the UI paints it "TRAN FAILED"
+			// and the audit trail records a FAILURE, both off the CODE.
+			// The upstream's own reason wins when it gave one — it is the only thing that tells the customer
+			// what actually went wrong ("Invalid account at POSB"). Otherwise the house failure description.
+			transaction.setStatus(TranStatus.COMPLETED);
 			transaction.setResponseCode(code);
 			transaction.setResponseDescription(StringUtils.hasText(response.getResponseDescription())
-					? response.getResponseDescription() : "ZIPIT transfer failed");
+					? response.getResponseDescription() : TRANSFER_FAILED_DESCRIPTION);
 			transaction.setProcessed(LocalDateTime.now());
 			var failed = put(transaction);
 			recordTransactionOutcome(failed);
@@ -1110,10 +1259,13 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 
 		if (ResponseCodes.TRAN_INVALID.equals(code)) {
-			// 004 — zimswitch has no record of the reference, so the send never reached it: safe to fail.
+			// 004 — zimswitch has no record of the reference, so the send never reached it. THIS one IS an
+			// error: there is no verdict to report, the payment simply never happened on our way out.
+			// The customer is told the transfer failed, in the words every other failed transfer uses; WHY
+			// (the switch never saw it) is our plumbing and lives in the logs and the audit trail.
 			transaction.setStatus(TranStatus.ERROR);
 			transaction.setResponseCode(code);
-			transaction.setResponseDescription("ZIPIT transfer was not received by the switch");
+			transaction.setResponseDescription(TRANSFER_FAILED_DESCRIPTION);
 			transaction.setProcessed(LocalDateTime.now());
 			var failed = put(transaction);
 			recordTransactionOutcome(failed);
@@ -1698,7 +1850,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (TELEGRAPHIC == transaction.getExtendedType()) {
 			transaction.setStatus(AUTH_APPROVED);
 			transaction.setProcessed(LocalDateTime.now());
-			transaction.setReference(getReference(transaction));
+			// TT references follow International Banking's own register (YYMMDD + INNTT + running number),
+			// not the generic OB+STAN — minted from a persistent, node-safe counter in its own transaction.
+			transaction.setReference(referenceSequenceService.nextTelegraphicTransferReference());
 			transaction.setResponseCode(ResponseCodes.TRAN_PENDING_BACK_OFFICE_PROCESSING);
 			transaction.setResponseDescription("Request approved and submitted for processing");
 
@@ -1730,23 +1884,29 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// matches its ENQUIRY on it). The dispatch below only writes the reference back on the SUCCESS
 		// path, so a Feign timeout — the very case the poller exists for — would otherwise strand the row
 		// with a null reference and it could never be settled. Persist it before we dispatch.
-		// Anything leaving us for ANOTHER bank must carry its OWN reference — a reference is only allowed to
-		// be shared across a basket's children when the movement stays INTERNAL. Every downstream keys its
-		// duplicate detection off the reference we send, so a shared reference on an outbound basket means
-		// the second and every later child looks like a retry of the first, and only ONE beneficiary in the
-		// whole basket is ever paid. That applies to ZIPIT (zimswitch dedups preApproved sends on it) and
-		// equally to RTGS. The basket debit is still carried with each child — as debitReference on our row,
-		// and as additionalUpstreamReference on a ZIPIT send (below) — so the entry and its funding are
-		// never disconnected.
+		// A basket's children may reuse the shared bulk-debit reference only when NO leg is deduplicated
+		// downstream on the reference we send — the types in BULK_SHARED_REFERENCE_TYPES (INTERNAL and the two
+		// in-InnBucks wallet crossings, safe while Veengu validateDuplicates is off). Anything leaving us for
+		// ANOTHER bank (RTGS, ZIPIT) must carry its OWN reference: those downstreams dedup unconditionally, so
+		// a shared reference makes every child after the first look like a retry of the first and only ONE
+		// beneficiary in the whole basket is ever paid. The basket debit is still carried with each child — as
+		// debitReference on our row, and as additionalUpstreamReference on a ZIPIT send (below) — so the entry
+		// and its funding are never disconnected.
 		final String outgoingReference =
 				(DebitMode.BULK == transaction.getDebitMode() && Objects.nonNull(transaction.getBatchId())
-						&& ExtendedType.INTERNAL == transaction.getExtendedType())
+						&& BULK_SHARED_REFERENCE_TYPES.contains(transaction.getExtendedType()))
 						? transaction.getDebitReference()
 						: getReference(transaction);
 
-		if (ZIPIT == transaction.getExtendedType()) {
-			transaction.setReference(outgoingReference);
-		}
+		// Record the outgoing reference on our row BEFORE we dispatch, for EVERY type — not only ZIPIT.
+		// The dispatch below writes the reference back only on the return path, so a transport error
+		// (Feign timeout / unreachable upstream) that jumps to the catch would otherwise leave the row
+		// with the STAN it was minted at initiation — different from the reference we actually sent. For
+		// an INTERNAL basket child that strands the ERRORed entry without the shared bulk-debit reference
+		// its settled siblings carry, breaking recon's tie back to the single debit. This changes only
+		// WHEN our own row records the value, not what we send upstream (tranRequest already carries
+		// outgoingReference), so it adds no new duplicate-detection risk.
+		transaction.setReference(outgoingReference);
 
 		// CLAIM — the user-approval path (processApproval) runs WITHOUT a wrapping
 		// transaction, so this put commits PROCESSING before the core-banking call:
@@ -1848,20 +2008,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			tran.setResponseCode(tranResponse.getResponseCode());
 			tran.setResponseDescription(tranResponse.getResponseDescription());
 
-			// A declined child of a BULK ZIPIT basket is NOT refunded automatically: the basket was debited
-			// as one sum, and a partial refund out of the ZimSwitch suspense does not exist yet (bulk debit
-			// reversals are disabled — processFailedTransactions marks them ABORTED). The customer's money
-			// for THIS child is sitting in the suspense GL until someone moves it back, so say so loudly
-			// rather than let it fail quietly. Removing this log means removing the only trace.
-			if (ZIPIT == tran.getExtendedType() && DebitMode.BULK == tran.getDebitMode()
-					&& Objects.nonNull(tran.getBatchId()) && TranStatus.ERROR == tran.getStatus()) {
-				log.error("ZIPIT bulk child {} in batch {} was declined ({} {}) AFTER the basket debit — {} {} "
-								+ "remains in the ZimSwitch suspense and must be refunded to {} by hand",
-						tran.getReference(), tran.getBatchId(), tran.getResponseCode(),
-						tran.getResponseDescription(), tran.getCurrency(), tran.getAmount(),
-						tran.getSourceAccount());
-			}
-
 			if (isSuccessful(tranResponse)) {
 
 				if (RTGS == tran.getExtendedType() && serviceConfig.isRtgsNotificationsEnabled()) {
@@ -1875,16 +2021,22 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		} catch (Exception e) {
 			log.error("Error occurred processing request", e);
-			if (ZIPIT == tran.getExtendedType()) {
-				// Ambiguous outcome (Feign timeout / transport error): the send may have reached
-				// zimswitch and moved money. Park in PROCESSING — NEVER ERROR, and NEVER blind-retry
-				// (a resend duplicates to 094). The reconciliation job resolves it via ENQUIRY.
+			// PROCESSING is reserved for a send that MAY HAVE REACHED zimswitch (a read timeout): only
+			// zimswitch can put a ZIPIT in flight, and money may already have moved, so the reconciliation
+			// job settles it by ENQUIRY. NEVER blind-retry (a resend duplicates to 094).
+			// A failure that never left this service (no zimswitch instance, unknown host, refused) is an
+			// ordinary transport error like any other transfer type's, and takes the same path below —
+			// nothing is in flight, so parking it PROCESSING would show the customer a payment "awaiting
+			// settlement" that was never sent, and hand the poller a reference zimswitch never heard of.
+			if (ZIPIT == tran.getExtendedType() && mayHaveReachedZimSwitch(e)) {
 				tran.setStatus(TranStatus.PROCESSING);
-				tran.setResponseDescription("ZIPIT transfer submitted; awaiting settlement confirmation");
+				// The same wording zimswitch itself returns with "009", so a send we lost the reply to and
+				// one it explicitly told us is in flight read identically — they are the same situation.
+				tran.setResponseDescription("Request is still being processed");
 			} else {
 				tran.setStatus(TranStatus.ERROR);
-				tran.setResponseCode(ResponseCodes.SYSTEM_ERROR);
-				tran.setResponseDescription("Unexpected error occurred processing request");
+				tran.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
+				tran.setResponseDescription(TRANSFER_FAILED_DESCRIPTION);
 			}
 		} finally {
 			tran.setProcessed(LocalDateTime.now());
@@ -1965,23 +2117,56 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	 * PROCESSING for the reconciliation job to settle via ENQUIRY. NEVER mark an unknown ZIPIT
 	 * outcome terminal: the customer's money may already have moved.
 	 */
-	private TranStatus resolveZipitStatus(String responseCode) {
-		if (ResponseCodes.TRAN_SUCCESS.equals(responseCode)) {       // 000 — both legs settled
-			return TranStatus.COMPLETED;
+	/**
+	 * Could this failure have left zimswitch holding a transfer?
+	 *
+	 * <p>Feign wraps BOTH "never connected" and "connected, then no reply" in the same
+	 * RetryableException, but they are opposite outcomes for the customer. A read timeout is
+	 * AMBIGUOUS — zimswitch may have debited and paid — so the transfer must stay PROCESSING and be
+	 * settled by ENQUIRY. A connection that was never established (no instance registered, unknown
+	 * host, refused) means the request never left this service: nothing is in flight, so the transfer
+	 * is a definitive failure. Defaults to {@code true} (ambiguous) for any cause we do not recognise —
+	 * wrongly parking a dead transfer is recoverable; wrongly declaring a live one failed is not.
+	 */
+	private boolean mayHaveReachedZimSwitch(Throwable e) {
+		for (Throwable cause = e; Objects.nonNull(cause); cause = cause.getCause()) {
+			if (cause instanceof UnknownHostException || cause instanceof ConnectException
+					|| cause instanceof NoRouteToHostException) {
+				return false;
+			}
+			if (cause == cause.getCause()) {                          // self-referential cause: stop
+				break;
+			}
 		}
-		// Only genuinely AMBIGUOUS outcomes stay PROCESSING for the reconciliation job to settle via
-		// ENQUIRY: 009 still processing, 096 system error, 094 duplicate reference, or a missing code.
-		// EVERYTHING ELSE is a definitive failure and must be ERROR, not stuck in PROCESSING — this
-		// includes 006 (definitive failure, zimswitch owns the reversal) AND pass-through debit declines
-		// like 051 (insufficient funds), where no money moved. Marking those PROCESSING left them badge-less
-		// and permanently "in flight" in the UI.
+		return true;
+	}
+
+	/**
+	 * The switch answered — so the transfer is FINISHED, and its response code says whether the money moved.
+	 *
+	 * <p>COMPLETED means "finished", NOT "paid": every other rail already lands a declined payment as
+	 * COMPLETED with a non-"000" code, which the UI paints red as "TRAN FAILED" and the audit trail records
+	 * as a FAILURE (both read the CODE, never the status alone). ZIPIT used to map a decline to ERROR
+	 * instead, so the same event — the bank said no — showed as "ERROR" on a ZIPIT and "TRAN FAILED" on an
+	 * internal transfer, in the same list.
+	 *
+	 * <p>ERROR is reserved for when an error actually HAPPENED and no verdict exists: we could not reach
+	 * zimswitch, the call threw, or the switch has no record of the send. A decline is not an error — it is
+	 * an answer, and we have it.
+	 */
+	private TranStatus resolveZipitStatus(String responseCode) {
+		// Genuinely AMBIGUOUS outcomes stay PROCESSING for the reconciliation job to settle via ENQUIRY:
+		// 009 still processing, 096 system error, 094 duplicate reference, or a missing code. The money may
+		// have moved and only zimswitch can say.
 		if (!StringUtils.hasText(responseCode)
 				|| "009".equals(responseCode)
 				|| "096".equals(responseCode)
 				|| "094".equals(responseCode)) {
 			return TranStatus.PROCESSING;
 		}
-		return TranStatus.ERROR;
+		// 000 paid, and every other code — 006 declined, 051 insufficient funds, 114 invalid account — is a
+		// definitive answer from the switch. Terminal either way; the code carries which.
+		return TranStatus.COMPLETED;
 	}
 
 	/**

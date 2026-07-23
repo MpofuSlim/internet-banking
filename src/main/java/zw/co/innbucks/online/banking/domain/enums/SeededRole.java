@@ -13,6 +13,7 @@ import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.BATCH_
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATES_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATE_DETAILS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATE_USERS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INDIVIDUALS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.DEPARTMENTS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_APPROVE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_PROCESS;
@@ -92,12 +93,12 @@ public enum SeededRole {
 			plus(INTERNATIONAL_BANKING_OFFICER.permissions, TELEGRAPHIC_TRANSFER_APPROVE)),
 
 	SYSTEM_SUPPORT("System Support",
-			"Read access everywhere plus corporate and back office user administration",
+			"Read access everywhere plus corporate, individual and back office user administration",
 			SystemPermission.ROLE_BACK_OFFICE_SYSTEM_SUPPORT,
 			// Granting a user access to a second profile is corporate user administration, so it rides with
 			// CORPORATE_USERS_MANAGE. (PROFILE_ACCESS_VIEW arrives via allViews() — it ends in _VIEW.)
 			plus(allViews(), CORPORATE_USERS_MANAGE, PROFILE_ACCESS_MANAGE, CORPORATE_DETAILS_MANAGE,
-					CORPORATE_ACCOUNTS_MANAGE, USERS_MANAGE, ZIMRA_PROCESS)),
+					CORPORATE_ACCOUNTS_MANAGE, INDIVIDUALS_MANAGE, USERS_MANAGE, ZIMRA_PROCESS)),
 
 	SYSTEM_SUPPORT_SUPERVISOR("System Support Supervisor",
 			"System Support capabilities plus system settings, approval tiers and role management",
@@ -108,6 +109,10 @@ public enum SeededRole {
 	AUDITOR("Auditor",
 			"Read-only access to every back office area",
 			null,
+			// Deliberately NOT AUDIT_EXPORT. It does not end in _VIEW, so allViews() skips it — and that
+			// is the intent, not an oversight: taking a COPY of the audit trail out of the system is a
+			// separate, deliberate act, granted per person from Admin → Roles. See docs/db/audit-trail.sql.
+			// SeededRoleTest pins this exception so nobody "fixes" it back.
 			allViews());
 
 	private final String               displayName;

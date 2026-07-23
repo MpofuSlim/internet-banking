@@ -11,10 +11,13 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
+import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
+import zw.co.innbucks.online.banking.domain.enums.SourceOfFunds;
 
 /**
  * TT form data the shared Transaction cannot carry — one-to-one with a TELEGRAPHIC
@@ -23,9 +26,11 @@ import zw.co.innbucks.online.banking.domain.enums.PaymentType;
  * Transaction already has (amount, beneficiary name/account, bank name/SWIFT — TT reuses
  * those columns exactly as RTGS does).
  *
- * The beneficiary address is STRUCTURED (country + town mandatory, optional street + suburb) —
- * ISO 20022/CBPR+ rejects unstructured addresses from Nov 2026; never collapse these into one
- * free-text column.
+ * The beneficiary address is STRUCTURED and every component is mandatory (street, building name,
+ * suburb, town, country) — International Banking needs the full address on the SWIFT message, and
+ * ISO 20022/CBPR+ rejects unstructured addresses from Nov 2026. Never collapse these into one
+ * free-text column. Mandatory-ness is enforced in TransactionServiceImpl, not by nullable=false, so
+ * the rule lives in one place.
  */
 @Getter
 @Setter
@@ -56,6 +61,10 @@ public class TelegraphicTransferRequest extends AbstractEntity {
 	private String beneficiaryTown;
 	@Column(name = "beneficiary_street", length = 70)
 	private String beneficiaryStreet;
+	// ISO 20022 BldgNm (the building's NAME, max 35) — distinct from BldgNb, the number, which the
+	// street line carries. International Banking requires it on every wire.
+	@Column(name = "beneficiary_building_name", length = 35)
+	private String beneficiaryBuildingName;
 	@Column(name = "beneficiary_suburb", length = 35)
 	private String beneficiarySuburb;
 
@@ -76,8 +85,23 @@ public class TelegraphicTransferRequest extends AbstractEntity {
 	@Enumerated(EnumType.STRING)
 	@Column(name = "charge_type", nullable = false, length = 10)
 	private ChargeType chargeType;
+	// The basis decides which references below are mandatory, and which are cleared on save
+	// (TransactionServiceImpl.applyPaymentBasis) — a field belonging to the other basis is never persisted.
+	// @ColumnDefault is what lets ddl-auto ADD this NOT NULL column to a table that already holds wires:
+	// without it Postgres rejects the ALTER and the app will not boot. The app always writes the column,
+	// so the default never decides a real payment — but requests captured BEFORE this release have no
+	// basis recorded, and land on ADVANCE_PAYMENT. Those that are really credit terms (they carry a Bill
+	// of Entry) are corrected by PART B of docs/db/telegraphic-transfer-round1.sql.
 	@Enumerated(EnumType.STRING)
-	@Column(name = "payment_type", nullable = false, length = 10)
+	@Column(name = "payment_basis", nullable = false, length = 20)
+	@ColumnDefault("'ADVANCE_PAYMENT'")
+	private PaymentBasis paymentBasis;
+	// Nullable: a sub-choice of ADVANCE_PAYMENT only. Credit terms carry no full/part split.
+	// This column WAS NOT NULL. ddl-auto only ever adds or widens — it never drops a NOT NULL — so the
+	// database keeps enforcing the old rule and the first credit-terms wire fails to insert until PART A
+	// of docs/db/telegraphic-transfer-round1.sql has run. That script is not optional.
+	@Enumerated(EnumType.STRING)
+	@Column(name = "payment_type", length = 10)
 	private PaymentType paymentType;
 	@Column(name = "invoice_no", length = 100)
 	private String invoiceNo;
@@ -87,6 +111,14 @@ public class TelegraphicTransferRequest extends AbstractEntity {
 	private Integer deliveryPeriodDays;
 	@Column(name = "destination_currency", nullable = false, length = 10)
 	private String destinationCurrency;
+
+	// Where the FCA funds the wire draws on come from — mandatory for exchange-control reporting.
+	// DB-nullable on purpose: a nullable enum column ADDs cleanly to a table that already holds wires,
+	// whereas a NOT NULL enum ADD needs a @ColumnDefault and still risks the ALTER. The rule that it is
+	// required lives in TransactionServiceImpl.validateTelegraphicTransfer, alongside the other TT rules.
+	@Enumerated(EnumType.STRING)
+	@Column(name = "source_of_funds", length = 40)
+	private SourceOfFunds sourceOfFunds;
 
 	// Beneficiary bank country (name + SWIFT live on Transaction, as with RTGS)
 	@Column(name = "beneficiary_bank_country", length = 100)

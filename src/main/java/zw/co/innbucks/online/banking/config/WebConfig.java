@@ -37,9 +37,15 @@ public class WebConfig implements WebMvcConfigurer {
 				.excludePathPatterns("/auth/**", "/api/auth/**", "/api/multi-factor-auth/**", "/actuator/**",
 						"/css/**", "/js/**", "/img/**", "/svg/**", "/vendor/**");
 
+		// "/error" is load-bearing, not tidiness: the error dispatch is a fresh request that runs the
+		// interceptors again. Intercept it and a user who has not accepted the terms is redirected to "/"
+		// — which, if "/" is what failed, fails again, forwards to "/error" again, and the browser dies in
+		// an infinite redirect loop instead of showing the error page. Every newly onboarded client starts
+		// with the terms unaccepted, so this is exactly who it strands.
 		registry.addInterceptor(new TermsAcceptanceInterceptor())
 				.order(3)
-				.excludePathPatterns("/", "/auth/**", "/api/auth/**", "/api/multi-factor-auth/**", "/actuator/**",
+				.excludePathPatterns("/", "/error", "/error/**", "/auth/**", "/api/auth/**",
+						"/api/multi-factor-auth/**", "/actuator/**",
 						"/api/user/acceptTerms", "/css/**", "/js/**", "/img/**", "/svg/**", "/vendor/**");
 	}
 }

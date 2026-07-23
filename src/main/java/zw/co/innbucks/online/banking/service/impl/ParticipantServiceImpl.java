@@ -68,10 +68,33 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	}
 
 	@Override
+	@SneakyThrows
 	public Participant post(Participant participant) {
+
+		// The inherited back office create endpoint would otherwise persist an individual with no user
+		// and no permissions (assignUserRole only knows CORPORATE and BACK_OFFICE) — a profile nobody
+		// can log into. Individuals must come through onboarding, which creates the user in the same
+		// transaction. Fail loud rather than half-create.
+		if (ParticipantType.INDIVIDUAL == participant.getParticipantType()) {
+			throw new ValidationException("Onboard individuals via the individual onboarding endpoint");
+		}
 
 		validate(participant);
 		return super.post(participant);
+	}
+
+	@Override
+	public Participant createIndividual(Participant participant) {
+
+		return super.post(participant);
+	}
+
+	@Override
+	public boolean isIndividual(String participantId) {
+
+		return repository.findById(participantId)
+				.map(participant -> ParticipantType.INDIVIDUAL == participant.getParticipantType())
+				.orElse(false);
 	}
 
 	@Override
@@ -125,7 +148,10 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		// Check and track name change
 		if (!Objects.equals(participant.getName(), request.getName())) {
 			// Validate name uniqueness (excluding current participant)
-			Participant existingByName = repository.findFirstByName(request.getName());
+			Participant existingByName = enforcesUniqueName(participant.getParticipantType())
+					? repository.findFirstByNameAndParticipantType(
+							request.getName(), participant.getParticipantType())
+					: null;
 			if (existingByName != null && !existingByName.getId().equals(clientId)) {
 				throw new ValidationException(String.format("Participant with name '%s' already exists",
 						request.getName()));
@@ -143,6 +169,15 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 
 		// Check and track authType change
 		if (!Objects.equals(participant.getAuthType(), request.getAuthType())) {
+			// An individual profile has exactly one user, so there is never a second approver: any auth
+			// type above SIMPLE would leave every action stranded in PENDING_AUTHORIZATION forever.
+			// "No authorization" is SIMPLE with the transaction confirmation code switched off, not a
+			// different auth type.
+			if (ParticipantType.INDIVIDUAL == participant.getParticipantType()
+					&& AuthType.SIMPLE != request.getAuthType()) {
+				throw new ValidationException("Individual profiles always use simple authorization");
+			}
+
 			// TIERED with zero tiers configured rejects every subsequent initiation for the
 			// client ("Approval tiers not configured") — a one-click payment outage. Force the
 			// safe order: configure tiers first, then enable tiered approval.
@@ -328,11 +363,27 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	@SneakyThrows
 	private void validate(Participant participant) {
 
-		Participant existingParticipant = repository.findFirstByName(participant.getName());
+		if (!enforcesUniqueName(participant.getParticipantType())) {
+			return;
+		}
+
+		Participant existingParticipant = repository.findFirstByNameAndParticipantType(
+				participant.getName(), participant.getParticipantType());
 
 		if (existingParticipant != null) {
 			throw new ValidationException(String.format("Participant with name: %s already exists",
 					participant.getName()));
 		}
+	}
+
+	/**
+	 * A participant's name is a company name for corporates — duplicates there signal a mistake. For an
+	 * individual it is a person's name, and two "John Moyo"s are both legitimate customers; enforcing
+	 * uniqueness would make the second one impossible to onboard. Individual identity rides the username
+	 * (unique) and email instead.
+	 */
+	private boolean enforcesUniqueName(ParticipantType participantType) {
+
+		return ParticipantType.INDIVIDUAL != participantType;
 	}
 }

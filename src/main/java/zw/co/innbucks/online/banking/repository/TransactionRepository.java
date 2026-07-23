@@ -24,6 +24,12 @@ import java.util.Optional;
 
 public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
+	// True if the client still has any transaction in a non-terminal state. Excludes the terminal set
+	// (COMPLETED/REJECTED/CANCELLED/EXPIRED/ERROR/ABORTED) rather than listing the intermediates, so a
+	// future intermediate status is caught automatically. Used to refuse corporate→individual conversion
+	// while money is mid-flight — an in-flight transfer would be orphaned when auth drops to SIMPLE.
+	boolean existsByClientIdAndStatusNotIn(String clientId, Collection<TranStatus> statuses);
+
 	Page<Transaction> findAllByClientIdAndBatchIdIsNull(String clientId, Pageable pageable);
 
 	@Query("SELECT t FROM Transaction t WHERE t.clientId = :clientId AND t.batchId IS NULL AND (" +
@@ -71,6 +77,9 @@ public interface TransactionRepository extends JpaCrudRepository<Transaction> {
 
 	List<Transaction> findAllByStatusAndProcessedBetweenOrderByProcessedAsc(TranStatus status, LocalDateTime startDateTime,
 	                                                           LocalDateTime endDateTime);
+
+	List<Transaction> findAllByStatusInAndProcessedBetweenOrderByProcessedAsc(Collection<TranStatus> statuses,
+	                                                           LocalDateTime startDateTime, LocalDateTime endDateTime);
 
 	List<Transaction> findAllByClientIdAndBatchIdOrderByCreatedDesc(String clientId, String batchId);
 

@@ -489,6 +489,9 @@
     <script th:src="@{/vendor/hs-scrollspy/dist/hs-scrollspy.min.js}"></script>
     <!-- moment: profile-link dates are rendered client-side in the app's standard format -->
     <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <!-- Tom Select turns the profile picker into a type-to-search dropdown — the list is the full
+         participant roster, unusable as a plain scroll-through select. CSS is loaded globally in layout.html. -->
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
 
     <!-- Pass server-side variables to JavaScript -->
     <script th:inline="javascript">

@@ -13,6 +13,7 @@ import lombok.experimental.SuperBuilder;
 import zw.co.innbucks.core.jpa.AbstractEntity;
 import zw.co.innbucks.online.banking.domain.enums.AttachmentCategory;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
+import zw.co.innbucks.online.banking.domain.enums.TelegraphicTransferDocumentType;
 import zw.co.innbucks.online.banking.domain.enums.UploadSessionStatus;
 
 import java.time.LocalDateTime;
@@ -48,6 +49,11 @@ public class AttachmentUploadSession extends AbstractEntity {
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 50)
 	private AttachmentCategory category;
+
+	// Carried through the chunked upload so complete() can stamp it on the Attachment. Nullable.
+	@Enumerated(EnumType.STRING)
+	@Column(length = 50)
+	private TelegraphicTransferDocumentType documentType;
 
 	@Column(nullable = false)
 	private String           originalFileName;

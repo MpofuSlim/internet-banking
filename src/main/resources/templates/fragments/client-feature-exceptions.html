@@ -1,0 +1,60 @@
+<!--
+  Feature exceptions for ONE client — the same card on the corporate and the individual profile.
+  Only features the ClientFeature enum marks as clientOverridable appear here; everything else is a
+  type-level rule only, set on the Client Features admin page.
+
+  `typeLabel` names the client's type in the inherit option ("Follow individuals (available)"), and is
+  read back from data-type-label by client-feature-exceptions.js — no extra page globals.
+  Requires: a `clientId` global (each detail page already inlines one) and the shared JS below.
+
+  Hidden without SYSTEM_SETTINGS_VIEW, which is what the exceptions API is gated on: a reviewer who can
+  see a client but not administer features would otherwise load the page straight into a 403 error toast.
+  The JS no-ops when the card is absent.
+
+  Writing needs SYSTEM_SETTINGS_MANAGE (what the PUT is gated on), which is strictly narrower than VIEW —
+  so data-can-manage tells the JS to render the dropdowns disabled for read-only staff rather than handing
+  them a control that always 403s.
+-->
+<!--/* data-can-manage: the inner quotes MUST be single. Double-quoting the #authorization.expression
+       argument inside a double-quoted attribute closes the attribute early — the markup is then
+       malformed and Thymeleaf dies parsing the whole PAGE, not just this card. */-->
+<div class="card" th:fragment="featureExceptions (typeLabel)"
+     id="featureExceptionsCard"
+     th:attr="data-type-label=${typeLabel},
+              data-can-manage=${#authorization.expression('hasAnyAuthority(''ROLE_ADMIN'', ''SYSTEM_SETTINGS_MANAGE'')')}"
+     sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'SYSTEM_SETTINGS_VIEW')">
+    <div class="card-header">
+        <h4 class="card-header-title">Feature exceptions</h4>
+        <p class="card-text text-secondary small mb-0">
+            These features follow the rule for <span th:text="${typeLabel}">clients</span> unless you make an
+            exception for this client. Change the availability for <em>all</em> of them on the
+            <a th:href="@{/admin/client-features}">Client Features</a> page.
+        </p>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-borderless table-thead-bordered card-table w-100">
+            <thead class="thead-light">
+            <tr>
+                <th>Feature</th>
+                <!-- Wide enough for the longest option ("Follow corporates (not available)"); without a
+                     floor the cell collapses onto the feature column and the control reads "Follow
+                     corporates (availa…". -->
+                <th style="width: 16rem; min-width: 16rem;">Availability</th>
+            </tr>
+            </thead>
+            <tbody id="featureExceptionsTableBody">
+            </tbody>
+        </table>
+    </div>
+
+    <div id="featureExceptionsLoader" class="text-center p-4">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading&hellip;</span>
+        </div>
+    </div>
+
+    <div id="featureExceptionsEmpty" class="text-center p-4 d-none">
+        <p class="text-secondary mb-0">No features can be set for a single client.</p>
+    </div>
+</div>

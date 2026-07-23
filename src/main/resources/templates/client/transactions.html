@@ -22,15 +22,17 @@
                 <div class="card">
                     <!-- Header -->
                     <div class="card-header card-header-content-md-between">
-                        <div class="mb-2 mb-md-0">
-                            <form>
-                                <!-- Search -->
-                                <div class="input-group input-group-merge input-group-flush" style="max-width: 400px;">
+                        <div class="mb-2 mb-md-0 w-100">
+                            <form class="w-100">
+                                <!-- Search. w-100 up the chain lets the box actually reach its 400px max in the
+                                     card-header flex — without it the group collapses to the input's intrinsic
+                                     ~215px and clips the placeholder. -->
+                                <div class="input-group input-group-merge input-group-flush w-100" style="max-width: 400px;">
                                     <div class="input-group-prepend input-group-text">
                                         <i class="bi-search"></i>
                                     </div>
                                     <input aria-label="Search transactions" class="form-control" id="datatableSearch"
-                                           placeholder="Search by reference, narration, beneficiary details"
+                                           placeholder="Search by reference, narration or beneficiary"
                                            type="search">
                                 </div>
                                 <!-- End Search -->

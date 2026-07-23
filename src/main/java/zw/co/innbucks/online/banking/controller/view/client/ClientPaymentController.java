@@ -1,6 +1,8 @@
 package zw.co.innbucks.online.banking.controller.view.client;
 
 import lombok.RequiredArgsConstructor;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.annotation.Secured;
 import org.springframework.stereotype.Controller;
@@ -30,15 +32,30 @@ public class ClientPaymentController {
 	protected final ClientAccountRepository accountRepository;
 	protected final ParticipantService      participantService;
 	protected final ServiceConfig           serviceConfig;
+	protected final ClientFeatureService clientFeatureService;
 
 	@GetMapping(value = "airtime")
 	public ModelAndView getAirtime() {
+
+		// Hiding the nav link does not stop direct navigation. Without this the client could fill in the
+		// whole form and only be refused on submit, losing the work. Mirrors the ZIPIT flag guard.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.UTILITY_PAYMENTS)) {
+			return new ModelAndView("redirect:/");
+		}
+
 
 		return getModelView("Airtime");
 	}
 
 	@GetMapping(value = "zimra/domestic")
 	public ModelAndView getZimraDomestic() {
+
+		// Hiding the nav link does not stop direct navigation. Without this the client could fill in the
+		// whole form and only be refused on submit, losing the work. Mirrors the ZIPIT flag guard.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.UTILITY_PAYMENTS)) {
+			return new ModelAndView("redirect:/");
+		}
+
 
 		var modelView = getUtilityPaymentModelView();
 		modelView.addObject("paymentTitle", "ZIMRA Domestic Tax");
@@ -67,6 +84,13 @@ public class ClientPaymentController {
 
 	@GetMapping(value = "zimra/customs")
 	public ModelAndView getZimraCustoms() {
+
+		// Hiding the nav link does not stop direct navigation. Without this the client could fill in the
+		// whole form and only be refused on submit, losing the work. Mirrors the ZIPIT flag guard.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.UTILITY_PAYMENTS)) {
+			return new ModelAndView("redirect:/");
+		}
+
 
 		var modelView = getUtilityPaymentModelView();
 		modelView.addObject("paymentTitle", "ZIMRA Customs Duty");

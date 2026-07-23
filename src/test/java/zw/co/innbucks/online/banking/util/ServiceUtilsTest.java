@@ -221,6 +221,36 @@ class ServiceUtilsTest {
 
 			assertThat(ref).startsWith("OB");
 		}
+
+		// ZIPIT references are minted already in the switch RRN shape (ISO field 37: alphanumeric, 12 chars)
+		// so zimswitch-integration can use them verbatim as the RRN — one reference across the bank debit,
+		// the switch credit and reconciliation, instead of a separate derived RRN to join on.
+		@Test
+		void zipitReferenceIsTwelveCharAlphanumericForVerbatimUseAsTheSwitchRrn() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setType(TranType.TRANSFER);
+			tx.setExtendedType(ExtendedType.ZIPIT);
+
+			String ref = ServiceUtils.getReference(tx);
+
+			assertThat(ref).hasSize(12).matches("[A-Za-z0-9]{12}");
+		}
+
+		// Every ZIPIT send needs its own switch-safe reference, batch children included — a shared reference
+		// would look like a retry to the switch and only the first beneficiary would be paid. A batch child
+		// therefore gets the same 12-char shape, NOT the "OBBP" batch prefix used by the internal rails.
+		@Test
+		void zipitBatchChildIsAlsoTwelveCharAlphanumeric() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setType(TranType.TRANSFER);
+			tx.setExtendedType(ExtendedType.ZIPIT);
+			tx.setBatchId("batch-1");
+
+			String ref = ServiceUtils.getReference(tx);
+
+			assertThat(ref).hasSize(12).matches("[A-Za-z0-9]{12}");
+			assertThat(ref).doesNotStartWith("OBBP");
+		}
 	}
 
 	@Nested

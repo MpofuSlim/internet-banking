@@ -11,7 +11,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ServiceRequestMapper;
 import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ServiceRequestService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -26,6 +28,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 class ClientServiceRequestControllerTest {
@@ -34,13 +37,18 @@ class ClientServiceRequestControllerTest {
 	@Mock private ClientAccountService accountService;
 	@Mock private ServiceRequestMapper serviceRequestMapper;
 	@Mock private ServiceRequestService serviceRequestService;
+	@Mock private ClientFeatureService clientFeatureService;
 
 	private MockMvc mockMvc;
 
 	@BeforeEach
 	void setUp() {
 		mockMvc = MockMvcBuilders.standaloneSetup(new ClientServiceRequestController(
-				accountMapper, accountService, serviceRequestMapper, serviceRequestService)).build();
+				accountMapper, accountService, serviceRequestMapper, serviceRequestService, clientFeatureService)).build();
+		// The page is feature-gated now; a bare mock returns false and the guard would redirect away,
+		// so open the gate and let these tests keep asserting the page itself.
+		lenient().when(clientFeatureService.isEnabledForCurrentClient(any(ClientFeature.class)))
+				.thenReturn(true);
 		MockSecurityContext.setDefaultUser();
 	}
 

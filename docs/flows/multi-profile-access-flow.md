@@ -61,12 +61,14 @@ construct and never appears on a link.**
 1. Feature flag on, else DENIED.
 2. Re-read the **user** from the database — the principal was built when the session began and knows nothing
    of links granted or revoked since.
-3. Target must exist and be **active**.
-4. **The gate:** home is always allowed; anything else demands an **ACTIVE link, read fresh on every call**.
+3. **The re-read user must still be active.** A session can outlive the account behind it; deactivating
+   someone must not leave them switching between profiles until they happen to log out.
+4. Target participant must exist and be **active**.
+5. **The gate:** home is always allowed; anything else demands an **ACTIVE link, read fresh on every call**.
    A suspended link stops here, and so does a `participantId` the caller simply invented.
-5. Rebuild the principal (`UserService.buildPrincipal`) with the target company and **that link's**
+6. Rebuild the principal (`UserService.buildPrincipal`) with the target company and **that link's**
    permissions, and install it with `SecurityContextHolder.getContext().setAuthentication(...)`.
-6. Audit `PROFILE_SWITCHED`.
+7. Audit `PROFILE_SWITCHED`.
 
 **No re-authentication.** Login already proved identity (password + 2FA); a switch is an *authorisation*
 question, and it re-validates server-side on every call rather than re-challenging the human. The session is
@@ -151,9 +153,13 @@ client mandate, and handing one to staff would hand them a client session.
 
 ## My Profiles
 
-`GET /companies` — one card per profile: the mandate held there, the account count, and the **open-approvals
-count** that says where the work is. Rendered **entirely server-side** from `getCompanyOverview(userId)`;
-there is no per-card fetch, because there is nothing slow to fetch.
+`GET /profiles` — one card per profile: the mandate held there, the account count, and the **open-approvals
+count** that says where the work is. Rendered **entirely server-side** from
+`UserProfileAccessService.getProfileOverview(userId)`; there is no per-card fetch, because there is nothing
+slow to fetch.
+
+**A user with fewer than two profiles is redirected to the dashboard.** This page exists to compare profiles
+and move between them; a single card would tell them only what they already know.
 
 **The pending count appears ONLY where the user can actually approve** (`canApprove`), and is not even queried
 otherwise: telling someone how much work is waiting where they hold no authority is noise, and it discloses a
@@ -203,7 +209,7 @@ when writing user-facing copy: **never** put the word "company" in front of a us
 `MULTI_PROFILE_ACCESS_ENABLED` OFF (verified live):
 
 - the topbar switcher disappears — a single-profile user's topbar is **byte-identical** to before the feature
-- "My Profiles" leaves the sidebar, and `/companies` redirects to the dashboard
+- "My Profiles" leaves the sidebar, and `/profiles` redirects to the dashboard
 - `POST /api/client/profiles/switch` refuses: *"Multi-profile access is not enabled"*
 - every back-office mutator (link / change access / suspend / restore / remove) refuses
 - the back-office Profile Access card is not rendered at all (server-side `th:if`)

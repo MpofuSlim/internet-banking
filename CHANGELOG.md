@@ -23,6 +23,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Back office: invoices can be approved with an adjusted amount, placed on hold, released, or rejected with a reason; dedicated Suppliers, Debtors and Invoices lists sit under one Invoice Discounting menu
   - The same invoice number can't be submitted twice against the same debtor while one is still in flight, and uploaded documents can only ever be linked to your own records
   - Every step is recorded in the audit trail — who submitted, who approved, what the bank reviewed and adjusted, and when the money went out
+- Back office can convert a company profile into an individual (personal) profile
+  - Turns a company into a one-person profile: it approves its own payments with no second approver, keeps its single login, and is shown the individual menu
+  - Offered only to staff who manage individual profiles, and only when the company has a single active user and no payments in progress — otherwise it says what to tidy up first
+  - Cannot be undone, and every conversion is recorded in the audit trail
+
+- Back office can permanently delete an individual (personal) profile
+  - Removes the profile and its single login for good, from the profile's Options
+  - Refused while the profile still has linked accounts or payments in progress, so no history or funds are ever left behind
+  - Cannot be undone, and every deletion is recorded in the audit trail
+  - The individual profile page now uses the same familiar layout as the company pages — a side menu that jumps to Basic information, Login user, Feature exceptions and Options
+
+- Individual (retail) banking — a personal profile for banking as yourself, alongside the existing company profiles
+  - Back office can onboard an individual in one step: capture their name, email, mobile and username, and the profile and its login are created together
+  - The client gets an email with their username and a link to set a password, just as company users do
+  - An individual profile is one person: one login, a fixed set of permissions, and no user administration to manage
+  - You approve your own instructions — there is no second approver to wait for. Back office can decide whether you confirm each transaction with a one-time code, or complete it without one
+  - You get the everyday banking you'd expect: your balances and statements, transfers (RTGS, ZIPIT, internal and between your own accounts), airtime and utility payments, saved beneficiaries and standing orders
+  - Back office get an Individuals area to find a client, link and unlink their accounts, edit their profile, send a fresh password link, and deactivate a login or block a profile
+  - Onboarding a client is recorded in the audit trail — who admitted them and when — and so is an onboarding that was turned down, with the reason
+- Client Features — back office can switch a feature on or off for company or individual clients, without waiting for a software release
+  - A single Client Features screen lists every switchable feature with a toggle for each client type, and changes take effect straight away
+  - Switching a feature off hides it from that client's menu and refuses any new request for it, including one sent directly, so it can't be reached by the back door
+  - Standing orders a client already has keep running when the feature is switched off — only new ones are blocked. Cancel or pause the client's existing orders first if they should stop
+  - Some features can also be granted to one client as an exception — for example a single individual who is allowed to raise cash requests — from the Feature exceptions card on their profile
+  - Company clients keep everything they have today; nothing is switched off by this change
+  - Every switch is recorded in the audit trail — who changed it, what it was before, and whether it was for a whole client type or one client as an exception
+
+- Telegraphic transfers now confirm the payment has actually been sent, with the SWIFT message shared with you
+  - After International Banking authorise your transfer, they come back once the wire has been sent and mark it as processed, attaching the SWIFT confirmation
+  - You can view and download that SWIFT message from your transfer's supporting documents, and you're emailed when it's ready
+  - Your transfer now reads "Processed" only once the payment has actually gone out — not the moment it was approved
+- Tell us where the funds for your telegraphic transfer come from
+  - A new Source of Funds choice (FCA Nostro Funds, Interbank – RBZ Funds, Interbank – Market Purchases) replaces the domestic tax-waiver prompt, which doesn't apply to an international wire
+  - It appears on your application, the printable PDF, and on the back-office review
+- Telegraphic transfer references now follow International Banking's own numbering, so a payment ties back to their register at a glance
+
+### Changed
+- ZIPIT transfers now carry a single reference from end to end — the reference shown on your transfer is the same one recorded at the receiving bank and used for reconciliation, so a ZIPIT payment is easier to trace and match
+- The back office telegraphic transfer report now includes the source of funds, the beneficiary's country, and both the account and payment currencies
+- Back office review steps for telegraphic transfers read more clearly — a first approval, a second approval, then "Processed" once the wire is sent
+- Adding a company user now tells you straight away when a username is already taken
+  - As you finish typing a username, it's checked and flagged on the spot, so you can pick another before submitting
+  - If a name is taken at the moment you submit, the message points to the username field and says exactly that, instead of a vague "Request failed"
+- Granting a user access to another company is now a type-to-search picker
+  - Start typing the company's name to filter the list, instead of scrolling through every company
+- Saving a new company now keeps the form open and explains what went wrong, so you can correct it without re-entering everything
+
+## [1.1.9] - 2026-07-21
+
+### Added
+- Copy a payment's provider reference straight from its transaction details page
+
+### Fixed
+- The daily transactions report reconciles more cleanly
+  - Each payment in a bank-to-wallet batch now carries the batch's reference, so every payment ties back to the single debit that funded them — a payment that fails partway keeps it too
+  - Individual wallet transfers no longer show a batch reference they were never part of
+
+## [1.1.8] - 2026-07-15
+
+### Changed
+- Your transaction list is clearer and quicker to scan
+  - Each payment now shows its reference, and bank transfers show the beneficiary's bank, right there in the list
+  - Amounts line up on the right and stay on one line, so they are easy to compare at a glance
+  - Open a transaction by clicking anywhere on its row, not only the View button — and you can still select and copy a reference or account number without it opening
+  - Where a narration or beneficiary is shortened to fit, hover to read it in full
+- The same conveniences now apply across your other lists — standing orders, beneficiaries, batches and service requests all open on a full-row click, with amounts aligned and shortened text readable on hover
+- Search boxes across your pages are now a consistent size and no longer cut off the text that tells you what you can search for
+
+### Fixed
+- ZIPIT transfers no longer show a blank beneficiary in your transaction list — the destination account, and the bank it belongs to, now appear like every other transfer
+
+## [1.1.7] - 2026-07-15
+
+### Added
 - Manage all your profiles with one login — if you sign for more than one business, you no longer need a separate login for each
   - Back office can grant an existing login access to another profile; nobody has to be set up again from scratch
   - Switch between your profiles from the top of any page — one click, no signing in again
@@ -38,12 +112,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Every switch, and every change to who can act for which profile, is recorded in the audit trail
   - A profile can be a business or a personal one, so a business owner can keep their own accounts and their companies behind one login
   - Off by default — Business Banking switches it on when they're ready
+- Label each document you attach to a telegraphic transfer — invoice, Bill of Entry, RBZ declaration, prior exchange control approval, or other
+  - International Banking can see what each file is without opening it, which is the difference between working your request now and coming back to it
+  - Labels are optional, and show next to each document on your details page and on theirs
+
+### Fixed
+- Failed transfers now appear on the daily transactions report alongside successful ones
+  - A transfer that ended in an error used to be left off the report entirely, even though it is exactly the payment whose money may still need returning by hand
 
 ### Changed
 - Changes to what someone is allowed to do now take effect straight away, instead of waiting for them to sign in again
   - Turning off or deleting a user signs them out immediately, rather than letting them carry on until they happen to sign out
   - Taking a permission away — the ability to approve payments, say — applies on their very next click
   - Previously any of these could sit unapplied for the rest of the working day
+- Telegraphic transfers now ask whether you're paying in advance or on credit terms, and the form only asks for the references that basis actually needs
+  - An advance payment takes the invoice number, whether it settles that invoice in full or in part, and how many days until delivery
+  - Credit terms take the invoice number and the Bill of Entry number
+  - Change your mind and anything you typed for the other basis is cleared, so the bank only ever sees the references belonging to the payment you're really making
+  - The invoice number is required either way — it used to be optional, along with everything else on this part of the form
+- The beneficiary's address on a telegraphic transfer must now be complete — street, building name, suburb, city and country
+  - Building name is a new field
+  - An incomplete address is the commonest reason a payment abroad is sent back, so the form no longer lets one through
 
 ## [1.1.6] - 2026-07-12
 
@@ -721,7 +810,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.1.6...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.1.9...HEAD
+[1.1.9]: https://github.com/innbucks/online-banking/compare/1.1.8...1.1.9
+[1.1.8]: https://github.com/innbucks/online-banking/compare/1.1.7...1.1.8
+[1.1.7]: https://github.com/innbucks/online-banking/compare/1.1.6...1.1.7
 [1.1.6]: https://github.com/innbucks/online-banking/compare/1.1.5...1.1.6
 [1.1.5]: https://github.com/innbucks/online-banking/compare/1.1.4...1.1.5
 [1.1.4]: https://github.com/innbucks/online-banking/compare/1.1.3...1.1.4

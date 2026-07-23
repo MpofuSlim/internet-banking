@@ -1,6 +1,6 @@
 # External Integrations
 
-**Last Updated:** January 2026
+**Last Updated:** July 2026
 
 This document describes the external services and backend microservices that the Online Banking application integrates with.
 
@@ -73,23 +73,37 @@ Backend Microservices → External Systems
 
 **Service Discovery:** Via Eureka (service name: `auth-profile-interface`)
 
-**Example Usage:**
+**Example Usage:** the bank list is read **through `CacheService`** (upstream only on a miss) and then
+**filtered by `BankTranType`** — that filter is what decides which banks a customer may send RTGS to and
+which may receive ZIPIT. Pass `Optional.empty()` for the unfiltered list.
+
 ```java
 @Service
 @AllArgsConstructor
 public class AuthProfileServiceImpl implements AuthProfileService {
     final AuthProfileInterfaceClient authProfileClient;
+    final CacheService               cacheService;
 
     @Override
     public List<BankDto> getBanksByTranType(Optional<BankTranType> optionalTranType) {
-        return authProfileClient.getBanks();
+
+        List<BankDto> banks = cacheService.getBanks().orElseGet(() -> {
+            List<BankDto> fetched = authProfileClient.getBanks();
+            cacheService.cacheBanks(fetched);
+            return fetched;
+        });
+
+        return banks.stream()
+                .filter(bank -> optionalTranType.map(tt -> bank.getTranTypes().contains(tt)).orElse(true))
+                .sorted(Comparator.comparing(BankDto::getName))
+                .collect(Collectors.toList());
     }
 }
 ```
 
-**Location:** `AuthProfileServiceImpl.java:23`
+**Location:** `AuthProfileServiceImpl.java`
 
-**Caching:** Exchange rates cached for 32 minutes (see [caching.md](caching.md))
+**Caching:** Bank list 12 hours, exchange rates 32 minutes (see [caching.md](caching.md))
 
 
 
@@ -122,15 +136,20 @@ public class AuthProfileServiceImpl implements AuthProfileService {
 - **BANK_TO_WALLET** - Transfer from bank account to InnBucks wallet
 - **WALLET_TO_BANK** - Transfer from InnBucks wallet to bank account
 
-**Suspense Accounts:**
+**Suspense Accounts & routing ids:**
 ```java
-// ServiceConfig.java
-private String walletToRtgsSuspense = "2002256793030";
-private String walletToBankSuspense = "2003726356628";
-private String bankToWalletSuspense = "2005888155805";
+// ServiceConfig.java — there is NO walletToBankSuspense; wallet-to-bank routes by participant id
+private String walletToRtgsSuspense      = "2002256793030";
+private String bankToWalletSuspense      = "2005888155805";
+private String bankToWalletParticipantId = "910730e8-8126-4f55-a6f4-1e3ba84faa8a";
+private String walletToBankParticipantId = "910730e8-8126-4f55-a6f4-1e3ba84faa8a";
 ```
 
-**Location:** `TransactionServiceImpl.java:29`, `ServiceConfig.java:35-37`
+**Also posts the bulk-debit basket.** A batch is debited once, into the suspense its children are paid
+out of — including the **ZIPIT** basket, which must reach bankers-realm (`postZipitBulkDebit`) rather
+than zimswitch. See [scheduled-jobs.md](scheduled-jobs.md).
+
+**Location:** `TransactionServiceImpl.java`, `ServiceConfig.java`
 
 **Error Handling:** Store-and-Forward (SAF) reversal mechanism for failed transactions
 
@@ -184,16 +203,84 @@ private String bankToWalletSuspense = "2005888155805";
 - OTP delivery
 
 **Used By:**
-- `NotificationServiceImpl.java` - SMS notifications
-- `TokenServiceImpl.java` - 2FA token delivery (likely)
+- `TokenServiceImpl.java` — 2FA / OTP delivery by SMS. **This is the only caller.**
+  (`NotificationServiceImpl` handles email; it does not use MessengerClient.)
 
 **Communication:** REST API (via Feign client)
 
 **Service Discovery:** Via Eureka (service name varies by environment)
 
-**Location:** `NotificationServiceImpl.java:25`
+**Location:** `TokenServiceImpl.java`
 
-**Fallback:** Email is primary notification method if SMS fails
+**Fallback:** Email is the primary notification channel if SMS fails
+
+
+
+
+### 5. ZimSwitch (zimswitch-integration) — ZIPIT
+
+**Purpose:** ZIPIT instant interbank sends
+
+**Client Interface:** `zw.co.innbucks.core.rest.client.ZimSwitchClient`
+
+**Used By:** `TransactionServiceImpl.java`
+
+**Online-banking stays thin here — like RTGS.** `processRequest` routes **every** `ExtendedTypeDto.ZIPIT`
+to `ZimSwitchClient.postTransaction` and **never** to `bankClient`. zimswitch-integration orchestrates
+**both legs** (debit + credit) and **owns all reversals** — do not reverse a ZIPIT from this application.
+
+**One deliberate exception:** the bulk-debit **basket** for a ZIPIT batch must fund the ZimSwitch
+suspense, so it goes to **bankers-realm** via `TransactionServiceImpl.postZipitBulkDebit`, bypassing
+`processRequest` (which would route it to zimswitch). Children are then sent `preApproved=true` so
+zimswitch skips its own debit leg.
+
+**Responses are code-driven** (`resolveZipitStatus`): `000` → `COMPLETED`, `006` → `ERROR`, anything else
+(incl. `009`, a timeout, an unknown code) stays `PROCESSING` — the money may have moved, so we do not
+guess. The `reconcileProcessingZipitTransactions` poller settles those with a read-only ENQUIRY.
+
+**Eligibility:** the beneficiary bank must carry `BankTranType.ZIPIT` in the auth-profile bank list.
+
+**Gating:** the runtime `ZIPIT_ENABLED` system setting (no restart). Bank-account sources only.
+
+
+
+
+### 6. Trustlink — RTGS / SWIFT notifications
+
+**Purpose:** MT notification messages that constitute the **credit leg** of an RTGS transfer
+
+**Client Interface:** `zw.co.innbucks.core.rest.client.TrustlinkClient`
+
+**Used By:** `TransactionProcessor.processPendingSwiftMessages()`
+
+⚠️ **The bank leg of an RTGS transfer is the DEBIT only.** The beneficiary bank is credited by a
+**per-transaction Trustlink notification** — which is why an RTGS child in a bulk-debit basket skips the
+bank debit entirely and still gets paid. A batch that debits fine but whose notifications never go out
+has moved money nowhere.
+
+**Cut-off:** notifications go out every 5 min 09:00–11:00 and once more at **12:10** — the RTGS cut-off.
+Miss it and settlement is next business day.
+
+**STP manual-review gate:** a flagged participant or an over-threshold amount parks the transaction in
+`PENDING_REVIEW` with a notification email instead of dispatching it.
+
+**Success:** a `000` **or `094`** response marks the notification `SUBMITTED`.
+
+
+
+
+### 7. Utility Aggregator
+
+**Purpose:** Bill payments and airtime purchases
+
+**Client Interface:** `zw.co.innbucks.core.rest.client.UtilityAggregatorClient`
+
+**Used By:** `UtilityServiceImpl.java`
+
+**Key Functions:** account/meter lookup, bill payment, airtime top-up
+
+**Related config:** `service-config.airtime-products` — providers with a product list force the user to
+pick from it rather than typing a custom amount.
 
 
 
@@ -201,57 +288,12 @@ private String bankToWalletSuspense = "2005888155805";
 
 ## Direct External Integrations
 
-### 1. IP Geolocation (ipinfo.io)
+> **Gone:** the ipinfo.io **IP geolocation** integration has been REMOVED. `LocationClient`,
+> `LocationServiceImpl` and `ServiceConfig.ipInfoToken` are all deleted — the application calls ipinfo.io
+> nowhere and holds no token for it. Client IPs come from request headers (`behindCloudFlare` /
+> `behindReverseProxy`); they are not geolocated. SMTP is now the only direct external integration.
 
-**Purpose:** IP address geolocation for security and audit logging
-
-**Technology:** Direct HTTP integration via Feign
-
-**Client Interface:** `zw.co.innbucks.online.banking.service.LocationClient`
-
-**URL:** `https://ipinfo.io`
-
-**Authentication:** API token (configured in `ServiceConfig.ipInfoToken`)
-
-**Key Functions:**
-- Get location details from IP address
-- Country, city, region information
-- ISP and organization details
-- Timezone information
-
-**Used By:**
-- `LocationServiceImpl.java` - IP location tracking
-- Login tracking and audit logs
-- Security monitoring
-
-**Configuration:**
-```java
-@FeignClient(value = "ipinfo-client", url = "https://ipinfo.io",
-             configuration = FeignClientConfig.class)
-public interface LocationClient {
-
-    @GetMapping("/{clientIp}")
-    @Cacheable(value = "ipLocation")
-    LocationDto getLocation(@PathVariable("clientIp") String clientIp,
-                           @RequestParam("token") String token);
-}
-```
-
-**Location:** `LocationClient.java:11-17`
-
-**Caching:** IP locations cached indefinitely (should have TTL - see [caching.md](caching.md))
-
-**API Token:** ⚠️ Currently hardcoded in `ServiceConfig.java:32` (see [security-analysis.md](security-analysis.md))
-
-**Rate Limits:** Free tier: 50,000 requests/month
-
-**Error Handling:** Falls back gracefully if service unavailable (location is optional data)
-
-
-
-
-
-### 2. Email Service (SMTP)
+### 1. Email Service (SMTP)
 
 **Purpose:** Email notification delivery
 
@@ -330,15 +372,14 @@ spring:
       discovery:
         enabled: true
         serviceId: config-server
-  profiles:
-    active: staging
+# No active profile here, on purpose — every environment MUST set SPRING_PROFILES_ACTIVE.
 ```
 
 **How It Works:**
 1. Application starts
 2. Connects to Eureka (discovery-server)
 3. Discovers config-server via Eureka
-4. Loads configuration for active profile (staging, prod, dev)
+4. Loads configuration for the profile supplied by the environment
 5. Continues startup with loaded configuration
 
 **Configurations Managed:**
@@ -570,24 +611,36 @@ public void sendEmail(String[] destinations, String subject, String message) {
 
 **Mechanism:**
 1. Transaction posted to backend system
-2. If response not received or error returned
-3. Transaction marked for reversal
-4. Scheduled job attempts reversal
-5. Retry up to maximum attempts (25 attempts over 1 hour)
+2. Failure response code lands in `reverseDebitOnlyResponseCodes`
+3. A SAF entry is created for the transaction
+4. The reversals poller attempts it, up to `maxReversalAttempts`
+
+**Scope — narrower than it looks:**
+
+- **Individual `BANK_TO_WALLET` debits only.** `DEBIT_REVERSAL` posts to BankersRealm **only** when the
+  original transaction's extended type is `BANK_TO_WALLET`.
+- ⛔ **Bulk-debit reversals are DISABLED.** A `BULK_DEBIT_REVERSAL` entry is created **already
+  `ABORTED`**, and the job that would have posted the bulk credit has its `@Scheduled` **commented out**.
+  Reversing a basket debit unwinds the whole basket, so a child that fails after it strands its funds in
+  the suspense until back office moves them by hand.
+- **Credit reversal is an unimplemented TODO.** `reverseCreditResponseCodes` is configured but nothing
+  acts on it.
+- **ZIPIT reversals are owned by zimswitch-integration**, not by this application.
 
 **Configuration:**
 ```java
 // ServiceConfig.java
 private int maxReversalAttempts = 25;
 private int reversalWindowHours = 1;
-private List<String> reverseCreditResponseCodes;  // Codes that trigger reversal
-private List<String> reverseDebitOnlyResponseCodes;
-private List<String> reversalFinalResponseCodes;  // Final status codes
+private List<String> reverseCreditResponseCodes;      // configured, but NOT implemented (todo)
+private List<String> reverseDebitOnlyResponseCodes;   // the only list actually acted on
+private List<String> reversalFinalResponseCodes;      // final status codes
 ```
 
-**Location:** `ServiceConfig.java:39-42`, `SafTransactionServiceImpl.java`
+**Location:** `ServiceConfig.java`, `SafTransactionServiceImpl.java`, `TransactionProcessor.java`
 
-**Scheduled Job:** Runs every 5-10 minutes to process pending reversals
+**Scheduled Job:** `processPendingReversals` — **70s fixed delay** (45s initial), claims each row
+`PENDING` → `PROCESSING` so only one node posts a reversal.
 
 **See Also:** [scheduled-jobs.md](scheduled-jobs.md) for reversal job details
 
@@ -599,23 +652,29 @@ private List<String> reversalFinalResponseCodes;  // Final status codes
 
 ### Timeout Handling
 
-**Default Timeouts:**
-- Bank operations (RTGS, transfers): 60 seconds
-- Authentication operations: 30 seconds
-- Quick lookups (banks, rates): 10 seconds
+**ONE default for every Feign client — there is no per-operation tiering.** Pinned in
+`application.yaml`:
+
+```yaml
+spring:
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 10000   # 10s
+            read-timeout: 60000      # 60s
+```
+
+⚠️ **The read timeout is also a database concern.** Feign calls run **inside `@Transactional` methods**
+in several flows, so 60s is the longest a pooled DB connection can be held hostage by a slow upstream.
+Raise it and you shorten the time it takes a sick upstream to exhaust the connection pool.
+
+Override per environment/client via config-server.
 
 **Fallback:** Return timeout error to user, log for investigation
 
-**Feign Configuration:**
-```java
-// FeignClientConfig.java
-@Bean
-public Request.Options options() {
-    return new Request.Options(10, TimeUnit.SECONDS, 60, TimeUnit.SECONDS, true);
-}
-```
-
-**Location:** `FeignClientConfig.java` (if exists)
+**Location:** `src/main/resources/application.yaml`
 
 
 
@@ -670,8 +729,7 @@ public Request.Options options() {
 
 **Security Measures:**
 1. **API Key Authentication**
-   - ipinfo.io: Token-based authentication
-   - All API keys stored in config-server (encrypted)
+   - Any API key is stored in config-server (encrypted) — never in source
 
 2. **HTTPS Only**
    - All external API calls use HTTPS
@@ -696,18 +754,15 @@ public Request.Options options() {
 
 ### Metrics
 
-**Spring Boot Actuator Endpoints:**
-- `/actuator/metrics/http.client.requests` - Feign client metrics
-- `/actuator/metrics/cache.*` - Cache hit rates
-- `/actuator/health` - Application health including integration health checks
+⚠️ **There are none.** `spring-boot-starter-actuator` is **not a dependency**, and `SecurityConfig` does
+not permit `/actuator/**`. No Feign-client metrics, no cache hit rates, no HTTP health endpoint — any
+runbook pointing a probe or a scrape at `/actuator/...` is pointing at nothing.
 
-**Metrics Tracked:**
-- Integration call counts (success/failure)
-- Response times
-- Error rates
-- Timeout counts
+**What you actually have:** the application logs (call sites log outcome and reference), and
+`/admin/audit/dashboard` for the audit pipeline's own health.
 
-**Location:** Available via `/actuator/metrics` endpoint
+**To add metrics:** add the actuator starter, expose only `health,info`, and **secure it in
+`SecurityConfig` before exposing anything** — see [configuration.md](configuration.md#health--monitoring).
 
 
 
@@ -729,7 +784,7 @@ public Request.Options options() {
 
 **Sensitive Data Redaction:**
 - Passwords, PINs, tokens excluded from logs
-- ⚠️ 2FA tokens currently logged if `serviceConfig.logClearToken = true` (see [security-analysis.md](security-analysis.md))
+- ⚠️ 2FA tokens are logged in clear if `serviceConfig.logClearToken = true` — it **defaults to `false`** and is for local development only
 
 
 

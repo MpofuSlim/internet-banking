@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 import zw.co.innbucks.online.banking.domain.enums.AttachmentCategory;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.ScanStatus;
+import zw.co.innbucks.online.banking.domain.enums.TelegraphicTransferDocumentType;
 import zw.co.innbucks.online.banking.domain.enums.UploadedRole;
 
 import java.time.LocalDateTime;
@@ -23,6 +24,7 @@ public class AttachmentDto {
 	private OwnerType           ownerType;
 	private String              ownerId;
 	private AttachmentCategory  category;
+	private TelegraphicTransferDocumentType documentType;
 	private String              originalFileName;
 	private long                sizeBytes;
 	private String              contentType;

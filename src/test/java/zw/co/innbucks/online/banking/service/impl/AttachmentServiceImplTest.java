@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.enums.ScanStatus;
 import zw.co.innbucks.online.banking.domain.enums.StorageKind;
+import zw.co.innbucks.online.banking.domain.enums.TelegraphicTransferDocumentType;
 import zw.co.innbucks.online.banking.domain.enums.UploadSessionStatus;
 import zw.co.innbucks.online.banking.domain.enums.UploadedRole;
 import zw.co.innbucks.online.banking.domain.model.Attachment;
@@ -291,6 +292,38 @@ class AttachmentServiceImplTest {
 					.isInstanceOf(ValidationException.class)
 					.hasMessageContaining("Missing chunks");
 		}
+
+		@Test
+		void carriesTheClientsDocumentTypeThroughToTheAttachment() throws Exception {
+			// The label is captured when the session opens and must survive the chunked upload — it is
+			// the only thing that tells the reviewer this file is the invoice.
+			AttachmentUploadSession session = openSession(1);
+			session.setDocumentType(TelegraphicTransferDocumentType.INVOICE);
+			stubCompleteSessionStorage(session);
+
+			service.completeSession(session.getId());
+
+			ArgumentCaptor<Attachment> captor = ArgumentCaptor.forClass(Attachment.class);
+			verify(attachmentRepo).saveAndFlush(captor.capture());
+			Attachment saved = captor.getValue();
+			assertThat(saved.getDocumentType()).isEqualTo(TelegraphicTransferDocumentType.INVOICE);
+			// The category is what the policy and the back-office access gate key on — an INVOICE label
+			// must NOT rewrite it, or International Banking loses access to its own client's document.
+			assertThat(saved.getCategory()).isEqualTo(AttachmentCategory.TELEGRAPHIC_TRANSFER_SUPPORTING);
+		}
+
+		@Test
+		void anUnlabelledDocumentStillCompletes() throws Exception {
+			// Labels are optional — "at least one document, of any kind" is the only rule.
+			AttachmentUploadSession session = openSession(1);   // no documentType set
+			stubCompleteSessionStorage(session);
+
+			service.completeSession(session.getId());
+
+			ArgumentCaptor<Attachment> captor = ArgumentCaptor.forClass(Attachment.class);
+			verify(attachmentRepo).saveAndFlush(captor.capture());
+			assertThat(captor.getValue().getDocumentType()).isNull();
+		}
 	}
 
 	// ─── cancelSession ───────────────────────────────────────────────────
@@ -434,6 +467,22 @@ class AttachmentServiceImplTest {
 				.declaredContentType(type)
 				.totalSizeBytes(size)
 				.build();
+	}
+
+	/** Writes a single valid PDF chunk for the session and drains the stream the way a real backend would. */
+	private void stubCompleteSessionStorage(AttachmentUploadSession session) throws Exception {
+		byte[] payload = pdfHeader();
+		Files.write(uploadRoot.resolve(session.getId()).resolve("0"), payload);
+		session.setTotalSizeBytes(payload.length);
+		session.setTotalChunks(1);
+
+		when(participantService.findByIdAndValidate(anyString())).thenReturn(corporateParticipant());
+		when(storageBackend.put(any(InputStream.class), org.mockito.ArgumentMatchers.anyLong(),
+				anyString(), anyString())).thenAnswer(invocation -> {
+			java.io.InputStream in = invocation.getArgument(0);
+			in.transferTo(java.io.OutputStream.nullOutputStream());
+			return "file:///fake/uri";
+		});
 	}
 
 	private AttachmentUploadSession openSession(int totalChunks) throws Exception {

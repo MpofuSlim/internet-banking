@@ -1,6 +1,6 @@
 # System Architecture
 
-**Last Updated:** January 2026
+**Last Updated:** July 2026
 
 This document describes the overall architecture of the InnBucks Online Banking application and its role in the corporate banking ecosystem.
 
@@ -89,18 +89,22 @@ This document describes the overall architecture of the InnBucks Online Banking 
 - Session management
 - Return views or redirect responses
 
-**20+ Controller Classes:**
-- **AuthController** - Login, logout, password reset
-- **DashboardController** - User dashboard
-- **TransactionController** - Transaction management
-- **BatchController** - Batch payment uploads
-- **ApprovalController** - Transaction approvals
-- **ReportController** - PDF/CSV report generation
-- **BackOfficeController** - Administrative functions
-- **ClientTransferController** - Transfer operations
-- etc.
+**~67 Controller Classes**, split by transport and then by audience:
 
-**Pattern:** MVC (Model-View-Controller) with server-side rendering
+```
+controller/
+├── api/          REST — returns ResponseEntity (consumed by the page's JS)
+│   ├── admin/        e.g. AdminUserApiController, AdminDepartmentApiController
+│   ├── backoffice/   e.g. BackOfficeTransactionApiController
+│   └── client/       e.g. ClientTransactionApiController, ClientBatchApiController
+└── view/         Thymeleaf — returns a template name
+    ├── admin/
+    ├── backoffice/
+    └── client/       e.g. ClientTransferController, ClientTransactionController
+```
+
+**Pattern:** MVC with server-side rendering. Controllers are **thin — routing only**; all logic lives
+in services.
 
 **Templates Location:** `src/main/resources/templates/`
 
@@ -180,18 +184,21 @@ This document describes the overall architecture of the InnBucks Online Banking 
 
 **Location:** `src/main/java/zw/co/innbucks/online/banking/domain/`
 
-**Entities (JPA):** `domain/model/`
-- **User** - User accounts with credentials
-- **Participant** - Client organizations
-- **Transaction** - Individual transactions
-- **Batch** - Batch payment containers
-- **BatchedTransaction** - Individual items in batch
-- **QueuedAction** - Approval workflow items
+**Entities (JPA):** `domain/model/` (~30 entities)
+- **User** - User accounts; **Credential** - login credentials
+- **Permission** / **Role** - the mandate (roles are back-office only)
+- **UserProfileAccess** - one login reaching several companies
+- **Participant** - client organizations; **Group** - back office departments (`participant_groups`)
+- **Transaction** - individual transactions (a batch child is a plain `transactions` row carrying `batchId`)
+- **Batch** - batch payment containers
+- **QueuedAction** / **QueuedActionEvent** - approval workflow items and decisions
+- **ApprovalTier** / **ApprovalTierLimit** - TIERED approval configuration
 - **AuthToken** - 2FA verification tokens
-- **Permission** - RBAC permissions
-- **Credential** - Login credentials
-- **ClientAccount** - Linked bank accounts
-- etc.
+- **ClientAccount** - linked bank accounts; **Beneficiary** - saved payees
+- **StandingOrder**, **ServiceRequest**, **TelegraphicTransferRequest**, **Attachment**
+- **SystemSetting** - runtime feature flags; **AuditLog** - append-only audit trail
+
+**Full catalogue:** [data-model.md](data-model.md)
 
 **DTOs:** `domain/dto/`
 - Request DTOs for form submissions
@@ -209,25 +216,52 @@ This document describes the overall architecture of the InnBucks Online Banking 
 
 ### Cross-Cutting Concerns
 
-**Security:**
-- `SecurityConfig` - Spring Security configuration
-- `CustomAuthenticationSuccessHandler` - Login success handling
-- `AccessDeniedHandlerImpl` - 403 error handling
-- `SecurityService` - 2FA operations
+**Security:** `security/`
+- `SecurityConfig` - Spring Security 6 configuration
+- `security/handlers/` - authentication success/failure, 403 handling
+- `security/listener/` - authentication event listener
+- `security/interceptor/`:
+  - **`SessionValidityInterceptor`** - re-validates **every** authenticated request against the
+    database (one indexed read; permissions/roles are EAGER, so the mandate is free). A deactivated
+    or deleted user's session **ends**; a changed mandate **re-issues the principal** so a revoked
+    permission bites on the **next request**, not at next sign-in; withdrawn profile access returns
+    the session to the user's own profile. Session auth otherwise builds the principal once at login
+    and never looks again — without this, every revocation is a promise that only comes true when the
+    person happens to log out.
+  - `MultiFactorAuthInterceptor` - forces 2FA completion before any other page
+  - `TermsAcceptanceInterceptor` - forces terms acceptance
+  - `LoginRedirectInterceptor` - keeps authenticated users off the login page
 
-**Configuration:**
-- `AppConfig` - Application setup, initial data seeding
-- `ServiceConfig` - Externalized configuration properties
-- `CacheConfig` - Hazelcast configuration
-- `SchedulerConfig` - Scheduled job configuration
-- `WebConfig` - Web MVC configuration
+**Configuration:** `config/`
+- `AppConfig` - component scanning, async, initial data seeding
+- `ServiceConfig` - externalized `serviceConfig.*` properties
+- `SecurityConfig`, `WebConfig` (MVC + interceptor registration), `SchedulerConfig`
+- `CacheConfig` - Hazelcast + Actuator cache metrics
+- `AuditConfig` - audit executor, fallback file, kill switch
+- `AttachmentsConfig` - document storage
+- `FeignClientConfig` - shared Feign error decoding / interceptors
+- `RequestCacheConfig` - saved-request handling for resume-after-login
+- **`EnumCheckConstraintReconciler`** - rebuilds every enum `CHECK` constraint from its enum on each
+  boot. This is why adding an enum value needs **no deploy SQL** (`ddl-auto=update` writes a CHECK
+  once and never updates it).
 
-**Scheduled Jobs:**
-- **TransactionProcessor** - Process pending transactions
-- **BatchProcessor** - Process batch payments
-- **TokenCleaner** - Remove expired tokens
-- **SwiftMessageScheduler** - SWIFT message generation
-- **ReportGenerator** - Daily report generation
+**Scheduled Jobs:** `jobs/`
+- **TransactionProcessor** - pending batch entries, bulk-debit baskets, SAF reversals, RTGS
+  Trustlink notifications, ZIPIT reconciliation
+- **StandingOrderProcessor** - emits due recurring payments
+- **TokenProcessor** - removes expired 2FA tokens
+- **ReportsProcessor** - scheduled report generation and distribution
+- **AuditFallbackRetryJob** - replays audit records that fell back to file
+- **AuditPartitionManagementJob** - creates next month's `audit_logs` partition
+- **AttachmentSessionCleanupJob** - discards unbound upload sessions
+
+**Audit trail:** `audit/`
+- `AuditEventPublisher` - the ONLY way to write a record; captures user/IP/session on the caller's
+  thread, honours the `AUDIT_ENABLED` kill switch, swallows its own failures
+- `AuditEventListener` - async writer, with a file fallback
+- `ApprovalAuditActions` - maps each approvable `Action` to its audit actions; approvals are audited
+  **centrally** in `ApprovalDelegator`, never from a service
+- `AuditSanitizer` - drops credentials, masks identifiers to their last four characters
 
 **Exception Handling:**
 - `GlobalControllerAdvice` - Centralized error handling
@@ -238,7 +272,7 @@ This document describes the overall architecture of the InnBucks Online Banking 
 - `ServiceUtils` - Business logic helpers
 - Mappers - DTO/Entity conversion
 
-**See Also:** [scheduled-jobs.md](scheduled-jobs.md) for complete job details
+**See Also:** [scheduled-jobs.md](scheduled-jobs.md) · [audit-trail.md](audit-trail.md)
 
 
 
@@ -265,7 +299,7 @@ This document describes the overall architecture of the InnBucks Online Banking 
    ↓
 8. Service layer (business logic)
    ↓
-9. Check authorization type (SIMPLE, BASIC, EXTENDED)
+9. Check authorization type (SIMPLE, BASIC, EXTENDED, TIERED)
    ↓
 10a. If approval required:
      → Create QueuedAction
@@ -315,6 +349,7 @@ This document describes the overall architecture of the InnBucks Online Banking 
     ↓
 12. If BASIC (one-level): Transaction posted to backend
     If EXTENDED (two-level): Wait for second approval
+    If TIERED: Wait until the required tier's quorum of approvers is met
     ↓
 13. Backend service processes transaction
     ↓
@@ -401,8 +436,12 @@ public interface TransactionRepository extends JpaRepository<Transaction, String
 - SIMPLE - No approval (direct posting)
 - BASIC - Single approval (Maker-Checker)
 - EXTENDED - Dual approval (Maker-Verifier-Approver)
+- TIERED - Amount-banded approval tiers; the required tier is derived from the action's amount
+  (`ApprovalTierService`), and a basket's tier comes from the **basket total**, not per-entry amounts
 
-Selected based on participant configuration and transaction type
+Selected by the participant's `authType`; the value (and, for TIERED, the required tier and the
+quorum snapshot) is captured on the `QueuedAction` at creation, so a mid-flight config change cannot
+rewrite the rules of an approval already in progress.
 
 
 
@@ -461,7 +500,7 @@ Selected based on participant configuration and transaction type
 │  Online Banking App     │
 │  - Spring Boot          │
 │  - Embedded Tomcat      │
-│  - Port 8080            │
+│  - Port 7095            │
 └────────┬────────────────┘
          │
          ↓
@@ -546,11 +585,22 @@ Balancer    └→ Instance 3 ┘
 
 ### Hazelcast Distributed Cache
 
-**Cache Maps:**
-1. **statement-data** (12 hour TTL) - Account statements
-2. **statement-references** (12 hour TTL) - Statement lookup keys
-3. **available-banks** (12 hour TTL) - Bank listings
-4. **exchange-rates** (32 minute TTL) - FX rates
+**Cache Maps (10 TTL-configured in `hazelcast.yaml`, plus 2 annotation-only):**
+
+| Map | TTL | Holds |
+|-----|-----|-------|
+| `statement-data` | 12h | Account statements |
+| `statement-references` | 12h | Statement lookup keys |
+| `available-banks` | 12h | Bank listings |
+| `exchange-rates` | 32m | FX rates |
+| `account-inquiry` | 5m | Upstream balance/name enquiry |
+| `utility-inquiry` | 5m | Bill-payment account lookups |
+| `account-branches` | 1h | Branch codes from system settings |
+| `eligiblePermissions` | 1h | Assignable permissions per role prefix |
+| `userCache` | 1h | User count (also evicted on user create/delete) |
+| `audit-stats` | 2m | Audit dashboard aggregates |
+| `credentialCache` | *(none)* | Credential lookup by username |
+| `permissionsCache` | *(none)* | Permission lookup by name |
 
 **Spring Cache Annotations:**
 - `@Cacheable` on service methods
@@ -572,34 +622,41 @@ Balancer    └→ Instance 3 ┘
 
 ### PostgreSQL Schema
 
-**50+ Tables** organized into:
+Managed by Hibernate `ddl-auto=update` — there is **no Flyway/Liquibase and no `schema.sql`**.
+Anything Hibernate cannot express ships as a script under `docs/db/`.
 
-**Core Tables:**
-- users, credentials, permissions, user_roles
-- participants (client organizations)
+**Identity & mandate:**
+- `users`, `credentials`, `permissions`, `roles`, `user_permissions`, `user_roles`
+- `user_profile_access` (one login → several companies)
+- `auth_tokens` (2FA), `password_reset_tokens`
 
-**Transaction Tables:**
-- transactions, batched_transactions, batched_transaction_items
-- queued_actions (approval workflow)
-- client_accounts (linked bank accounts)
+**Clients:**
+- `participants`, `participant_groups` (back office departments — **not** a `groups` table)
+- `client_accounts`, `beneficiaries`
 
-**Security Tables:**
-- auth_tokens (2FA verification)
-- password_reset_tokens
-- failed_login_attempts
-- user_login_history
+**Money path:**
+- `transactions` — **batch children are plain `transactions` rows carrying `batchId`**; there is no
+  `batched_transactions` / `batched_transaction_items` table
+- `batches`, `standing_orders`, `saf_transactions` (reversals)
+- `telegraphic_transfer_requests`, `international_banks`
+- `service_requests`, `service_request_batches`
 
-**Configuration Tables:**
-- authorization_types (SIMPLE, BASIC, EXTENDED)
-- transaction_types
-- system_parameters
+**Approvals:**
+- `queued_actions`, `queued_action_events`, `queued_action_tier_quorum`
+- `approval_tiers`, `approval_tier_limits`, `approval_tier_audit_logs`
+- `back_office_reviews`, `back_office_review_events`
 
-**Relationships:**
-- User → Participant (many-to-one)
-- User → Permissions (many-to-many)
-- Transaction → QueuedAction (one-to-many)
-- Batch → BatchedTransaction (one-to-many)
-- QueuedAction → User (maker, verifier, approver)
+**Supporting:**
+- `system_settings` (runtime feature flags), `attachments`, `attachment_upload_sessions`
+- `audit_logs` — append-only, monthly RANGE-partitioned, created by `docs/db/audit-trail.sql`, not by
+  Hibernate
+
+There are no `failed_login_attempts`, `user_login_history`, `authorization_types`,
+`transaction_types` or `system_parameters` tables — lockout counters live on `credentials`,
+auth/transaction types are Java enums, and settings live in `system_settings` + the config server.
+
+**Relationships:** most are **logical** String FKs (`clientId`, `batchId`, `resourceId`), not JPA
+associations — flexible and fast, but with no database-level referential integrity.
 
 **See Also:** [data-model.md](data-model.md) for complete schema documentation
 
@@ -645,22 +702,38 @@ Balancer    └→ Instance 3 ┘
 
 ### Authorization Model
 
-**Role-Based Access Control (RBAC):**
-- Roles: CLIENT, ADMIN, BACK_OFFICE, SYSTEM_SUPPORT, etc.
-- Permissions: MAKER, VERIFIER, APPROVER, VIEW_ONLY
-- Stored in database (not in JWT)
-- Loaded from database on each session
-- Cached in session for performance
+**The authority is the `SystemPermission` enum** (`domain/enums/SystemPermission.java`) — every value
+carries a `PermissionScope`:
+
+| Scope | Meaning |
+|-------|---------|
+| `SYSTEM` | `ROLE_ADMIN` only — hardcoded break-glass authority, never assignable through a role |
+| `BACK_OFFICE` | Granular business actions (one per VIEW/INITIATE/APPROVE/MANAGE/PROCESS verb per domain) — the **only** scope composable into roles |
+| `CLIENT` | Client-side permissions, assigned **directly per user** |
+| `LEGACY` | Retired role-bundle values kept only so historic rows resolve during migration |
+
+**Roles are back-office only.** `Role` rows are permission bundles, seeded from `SeededRole` (9 roles:
+Teller, Teller Supervisor, Operations Officer, Operations Supervisor, International Banking Officer,
+International Banking Supervisor, System Support, System Support Supervisor, Auditor). **Client users
+carry permissions directly and NEVER carry a role** — including the per-company permission sets on a
+`UserProfileAccess` link.
+
+There are no MAKER / VERIFIER / APPROVER / VIEW_ONLY permissions — approval rights come from the
+participant's `authType` plus the user's approve-scoped permissions (and, for TIERED, tier membership).
+
+Adding a back-office capability means adding a **permission** (plus its SecurityConfig / `@Secured`
+checks) — never a new role. Never widen an existing permission to cover a second business action.
 
 **Authorization Checks:**
-- URL-based: `hasRole('CLIENT')` in SecurityConfig
-- Method-level: `@Secured("ROLE_ADMIN")` annotations
-- Business logic: Custom permission checks in services
+- URL-based rules in `SecurityConfig`
+- Method-level `@Secured(...)` annotations
+- Business logic: permission checks in services, department scoping via `Group`
 
-**Approval Workflow:**
-- Participant-level authorization type configuration
-- Transaction-level approval requirements
-- User-level roles determine approval rights
+**Live revalidation:** `SessionValidityInterceptor` re-reads the mandate on **every** authenticated
+request, so a revoked permission or a deactivated user bites on the next request — not at next
+sign-in.
+
+**See Also:** [role-access-matrix.md](role-access-matrix.md)
 
 
 
@@ -685,9 +758,11 @@ Backend Microservices
 ```
 
 **Key Integrations:**
-- **AuthProfileInterfaceClient** - Banks, exchange rates
+- **AuthProfileInterfaceClient** - Banks (incl. ZIPIT eligibility), exchange rates
 - **BankersRealmClient** - RTGS, bank transactions
 - **VeenguClient** - Internal transfers, wallet operations
+- **ZimSwitchClient** - ZIPIT instant interbank sends (gated by the `ZIPIT_ENABLED` system setting)
+- **UtilityAggregatorClient** - Bill payments
 - **MessengerClient** - SMS notifications
 
 **Communication:**
@@ -705,7 +780,6 @@ Backend Microservices
 ### External Service Integration
 
 **Direct Integrations:**
-- **ipinfo.io** - IP geolocation (via FeignClient)
 - **SMTP Server** - Email delivery (via JavaMailSender)
 
 **Indirect Integrations (via Backend Services):**
@@ -780,9 +854,9 @@ User → Upload CSV → Controller → Validate
                                     ←
                            Return Preview
 
-Later (Scheduled Job every 10 minutes):
+Later (TransactionProcessor, polling every few seconds):
 
-Batch Processor → Find PENDING batches
+Batch jobs → Find PENDING batches
                          ↓
                   For each batch:
                     - Validate all items
@@ -944,7 +1018,7 @@ Integration:
 **Log Format:**
 ```
 timestamp [thread] LEVEL logger - message
-2026-01-07 10:30:15.123 [http-nio-8080-exec-1] INFO  TransactionService - Processing transfer: amount=1000, from=123, to=456
+2026-07-07 10:30:15.123 [http-nio-7095-exec-1] INFO  TransactionService - Processing transfer: amount=1000, from=123, to=456
 ```
 
 **Logged Events:**
@@ -1094,6 +1168,9 @@ timestamp [thread] LEVEL logger - message
 - **[integrations.md](integrations.md)** - External service integrations
 - **[caching.md](caching.md)** - Caching architecture and strategy
 - **[data-model.md](data-model.md)** - Database schema and design
+- **[audit-trail.md](audit-trail.md)** - Audit trail, partitions, ops dashboard
+- **[role-access-matrix.md](role-access-matrix.md)** - Seeded roles and their permissions
 - **[scheduled-jobs.md](scheduled-jobs.md)** - Background processing architecture
 - **[approval-workflow.md](../flows/approval-workflow.md)** - Approval workflow architecture
+- **[multi-profile-access-flow.md](../flows/multi-profile-access-flow.md)** - One login, several companies
 - **[transaction-flow.md](../flows/transaction-flow.md)** - Transaction processing flow

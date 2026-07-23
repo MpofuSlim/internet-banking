@@ -11,5 +11,6 @@ public enum ReviewEventType {
 	REJECTED,                // rejected
 	CLIENT_ACTION_REQUESTED, // parked for the client (TT "Request Info" / ID "Hold")
 	RESUMED,                 // un-parked (client responded / BO released)
+	SETTLED,                 // post-approval: settled off-system, SWIFT message uploaded, client told
 	NOTE                     // free-text note, no state change
 }

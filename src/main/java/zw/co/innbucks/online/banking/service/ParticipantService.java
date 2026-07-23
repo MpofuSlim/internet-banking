@@ -41,4 +41,19 @@ public interface ParticipantService extends JpaCrudService<Participant> {
 	Page<Participant> getEnabledSuppliers(String search, Pageable pageable);
 
 	Page<Participant> getEnabledDebtors(String search, Pageable pageable);
+
+	/**
+	 * True when the participant is an individual (retail) profile. Corporate-only features
+	 * (batches, service requests, telegraphic transfers) call this to refuse server-side —
+	 * hiding the nav is not enough, since an individual's user holds the same ROLE_CLIENT
+	 * authorities as a corporate's and could POST the endpoint directly.
+	 */
+	boolean isIndividual(String participantId);
+
+	/**
+	 * Persists an individual profile. The only sanctioned creation path — {@link #post} refuses
+	 * INDIVIDUAL so the generic back office create endpoint cannot produce a user-less, permission-less
+	 * half-profile. Called only by IndividualOnboardingService, which pairs it with the single user.
+	 */
+	Participant createIndividual(Participant participant);
 }

@@ -90,6 +90,12 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_VIEW")
 						.requestMatchers("/api/admin/system-settings/**")
 							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_MANAGE")
+						// the client feature matrix (per client type) and its single-client exceptions —
+						// feature administration, so it rides the system settings permissions
+						.requestMatchers(HttpMethod.GET, "/admin/client-features", "/api/admin/client-features/**")
+							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_VIEW")
+						.requestMatchers("/api/admin/client-features/**")
+							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_MANAGE")
 
 						// ---- audit trail. Taking a COPY away is a separate permission from reading on
 						// screen, so the export rule must precede the search rule — a plain AUDIT_VIEW
@@ -193,6 +199,12 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/accounts",
 								"/back-office/clients/corporates/*")
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_ACCOUNTS_VIEW")
+						// ---- individuals (retail): pages. MUST precede the /back-office/clients/** catch-all
+						// below, which would otherwise hand the whole individuals area to CORPORATES_VIEW ----
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/individuals",
+								"/back-office/clients/individuals/**")
+							.hasAnyAuthority("ROLE_ADMIN", "INDIVIDUALS_VIEW")
+
 						.requestMatchers(HttpMethod.GET, "/back-office/clients/**")
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATES_VIEW")
 
@@ -221,6 +233,24 @@ public class SecurityConfig {
 						// corporate invoice discounting config update (maker action)
 						.requestMatchers("/api/back-office/client/*/invoice-discounting")
 							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_PROCESS")
+						// ---- individuals (retail): APIs. The list reuses the type-parameterised client API, so
+						// its INDIVIDUAL path must precede the CORPORATES_VIEW catch-all below. Onboarding and
+						// individual administration live on their own /back-office/individual endpoints — the
+						// shared client APIs are gated on the CORPORATE_* permissions, and reusing them would
+						// either hand individual staff the corporate permissions or let them edit corporates ----
+						.requestMatchers(HttpMethod.GET, "/api/back-office/client/INDIVIDUAL/**")
+							.hasAnyAuthority("ROLE_ADMIN", "INDIVIDUALS_VIEW")
+						.requestMatchers(HttpMethod.GET, "/api/back-office/individual/**")
+							.hasAnyAuthority("ROLE_ADMIN", "INDIVIDUALS_VIEW")
+						.requestMatchers("/api/back-office/individual/**")
+							.hasAnyAuthority("ROLE_ADMIN", "INDIVIDUALS_MANAGE")
+
+						// ---- convert a corporate to an individual: gated on the individual-management
+						// permission, since the outcome is an individual profile. Must precede the corporate
+						// client catch-alls below, which would otherwise claim it for CORPORATE_DETAILS_MANAGE ----
+						.requestMatchers(HttpMethod.POST, "/api/back-office/client/*/convert-to-individual")
+							.hasAnyAuthority("ROLE_ADMIN", "INDIVIDUALS_MANAGE")
+
 						.requestMatchers(HttpMethod.GET, "/api/back-office/client/**")
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATES_VIEW")
 						// remaining client API mutations: corporate details + status updates
@@ -245,7 +275,11 @@ public class SecurityConfig {
 						.requestMatchers("/admin/**", "/api/admin/**")
 							.hasAnyAuthority(adminViewAuthorities())
 
-						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/invoice-discounting/**","/profiles/**","/api/client/**")
+						// Every client page tree belongs here. A tree left out does not become public, but it
+						// does fall through to anyRequest().authenticated() — reachable by ANY signed-in user,
+						// back office included. /exchange-rates is deliberately NOT in this list: it is shared
+						// with the back office sidebar and serves a public view to an anonymous caller.
+						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**","/service-requests/**","/standing-orders/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/invoice-discounting/**","/profiles/**","/api/client/**")
 							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())

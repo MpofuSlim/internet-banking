@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.controller.api.backoffice;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +23,7 @@ import zw.co.innbucks.core.dto.DataTableDto;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.util.PageUtil;
 import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
+import zw.co.innbucks.online.banking.domain.dto.TelegraphicTransferSettlementRequest;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper;
@@ -102,6 +104,13 @@ public class BackOfficeTelegraphicTransferApiController {
 	ResponseEntity<Void> approve(@PathVariable String transactionId,
 			@RequestBody(required = false) Map<String, String> body) {
 		service.approve(transactionId, value(body, "comment"));
+		return ok().build();
+	}
+
+	@PostMapping("/{transactionId}/confirm-settlement")
+	ResponseEntity<Void> confirmSettlement(@PathVariable String transactionId,
+			@Valid @RequestBody TelegraphicTransferSettlementRequest request) {
+		service.confirmSettlement(transactionId, request.getComment(), request.getSwiftMessageSessionIds());
 		return ok().build();
 	}
 

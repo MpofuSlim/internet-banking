@@ -43,8 +43,20 @@ public final class AttachmentPolicies {
 			.allowedMimeTypes(DEFAULT_MIME_TYPES)
 			.build();
 
+	// Back-office SWIFT/MT103 settlement proof uploaded at confirmation. A wire is settled once, so a
+	// small handful of pages at most; the client sees it as the transfer's completion document.
+	public static final CategoryPolicy TELEGRAPHIC_TRANSFER_SWIFT_POLICY = CategoryPolicy.builder()
+			.ownerType(OwnerType.TRANSACTION)
+			.category(AttachmentCategory.TELEGRAPHIC_TRANSFER_SWIFT)
+			.required(true).minCount(1).maxCount(5)
+			.maxSizeBytes(DEFAULT_FILE_CAP)
+			.maxTotalSizeBytes(DEFAULT_TOTAL_CAP)
+			.allowedMimeTypes(DEFAULT_MIME_TYPES)
+			.build();
+
 	private static final List<CategoryPolicy> ALL = List.of(
-			INVOICE_POLICY, TELEGRAPHIC_TRANSFER_SUPPORTING_POLICY, TELEGRAPHIC_TRANSFER_RESPONSE_POLICY);
+			INVOICE_POLICY, TELEGRAPHIC_TRANSFER_SUPPORTING_POLICY, TELEGRAPHIC_TRANSFER_RESPONSE_POLICY,
+			TELEGRAPHIC_TRANSFER_SWIFT_POLICY);
 
 	private AttachmentPolicies() {}
 

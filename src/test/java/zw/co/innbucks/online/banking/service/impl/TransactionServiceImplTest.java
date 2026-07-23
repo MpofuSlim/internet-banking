@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -37,6 +38,8 @@ import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
+import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
+import zw.co.innbucks.online.banking.domain.enums.SourceOfFunds;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
@@ -53,11 +56,13 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
+import zw.co.innbucks.online.banking.service.ReferenceSequenceService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -65,6 +70,8 @@ import zw.co.innbucks.online.banking.support.TestFixtures;
 
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
+import java.net.ConnectException;
+import java.net.UnknownHostException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
@@ -80,6 +87,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 
 /**
  * Focused unit tests for TransactionServiceImpl. The service aggregates many
@@ -108,8 +116,10 @@ class TransactionServiceImplTest {
 	@Mock private UtilityAggregatorClient utilityAggregatorClient;
 	@Mock private SystemSettingService systemSettingService;
 	@Mock private TelegraphicTransferRequestRepository telegraphicTransferRequestRepository;
+	@Mock private ClientFeatureService clientFeatureService;
 	@Mock private AttachmentService attachmentService;
 	@Mock private BackOfficeReviewService reviewService;
+	@Mock private ReferenceSequenceService referenceSequenceService;
 	@Mock private PlatformTransactionManager transactionManager;
 
 	@Mock private AuditEventPublisher auditEventPublisher;
@@ -123,12 +133,21 @@ class TransactionServiceImplTest {
 		// reach a templated block and would otherwise fail strict-stub verification.
 		org.mockito.Mockito.lenient().when(transactionManager.getTransaction(any()))
 				.thenReturn(new SimpleTransactionStatus());
+		// TT references are minted from the sequence service; stub it so approved-TT paths get a reference.
+		org.mockito.Mockito.lenient().when(referenceSequenceService.nextTelegraphicTransferReference())
+				.thenReturn("260722INNTT01");
 		service = new TransactionServiceImpl(bankClient, repository, userService, walletClient, zimSwitchClient,
-				serviceConfig, actionService, accountService, fileExportService, participantService, notificationService,
+				serviceConfig, actionService, accountService, fileExportService, participantService,
+				clientFeatureService, notificationService,
 				authorizationService, beneficiaryService, utilityAggregatorClient, systemSettingService,
-				telegraphicTransferRequestRepository, attachmentService, reviewService,
+				telegraphicTransferRequestRepository, attachmentService, reviewService, referenceSequenceService,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
 				new TransactionTemplate(transactionManager), auditEventPublisher);
+		// Gated transfer types (telegraphic, utility payments) are on for this client unless a test says
+		// otherwise — a bare mock returns false and would trip the feature gate before initiate() runs.
+		org.mockito.Mockito.lenient()
+				.when(clientFeatureService.isEnabled(any(ClientFeature.class), any(Participant.class)))
+				.thenReturn(true);
 	}
 
 	@Nested
@@ -310,6 +329,24 @@ class TransactionServiceImplTest {
 			verify(repository).failBulkDebitBatchTransactions(batch.getId(), "001", "Bulk Debit Failed");
 		}
 
+		// "096" is ZIMSWITCH's code for an AMBIGUOUS ZIPIT outcome — money may have moved, keep polling
+		// (resolveZipitStatus maps it to PROCESSING). Stamping the same string on a child we know
+		// definitively failed gave one code two opposite meanings, and put it in front of recon, who then
+		// cannot tell "we don't know yet" from "it failed". A failed transaction takes the transaction
+		// family's definitive-failure code, "006" — never the two-char approval-workflow "96".
+		@Test
+		void erroredBatchStampsDefinitiveFailureNotZimSwitchsAmbiguousCode() {
+			var batch = TestFixtures.batch();
+			batch.setStatus(TranStatus.ERROR);
+
+			service.syncBatchApproval(batch);
+
+			verify(repository).failBulkDebitBatchTransactions(batch.getId(), ResponseCodes.TRAN_PROCESSING_ERROR,
+					"Unexpected error occurred processing bulk debit");
+			verify(repository, never()).failBulkDebitBatchTransactions(anyString(), eq("096"), anyString());
+			verify(repository, never()).failBulkDebitBatchTransactions(anyString(), eq("96"), anyString());
+		}
+
 		@Test
 		void rejectedBatchRejectsTransactions() {
 			var batch = TestFixtures.batch();
@@ -432,6 +469,36 @@ class TransactionServiceImplTest {
 	}
 
 	@Nested
+	@DisplayName("getProcessedTransactions() — the daily recon extract")
+	class ProcessedTransactionsExtract {
+
+		// REGRESSION GUARD (asserted at the SERVICE, not the repository). The daily extract must carry the
+		// FAILED transfers, not just the settled ones: a ZIPIT that failed on its way out (004, or a send
+		// that never reached zimswitch) lands ERROR, and its money can be sitting in a suspense GL —
+		// recon is who finds that money and it cannot find what it is never shown. The repository test pins
+		// its own hardcoded status list, and ReportsProcessor mocks this method, so ONLY this test catches a
+		// revert to the old COMPLETED-only query, which would silently drop every failed transfer from recon.
+		@Test
+		@DisplayName("queries BOTH completed and errored rows, so failed transfers reach recon")
+		void includesErrorRowsNotJustCompleted() {
+			var start = java.time.LocalDateTime.now().minusDays(1);
+			var end = java.time.LocalDateTime.now();
+			when(repository.findAllByStatusInAndProcessedBetweenOrderByProcessedAsc(any(), any(), any()))
+					.thenReturn(List.of());
+
+			service.getProcessedTransactions(start, end);
+
+			@SuppressWarnings("unchecked")
+			ArgumentCaptor<java.util.Collection<TranStatus>> statuses =
+					ArgumentCaptor.forClass(java.util.Collection.class);
+			verify(repository).findAllByStatusInAndProcessedBetweenOrderByProcessedAsc(
+					statuses.capture(), eq(start), eq(end));
+			assertThat(statuses.getValue())
+					.containsExactlyInAnyOrder(TranStatus.COMPLETED, TranStatus.ERROR);
+		}
+	}
+
+	@Nested
 	@DisplayName("ZIPIT transfers")
 	class ZipitTransfer {
 
@@ -465,7 +532,7 @@ class TransactionServiceImplTest {
 		}
 
 		@Test
-		@DisplayName("resolveZipitStatus: 000→COMPLETED; 009/096/094→PROCESSING; everything else (006, 051 decline)→ERROR")
+		@DisplayName("resolveZipitStatus: the switch answered → COMPLETED (code says paid or not); 009/096/094 → PROCESSING")
 		void resolveStatus() {
 			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "000"))
 					.isEqualTo(TranStatus.COMPLETED);
@@ -477,12 +544,14 @@ class TransactionServiceImplTest {
 			// 094 duplicate must never go terminal — reconciled, not failed
 			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "094"))
 					.isEqualTo(TranStatus.PROCESSING);
-			// Definitive failures must be ERROR, not stuck PROCESSING: 006 defensive fail AND a pass-through
-			// debit decline like 051 (insufficient funds) — regression guard, these were wrongly PROCESSING.
+			// A DECLINE IS AN ANSWER, NOT AN ERROR. 006 (declined) and 051 (insufficient funds) are terminal
+			// COMPLETED carrying a non-"000" code — exactly as a declined RTGS or internal transfer lands, so
+			// the UI paints "TRAN FAILED" and the audit records a FAILURE (both read the CODE). ERROR is for
+			// when an error actually happened and there is NO verdict: unreachable, threw, or never received.
 			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "006"))
-					.isEqualTo(TranStatus.ERROR);
+					.isEqualTo(TranStatus.COMPLETED);
 			assertThat((TranStatus) ReflectionTestUtils.invokeMethod(service, "resolveZipitStatus", "051"))
-					.isEqualTo(TranStatus.ERROR);
+					.isEqualTo(TranStatus.COMPLETED);
 		}
 
 		@Test
@@ -501,7 +570,7 @@ class TransactionServiceImplTest {
 		}
 
 		@Test
-		@DisplayName("reconcile: ENQUIRY 006 fails a PROCESSING send to ERROR")
+		@DisplayName("reconcile: ENQUIRY 006 settles a declined send as COMPLETED with the failing code")
 		void reconcileFails() {
 			Transaction tx = zipitTx();
 			when(zimSwitchClient.postTransaction(any())).thenReturn(response("006"));
@@ -510,7 +579,11 @@ class TransactionServiceImplTest {
 
 			Transaction result = service.reconcileZipitTransaction(tx);
 
-			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			// A decline is an ANSWER: terminal-COMPLETED, and the non-"000" code is what makes it a failure —
+			// the same shape a declined RTGS or internal transfer takes, so the UI and the audit trail (which
+			// both read the code) treat every rail's decline identically.
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(result.getResponseCode()).isEqualTo("006");
 		}
 
 		@Test
@@ -524,6 +597,34 @@ class TransactionServiceImplTest {
 			Transaction result = service.reconcileZipitTransaction(tx);
 
 			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			// A failure reads like every other failed transfer. WHICH of our services could not reach which
+			// other one is plumbing — it belongs in the logs and the audit trail, not on the customer's screen.
+			assertThat(result.getResponseDescription())
+					.as("no ZIPIT-specific wording leaks to the customer")
+					.isEqualTo("Unexpected error occurred processing request")
+					.doesNotContainIgnoringCase("switch")
+					.doesNotContainIgnoringCase("zipit");
+		}
+
+		// ...but when the upstream DID say why, that reason always wins — "Invalid account" tells the customer
+		// what to fix, where a house string tells them nothing.
+		@Test
+		@DisplayName("reconcile: a declined send keeps the upstream's own reason")
+		void reconcileDeclinedKeepsUpstreamReason() {
+			Transaction tx = zipitTx();
+			var declined = TransactionDto.builder()
+					.responseCode("006")
+					.responseDescription("Invalid account at POSB")
+					.build();
+			when(zimSwitchClient.postTransaction(any())).thenReturn(declined);
+			when(repository.findById(tx.getId())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+
+			Transaction result = service.reconcileZipitTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.COMPLETED);   // answered, and the answer was no
+			assertThat(result.getResponseCode()).isEqualTo("006");
+			assertThat(result.getResponseDescription()).isEqualTo("Invalid account at POSB");
 		}
 
 		@Test
@@ -646,6 +747,48 @@ class TransactionServiceImplTest {
 					.isEqualTo(sent.getValue().getReference());
 		}
 
+		// A send that NEVER LEFT US is not ambiguous: zimswitch never saw it, so no money moved and nothing
+		// is in flight. Parking it PROCESSING told the customer a payment was "awaiting settlement" that was
+		// never sent, and handed the poller a reference zimswitch has never heard of. Only zimswitch itself
+		// can put a ZIPIT in flight. (Found in live QA with zimswitch down: "No servers available for
+		// service: zimswitch-integration" -> UnknownHostException -> a PROCESSING row for a dead transfer.)
+		@Test
+		@DisplayName("zimswitch unreachable: definitive ERROR, never PROCESSING — the send never left us")
+		void unreachableZimSwitchFailsDefinitively() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.ZIPIT);
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(zimSwitchClient.postTransaction(any())).thenThrow(new RuntimeException(
+					"zimswitch-integration executing POST /api/transactions",
+					new UnknownHostException("zimswitch-integration")));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus())
+					.as("the request never reached zimswitch, so the transfer definitively did not happen")
+					.isEqualTo(TranStatus.ERROR);
+		}
+
+		@Test
+		@DisplayName("connection refused: definitive ERROR — nothing was dispatched")
+		void refusedConnectionFailsDefinitively() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.ZIPIT);
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(zimSwitchClient.postTransaction(any())).thenThrow(
+					new RuntimeException("connect failed", new ConnectException("Connection refused")));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+		}
+
 		private Transaction zipitBulkChild() {
 			Transaction tx = TestFixtures.transferTransaction();
 			tx.setExtendedType(ExtendedType.ZIPIT);
@@ -719,9 +862,9 @@ class TransactionServiceImplTest {
 					.isFalse();
 		}
 
-		// The rule: a basket's children may share the ONE bulk-debit reference only while the movement stays
-		// INTERNAL. INTERNAL is the only bulk batch type reachable today (the UI shows the bulk-debit switch
-		// for INTERNAL_TRANSFER alone), so this pins the existing behaviour unchanged.
+		// The rule: a basket's children may share the ONE bulk-debit reference only when no leg is deduplicated
+		// downstream on the reference we send — INTERNAL (stays in the BR ledger) and the two in-InnBucks
+		// wallet crossings (safe while Veengu validateDuplicates is off). This pins the INTERNAL case.
 		@Test
 		@DisplayName("bulk child: an INTERNAL child still sends the shared bulk-debit reference")
 		void internalBulkChildStillSharesTheBulkReference() {
@@ -735,6 +878,28 @@ class TransactionServiceImplTest {
 			var sent = org.mockito.ArgumentCaptor.forClass(TransactionDto.class);
 			verify(bankClient).postTransaction(sent.capture());
 			assertThat(sent.getValue().getReference()).isEqualTo("BULK-DEBIT-REF");
+		}
+
+		// A BANK_TO_WALLET basket stays inside InnBucks and crosses only into Veengu, whose reference dedup
+		// (processDeposit) is gated OFF by validateDuplicates for our wallet participants. So — like INTERNAL —
+		// its children reuse the ONE bulk-debit reference, which is what lets recon tie every wallet credit
+		// back to the single bank debit. (A bulk child's bank debit is skipped — the basket already funded it
+		// — so only the wallet credit leg goes out, carrying the shared reference.)
+		@Test
+		@DisplayName("bulk child: a BANK_TO_WALLET child sends the shared bulk-debit reference to the wallet")
+		void bankToWalletBulkChildSharesTheBulkReference() {
+			Transaction tx = bulkChild(ExtendedType.BANK_TO_WALLET);
+			when(repository.findById(anyString())).thenReturn(Optional.of(tx));
+			when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
+			when(walletClient.postTransaction(any())).thenReturn(response("000"));
+
+			service.processApprovedTransaction(tx);
+
+			var sent = org.mockito.ArgumentCaptor.forClass(TransactionDto.class);
+			verify(walletClient).postTransaction(sent.capture());
+			assertThat(sent.getValue().getReference())
+					.as("with Veengu validateDuplicates off, a bank-to-wallet basket shares one reference")
+					.isEqualTo("BULK-DEBIT-REF");
 		}
 
 		// ...but anything leaving us for ANOTHER bank must carry its OWN reference: every downstream keys
@@ -1106,7 +1271,34 @@ class TransactionServiceImplTest {
 
 			assertThat(savedStatuses.get(0)).isEqualTo(TranStatus.PROCESSING);
 			assertThat(savedStatuses.get(savedStatuses.size() - 1)).isEqualTo(TranStatus.ERROR);
-			assertThat(result.getResponseCode()).isEqualTo("96");
+			// A TRANSACTION carries the three-char core-banking family, so a definitive failure is "006".
+			// "96" is the two-char approval-workflow code and does not belong on a transaction.
+			assertThat(result.getResponseCode()).isEqualTo(ResponseCodes.TRAN_PROCESSING_ERROR);
+		}
+
+		// REGRESSION — recon ties a basket entry back to its single bulk debit by the shared reference. The
+		// outgoing reference is written to our row BEFORE dispatch, so a transport error (Feign timeout /
+		// unreachable bank) that jumps to the catch cannot strand the ERRORed child with the STAN it was
+		// minted at initiation. Without the pre-dispatch write the failed child keeps its own reference and
+		// recon can no longer match it to the debit. Fails before the pre-dispatch write, passes after.
+		@Test
+		@DisplayName("bulk child: a dispatch that THROWS still records the shared bulk-debit reference")
+		void internalBulkChildKeepsBulkReferenceWhenDispatchThrows() {
+			Transaction tx = TestFixtures.transferTransaction();   // INTERNAL
+			tx.setDebitMode(DebitMode.BULK);
+			tx.setBatchId("batch-1");                              // suppress the per-transaction notification
+			tx.setDebitReference("BULK-DEBIT-REF");   // stamped on every child when the basket debit lands
+			tx.setReference("OWN-INIT-STAN");         // initiation STAN — must be overwritten before dispatch
+			recordSavedStatuses(tx);
+			when(bankClient.postTransaction(any(TransactionDto.class)))
+					.thenThrow(new RuntimeException("bank down"));
+
+			Transaction result = service.processApprovedTransaction(tx);
+
+			assertThat(result.getStatus()).isEqualTo(TranStatus.ERROR);
+			assertThat(result.getReference())
+					.as("a failed INTERNAL bulk child must still carry the shared bulk-debit reference")
+					.isEqualTo("BULK-DEBIT-REF");
 		}
 
 		// End-to-end through processApproval: hook records the approver, the claim
@@ -1158,10 +1350,21 @@ class TransactionServiceImplTest {
 					.telegraphicTransferRequest(TelegraphicTransferRequest.builder()
 							.beneficiaryCountry("GB")
 							.beneficiaryTown("London")
+							// Every address component is mandatory — International Banking sends the full
+							// structured address to SWIFT.
+							.beneficiaryStreet("10 Downing Street")
+							.beneficiaryBuildingName("Barclays House")
+							.beneficiarySuburb("Westminster")
 							.purposeOfPayment("Import of machinery")
 							.chargeType(ChargeType.OUR)
+							// Advance payment is the wizard's default — carries the full/part split,
+							// an invoice and a delivery period.
+							.paymentBasis(PaymentBasis.ADVANCE_PAYMENT)
 							.paymentType(PaymentType.FULL)
+							.invoiceNo("INV-2026-001")
+							.deliveryPeriodDays(30)
 							.destinationCurrency("USD")
+							.sourceOfFunds(SourceOfFunds.FCA_NOSTRO_FUNDS)
 							.build())
 					.attachmentSessionIds(List.of("session-1", "session-2"))
 					.build();
@@ -1252,6 +1455,39 @@ class TransactionServiceImplTest {
 			}
 
 			@Test
+			void rejectsMissingStreet() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setBeneficiaryStreet(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Beneficiary street is required");
+			}
+
+			@Test
+			void rejectsMissingBuildingName() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setBeneficiaryBuildingName("   ");
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Beneficiary building name is required");
+			}
+
+			@Test
+			void rejectsMissingSuburb() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setBeneficiarySuburb(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Beneficiary suburb is required");
+			}
+
+			@Test
 			void rejectsMissingSupportingDocuments() {
 				stubInitiateScaffolding();
 				var tx = newTelegraphicTransaction();
@@ -1260,6 +1496,17 @@ class TransactionServiceImplTest {
 				assertThatThrownBy(() -> service.initiate(tx))
 						.isInstanceOf(ValidationException.class)
 						.hasMessageContaining("supporting document");
+			}
+
+			@Test
+			void rejectsMissingSourceOfFunds() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setSourceOfFunds(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Source of funds is required");
 			}
 
 			@Test
@@ -1307,6 +1554,152 @@ class TransactionServiceImplTest {
 				service.initiate(tx); // does not throw
 
 				verify(telegraphicTransferRequestRepository).saveAndFlush(any(TelegraphicTransferRequest.class));
+			}
+		}
+
+		@Nested
+		@DisplayName("payment basis rules")
+		class PaymentBasisRules {
+
+			/** Stubs the persist path so a VALID request reaches saveAndFlush and can be captured. */
+			private TelegraphicTransferRequest initiateAndCaptureSavedRequest(Transaction tx) {
+				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> {
+					Transaction t = i.getArgument(0);
+					if (t.getId() == null) t.setId("tx-basis-1");
+					return t;
+				});
+				when(telegraphicTransferRequestRepository.findFirstByTransactionId("tx-basis-1")).thenReturn(Optional.empty());
+				when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+				when(authorizationService.initiateActionApproval(any(QueuedAction.class)))
+						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+				service.initiate(tx);
+
+				var captor = org.mockito.ArgumentCaptor.forClass(TelegraphicTransferRequest.class);
+				verify(telegraphicTransferRequestRepository).saveAndFlush(captor.capture());
+				return captor.getValue();
+			}
+
+			/** Swaps the fixture's advance-payment defaults for a complete credit-terms request. */
+			private Transaction newCreditTermsTransaction() {
+				var tx = newTelegraphicTransaction();
+				var request = tx.getTelegraphicTransferRequest();
+				request.setPaymentBasis(PaymentBasis.CREDIT_TERMS);
+				request.setPaymentType(null);
+				request.setDeliveryPeriodDays(null);
+				request.setBillOfEntryNo("BOE-2026-001");
+				return tx;
+			}
+
+			@Test
+			void rejectsMissingPaymentBasis() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setPaymentBasis(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Payment basis is required");
+			}
+
+			@Test
+			void advancePaymentRejectsMissingPaymentType() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setPaymentType(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Payment type is required for advance payments");
+			}
+
+			@Test
+			void advancePaymentRejectsMissingInvoiceNumber() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setInvoiceNo("  ");
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Invoice number is required for advance payments");
+			}
+
+			@Test
+			void advancePaymentRejectsMissingDeliveryPeriod() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setDeliveryPeriodDays(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Delivery period is required for advance payments");
+			}
+
+			@Test
+			void advancePaymentRejectsNonPositiveDeliveryPeriod() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setDeliveryPeriodDays(0);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Delivery period must be greater than 0");
+			}
+
+			@Test
+			void creditTermsRejectsMissingInvoiceNumber() {
+				stubInitiateScaffolding();
+				var tx = newCreditTermsTransaction();
+				tx.getTelegraphicTransferRequest().setInvoiceNo(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Invoice number is required for credit terms");
+			}
+
+			@Test
+			void creditTermsRejectsMissingBillOfEntry() {
+				stubInitiateScaffolding();
+				var tx = newCreditTermsTransaction();
+				tx.getTelegraphicTransferRequest().setBillOfEntryNo(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Bill of Entry number is required for credit terms");
+			}
+
+			@Test
+			void advancePaymentPersistsItsOwnReferencesAndDropsTheBillOfEntry() {
+				// A client who typed a BOE, then switched to advance payment, must not have it persisted —
+				// International Banking would read a Bill of Entry on goods not yet delivered.
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setBillOfEntryNo("BOE-STALE-001");
+
+				var saved = initiateAndCaptureSavedRequest(tx);
+
+				assertThat(saved.getPaymentBasis()).isEqualTo(PaymentBasis.ADVANCE_PAYMENT);
+				assertThat(saved.getPaymentType()).isEqualTo(PaymentType.FULL);
+				assertThat(saved.getInvoiceNo()).isEqualTo("INV-2026-001");
+				assertThat(saved.getDeliveryPeriodDays()).isEqualTo(30);
+				assertThat(saved.getBillOfEntryNo()).as("stale credit-terms reference must be dropped").isNull();
+			}
+
+			@Test
+			void creditTermsPersistsItsOwnReferencesAndDropsAdvanceOnlyFields() {
+				stubInitiateScaffolding();
+				var tx = newCreditTermsTransaction();
+				tx.getTelegraphicTransferRequest().setPaymentType(PaymentType.PART);      // stale
+				tx.getTelegraphicTransferRequest().setDeliveryPeriodDays(45);             // stale
+
+				var saved = initiateAndCaptureSavedRequest(tx);
+
+				assertThat(saved.getPaymentBasis()).isEqualTo(PaymentBasis.CREDIT_TERMS);
+				assertThat(saved.getInvoiceNo()).isEqualTo("INV-2026-001");
+				assertThat(saved.getBillOfEntryNo()).isEqualTo("BOE-2026-001");
+				assertThat(saved.getPaymentType()).as("full/part belongs to advance payments only").isNull();
+				assertThat(saved.getDeliveryPeriodDays()).as("delivery period belongs to advance payments only").isNull();
 			}
 		}
 

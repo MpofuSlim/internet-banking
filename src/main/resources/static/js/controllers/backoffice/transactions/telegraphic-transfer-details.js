@@ -6,6 +6,7 @@
 
 let processForm, processSubmitBtn, processCancelBtn, processCommentInput;
 let approveForm, approveSubmitBtn, approveCancelBtn, approveCommentInput;
+let confirmSettlementForm, confirmSettlementSubmitBtn, confirmSettlementCancelBtn, confirmSettlementCommentInput, confirmSettlementFilesInput;
 let rejectForm, rejectSubmitBtn, rejectCancelBtn, rejectReasonInput;
 let requestInfoForm, requestInfoSubmitBtn, requestInfoCancelBtn, requestInfoMessageInput;
 let resumeForm, resumeSubmitBtn, resumeCancelBtn, resumeCommentInput;
@@ -21,6 +22,11 @@ const setup = {
         approveSubmitBtn = $('#approveSubmitBtn');
         approveCancelBtn = $('#approveCancelBtn');
         approveCommentInput = $('#approveCommentInput');
+        confirmSettlementForm = $('#confirmSettlementForm');
+        confirmSettlementSubmitBtn = $('#confirmSettlementSubmitBtn');
+        confirmSettlementCancelBtn = $('#confirmSettlementCancelBtn');
+        confirmSettlementCommentInput = $('#confirmSettlementCommentInput');
+        confirmSettlementFilesInput = $('#confirmSettlementFilesInput');
         rejectForm = $('#rejectForm');
         rejectSubmitBtn = $('#rejectSubmitBtn');
         rejectCancelBtn = $('#rejectCancelBtn');
@@ -43,13 +49,22 @@ const setup = {
         processForm.on('submit', function (e) {
             e.preventDefault();
             events.workflowAction('process', '#processModal', processSubmitBtn, processCancelBtn,
-                {comment: processCommentInput.val().trim()}, 'Request sent to the supervisor for approval');
+                {comment: processCommentInput.val().trim()}, 'Approved — sent to a supervisor for the second approval');
         });
 
         approveForm.on('submit', function (e) {
             e.preventDefault();
             events.workflowAction('approve', '#approveModal', approveSubmitBtn, approveCancelBtn,
                 {comment: approveCommentInput.val().trim()}, 'Request approved — the client has been notified');
+        });
+
+        confirmSettlementForm.on('submit', function (e) {
+            e.preventDefault();
+            if (!e.target.checkValidity()) {
+                $(this).addClass('was-validated');
+                return;
+            }
+            events.confirmSettlement();
         });
 
         rejectForm.on('submit', function (e) {
@@ -139,6 +154,49 @@ const events = {
         });
     },
 
+    // Confirm settlement: upload the SWIFT/MT103 proof first (deferred-complete, bound server-side by
+    // /confirm-settlement), then post the comment + session ids. At least one document is required.
+    confirmSettlement: () => {
+        var files = (confirmSettlementFilesInput[0] || {}).files || [];
+        if (!files.length) {
+            displayToaster('Request failed', 'Please attach the SWIFT message document', 'error');
+            return;
+        }
+
+        disableFormSubmit(true, confirmSettlementSubmitBtn);
+        disableFormSubmit(true, confirmSettlementCancelBtn);
+
+        var uploads = [];
+        for (var i = 0; i < files.length; i++) {
+            uploads.push(uploadAttachment(files[i], 'TRANSACTION', transactionId, 'TELEGRAPHIC_TRANSFER_SWIFT',
+                {basePath: '/api/back-office/attachments', deferComplete: true, documentType: 'SWIFT_MESSAGE'}));
+        }
+
+        $.when.apply($, uploads).then(function () {
+            var results = uploads.length <= 1 ? (uploads.length ? [arguments[0]] : [])
+                : Array.prototype.slice.call(arguments);
+            var sessionIds = results.filter(Boolean).map(function (r) { return r.sessionId; });
+            return $.ajax({
+                type: 'POST',
+                url: '/api/back-office/transactions/telegraphic-transfer/' + transactionId + '/confirm-settlement',
+                contentType: 'application/json; charset=utf-8',
+                data: JSON.stringify({comment: confirmSettlementCommentInput.val().trim(), swiftMessageSessionIds: sessionIds})
+            }).then(function () {
+                results.filter(Boolean).forEach(function (r) {
+                    if (r.fingerprint) localStorage.removeItem(r.fingerprint);
+                });
+            });
+        }).done(function () {
+            $('#confirmSettlementModal').modal('hide');
+            displayToaster('Request processed', 'Marked as processed — the client has been notified', 'success');
+            reloadPage();
+        }).fail(function (xhr) {
+            disableFormSubmit(false, confirmSettlementSubmitBtn);
+            disableFormSubmit(false, confirmSettlementCancelBtn);
+            displayToaster('Request failed', getSafeErrorMessage(xhr, 'Failed to confirm settlement'), 'error');
+        });
+    },
+
     loadReview: () => {
         $.ajax({
             type: 'GET',
@@ -206,6 +264,10 @@ const helper = {
             case 'PENDING_APPROVAL':
                 reveal(['approveBtn', 'requestInfoBtn', 'rejectBtn']);
                 break;
+            case 'APPROVED':
+                // Authorised — the officer now settles it off-system and confirms with the SWIFT proof.
+                reveal(['confirmSettlementBtn']);
+                break;
             case 'PENDING_CLIENT_ACTION':
                 reveal(['resumeBtn', 'rejectBtn']);
                 break;
@@ -222,8 +284,9 @@ const helper = {
         }
         var labels = {
             OPENED: 'Opened',
-            PROCESSED: 'Processed',
+            PROCESSED: 'Partially approved',
             APPROVED: 'Approved',
+            SETTLED: 'Processed',
             REJECTED: 'Rejected',
             CLIENT_ACTION_REQUESTED: 'Information requested',
             RESUMED: 'Resumed',
@@ -232,7 +295,8 @@ const helper = {
         var icons = {
             OPENED: 'bi-flag text-primary',
             PROCESSED: 'bi-check2-circle text-info',
-            APPROVED: 'bi-patch-check-fill text-success',
+            APPROVED: 'bi-patch-check-fill text-info',
+            SETTLED: 'bi-check-circle-fill text-success',
             REJECTED: 'bi-x-circle-fill text-danger',
             CLIENT_ACTION_REQUESTED: 'bi-question-circle text-warning',
             RESUMED: 'bi-play-circle text-info',
@@ -285,8 +349,12 @@ const helper = {
             var meta = $('<div class="flex-grow-1" style="min-width:0;"/>');
             meta.append($('<span class="d-block text-dark fw-semi-bold text-truncate"/>')
                 .text(a.originalFileName).attr('title', a.originalFileName));
+            // Lead with what the client SAYS the document is, so a reviewer can find the invoice
+            // without opening every file. Unlabelled documents simply omit it.
             meta.append($('<small class="text-muted"/>')
-                .text(humaniseContentType(a.contentType) + ' · ' + formatBytes(a.sizeBytes)));
+                .text([telegraphicDocumentTypeLabel(a.documentType),
+                    humaniseContentType(a.contentType), formatBytes(a.sizeBytes)]
+                    .filter(Boolean).join(' · ')));
             row.append(meta);
             var actions = $('<div class="d-flex gap-1 flex-shrink-0"/>');
             actions.append('<a class="btn btn-soft-info btn-sm" target="_blank" title="Preview" ' +

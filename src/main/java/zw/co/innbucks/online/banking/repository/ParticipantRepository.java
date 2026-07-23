@@ -16,6 +16,14 @@ public interface ParticipantRepository extends JpaCrudRepository<Participant> {
 
 	Participant findFirstByName(String name);
 
+	/**
+	 * Name uniqueness is a CORPORATE rule, so it must only look at corporates. Individuals are people —
+	 * duplicate personal names are legitimate and deliberately allowed — and a type-blind lookup would let
+	 * an onboarded "John Moyo" block a corporate of the same name, with an error naming a client the
+	 * operator cannot even see on the corporates screen.
+	 */
+	Participant findFirstByNameAndParticipantType(String name, ParticipantType participantType);
+
 	long countAllByParticipantType(ParticipantType participantType);
 
 	List<Participant> findAllByParticipantType(ParticipantType type);
