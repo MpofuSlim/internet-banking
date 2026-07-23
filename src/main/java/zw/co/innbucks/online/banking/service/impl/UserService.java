@@ -266,6 +266,14 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return Optional.ofNullable(userRepository.findFirstByCredential_Username(username));
 	}
 
+	// Lets the create form flag a taken username inline, before submit. Delegates to the credential
+	// rule so availability and the create-time uniqueness check can never diverge.
+	@Transactional(readOnly = true)
+	public boolean isUsernameAvailable(String username) {
+
+		return !credentialService.isUsernameTaken(username);
+	}
+
 	@Transactional(readOnly = true)
 	public Optional<User> getClientUser(String clientId, String userId) {
 

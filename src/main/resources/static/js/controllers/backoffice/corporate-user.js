@@ -149,6 +149,22 @@ const setup = {
         editLinkCancelBtn = $('#editLinkCancelBtn');
     },
 
+    // The profile picker lists the full participant roster — unusable as a plain scroll-through select.
+    // Tom Select makes it type-to-search. Options are AJAX-loaded per open (populateProfileSelect), so we
+    // init the empty widget here and feed it options later. Guard on presence: the profile-access card is
+    // feature-gated, but the modal renders regardless, so the element is normally here.
+    initProfileSelect: () => {
+        if (!linkProfileSelect.length || linkProfileSelect[0].tomselect) {
+            return;
+        }
+        new TomSelect('#linkProfileSelect', {
+            placeholder: 'Search for a profile by name…',
+            allowEmptyOption: true,
+            maxOptions: null,
+            sortField: {field: 'text', direction: 'asc'}
+        });
+    },
+
     profileAccessEvents: () => {
         // Fresh state every time the Add modal opens — a stale profile/tick set from a
         // previous open would silently grant the wrong access.
@@ -439,14 +455,15 @@ const events = {
     },
 
     grantProfileAccess: () => {
-        const participantId = linkProfileSelect.val();
+        const ts = helpers.profileSelectInstance();
+        const participantId = ts ? ts.getValue() : linkProfileSelect.val();
 
         if (!participantId) {
-            linkProfileSelect.addClass('is-invalid');
+            helpers.markProfileSelectInvalid(true);
             displayToaster('Validation error', 'Please choose a profile', 'error');
             return;
         }
-        linkProfileSelect.removeClass('is-invalid');
+        helpers.markProfileSelectInvalid(false);
 
         disableFormSubmit(true, addLinkSubmitBtn);
         disableFormSubmit(true, addLinkCancelBtn);
@@ -704,13 +721,35 @@ const helpers = {
         }
     },
 
+    // Tom Select hides the native <select> and renders its own control, so read/clear/validate all go
+    // through the instance, not the element's .val()/option:selected.
+    profileSelectInstance: () => linkProfileSelect.length ? linkProfileSelect[0].tomselect : null,
+
+    // Invalid styling must land on the Tom Select wrapper (it inherits form-select) to be visible.
+    markProfileSelectInvalid: (invalid) => {
+        const ts = helpers.profileSelectInstance();
+        const target = ts ? $(ts.wrapper) : linkProfileSelect;
+        target.toggleClass('is-invalid', invalid);
+    },
+
     resetAddLinkModal: () => {
-        linkProfileSelect.val('').removeClass('is-invalid');
+        const ts = helpers.profileSelectInstance();
+        if (ts) {
+            ts.clear(true);   // silent — no change event, so the duplicate check doesn't fire on reset
+        }
+        helpers.markProfileSelectInvalid(false);
         helpers.applyPermissionsToMatrix($('#addLinkPermissions'), []);
         toggleElementVisibility('duplicateWarning');
     },
 
-    selectedProfileName: () => linkProfileSelect.find('option:selected').text(),
+    selectedProfileName: () => {
+        const ts = helpers.profileSelectInstance();
+        if (!ts) {
+            return '';
+        }
+        const value = ts.getValue();
+        return value && ts.options[value] ? ts.options[value].text : '';
+    },
 
     openEditLinkModal: (linkId) => {
         const link = profileAccessRows.find(candidate => candidate.linkId === linkId);
@@ -725,15 +764,23 @@ const helpers = {
     },
 
     populateProfileSelect: (profiles) => {
-        linkProfileSelect.empty()
-            .append($('<option>').val('').text('Choose a profile…'));
+        const ts = helpers.profileSelectInstance();
+        if (!ts) {
+            return;
+        }
 
+        // Rebuild the option set from scratch each open — a stale roster could offer a profile the user
+        // has since been linked to. Clear silently so no change event fires mid-rebuild.
+        ts.clear(true);
+        ts.clearOptions();
         profiles.forEach(function (profile) {
             const type = helpers.humanize(profile.participantType);
-            linkProfileSelect.append(
-                $('<option>').val(profile.id)
-                    .text(type ? `${profile.name} (${type})` : profile.name));
+            ts.addOption({
+                value: profile.id,
+                text: type ? `${profile.name} (${type})` : profile.name
+            });
         });
+        ts.refreshOptions(false);
     },
 
     renderDuplicateWarning: (duplicates, profileName) => {
@@ -900,6 +947,7 @@ $(document).ready(function () {
     setup.onFormSubmit();
     setup.onClickEvents();
     setup.initPermissionToggles();
+    setup.initProfileSelect();
     setup.profileAccessEvents();
     events.loadProfileAccess();
 });

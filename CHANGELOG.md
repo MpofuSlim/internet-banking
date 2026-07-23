@@ -51,6 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ZIPIT transfers now carry a single reference from end to end — the reference shown on your transfer is the same one recorded at the receiving bank and used for reconciliation, so a ZIPIT payment is easier to trace and match
 - The back office telegraphic transfer report now includes the source of funds, the beneficiary's country, and both the account and payment currencies
 - Back office review steps for telegraphic transfers read more clearly — a first approval, a second approval, then "Processed" once the wire is sent
+- Adding a company user now tells you straight away when a username is already taken
+  - As you finish typing a username, it's checked and flagged on the spot, so you can pick another before submitting
+  - If a name is taken at the moment you submit, the message points to the username field and says exactly that, instead of a vague "Request failed"
+- Granting a user access to another company is now a type-to-search picker
+  - Start typing the company's name to filter the list, instead of scrolling through every company
+- Saving a new company now keeps the form open and explains what went wrong, so you can correct it without re-entering everything
 
 ## [1.1.9] - 2026-07-21
 

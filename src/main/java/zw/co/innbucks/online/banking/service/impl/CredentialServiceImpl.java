@@ -102,6 +102,16 @@ public class CredentialServiceImpl extends AbstractJpaCrudService<Credential> im
 	}
 
 	@Override
+	public boolean isUsernameTaken(String username) {
+
+		// A blank username is never "taken" — format is validated elsewhere; here we only answer availability.
+		if (username == null || username.trim().isEmpty()) {
+			return false;
+		}
+		return repository.findFirstByUsernameIgnoreCase(username.trim()) != null;
+	}
+
+	@Override
 	@Cacheable(value = "credentialCache")
 	public Optional<Credential> findByUsername(String username) {
 
