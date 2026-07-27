@@ -266,7 +266,9 @@ const helper = {
                 break;
             case 'APPROVED':
                 // Authorised — the officer now settles it off-system and confirms with the SWIFT proof.
-                reveal(['confirmSettlementBtn']);
+                // Reject stays available: the correspondent can still refuse the wire in this window, and
+                // without it an authorised-but-unsendable transfer has no way out of this state.
+                reveal(['confirmSettlementBtn', 'rejectBtn']);
                 break;
             case 'PENDING_CLIENT_ACTION':
                 reveal(['resumeBtn', 'rejectBtn']);
