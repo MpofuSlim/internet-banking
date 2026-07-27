@@ -24,6 +24,7 @@ import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -86,7 +87,7 @@ class IndividualProfileServiceImplTest {
 
 	@Test
 	void refusesToDeleteWhileAStandingOrderCouldStillFire() throws Exception {
-		when(participantService.findByIdAndValidate("ind-1")).thenReturn(individual());
+		when(participantService.get("ind-1")).thenReturn(Optional.of(individual()));
 		when(clientAccountService.getNumberOfAccounts("ind-1")).thenReturn(0L);
 		when(transactionRepository.existsByClientIdAndStatusNotIn(eq("ind-1"), anyCollection())).thenReturn(false);
 		when(batchRepository.existsByClientIdAndStatusNotIn(eq("ind-1"), anyCollection())).thenReturn(false);
@@ -106,7 +107,7 @@ class IndividualProfileServiceImplTest {
 	@Test
 	void deletesBothTheLoginAndTheProfile() throws Exception {
 		var participant = individual();
-		when(participantService.findByIdAndValidate("ind-1")).thenReturn(participant);
+		when(participantService.get("ind-1")).thenReturn(Optional.of(participant));
 		quietProfile();
 		when(userRepository.findAllByParticipantId("ind-1")).thenReturn(List.of(login()));
 
@@ -124,7 +125,7 @@ class IndividualProfileServiceImplTest {
 		var corporate = Participant.builder().name("Acme Ltd")
 				.participantType(ParticipantType.CORPORATE).authType(AuthType.EXTENDED).active(true).build();
 		corporate.setId("ind-1");
-		when(participantService.findByIdAndValidate("ind-1")).thenReturn(corporate);
+		when(participantService.get("ind-1")).thenReturn(Optional.of(corporate));
 
 		assertThatThrownBy(() -> service.deleteProfile("ind-1"))
 				.isInstanceOf(ValidationException.class)
@@ -136,7 +137,7 @@ class IndividualProfileServiceImplTest {
 
 	@Test
 	void refusesWhenTheProfileStillHasLinkedAccounts() throws Exception {
-		when(participantService.findByIdAndValidate("ind-1")).thenReturn(individual());
+		when(participantService.get("ind-1")).thenReturn(Optional.of(individual()));
 		when(clientAccountService.getNumberOfAccounts("ind-1")).thenReturn(2L);
 
 		assertThatThrownBy(() -> service.deleteProfile("ind-1"))
@@ -149,7 +150,7 @@ class IndividualProfileServiceImplTest {
 
 	@Test
 	void refusesWhileATransactionIsStillInFlight() throws Exception {
-		when(participantService.findByIdAndValidate("ind-1")).thenReturn(individual());
+		when(participantService.get("ind-1")).thenReturn(Optional.of(individual()));
 		when(clientAccountService.getNumberOfAccounts("ind-1")).thenReturn(0L);
 		when(transactionRepository.existsByClientIdAndStatusNotIn(eq("ind-1"), anyCollection())).thenReturn(true);
 
@@ -165,7 +166,7 @@ class IndividualProfileServiceImplTest {
 		var corporate = Participant.builder().name("Acme Ltd")
 				.participantType(ParticipantType.CORPORATE).authType(AuthType.EXTENDED).active(true).build();
 		corporate.setId("ind-1");
-		when(participantService.findByIdAndValidate("ind-1")).thenReturn(corporate);
+		when(participantService.get("ind-1")).thenReturn(Optional.of(corporate));
 
 		assertThatThrownBy(() -> service.deleteProfile("ind-1"))
 				.isInstanceOf(ValidationException.class);
@@ -177,7 +178,7 @@ class IndividualProfileServiceImplTest {
 
 	@Test
 	void aSuccessfulDeletionIsRecordedInTheAuditTrail() throws Exception {
-		when(participantService.findByIdAndValidate("ind-1")).thenReturn(individual());
+		when(participantService.get("ind-1")).thenReturn(Optional.of(individual()));
 		quietProfile();
 		when(userRepository.findAllByParticipantId("ind-1")).thenReturn(List.of(login()));
 

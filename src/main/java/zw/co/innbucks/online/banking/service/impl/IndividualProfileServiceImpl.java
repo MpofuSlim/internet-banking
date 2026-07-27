@@ -66,7 +66,12 @@ public class IndividualProfileServiceImpl implements IndividualProfileService {
 	@SneakyThrows
 	public void deleteProfile(String clientId) {
 
-		var participant = participantService.findByIdAndValidate(clientId);
+		// get(), NOT findByIdAndValidate(): that refuses an INACTIVE participant, and deactivate-then-delete
+		// is the obvious operator sequence — the Options card offers both side by side. Validating here
+		// made a deactivated profile impossible to delete, refused with "not active, please contact
+		// support". Deleting a deactivated profile is exactly the case we want to allow.
+		var participant = participantService.get(clientId)
+				.orElseThrow(() -> new ValidationException(String.format("Unknown participant id %s", clientId)));
 		try {
 			delete(participant);
 		} catch (Exception e) {

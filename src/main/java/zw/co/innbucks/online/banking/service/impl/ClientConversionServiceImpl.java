@@ -64,7 +64,12 @@ public class ClientConversionServiceImpl implements ClientConversionService {
 	@SneakyThrows
 	public Participant convertToIndividual(String clientId) {
 
-		var participant = participantService.findByIdAndValidate(clientId);
+		// get(), NOT findByIdAndValidate(): that refuses an INACTIVE participant. A corporate is often
+		// deactivated while it is being wound down to a one-person profile, and validating here refused the
+		// conversion with "not active, please contact support" — leaving the only route to it blocked by
+		// the very step an operator would naturally take first.
+		var participant = participantService.get(clientId)
+				.orElseThrow(() -> new ValidationException(String.format("Unknown participant id %s", clientId)));
 		try {
 			return convert(participant);
 		} catch (Exception e) {
