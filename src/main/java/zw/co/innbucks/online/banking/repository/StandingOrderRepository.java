@@ -21,6 +21,17 @@ public interface StandingOrderRepository extends JpaCrudRepository<StandingOrder
 	List<StandingOrder> findAllByStatusInAndNextExecutionDateLessThanEqual(
 			List<StandingOrderStatus> statuses, LocalDate date, Pageable pageable);
 
+	/**
+	 * Does this client still have a standing order that could fire again?
+	 * <p>
+	 * Precondition for deleting an individual profile and for converting a corporate into one. Excludes the
+	 * terminal states rather than listing the live ones, so a status added later counts as live by default —
+	 * the safe direction. A PAUSED order is deliberately LIVE: it is resumable, so the profile is not quiet.
+	 * <p>
+	 * Called by: {@code IndividualProfileServiceImpl.delete} and {@code ClientConversionServiceImpl.convert}.
+	 */
+	boolean existsByClientIdAndStatusNotIn(String clientId, List<StandingOrderStatus> statuses);
+
 	@Query("SELECT b FROM StandingOrder b WHERE b.clientId = :clientId AND (" +
 			"LOWER(b.narration) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +
 			"LOWER(b.beneficiaryName) LIKE LOWER(CONCAT('%', :search, '%')) ESCAPE '\\' OR " +

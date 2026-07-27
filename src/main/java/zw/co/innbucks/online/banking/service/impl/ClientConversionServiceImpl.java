@@ -12,10 +12,12 @@ import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
+import zw.co.innbucks.online.banking.domain.enums.StandingOrderStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.BatchRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.repository.StandingOrderRepository;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.ClientConversionService;
@@ -43,13 +45,20 @@ public class ClientConversionServiceImpl implements ClientConversionService {
 			TranStatus.COMPLETED, TranStatus.REJECTED, TranStatus.CANCELLED,
 			TranStatus.EXPIRED, TranStatus.ERROR, TranStatus.ABORTED);
 
+	// Standing orders carry their OWN status enum, invisible to the TranStatus check above. An order raised
+	// under corporate approval would keep firing against a profile that has since dropped to SIMPLE.
+	private static final List<StandingOrderStatus> TERMINAL_ORDER_STATUSES = List.of(
+			StandingOrderStatus.COMPLETED, StandingOrderStatus.CANCELLED,
+			StandingOrderStatus.REJECTED, StandingOrderStatus.ERROR);
+
 	private final ParticipantService    participantService;
 	private final ParticipantRepository participantRepository;
 	private final UserService           userService;
 	private final UserRepository        userRepository;
-	private final TransactionRepository transactionRepository;
-	private final BatchRepository       batchRepository;
-	private final AuditEventPublisher   auditEventPublisher;
+	private final TransactionRepository   transactionRepository;
+	private final BatchRepository         batchRepository;
+	private final StandingOrderRepository standingOrderRepository;
+	private final AuditEventPublisher     auditEventPublisher;
 
 	@Override
 	@SneakyThrows
@@ -93,6 +102,12 @@ public class ClientConversionServiceImpl implements ClientConversionService {
 				|| batchRepository.existsByClientIdAndStatusNotIn(participant.getId(), TERMINAL_STATUSES)) {
 			throw new ValidationException("This corporate still has transactions in progress. Let them "
 					+ "complete or cancel them before converting.");
+		}
+		// A standing order outlives the conversion and keeps emitting transactions under the new SIMPLE
+		// mandate — approved by rules the client no longer has. Stop them first, in the open.
+		if (standingOrderRepository.existsByClientIdAndStatusNotIn(participant.getId(), TERMINAL_ORDER_STATUSES)) {
+			throw new ValidationException("This corporate still has standing orders. Cancel them before "
+					+ "converting, or they will keep running against the converted profile.");
 		}
 
 		var previousAuthType = participant.getAuthType();

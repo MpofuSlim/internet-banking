@@ -11,10 +11,12 @@ import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
+import zw.co.innbucks.online.banking.domain.enums.StandingOrderStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.BatchRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.repository.StandingOrderRepository;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
@@ -43,12 +45,20 @@ public class IndividualProfileServiceImpl implements IndividualProfileService {
 			TranStatus.COMPLETED, TranStatus.REJECTED, TranStatus.CANCELLED,
 			TranStatus.EXPIRED, TranStatus.ERROR, TranStatus.ABORTED);
 
+	// Standing orders carry their OWN status enum, so the TranStatus check above cannot see them. Without
+	// this guard a deleted profile's orders keep firing: the scheduler selects on status + date only, and
+	// the template holds its own account number, so nothing downstream notices the profile is gone.
+	private static final List<StandingOrderStatus> TERMINAL_ORDER_STATUSES = List.of(
+			StandingOrderStatus.COMPLETED, StandingOrderStatus.CANCELLED,
+			StandingOrderStatus.REJECTED, StandingOrderStatus.ERROR);
+
 	private final ParticipantService     participantService;
 	private final ParticipantRepository  participantRepository;
 	private final UserService            userService;
 	private final UserRepository         userRepository;
-	private final TransactionRepository  transactionRepository;
-	private final BatchRepository        batchRepository;
+	private final TransactionRepository   transactionRepository;
+	private final BatchRepository         batchRepository;
+	private final StandingOrderRepository standingOrderRepository;
 	private final ClientAccountService   clientAccountService;
 	private final AuditEventPublisher    auditEventPublisher;
 
@@ -86,6 +96,12 @@ public class IndividualProfileServiceImpl implements IndividualProfileService {
 				|| batchRepository.existsByClientIdAndStatusNotIn(participant.getId(), TERMINAL_STATUSES)) {
 			throw new ValidationException("This profile still has transactions in progress. Let them "
 					+ "complete or cancel them before deleting it.");
+		}
+		// Checked separately from the transaction states above: a standing order is a STANDING instruction,
+		// so it survives the deletion and keeps debiting unless it is stopped here.
+		if (standingOrderRepository.existsByClientIdAndStatusNotIn(participant.getId(), TERMINAL_ORDER_STATUSES)) {
+			throw new ValidationException("This profile still has standing orders. Cancel them before "
+					+ "deleting it, or they will keep running after the profile is gone.");
 		}
 
 		// Soft-delete the single login (deleteUser also frees the username by deleting the credential),
