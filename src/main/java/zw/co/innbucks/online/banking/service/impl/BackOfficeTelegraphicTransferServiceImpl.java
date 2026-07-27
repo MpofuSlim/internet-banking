@@ -60,7 +60,12 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTran
 
 @Slf4j
 @Service
-@Transactional
+// rollbackOn = Exception: core's ValidationException is CHECKED, and jakarta rolls back only on
+// RuntimeException/Error by default — @SneakyThrows rethrows it unwrapped, so without this a failure
+// AFTER the review is advanced (binding the SWIFT file, sending the client mail) would COMMIT a transfer
+// marked settled with no SWIFT message attached. confirmSettlement's own requireState(APPROVED) then
+// refuses every retry, leaving the row correctable only by hand.
+@Transactional(rollbackOn = Exception.class)
 @RequiredArgsConstructor
 public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTelegraphicTransferService {
 
