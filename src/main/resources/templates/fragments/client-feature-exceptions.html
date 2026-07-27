@@ -37,10 +37,11 @@
             <thead class="thead-light">
             <tr>
                 <th>Feature</th>
-                <!-- Wide enough for the longest option ("Follow corporates (not available)"); without a
-                     floor the cell collapses onto the feature column and the control reads "Follow
-                     corporates (availa…". -->
-                <th style="width: 16rem; min-width: 16rem;">Availability</th>
+                <!-- 17rem, measured against the longest option ("Follow individuals (not available)" —
+                     34 chars at form-select-sm plus the caret gutter). 16rem still clipped it to
+                     "Follow individuals (not avail…". Keep in step with the select's min-width in
+                     client-feature-exceptions.js. -->
+                <th style="width: 17rem; min-width: 17rem;">Availability</th>
             </tr>
             </thead>
             <tbody id="featureExceptionsTableBody">

@@ -39,7 +39,7 @@ const setup = {
                 data: 'id',
                 orderable: false,
                 render: function (data) {
-                    return '<a href="/back-office/clients/corporates/' + clientId + '/beneficiaries/' + data +
+                    return '<a href="' + clientBasePath + '/' + clientId + '/beneficiaries/' + data +
                         '" class="btn btn-sm btn-white"><i class="bi bi-eye me-1"></i>View</a>';
                 }
             }
