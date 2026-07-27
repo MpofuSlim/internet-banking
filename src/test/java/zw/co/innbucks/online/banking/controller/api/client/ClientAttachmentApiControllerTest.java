@@ -259,7 +259,7 @@ class ClientAttachmentApiControllerTest {
 		void softDeleteReturns204() throws Exception {
 			mockMvc.perform(delete("/api/client/attachments/att-1"))
 					.andExpect(status().isNoContent());
-			verify(service).softDelete("att-1");
+			verify(service).softDelete("att-1", UploadedRole.CLIENT);
 		}
 
 		@Test

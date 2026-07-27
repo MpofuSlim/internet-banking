@@ -120,6 +120,32 @@ class AttachmentServiceImplTest {
 		}
 
 		@Test
+		void clientCannotUploadTheBankOnlySwiftProof() {
+
+			// The category is chosen in the REQUEST BODY, so hitting a client endpoint does not stop a
+			// client naming a back-office category. Without the role check on the policy, a client could
+			// post their own "SWIFT settlement proof" and it would render back as a bank document.
+			AttachmentSessionRequest req = sessionRequest("fake-swift.pdf", "application/pdf",
+					100L, OwnerType.TRANSACTION, AttachmentCategory.TELEGRAPHIC_TRANSFER_SWIFT);
+
+			assertThatThrownBy(() -> service.createSession(req, UploadedRole.CLIENT))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("cannot be uploaded here");
+		}
+
+		@Test
+		void backOfficeCanUploadTheSwiftProof() throws Exception {
+
+			when(participantService.findByIdAndValidate(anyString()))
+					.thenReturn(corporateParticipant());
+
+			AttachmentSessionRequest req = sessionRequest("mt103.pdf", "application/pdf",
+					100L, OwnerType.TRANSACTION, AttachmentCategory.TELEGRAPHIC_TRANSFER_SWIFT);
+
+			assertThat(service.createSession(req, UploadedRole.BACK_OFFICE)).isNotNull();
+		}
+
+		@Test
 		void rejectsOversizeFile() throws Exception {
 
 			when(participantService.findByIdAndValidate(anyString()))
@@ -395,11 +421,43 @@ class AttachmentServiceImplTest {
 			Attachment a = newAttachment(ScanStatus.CLEAN);
 			when(attachmentRepo.findById(a.getId())).thenReturn(Optional.of(a));
 
-			service.softDelete(a.getId());
+			service.softDelete(a.getId(), UploadedRole.CLIENT);
 
 			ArgumentCaptor<Attachment> captor = ArgumentCaptor.forClass(Attachment.class);
 			verify(attachmentRepo).saveAndFlush(captor.capture());
 			assertThat(captor.getValue().getDeleted()).isNotNull();
+		}
+
+		@Test
+		void clientCannotDeleteADocumentTheBankProvided() {
+
+			// A back-office upload is stamped with the CLIENT's participant so the client can download it —
+			// the SWIFT settlement proof is exactly that — so the participant check ALONE passes for them.
+			// Without the uploadedRole check they could delete the bank's own evidence of the wire, and
+			// @Where(deleted is null) would then hide it from back office too.
+			Attachment a = newAttachment(ScanStatus.CLEAN);
+			a.setUploadedRole(UploadedRole.BACK_OFFICE);
+			when(attachmentRepo.findById(a.getId())).thenReturn(Optional.of(a));
+
+			assertThatThrownBy(() -> service.softDelete(a.getId(), UploadedRole.CLIENT))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("provided by the bank");
+
+			verify(attachmentRepo, never()).saveAndFlush(any(Attachment.class));
+		}
+
+		@Test
+		void backOfficeCanDeleteItsOwnUpload() {
+
+			// The participant check is skipped for BACK_OFFICE deliberately: a back-office user's own
+			// participant never matches the client's, so applying it refused every back-office delete.
+			Attachment a = newAttachment(ScanStatus.CLEAN);
+			a.setUploadedRole(UploadedRole.BACK_OFFICE);
+			when(attachmentRepo.findById(a.getId())).thenReturn(Optional.of(a));
+
+			service.softDelete(a.getId(), UploadedRole.BACK_OFFICE);
+
+			verify(attachmentRepo).saveAndFlush(any(Attachment.class));
 		}
 	}
 

@@ -105,6 +105,14 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 				.orElseThrow(() -> new ValidationException(
 						"No attachment policy for " + req.getOwnerType() + " / " + req.getCategory()));
 
+		// The category comes from the REQUEST BODY, so it is the caller's choice — the endpoint being a
+		// client one does not stop them naming a back-office category. Refuse here or the bank's own
+		// evidence (a SWIFT settlement proof) becomes something a client can manufacture.
+		if (!policy.permitsUploadBy(role)) {
+			throw new ValidationException(
+					String.format("%s documents cannot be uploaded here", req.getCategory()));
+		}
+
 		validateSizeAgainstPolicy(req.getTotalSizeBytes(), policy);
 		validateMimeAgainstPolicy(req.getDeclaredContentType(), policy);
 		if (StringUtils.hasText(req.getOwnerId())) {
@@ -368,15 +376,28 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 
 	@Override
 	@SneakyThrows
-	public void softDelete(String attachmentId) {
+	public void softDelete(String attachmentId, UploadedRole actor) {
 
 		Attachment a = repository.findById(attachmentId)
 				.orElseThrow(() -> new ResourceNotFoundException("Attachment not found"));
 
-		String participantId = WebUtil.getParticipantId();
-		if (!a.getParticipantId().equals(participantId)) {
-			throw new ValidationException("You do not have access to this attachment");
+		if (UploadedRole.CLIENT == actor) {
+			String participantId = WebUtil.getParticipantId();
+			if (!a.getParticipantId().equals(participantId)) {
+				throw new ValidationException("You do not have access to this attachment");
+			}
+
+			// The participant check alone is NOT enough. A back-office upload is deliberately stamped with
+			// the CLIENT's participant so the client can see and download it — the SWIFT settlement proof
+			// is exactly that — so the check above PASSES for them. Without this the client could delete
+			// the bank's own evidence, and @Where(deleted is null) would hide it from back office too.
+			if (UploadedRole.BACK_OFFICE == a.getUploadedRole()) {
+				throw new ValidationException("This document was provided by the bank and cannot be removed");
+			}
 		}
+		// BACK_OFFICE deliberately skips the participant check: a back-office user's own participant is the
+		// back-office one and never matches the client's, so applying it here refused every delete. Their
+		// access is scoped by feature permission on the endpoint instead.
 
 		a.setDeleted(LocalDateTime.now());
 		repository.saveAndFlush(a);

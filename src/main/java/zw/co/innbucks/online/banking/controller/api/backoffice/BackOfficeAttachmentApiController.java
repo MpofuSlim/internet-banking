@@ -122,7 +122,7 @@ public class BackOfficeAttachmentApiController {
 
 	@DeleteMapping("/{attachmentId}")
 	ResponseEntity<Void> softDelete(@PathVariable String attachmentId) {
-		service.softDelete(attachmentId);
+		service.softDelete(attachmentId, UploadedRole.BACK_OFFICE);
 		return ResponseEntity.noContent().build();
 	}
 
