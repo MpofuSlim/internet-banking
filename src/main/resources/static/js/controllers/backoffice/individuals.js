@@ -2,6 +2,17 @@ let individualsDataTable;
 let individualForm, newIndividualClientModal, formResetBtn, formSubmitBtn;
 let firstNameInput, lastNameInput, emailInput, msisdnInput, usernameInput, twoFactorToggle;
 
+// Live username-availability check — the same treatment the corporate user modal got, mirroring the
+// server rule (CredentialServiceImpl): 5-25 chars, starts/ends alphanumeric, dots and underscores in the
+// middle. Only a username that already passes the format is worth an availability round-trip.
+// Onboarding flushes the participant BEFORE the credential is validated, so a collision discovered at
+// submit rolls the whole thing back — telling the operator up front is worth the round-trip.
+const USERNAME_DEFAULT_ERROR = 'Please enter a valid username.';
+const USERNAME_FORMAT = /^[a-zA-Z0-9][a-zA-Z0-9_.]*[a-zA-Z0-9]$/;
+let usernameCheckTimer = null;
+// Monotonic token so a slow response for an earlier value can never overwrite a newer one's verdict.
+let usernameCheckSeq = 0;
+
 const setup = {
     bindUI: () => {
         newIndividualClientModal = $('#newIndividualClientModal');
@@ -31,6 +42,20 @@ const setup = {
         newIndividualClientModal.on('hidden.bs.modal', function () {
             individualForm.removeClass('was-validated');
             individualForm[0].reset();
+            helpers.clearUsernameError();
+        });
+    },
+    onUsernameInput: () => {
+        // Any keystroke invalidates a prior "taken" verdict, so clear it immediately, then re-check once
+        // typing settles. Checking on blur too catches a paste-and-tab that never fires the debounce.
+        usernameInput.on('input', function () {
+            helpers.clearUsernameError();
+            clearTimeout(usernameCheckTimer);
+            usernameCheckTimer = setTimeout(events.checkUsernameAvailability, 500);
+        });
+        usernameInput.on('blur', function () {
+            clearTimeout(usernameCheckTimer);
+            events.checkUsernameAvailability();
         });
     },
     initializeComponents: () => {
@@ -42,6 +67,40 @@ const setup = {
 }
 
 const events = {
+    checkUsernameAvailability: () => {
+        const username = usernameInput.val().trim();
+
+        // Nothing to check until the value is a well-formed username — a half-typed one isn't "taken",
+        // it's just incomplete, and the browser's own format validation already covers that on submit.
+        if (!USERNAME_FORMAT.test(username) || username.length < 5 || username.length > 25) {
+            return;
+        }
+
+        const seq = ++usernameCheckSeq;
+
+        $.ajax({
+            type: 'GET',
+            url: '/api/back-office/individual/username-available',
+            data: {username: username},
+            success: function (response) {
+                // Ignore a stale response whose value the operator has already typed past.
+                if (seq !== usernameCheckSeq || usernameInput.val().trim() !== username) {
+                    return;
+                }
+                if (response && response.available === false) {
+                    showFieldError('individualUsername', 'This username is already taken. Please choose another.');
+                } else {
+                    helpers.clearUsernameError();
+                }
+            },
+            // A failed availability check is advisory only — never block the operator. Onboarding still
+            // enforces uniqueness server-side, so a missed check just falls back to the old behaviour.
+            error: function () {
+                console.debug('Username availability check failed for ' + username);
+            }
+        });
+    },
+
     loadTableData: () => {
         const columns = [
             { data: "name" },
@@ -124,6 +183,13 @@ const events = {
 }
 
 const helpers = {
+    // Reset the username field to its neutral state: drop the invalid styling and restore the default
+    // helper text, so a stale "already taken" message never lingers over a fresh value.
+    clearUsernameError: () => {
+        usernameInput.removeClass('is-invalid');
+        $('#individualUsernameError').text(USERNAME_DEFAULT_ERROR);
+    },
+
     getIndividual: () => {
         return {
             firstName: firstNameInput.val(),
@@ -140,6 +206,7 @@ const helpers = {
 $(document).ready(function () {
     setup.bindUI();
     setup.modalEvents();
+    setup.onUsernameInput();
     setup.initializeComponents();
     setup.onFormSubmit();
     initializeCsrf();
