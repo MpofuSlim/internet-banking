@@ -24,7 +24,9 @@ import zw.co.innbucks.online.banking.domain.enums.UploadedRole;
 import zw.co.innbucks.online.banking.domain.model.Attachment;
 import zw.co.innbucks.online.banking.domain.model.AttachmentUploadSession;
 import zw.co.innbucks.online.banking.domain.model.Participant;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.repository.AttachmentRepository;
+import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.repository.AttachmentUploadSessionRepository;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.attachment.AttachmentAccessLogger;
@@ -59,6 +61,7 @@ class AttachmentServiceImplTest {
 	Path uploadRoot;
 
 	AttachmentRepository              attachmentRepo;
+	TransactionRepository             transactionRepo;
 	AttachmentUploadSessionRepository sessionRepo;
 	ParticipantService                participantService;
 	StorageBackend                    storageBackend;
@@ -70,6 +73,7 @@ class AttachmentServiceImplTest {
 	@BeforeEach
 	void setUp() {
 		attachmentRepo     = mock(AttachmentRepository.class);
+		transactionRepo    = mock(TransactionRepository.class);
 		sessionRepo        = mock(AttachmentUploadSessionRepository.class);
 		participantService = mock(ParticipantService.class);
 		storageBackend     = mock(StorageBackend.class);
@@ -78,7 +82,7 @@ class AttachmentServiceImplTest {
 		zw.co.innbucks.online.banking.config.AttachmentsConfig cfg =
 				new zw.co.innbucks.online.banking.config.AttachmentsConfig();
 		cfg.getUpload().setRoot(uploadRoot.toString());
-		service = new AttachmentServiceImpl(attachmentRepo, sessionRepo, participantService,
+		service = new AttachmentServiceImpl(attachmentRepo, transactionRepo, sessionRepo, participantService,
 				storageBackend, accessLogger, cfg);
 
 		MockSecurityContext.setDefaultUser();
@@ -88,6 +92,10 @@ class AttachmentServiceImplTest {
 		// saveAndFlush — assign id if missing.
 		when(sessionRepo.saveAndFlush(any(AttachmentUploadSession.class)))
 				.thenAnswer(TestFixtures.assignIdOnSave("session-id"));
+		// Default: the client owns the transaction they are attaching to, which is the case in every flow
+		// except the one the ownership guard exists to refuse — that test overrides this for its own id.
+		when(transactionRepo.findFirstByIdAndClientId(anyString(), anyString()))
+				.thenReturn(Optional.of(new Transaction()));
 		when(attachmentRepo.saveAndFlush(any(Attachment.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 	}
@@ -117,6 +125,26 @@ class AttachmentServiceImplTest {
 			assertThat(response.getChunkSize()).isEqualTo(AttachmentConstants.CHUNK_SIZE_BYTES);
 			assertThat(response.getTotalChunks()).isEqualTo(1);
 			assertThat(Files.isDirectory(uploadRoot.resolve("session-id"))).isTrue();
+		}
+
+		@Test
+		void clientCannotBindAnUploadToAnotherClientsTransaction() {
+
+			// The owner id is named in the request and was never checked. The row carries the UPLOADER's
+			// participant so nothing leaks to them — but back office lists a transaction's attachments
+			// UNFILTERED, so a planted file shows up in their review of someone else's transfer, and the
+			// per-owner count cap could be filled to block the real upload (including back office's own
+			// SWIFT proof, leaving a wire unable to be confirmed).
+			when(transactionRepo.findFirstByIdAndClientId(eq("someone-elses-tx"), anyString()))
+					.thenReturn(Optional.empty());
+
+			AttachmentSessionRequest req = sessionRequest("doc.pdf", "application/pdf",
+					100L, OwnerType.TRANSACTION, AttachmentCategory.TELEGRAPHIC_TRANSFER_SUPPORTING);
+			req.setOwnerId("someone-elses-tx");
+
+			assertThatThrownBy(() -> service.createSession(req, UploadedRole.CLIENT))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("do not have access to this transaction");
 		}
 
 		@Test
