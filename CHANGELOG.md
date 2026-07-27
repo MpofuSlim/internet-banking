@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Back office can give an individual access to the companies they also bank with
+  - One person, one login: they sign in once and switch between their own profile and each company, with a separate set of access rights at each
+  - Granted from the individual's own profile page, choosing the company by typing its name
+  - Access can be suspended and later restored, or removed altogether — either way the person keeps their own profile
+- Back office can now see an individual's beneficiaries, standing orders and audit trail
+  - The same three screens already available for a company, so a query about a personal customer is answered the same way as one about a company
 - Back office can convert a company profile into an individual (personal) profile
   - Turns a company into a one-person profile: it approves its own payments with no second approver, keeps its single login, and is shown the individual menu
   - Offered only to staff who manage individual profiles, and only when the company has a single active user and no payments in progress — otherwise it says what to tidy up first
@@ -48,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Telegraphic transfer references now follow International Banking's own numbering, so a payment ties back to their register at a glance
 
 ### Changed
+- The back office screens for an individual now read the same as the ones for a company
+  - The same field names, wording and buttons throughout, so there is nothing new to learn when moving between a personal and a company customer
+  - Each switch says whether it is currently on or off, and explains what it does underneath
 - ZIPIT transfers now carry a single reference from end to end — the reference shown on your transfer is the same one recorded at the receiving bank and used for reconciliation, so a ZIPIT payment is easier to trace and match
 - The back office telegraphic transfer report now includes the source of funds, the beneficiary's country, and both the account and payment currencies
 - Back office review steps for telegraphic transfers read more clearly — a first approval, a second approval, then "Processed" once the wire is sent
@@ -59,6 +68,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Saving a new company now keeps the form open and explains what went wrong, so you can correct it without re-entering everything
 
 ### Fixed
+- A client's standing orders can no longer be left running after their profile is deleted or converted
+  - Deleting an individual, or converting a company into one, is now refused while any standing order could still collect — back office is told to cancel them first
+  - Previously those payments carried on being collected against a profile that no longer existed, with no way for the client to stop them
+- A telegraphic transfer is only marked as processed once its SWIFT confirmation is safely attached
+  - If attaching the confirmation fails, the transfer stays where it was so International Banking can simply try again, instead of being stuck showing as sent with no confirmation to show the customer
 - Bulk payments from a wallet to bank accounts now go through, instead of failing with "user is not registered"
   - A batch that pays salaries or suppliers out of a wallet is now sent the same way as a single wallet-to-bank payment, so every beneficiary is paid
   - Single payments were never affected — only batches, including back-office uploads and batches that draw on more than one source account
