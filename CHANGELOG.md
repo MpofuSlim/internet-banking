@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Back office can switch each client feature on or off for companies and individuals separately, from the Client Features screen
+  - Covers every client-facing feature, so it doubles as an instant kill switch: if a feature starts misbehaving, it can be turned off for a client type (or a single client) without waiting for a release
+  - ZIPIT, telegraphic transfers and multi-profile access can each be enabled for one client type but not the other — for example ZIPIT for individuals only, or telegraphic transfers for companies only
+  - Transfers (RTGS, internal, own-account, wallet), airtime, and beneficiaries can now be switched on or off too
+  - Airtime is its own toggle, separate from tax payments; ZIMRA is split so customs duty is available to both companies and individuals while domestic tax is for companies only
+  - Any of these can also be granted or withdrawn for a single client as an exception on that client's Details tab
+  - When a switched-off page is opened by a direct link, a clear message explains it isn't available, instead of a silent bounce
+  - Every change takes effect immediately with no restart, and is recorded in the audit trail
+
 - Back office can convert a company profile into an individual (personal) profile
   - Turns a company into a one-person profile: it approves its own payments with no second approver, keeps its single login, and is shown the individual menu
   - Offered only to staff who manage individual profiles, and only when the company has a single active user and no payments in progress — otherwise it says what to tidy up first
@@ -48,6 +57,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Telegraphic transfer references now follow International Banking's own numbering, so a payment ties back to their register at a glance
 
 ### Changed
+- Client feature availability is now managed entirely from the one Client Features screen
+  - The separate on/off switches for ZIPIT, telegraphic transfers and multi-profile access have been retired and folded into Client Features, so there is a single place to control what each client type can do
+  - After this update those three features start switched off for everyone; back office turns them on for the client types (or individual clients) that should have them
+  - Individuals no longer see ZIMRA domestic tax, which is a company payment; they keep customs duty
 - ZIPIT transfers now carry a single reference from end to end — the reference shown on your transfer is the same one recorded at the receiving bank and used for reconciliation, so a ZIPIT payment is easier to trace and match
 - The back office telegraphic transfer report now includes the source of funds, the beneficiary's country, and both the account and payment currencies
 - Back office review steps for telegraphic transfers read more clearly — a first approval, a second approval, then "Processed" once the wire is sent

@@ -761,7 +761,7 @@ Backend Microservices
 - **AuthProfileInterfaceClient** - Banks (incl. ZIPIT eligibility), exchange rates
 - **BankersRealmClient** - RTGS, bank transactions
 - **VeenguClient** - Internal transfers, wallet operations
-- **ZimSwitchClient** - ZIPIT instant interbank sends (gated by the `ZIPIT_ENABLED` system setting)
+- **ZimSwitchClient** - ZIPIT instant interbank sends (gated by the `ClientFeature.ZIPIT` matrix cell)
 - **UtilityAggregatorClient** - Bill payments
 - **MessengerClient** - SMS notifications
 

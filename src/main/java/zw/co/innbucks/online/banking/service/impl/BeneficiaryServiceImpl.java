@@ -25,6 +25,7 @@ import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryStatus;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.Beneficiary;
 import zw.co.innbucks.online.banking.domain.model.Participant;
@@ -35,6 +36,7 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TransactionService;
@@ -70,6 +72,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	final AuthorizationService     authorizationService;
 	final TransactionService       transactionService;
 	final ApprovalDelegator        approvalDelegator;
+	final ClientFeatureService     clientFeatureService;
 	final AuditEventPublisher      auditEventPublisher;
 
 	private static final String AUDIT_RESOURCE_TYPE = "Beneficiary";
@@ -79,7 +82,7 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	                              ParticipantService participantService, AuthProfileService authProfileService,
 	                              NotificationService notificationService, AuthorizationService authorizationService,
 	                              @Lazy TransactionService transactionService, ApprovalDelegator approvalDelegator,
-                              AuditEventPublisher auditEventPublisher) {
+                              ClientFeatureService clientFeatureService, AuditEventPublisher auditEventPublisher) {
 
 		this.repository = repository;
 		this.userService = userService;
@@ -91,12 +94,22 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 		this.authorizationService = authorizationService;
 		this.transactionService = transactionService;
 		this.approvalDelegator = approvalDelegator;
+		this.clientFeatureService = clientFeatureService;
 		this.auditEventPublisher = auditEventPublisher;
 	}
 
 	@Override
 	@SneakyThrows
 	public ActionResponseDto create(Beneficiary beneficiary) {
+
+		// Standalone Beneficiaries page. Killed for this client → refuse outright (the nav is hidden too,
+		// but the endpoint is reachable by hand). The mid-transfer save path is handled separately below.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.BENEFICIARIES)) {
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.INVALID_REQUEST)
+					.responseDescription("Beneficiaries are not available on this profile")
+					.build();
+		}
 
 		var participant = validateAndGetParticipant(beneficiary);
 
@@ -150,6 +163,16 @@ public class BeneficiaryServiceImpl extends AbstractJpaCrudService<Beneficiary> 
 	@Override
 	@SneakyThrows
 	public ActionResponseDto createFromTransaction(Beneficiary beneficiary) {
+
+		// Mid-transfer "save beneficiary" tick. If beneficiaries are killed for this client, SKIP the save
+		// silently — never abort the transfer over a declined convenience save (the caller ignores this
+		// result and only logs failures, so returning a non-success code here is safe and does nothing).
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.BENEFICIARIES)) {
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.INVALID_REQUEST)
+					.responseDescription("Beneficiary not saved — feature unavailable")
+					.build();
+		}
 
 		var violation = validateForTransactionSave(beneficiary);
 		if (violation.isPresent()) return violation.get();

@@ -6,7 +6,9 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
-import zw.co.innbucks.online.banking.service.SystemSettingService;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.UserProfileAccessService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -21,14 +23,16 @@ import zw.co.innbucks.online.banking.util.WebUtil;
 public class ClientProfileController {
 
 	private final UserProfileAccessService profileAccessService;
-	private final SystemSettingService       systemSettingService;
+	private final ClientFeatureService     clientFeatureService;
 
 	@GetMapping
-	public ModelAndView index() {
+	public ModelAndView index(RedirectAttributes redirectAttributes) {
 
-		// The flag is not merely cosmetic here: with the feature off there is no switcher and no way back, so
-		// send the user to a page that still works rather than a dead end.
-		if (!systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY)) {
+		// Governed by the user's HOME company type. With the feature off there is no switcher and no way
+		// back, so send the user to a page that still works rather than a dead end.
+		if (!clientFeatureService.isEnabled(ClientFeature.MULTI_PROFILE_ACCESS,
+				WebUtil.getCurrentUser().getHomeParticipantId())) {
+			redirectAttributes.addFlashAttribute("flashError", "Multi-profile access is not available on your profile.");
 			return new ModelAndView("redirect:/");
 		}
 

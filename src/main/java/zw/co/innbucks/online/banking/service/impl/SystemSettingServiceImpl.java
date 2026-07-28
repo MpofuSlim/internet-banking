@@ -126,7 +126,7 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 
 		var saved = repository.save(setting);
 
-		// These are the runtime switches — ZIPIT_ENABLED, AUDIT_ENABLED, the RTGS thresholds. Who
+		// These are the runtime switches — AUDIT_ENABLED, the RTGS thresholds, branch codes. Who
 		// changed the bank's behaviour, and to what, is exactly the question this trail exists for.
 		// Note: AUDIT_ENABLED going OFF is still recorded — see ALWAYS_RECORDED in AuditEventPublisher.
 		var event = AuditEvent.builder()

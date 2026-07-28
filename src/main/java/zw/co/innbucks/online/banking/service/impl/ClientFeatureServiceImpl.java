@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.model.ClientFeatureSetting;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ClientFeatureSettingRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.repository.SystemSettingRepository;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -43,6 +44,8 @@ public class ClientFeatureServiceImpl implements ClientFeatureService {
 	// and going through the service here would risk closing another constructor cycle. A type lookup is
 	// all this needs.
 	private final ParticipantRepository          participantRepository;
+	// Only the one-time legacy-flag migration touches this — the matrix itself never reads SystemSetting.
+	private final SystemSettingRepository        systemSettingRepository;
 	private final AuditEventPublisher            auditEventPublisher;
 
 	@Override
@@ -280,6 +283,60 @@ public class ClientFeatureServiceImpl implements ClientFeatureService {
 		}
 
 		log.info("Client features: seeded {} missing cell(s) from their declared defaults", seeded);
+	}
+
+	@Override
+	public void retireLegacyFeatureFlags() {
+
+		// Telegraphic is the one migrated feature that already had matrix cells (seeded corporate-ON) as
+		// well as a flag. Dropping the flag makes the matrix its only gate, so unless we dial the cells
+		// back it would go LIVE for corporates on deploy in an environment where the flag was off — i.e.
+		// everywhere it shipped dark. Force it OFF, once: guarded on the flag row still being present so a
+		// later operator "turn telegraphic on" is never clobbered on a subsequent boot. ZIPIT and
+		// multi-profile need no equivalent — they are new constants whose cells seed OFF to begin with.
+		if (systemSettingRepository.findByKey("TELEGRAPHIC_TRANSFER_ENABLED").isPresent()) {
+			forceTypeRuleOff(ClientFeature.TELEGRAPHIC_TRANSFER);
+		}
+
+		// The three flags whose gating moved onto this matrix. Left behind they are dead config a future
+		// reader would mistake for a live switch, and the System Settings screen would keep listing them.
+		List<String> legacyKeys = List.of(
+				"ZIPIT_ENABLED", "TELEGRAPHIC_TRANSFER_ENABLED", "MULTI_PROFILE_ACCESS_ENABLED");
+		int settingsRemoved = 0;
+		for (String key : legacyKeys) {
+			var existing = systemSettingRepository.findByKey(key);
+			if (existing.isPresent()) {
+				systemSettingRepository.delete(existing.get());
+				settingsRemoved++;
+			}
+		}
+
+		// UTILITY_PAYMENTS was split into AIRTIME + ZIMRA_CUSTOMS_DUTY + ZIMRA_DOMESTIC_TAX. Its rows can no
+		// longer bind to a ClientFeature constant, so any query that loads all rows (the matrix screen,
+		// per-request resolution) would throw on them — they MUST go, hence a native delete by the stored
+		// string. The replacement cells were already seeded from their declared defaults by
+		// seedMissingCells (which runs first), so no client's effective access changes.
+		int matrixRowsRemoved = repository.deleteByFeatureName("UTILITY_PAYMENTS");
+
+		if (settingsRemoved > 0 || matrixRowsRemoved > 0) {
+			log.info("Retired legacy feature flags: removed {} SystemSetting row(s) and {} orphaned "
+					+ "UTILITY_PAYMENTS matrix row(s)", settingsRemoved, matrixRowsRemoved);
+		}
+	}
+
+	/** Forces both type-rule cells of a feature to OFF. Used once when a feature that had live cells is
+	 *  migrated to "ships dark"; per-client exceptions are left untouched. */
+	private void forceTypeRuleOff(ClientFeature feature) {
+
+		for (ParticipantType type : ClientFeature.clientTypes()) {
+			repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(feature, type)
+					.filter(ClientFeatureSetting::isEnabled)
+					.ifPresent(cell -> {
+						cell.setEnabled(false);
+						repository.saveAndFlush(cell);
+						log.info("Migration: forced {}/{} OFF (ships dark; enable per environment)", feature, type);
+					});
+		}
 	}
 
 	/** A type's rule for a feature. Missing row = off, per the matrix's contract. */
