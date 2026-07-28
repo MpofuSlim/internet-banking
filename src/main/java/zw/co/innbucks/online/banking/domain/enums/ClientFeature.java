@@ -57,16 +57,22 @@ public enum ClientFeature {
 	STANDING_ORDERS("Standing orders", "Recurring scheduled payments",
 			true, true, false),
 	// Airtime and the two ZIMRA products were one "utility payments" feature; split so each toggles on its
-	// own. Airtime and customs duty keep the old ON/ON seed — splitting a live capability must not withdraw
-	// it — but domestic tax is corporate-only (individuals file customs, not domestic), so it seeds
-	// individual OFF. These are NEW constants, so their cells seed fresh on boot: the corporate-only rule
-	// lands on existing databases too, no forced flip; the migration clears the dead UTILITY_PAYMENTS rows.
+	// own. These are NEW constants, so their cells seed fresh on boot and the migration clears the dead
+	// UTILITY_PAYMENTS rows.
+	//
+	// Airtime is live, so it keeps the ON/ON seed — splitting a live capability must not withdraw it.
+	// ZIMRA is NOT live: the client flows are unreleased, and the only thing holding them back today is
+	// that no client has ZIMRA-registered tax accounts. That is an incidental gate, not a decision — a
+	// single back-office account registration would expose an unproven payment rail with nothing in the
+	// matrix to stop it. So both ZIMRA products seed OFF for both types and ops turns them on at ZIMRA
+	// go-live, exactly like telegraphic transfers. The corporate-only rule for domestic tax (individuals
+	// file customs, not domestic) is preserved by the overridable per-type cells, not by the seed.
 	AIRTIME("Airtime", "Buy prepaid airtime and bundles",
 			true, true, false),
 	ZIMRA_CUSTOMS_DUTY("ZIMRA customs duty", "Pay ZIMRA customs duty assessments",
-			true, true, true),
+			false, false, true),
 	ZIMRA_DOMESTIC_TAX("ZIMRA domestic tax", "Pay ZIMRA domestic tax",
-			true, false, true),
+			false, false, true),
 	// Beneficiaries has TWO entry points and both honour this switch, or it would half-enforce: the
 	// standalone Beneficiaries page (BeneficiaryService.create — refused when off) and the mid-transfer
 	// "save beneficiary" tick (createFromTransaction — SILENTLY SKIPPED when off, so the transfer itself
