@@ -288,15 +288,26 @@ public class ClientFeatureServiceImpl implements ClientFeatureService {
 	@Override
 	public void retireLegacyFeatureFlags() {
 
-		// Telegraphic is the one migrated feature that already had matrix cells (seeded corporate-ON) as
-		// well as a flag. Dropping the flag makes the matrix its only gate, so unless we dial the cells
-		// back it would go LIVE for corporates on deploy in an environment where the flag was off — i.e.
-		// everywhere it shipped dark. Force it OFF, once: guarded on the flag row still being present so a
-		// later operator "turn telegraphic on" is never clobbered on a subsequent boot. ZIPIT and
-		// multi-profile need no equivalent — they are new constants whose cells seed OFF to begin with.
+		// Once the flag is gone the matrix is the only gate, so the migrating boot must leave the cells
+		// saying what the environment actually ran with. Every branch below is guarded on the flag row
+		// still being present, so it runs on that boot only and a later operator toggle is never clobbered
+		// on a subsequent restart. The old flags were system-wide, so they apply to BOTH client types; ops
+		// narrows a feature to one type afterwards on the Client Features screen.
+
+		// Telegraphic is NOT value-preserving, deliberately: it is unfinished and ships dark everywhere in
+		// this release, whatever its flag said. It is also the one migrated feature that already had matrix
+		// cells (seeded corporate-ON) as well as a flag, so without this it would go LIVE for corporates the
+		// moment the flag is dropped. Forced OFF once; ops turns it on when International Banking are ready.
 		if (systemSettingRepository.findByKey("TELEGRAPHIC_TRANSFER_ENABLED").isPresent()) {
 			forceTypeRuleOff(ClientFeature.TELEGRAPHIC_TRANSFER);
 		}
+
+		// ZIPIT and multi-profile ARE value-preserving. Both are new constants whose cells seed OFF, so
+		// without this a capability that is live TODAY goes dark on deploy and stays dark until somebody
+		// notices. Multi-profile is ON in production: users who sign in once and switch between companies
+		// would silently lose the profile switcher for as long as it took to spot it.
+		migrateFlagOntoMatrix("ZIPIT_ENABLED", ClientFeature.ZIPIT);
+		migrateFlagOntoMatrix("MULTI_PROFILE_ACCESS_ENABLED", ClientFeature.MULTI_PROFILE_ACCESS);
 
 		// The three flags whose gating moved onto this matrix. Left behind they are dead config a future
 		// reader would mistake for a live switch, and the System Settings screen would keep listing them.
@@ -335,6 +346,36 @@ public class ClientFeatureServiceImpl implements ClientFeatureService {
 						cell.setEnabled(false);
 						repository.saveAndFlush(cell);
 						log.info("Migration: forced {}/{} OFF (ships dark; enable per environment)", feature, type);
+					});
+		}
+	}
+
+	/**
+	 * Carries a retired system flag's value onto its feature's two type-rule cells, so the environment keeps
+	 * the behaviour it had before the flag was removed.
+	 *
+	 * <p>No-ops when the flag row is absent — which is both "already migrated" (the row was deleted on the
+	 * migrating boot) and "never existed here". Either way the seeded defaults stand and a later operator
+	 * toggle survives every restart. Per-client exceptions are deliberately left untouched: they are a
+	 * decision about one client, not something a global flag ever expressed.
+	 */
+	private void migrateFlagOntoMatrix(String legacyKey, ClientFeature feature) {
+
+		var flag = systemSettingRepository.findByKey(legacyKey);
+		if (flag.isEmpty()) {
+			return;
+		}
+		boolean flagEnabled = flag.get().isEnabled();
+
+		for (ParticipantType type : ClientFeature.clientTypes()) {
+			repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(feature, type)
+					// Only write a cell that actually disagrees with the flag, so the log names real changes.
+					.filter(cell -> cell.isEnabled() != flagEnabled)
+					.ifPresent(cell -> {
+						cell.setEnabled(flagEnabled);
+						repository.saveAndFlush(cell);
+						log.info("Migration: forced {}/{} {} to match the retired {} flag",
+								feature, type, flagEnabled ? "ON" : "OFF", legacyKey);
 					});
 		}
 	}
