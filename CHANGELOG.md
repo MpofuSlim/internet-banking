@@ -66,8 +66,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Granting a user access to another company is now a type-to-search picker
   - Start typing the company's name to filter the list, instead of scrolling through every company
 - Saving a new company now keeps the form open and explains what went wrong, so you can correct it without re-entering everything
+- Onboarding an individual now checks the username the same way adding a company user does
+  - The username is checked as you finish typing, so a name already in use is flagged before you submit
+  - The rules shown on the form are now the ones that actually apply — 5 to 25 characters, starting and ending with a letter or number — instead of accepting a name that was refused only after the profile had been created
+- International Banking can turn down a telegraphic transfer after it has been authorised, up until the wire is sent
+  - Covers the case where the correspondent bank refuses the payment once it has already been approved here
+  - The customer is emailed the reason, as with any other rejection, and the transfer no longer sits showing "Submitted for Processing" with nowhere to go
 
 ### Fixed
+- A profile that has been deactivated can now be deleted or converted
+  - Deactivating a client first is the natural thing to do before removing or converting them, and it was refusing both with "not active, please contact support"
+- Documents the bank provides can no longer be removed by the customer
+  - The SWIFT confirmation International Banking attach to a transfer is shared with the customer to read and download, but only the bank can take it away
+  - Customers also can no longer attach a document to someone else's payment
+- The new standing order form no longer opens for a client whose standing orders are switched off — previously it could be filled in completely and was only refused on submit
 - A client's standing orders can no longer be left running after their profile is deleted or converted
   - Deleting an individual, or converting a company into one, is now refused while any standing order could still collect — back office is told to cancel them first
   - Previously those payments carried on being collected against a profile that no longer existed, with no way for the client to stop them
