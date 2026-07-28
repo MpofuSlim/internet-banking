@@ -62,6 +62,9 @@ public final class TestFixtures {
 				.msisdn("263771234567")
 				.participantId(PARTICIPANT_ID)
 				.participantName("Acme Corp")
+				// A non-switched session's home is its own profile; several gates now read home rather than
+				// the active profile, so the default principal must carry it.
+				.homeParticipantId(PARTICIPANT_ID)
 				.isEnabled(true)
 				.isAccountNonLocked(true)
 				.isAccountNonExpired(true)

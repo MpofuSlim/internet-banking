@@ -9,11 +9,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.core.model.BankTranType;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.mapper.BeneficiaryMapper;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.Objects;
@@ -30,9 +32,14 @@ public class ClientBeneficiaryController {
 	private final BeneficiaryMapper     beneficiaryMapper;
 	private final AuthProfileService    authProfileService;
 	private final ClientAccountService  accountService;
+	private final ClientFeatureService  clientFeatureService;
 
 	@GetMapping
-	public ModelAndView index() {
+	public ModelAndView index(RedirectAttributes redirectAttributes) {
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.BENEFICIARIES)) {
+			redirectAttributes.addFlashAttribute("flashError", "Beneficiaries are not available on your profile.");
+			return new ModelAndView("redirect:/");
+		}
 		var modelView = new ModelAndView("client/beneficiaries");
 		modelView.addObject("clientId", WebUtil.getParticipantId());
 		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));

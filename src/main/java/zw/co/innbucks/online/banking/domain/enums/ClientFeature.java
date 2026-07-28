@@ -14,6 +14,13 @@ import java.util.List;
  * defaults exist to make a fresh or upgraded database land on today's behaviour, not to paper over a
  * deleted row.
  *
+ * <p><strong>This is the canonical way to gate any client-facing feature</strong> — nav hiding plus a
+ * service-entry refusal, both reading this one service. A new feature belongs here, NOT behind a fresh
+ * {@code SystemSetting} boolean (those are legacy; ZIPIT / telegraphic / multi-profile were migrated
+ * off them). <strong>Seed a new feature OFF for both types</strong> — it ships dark and back office
+ * turns it on per environment. The genuine system switches that are NOT per-client-type (e.g. the
+ * {@code AUDIT_ENABLED} kill switch) stay {@code SystemSetting}.
+ *
  * <p>{@code clientOverridable} marks the features business grants as one-off exceptions to a single
  * client (cash instructions being the motivating case). Only these appear on a client's detail page;
  * the rest are type-level only.
@@ -26,17 +33,48 @@ public enum ClientFeature {
 			true, false, true),
 	CASH_REQUEST_BATCHES("Cash request batches", "Upload a CSV of cash instructions as one batch",
 			true, false, true),
+	// Telegraphic, ZIPIT and multi-profile were migrated off standalone SystemSetting rollout flags onto
+	// the matrix, so they carry the "ships dark" seed the flags used to give them: OFF for both types
+	// until back office switches them on per environment. Do NOT change these to a true default — a money
+	// rail (ZIPIT / telegraphic) or a session-switching capability must not turn itself on for everyone on
+	// a deploy. (Telegraphic's intended live state is corporate-only; ops sets that AFTER the migration.)
 	TELEGRAPHIC_TRANSFER("Telegraphic transfers", "International SWIFT wires",
-			true, false, true),
+			false, false, true),
+	ZIPIT("ZIPIT transfers", "Instant interbank transfers via ZimSwitch",
+			false, false, true),
+	// The everyday transfer rails. All live, so seeded ON/ON — the toggle here is a REACTIVE kill switch
+	// (flip a misbehaving rail off for a client type, or one client, without a deploy), not a dark-launch
+	// gate. Enforced server-side in TransactionServiceImpl.featureGate(), which maps every ExtendedType to
+	// its feature — so a wallet-resolved transfer answers to WALLET_TRANSFER even though it has no own page.
+	RTGS("RTGS transfers", "Local bank-to-bank transfers via RTGS",
+			true, true, true),
+	INTERNAL_TRANSFER("Internal transfers", "Transfers between InnBucks accounts",
+			true, true, true),
+	OWN_ACCOUNT_TRANSFER("Own account transfers", "Moving money between your own accounts",
+			true, true, true),
+	WALLET_TRANSFER("Wallet transfers", "Moving money between bank accounts and wallets",
+			true, true, true),
 	STANDING_ORDERS("Standing orders", "Recurring scheduled payments",
 			true, true, false),
-	UTILITY_PAYMENTS("Airtime and utility payments", "Airtime, utility and ZIMRA payments",
-			true, true, false);
-
-	// Deliberately NOT in the matrix: beneficiaries. They have a second entry point
-	// (createFromTransaction, invoked mid-transfer when the client ticks "save beneficiary"), where
-	// refusing would abort the transfer itself rather than decline the save. A switch that only half
-	// enforces is worse than no switch — add it here only alongside a safe guard at BOTH entry points.
+	// Airtime and the two ZIMRA products were one "utility payments" feature; split so each toggles on its
+	// own. Airtime and customs duty keep the old ON/ON seed — splitting a live capability must not withdraw
+	// it — but domestic tax is corporate-only (individuals file customs, not domestic), so it seeds
+	// individual OFF. These are NEW constants, so their cells seed fresh on boot: the corporate-only rule
+	// lands on existing databases too, no forced flip; the migration clears the dead UTILITY_PAYMENTS rows.
+	AIRTIME("Airtime", "Buy prepaid airtime and bundles",
+			true, true, false),
+	ZIMRA_CUSTOMS_DUTY("ZIMRA customs duty", "Pay ZIMRA customs duty assessments",
+			true, true, true),
+	ZIMRA_DOMESTIC_TAX("ZIMRA domestic tax", "Pay ZIMRA domestic tax",
+			true, false, true),
+	// Beneficiaries has TWO entry points and both honour this switch, or it would half-enforce: the
+	// standalone Beneficiaries page (BeneficiaryService.create — refused when off) and the mid-transfer
+	// "save beneficiary" tick (createFromTransaction — SILENTLY SKIPPED when off, so the transfer itself
+	// is never aborted just because the save was declined). Live today, so seeded ON/ON.
+	BENEFICIARIES("Beneficiaries", "Saving and managing payment beneficiaries",
+			true, true, true),
+	MULTI_PROFILE_ACCESS("Multi-profile access", "One login reaching several companies",
+			false, false, false);
 
 	private final String  label;
 	private final String  description;

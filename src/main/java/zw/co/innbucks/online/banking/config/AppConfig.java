@@ -87,6 +87,9 @@ public class AppConfig implements AsyncConfigurer {
 			// newly-added feature (or a fresh database) from silently withdrawing a live corporate
 			// capability. Existing cells are never overwritten — a back office toggle always wins.
 			clientFeatureService.seedMissingCells();
+			// One-time bridge for the SystemSetting feature flags now on the matrix — must run AFTER the
+			// seed so the replacement cells exist before the orphaned UTILITY_PAYMENTS rows are removed.
+			clientFeatureService.retireLegacyFeatureFlags();
 		};
 	}
 

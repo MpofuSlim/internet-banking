@@ -9,6 +9,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
@@ -18,7 +19,6 @@ import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
-import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.Objects;
@@ -38,18 +38,23 @@ public class ClientTransferController {
 	protected final BeneficiaryService   beneficiaryService;
 	protected final BeneficiaryMapper    beneficiaryMapper;
 	protected final ServiceConfig        serviceConfig;
-	protected final SystemSettingService systemSettingService;
 	protected final ClientFeatureService clientFeatureService;
 
 	@GetMapping(value = "internal")
-	public ModelAndView getInternalTransfer() {
+	public ModelAndView getInternalTransfer(RedirectAttributes redirectAttributes) {
 
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.INTERNAL_TRANSFER)) {
+			return featureOff(redirectAttributes, "Internal transfers");
+		}
 		return getModelView("Internal");
 	}
 
 	@GetMapping(value = "rtgs")
-	public ModelAndView getRtgsTransfer() {
+	public ModelAndView getRtgsTransfer(RedirectAttributes redirectAttributes) {
 
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.RTGS)) {
+			return featureOff(redirectAttributes, "RTGS transfers");
+		}
 		var modelView = getModelView("RTGS");
 		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
 		modelView.addObject("banks", rtgsBanks);
@@ -57,18 +62,22 @@ public class ClientTransferController {
 	}
 
 	@GetMapping(value = "own")
-	public ModelAndView getOwnTransfer() {
+	public ModelAndView getOwnTransfer(RedirectAttributes redirectAttributes) {
 
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.OWN_ACCOUNT_TRANSFER)) {
+			return featureOff(redirectAttributes, "Own account transfers");
+		}
 		return getModelView("Own Account");
 	}
 
 	@GetMapping(value = "zipit")
-	public ModelAndView getZipitTransfer() {
+	public ModelAndView getZipitTransfer(RedirectAttributes redirectAttributes) {
 
-		// ZIPIT rolls out behind a flag — when off, the sidebar link is hidden; this guards direct
-		// navigation so the page can't be reached before the feature is live in this environment.
-		if (!systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)) {
-			return new ModelAndView("redirect:/");
+		// Per-client-type gate, server-side half of the matrix: hiding the nav link does not stop direct
+		// navigation, and a withdrawn feature must not let the client fill in the whole form only to be
+		// refused on submit. Initiation re-checks the same ClientFeature.ZIPIT.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.ZIPIT)) {
+			return featureOff(redirectAttributes, "ZIPIT transfers");
 		}
 
 		var modelView = getModelView("ZIPIT");
@@ -78,20 +87,13 @@ public class ClientTransferController {
 	}
 
 	@GetMapping(value = "telegraphic")
-	public ModelAndView getTelegraphicTransfer() {
+	public ModelAndView getTelegraphicTransfer(RedirectAttributes redirectAttributes) {
 
-		// Telegraphic Transfer rolls out behind a flag — when off, the sidebar link is hidden; this guards
-		// direct navigation so the page can't be reached before the feature is live in this environment.
-		if (!systemSettingService.isFeatureEnabled(SystemSettingService.TELEGRAPHIC_TRANSFER_ENABLED_KEY)) {
-			return new ModelAndView("redirect:/");
-		}
-
-		// Two distinct gates: the system setting above is the environment-wide rollout; this one is the
-		// per-client-type feature matrix (individuals don't get telegraphic transfers). Hiding the nav link
-		// does not stop direct navigation — without this the client could fill in the whole form and only
-		// be refused on submit, losing the work.
+		// Per-client-type gate, server-side half of the matrix (individuals don't get telegraphic transfers
+		// unless granted). Hiding the nav link does not stop direct navigation — without this the client
+		// could fill in the whole form and only be refused on submit, losing the work.
 		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.TELEGRAPHIC_TRANSFER)) {
-			return new ModelAndView("redirect:/");
+			return featureOff(redirectAttributes, "Telegraphic transfers");
 		}
 
 		var modelView = getModelView("Telegraphic");
@@ -99,6 +101,13 @@ public class ClientTransferController {
 		// Purpose-code dropdown renders only once the business supplies the list
 		modelView.addObject("telegraphicTransferPurposeCodes", serviceConfig.getTelegraphicTransferPurposeCodes());
 		return modelView;
+	}
+
+	/** A withdrawn feature reached by direct URL: send them home with a toast rather than a silent bounce. */
+	private ModelAndView featureOff(RedirectAttributes redirectAttributes, String featureLabel) {
+
+		redirectAttributes.addFlashAttribute("flashError", featureLabel + " are not available on your profile.");
+		return new ModelAndView("redirect:/");
 	}
 
 	private ModelAndView getModelView(String transferType) {

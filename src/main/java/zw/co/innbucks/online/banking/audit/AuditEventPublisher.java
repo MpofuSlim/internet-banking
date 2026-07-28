@@ -33,7 +33,8 @@ import java.util.Set;
  *    time the async listener runs, so anything not captured now is lost.
  *
  * Ops can silence a misbehaving pipeline at runtime with the AUDIT_ENABLED system setting (admin →
- * System Settings, no restart) — same idiom as ZIPIT_ENABLED.
+ * System Settings, no restart). It is the last remaining SystemSetting feature flag — a system-wide
+ * pipeline switch, not a per-client-type capability, so it does NOT belong on the ClientFeature matrix.
  */
 @Slf4j
 @Component

@@ -39,8 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Client Features — back office can switch a feature on or off for company or individual clients, without waiting for a software release
   - A single Client Features screen lists every switchable feature with a toggle for each client type, and changes take effect straight away
   - Switching a feature off hides it from that client's menu and refuses any new request for it, including one sent directly, so it can't be reached by the back door
+  - Covers every client-facing feature, so it doubles as an instant kill switch: if something starts misbehaving it can be turned off for a client type, or a single client, without waiting for a release
+  - Transfers (RTGS, internal, own-account and wallet), airtime and saved beneficiaries can each be switched on or off
+  - ZIPIT, telegraphic transfers and multi-profile access can each be enabled for one client type but not the other — ZIPIT for individuals only, say, or telegraphic transfers for companies only
+  - Airtime is its own switch, separate from tax payments; ZIMRA is split so customs duty is available to both companies and individuals while domestic tax is for companies only
   - Standing orders a client already has keep running when the feature is switched off — only new ones are blocked. Cancel or pause the client's existing orders first if they should stop
   - Some features can also be granted to one client as an exception — for example a single individual who is allowed to raise cash requests — from the Feature exceptions card on their profile
+  - Opening a switched-off page by a direct link now explains that it isn't available, instead of bouncing you to the dashboard with no reason given
   - Company clients keep everything they have today; nothing is switched off by this change
   - Every switch is recorded in the audit trail — who changed it, what it was before, and whether it was for a whole client type or one client as an exception
 
@@ -54,6 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Telegraphic transfer references now follow International Banking's own numbering, so a payment ties back to their register at a glance
 
 ### Changed
+- Client feature availability is now managed entirely from the one Client Features screen
+  - The separate on/off switches for ZIPIT, telegraphic transfers and multi-profile access have been retired and folded into Client Features, so there is a single place to control what each client type can do
+  - After this update those three features start switched off for everyone; back office turns them on for the client types (or individual clients) that should have them
+  - Individuals no longer see ZIMRA domestic tax, which is a company payment; they keep customs duty
 - The back office screens for an individual now read the same as the ones for a company
   - The same field names, wording and buttons throughout, so there is nothing new to learn when moving between a personal and a company customer
   - Each switch says whether it is currently on or off, and explains what it does underneath

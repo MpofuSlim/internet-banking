@@ -17,10 +17,11 @@ import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.domain.mapper.StandingOrderMapper;
 import zw.co.innbucks.online.banking.domain.mapper.UserMapper;
 import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
-import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.PermissionService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
 import zw.co.innbucks.online.banking.service.impl.UserService;
@@ -41,7 +42,7 @@ public class BackOfficeClientController {
 	protected final     BeneficiaryMapper  beneficiaryMapper;
 	protected final     StandingOrderMapper standingOrderMapper;
 	protected final     ClientAccountService    clientAccountService;
-	protected final     SystemSettingService    systemSettingService;
+	protected final     ClientFeatureService    clientFeatureService;
 	protected final     ClientAccountMapper     clientAccountMapper;
 	protected final     ClientAccountRepository clientAccountRepository;
 	public static final String             NUMBER_OF_CORPORATES_TAG = "numberOfCorporates";
@@ -172,9 +173,10 @@ public class BackOfficeClientController {
 		modelView.addObject("userRolesMatrix", userRolesMatrix);
 
 		// Gates the Profile Access card server-side, so the feature being off means the card never renders —
-		// rather than rendering and then vanishing when its first API call comes back 403.
+		// rather than rendering and then vanishing when its first API call comes back 403. Resolved on the
+		// corporate being managed: multi-profile is a client feature keyed on this client's type.
 		modelView.addObject("multiProfileAccessEnabled",
-				systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY));
+				clientFeatureService.isEnabled(ClientFeature.MULTI_PROFILE_ACCESS, corporateId));
 
 		return modelView;
 	}
@@ -221,9 +223,11 @@ public class BackOfficeClientController {
 				});
 
 		// Gates the Profile Access card server-side, so the feature being off means the card never renders —
-		// rather than rendering and then vanishing when its first API call comes back 403.
+		// rather than rendering and then vanishing when its first API call comes back 403. Resolved on the
+		// individual being managed: multi-profile is a client feature keyed on this client's type, so an
+		// individual can be granted company access even where the corporate rule is off (and vice versa).
 		modelView.addObject("multiProfileAccessEnabled",
-				systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY));
+				clientFeatureService.isEnabled(ClientFeature.MULTI_PROFILE_ACCESS, individualId));
 
 		return modelView;
 	}

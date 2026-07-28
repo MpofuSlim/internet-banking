@@ -11,6 +11,7 @@ import zw.co.innbucks.online.banking.domain.dto.DuplicateUserDto;
 import zw.co.innbucks.online.banking.domain.dto.LinkableProfileDto;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.Permission;
@@ -20,9 +21,9 @@ import zw.co.innbucks.online.banking.repository.QueuedActionRepository;
 import zw.co.innbucks.online.banking.repository.UserProfileAccessRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
-import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.UserProfileAccessService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -62,7 +63,7 @@ public class UserProfileAccessServiceImpl implements UserProfileAccessService {
 	private final ParticipantService           participantService;
 	private final PermissionService            permissionService;
 	private final ClientAccountService         clientAccountService;
-	private final SystemSettingService         systemSettingService;
+	private final ClientFeatureService         clientFeatureService;
 	private final AuditEventPublisher          auditEventPublisher;
 
 	public UserProfileAccessServiceImpl(UserProfileAccessRepository linkRepository,
@@ -71,7 +72,7 @@ public class UserProfileAccessServiceImpl implements UserProfileAccessService {
 	                                      ParticipantService participantService,
 	                                      PermissionService permissionService,
 	                                      ClientAccountService clientAccountService,
-	                                      SystemSettingService systemSettingService,
+	                                      ClientFeatureService clientFeatureService,
 	                                      AuditEventPublisher auditEventPublisher) {
 
 		this.linkRepository = linkRepository;
@@ -80,7 +81,7 @@ public class UserProfileAccessServiceImpl implements UserProfileAccessService {
 		this.participantService = participantService;
 		this.permissionService = permissionService;
 		this.clientAccountService = clientAccountService;
-		this.systemSettingService = systemSettingService;
+		this.clientFeatureService = clientFeatureService;
 		this.auditEventPublisher = auditEventPublisher;
 	}
 
@@ -88,7 +89,7 @@ public class UserProfileAccessServiceImpl implements UserProfileAccessService {
 	@SneakyThrows
 	public ProfileAccessDto grantAccess(String userId, String participantId, Set<String> permissionSuffixes) {
 
-		requireFeatureEnabled(AuditAction.PROFILE_ACCESS_GRANTED,
+		requireFeatureEnabled(AuditAction.PROFILE_ACCESS_GRANTED, userId,
 				Map.of("userId", userId, "participantId", participantId));
 
 		var user = requireClientUser(userId, AuditAction.PROFILE_ACCESS_GRANTED);
@@ -133,7 +134,7 @@ public class UserProfileAccessServiceImpl implements UserProfileAccessService {
 	@SneakyThrows
 	public ProfileAccessDto updateAccess(String userId, String linkId, Set<String> permissionSuffixes) {
 
-		requireFeatureEnabled(AuditAction.PROFILE_ACCESS_CHANGED, Map.of("userId", userId, "linkId", linkId));
+		requireFeatureEnabled(AuditAction.PROFILE_ACCESS_CHANGED, userId, Map.of("userId", userId, "linkId", linkId));
 
 		var link = requireOwnedLink(userId, linkId, AuditAction.PROFILE_ACCESS_CHANGED);
 		var before = permissionNames(link.getPermissions());
@@ -163,7 +164,7 @@ public class UserProfileAccessServiceImpl implements UserProfileAccessService {
 
 		var action = active ? AuditAction.PROFILE_ACCESS_RESTORED : AuditAction.PROFILE_ACCESS_SUSPENDED;
 
-		requireFeatureEnabled(action, Map.of("userId", userId, "linkId", linkId));
+		requireFeatureEnabled(action, userId, Map.of("userId", userId, "linkId", linkId));
 
 		var link = requireOwnedLink(userId, linkId, action);
 		link.setActive(active);
@@ -186,7 +187,7 @@ public class UserProfileAccessServiceImpl implements UserProfileAccessService {
 	@SneakyThrows
 	public void revokeAccess(String userId, String linkId) {
 
-		requireFeatureEnabled(AuditAction.PROFILE_ACCESS_REMOVED, Map.of("userId", userId, "linkId", linkId));
+		requireFeatureEnabled(AuditAction.PROFILE_ACCESS_REMOVED, userId, Map.of("userId", userId, "linkId", linkId));
 
 		var link = requireOwnedLink(userId, linkId, AuditAction.PROFILE_ACCESS_REMOVED);
 		var participant = participantOf(link);
@@ -400,11 +401,18 @@ public class UserProfileAccessServiceImpl implements UserProfileAccessService {
 		return participantService.get(link.getParticipantId()).orElse(null);
 	}
 
-	/** OFF must refuse the operation, not merely hide the button — the endpoints are reachable by hand. */
-	private void requireFeatureEnabled(AuditAction action, Map<String, Object> details)
+	/**
+	 * OFF must refuse the operation, not merely hide the button — the endpoints are reachable by hand.
+	 * Multi-profile is a client feature governed by the target user's HOME company type (back office grants
+	 * links on that client's behalf). A missing user is reported as "not found" by requireClientUser right
+	 * after, so only refuse here for a real client whose type has the feature off — keeps the message true.
+	 */
+	private void requireFeatureEnabled(AuditAction action, String userId, Map<String, Object> details)
 			throws ValidationException {
 
-		if (!systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY)) {
+		var participantId = userRepository.findById(userId).map(User::getParticipantId).orElse(null);
+		if (participantId != null
+				&& !clientFeatureService.isEnabled(ClientFeature.MULTI_PROFILE_ACCESS, participantId)) {
 			throw denied(action, "Multi-profile access is not enabled", details);
 		}
 	}

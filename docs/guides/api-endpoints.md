@@ -1123,8 +1123,8 @@ Drives the approval-progress panel on the transaction details page (required aut
 
 One login reaching several companies. A user's **home** company stays on `users.participant_id`; additional
 companies are links carrying their **own** client permission set. Switching re-issues the session principal
-for the target company. Gated by the runtime flag `MULTI_PROFILE_ACCESS_ENABLED` — every endpoint below
-**refuses** (not merely hides) when it is off. See [Multi-Profile Access flow](../flows/multi-profile-access-flow.md).
+for the target company. Gated by `ClientFeature.MULTI_PROFILE_ACCESS`, resolved on the user's **home**
+company type — every endpoint below **refuses** (not merely hides) when it is off. See [Multi-Profile Access flow](../flows/multi-profile-access-flow.md).
 
 #### Back-office link management
 
@@ -1199,7 +1199,7 @@ All under `/api/admin/`. Each is gated on `ROLE_ADMIN` **or** the granular autho
 | `AdminDepartmentApiController` | `GET /api/admin/department/paginated` | `DEPARTMENTS_VIEW` |
 | | `POST` · `PUT /{departmentId}` · `DELETE /{departmentId}` | `DEPARTMENTS_MANAGE` |
 | `AdminSystemSettingApiController` | `GET /api/admin/system-settings/key/{key}` | `SYSTEM_SETTINGS_VIEW` |
-| | `PUT /api/admin/system-settings/key/{key}` | `SYSTEM_SETTINGS_MANAGE` — runtime feature flags (`ZIPIT_ENABLED`, `TELEGRAPHIC_TRANSFER_ENABLED`, `MULTI_PROFILE_ACCESS_ENABLED`, `AUDIT_ENABLED`); no restart needed |
+| | `PUT /api/admin/system-settings/key/{key}` | `SYSTEM_SETTINGS_MANAGE` — system-wide runtime settings (`AUDIT_ENABLED`, thresholds, branch codes); no restart needed. Client-facing feature gates are on the Client Features screen, not here |
 | `AuditLogApiController` | `GET /api/admin/audit/export` | **`AUDIT_EXPORT`** — this rule is matched **before** the one below, deliberately: taking a copy away is a different decision from reading on screen. No seeded role holds it; only `ROLE_ADMIN`. |
 | | `GET /api/admin/audit/paginated` · `/stats` · `/health` · `/{id}` | `AUDIT_VIEW` |
 

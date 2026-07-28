@@ -18,8 +18,10 @@ import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.ClientFeatureSetting;
 import zw.co.innbucks.online.banking.domain.model.Participant;
+import zw.co.innbucks.online.banking.domain.model.SystemSetting;
 import zw.co.innbucks.online.banking.repository.ClientFeatureSettingRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.repository.SystemSettingRepository;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 
 import java.util.List;
@@ -48,13 +50,15 @@ class ClientFeatureServiceImplTest {
 
 	@Mock private ClientFeatureSettingRepository repository;
 	@Mock private ParticipantRepository          participantRepository;
+	@Mock private SystemSettingRepository        systemSettingRepository;
 	@Mock private AuditEventPublisher            auditEventPublisher;
 
 	private ClientFeatureServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
-		service = new ClientFeatureServiceImpl(repository, participantRepository, auditEventPublisher);
+		service = new ClientFeatureServiceImpl(repository, participantRepository, systemSettingRepository,
+				auditEventPublisher);
 	}
 
 	private Participant individual() {
@@ -149,7 +153,7 @@ class ClientFeatureServiceImplTest {
 			backOffice.setId("back-office-1");
 
 			assertThat(service.isEnabled(ClientFeature.BATCH_PAYMENTS, backOffice)).isTrue();
-			assertThat(service.isEnabled(ClientFeature.UTILITY_PAYMENTS, backOffice)).isTrue();
+			assertThat(service.isEnabled(ClientFeature.AIRTIME, backOffice)).isTrue();
 
 			// and it never even consults the matrix
 			verify(repository, never()).findFirstByFeatureAndParticipantId(any(), anyString());
@@ -402,6 +406,64 @@ class ClientFeatureServiceImplTest {
 					.isInstanceOf(ValidationException.class);
 
 			verify(auditEventPublisher, never()).publish(any(AuditEvent.class));
+		}
+	}
+
+	@Nested
+	@DisplayName("retireLegacyFeatureFlags()")
+	class LegacyMigration {
+
+		@Test
+		void deletesTheRetiredSettingRowsAndOrphanedUtilityRows() {
+			var zipit = legacySetting("ZIPIT_ENABLED");
+			var multi = legacySetting("MULTI_PROFILE_ACCESS_ENABLED");
+			when(repository.deleteByFeatureName("UTILITY_PAYMENTS")).thenReturn(2);
+			when(systemSettingRepository.findByKey("ZIPIT_ENABLED")).thenReturn(Optional.of(zipit));
+			// One flag already gone — the migration must tolerate a partially-migrated database.
+			when(systemSettingRepository.findByKey("TELEGRAPHIC_TRANSFER_ENABLED")).thenReturn(Optional.empty());
+			when(systemSettingRepository.findByKey("MULTI_PROFILE_ACCESS_ENABLED")).thenReturn(Optional.of(multi));
+
+			service.retireLegacyFeatureFlags();
+
+			verify(systemSettingRepository).delete(zipit);
+			verify(systemSettingRepository).delete(multi);
+			// The rows that no longer map to any enum constant are cleared natively by their stored name.
+			verify(repository).deleteByFeatureName("UTILITY_PAYMENTS");
+		}
+
+		@Test
+		void forcesExistingTelegraphicCellsOffSoItDoesNotGoLiveOnDeploy() {
+			// The flag row still present marks the migrating boot; telegraphic's corporate cell is live
+			// (its old default) and must be dialled back or dropping the flag turns it on for corporates.
+			when(systemSettingRepository.findByKey("TELEGRAPHIC_TRANSFER_ENABLED"))
+					.thenReturn(Optional.of(legacySetting("TELEGRAPHIC_TRANSFER_ENABLED")));
+			lenient().when(systemSettingRepository.findByKey("ZIPIT_ENABLED")).thenReturn(Optional.empty());
+			lenient().when(systemSettingRepository.findByKey("MULTI_PROFILE_ACCESS_ENABLED"))
+					.thenReturn(Optional.empty());
+			var corp = typeRule(ClientFeature.TELEGRAPHIC_TRANSFER, ParticipantType.CORPORATE, true);
+			when(repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(
+					ClientFeature.TELEGRAPHIC_TRANSFER, ParticipantType.CORPORATE)).thenReturn(Optional.of(corp));
+
+			service.retireLegacyFeatureFlags();
+
+			assertThat(corp.isEnabled()).isFalse();
+			verify(repository).saveAndFlush(corp);
+		}
+
+		@Test
+		void isANoOpOnceThereIsNothingLeftToRetire() {
+			when(systemSettingRepository.findByKey(anyString())).thenReturn(Optional.empty());
+			when(repository.deleteByFeatureName("UTILITY_PAYMENTS")).thenReturn(0);
+
+			service.retireLegacyFeatureFlags();
+
+			verify(systemSettingRepository, never()).delete(any(SystemSetting.class));
+		}
+
+		private SystemSetting legacySetting(String key) {
+			SystemSetting setting = SystemSetting.builder().key(key).value("true").enabled(true).build();
+			setting.setId(key);
+			return setting;
 		}
 	}
 }

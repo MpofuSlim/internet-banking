@@ -58,24 +58,28 @@
                    id="navbarVerticalMenuPagesTransactionsMenu"
                    th:classappend="${#strings.startsWith(servletPath, '/transfer/')
                     ? 'show':''}">
-                <a class="nav-link " th:classappend="${servletPath == '/transfer/rtgs' ? 'active':''}"
+                <a class="nav-link " th:if="${clientFeatures.RTGS}"
+                   th:classappend="${servletPath == '/transfer/rtgs' ? 'active':''}"
                    th:href="@{/transfer/rtgs}">RTGS Transfer</a>
-                <a class="nav-link " th:if="${zipitEnabled}"
+                <a class="nav-link " th:if="${clientFeatures.ZIPIT}"
                    th:classappend="${servletPath == '/transfer/zipit' ? 'active':''}"
                    th:href="@{/transfer/zipit}">ZIPIT Transfer</a>
-                <a class="nav-link " th:classappend="${servletPath == '/transfer/internal' ? 'active':''}"
+                <a class="nav-link " th:if="${clientFeatures.INTERNAL_TRANSFER}"
+                   th:classappend="${servletPath == '/transfer/internal' ? 'active':''}"
                    th:href="@{/transfer/internal}">Internal Transfer</a>
-                <!-- Two gates, mirroring the view controller: the rollout flag says whether the feature is
-                     live in this environment; the feature matrix says whether THIS client type gets it. -->
-                <a class="nav-link " th:if="${telegraphicTransferEnabled and clientFeatures.TELEGRAPHIC_TRANSFER}"
+                <!-- The feature matrix says whether THIS client type gets telegraphic transfers; the same
+                     gate is enforced server-side in the view controller and at initiation. -->
+                <a class="nav-link " th:if="${clientFeatures.TELEGRAPHIC_TRANSFER}"
                    th:classappend="${servletPath == '/transfer/telegraphic' ? 'active':''}"
                    th:href="@{/transfer/telegraphic}">Telegraphic Transfer</a>
               </div>
             </div>
             <div class="nav-item" sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')"
-                 th:if="${clientFeatures.UTILITY_PAYMENTS}">
-              <!-- Buy Airtime is the only payment type today, so show it as a single top-level link rather
-                   than a one-item dropdown. Restore the collapsible Payments group if more types are added. -->
+                 th:if="${clientFeatures.AIRTIME}">
+              <!-- Buy Airtime is the only payment type in the nav today, so show it as a single top-level
+                   link rather than a one-item dropdown. Restore the collapsible Payments group if more
+                   types are added (ZIMRA pages exist but are reached from elsewhere, gated on their own
+                   ZIMRA_* features). -->
               <a class="nav-link" th:href="@{/payment/airtime}" data-placement="left"
                  th:classappend="${#strings.contains(servletPath, '/payment/') ? 'active':''}">
                 <i class="bi bi-wallet2 nav-icon"></i>
@@ -135,7 +139,7 @@
               </a>
             </div>
             </th:block>
-            <div class="nav-item">
+            <div class="nav-item" th:if="${clientFeatures.BENEFICIARIES}">
               <a class="nav-link" th:href="@{/beneficiaries}" data-placement="left"
                  th:classappend="${#strings.startsWith(servletPath, '/beneficiaries') ? 'active':''}">
                 <i class="bi bi-person-check nav-icon"></i>

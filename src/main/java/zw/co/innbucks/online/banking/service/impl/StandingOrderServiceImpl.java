@@ -47,7 +47,6 @@ import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
-import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -97,7 +96,6 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	final TransactionService         transactionService;
 	final HazelcastInstance          hazelcastInstance;
 	final ServiceConfig              serviceConfig;
-	final SystemSettingService       systemSettingService;
 	final TransactionTemplate        transactionTemplate;
 	final ApprovalDelegator          approvalDelegator;
 	final AuditEventPublisher        auditEventPublisher;
@@ -652,9 +650,10 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			}
 		}
 
-		// ZIPIT v1: gated by the rollout flag, and bank-account sources only (mirrors single transfers).
+		// ZIPIT: gated by the per-client-type feature matrix, and bank-account sources only (mirrors single
+		// transfers).
 		if (order.getExtendedType() == ExtendedType.ZIPIT) {
-			if (!systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)) {
+			if (!clientFeatureService.isEnabled(ClientFeature.ZIPIT, WebUtil.getParticipantId())) {
 				throw new ValidationException("ZIPIT transfers are not available at the moment");
 			}
 			if ("WALLET".equalsIgnoreCase(account.getAccountType())) {

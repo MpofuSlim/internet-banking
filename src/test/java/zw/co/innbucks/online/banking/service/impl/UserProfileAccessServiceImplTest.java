@@ -22,11 +22,12 @@ import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.domain.model.UserProfileAccess;
 import zw.co.innbucks.online.banking.repository.QueuedActionRepository;
 import zw.co.innbucks.online.banking.repository.UserProfileAccessRepository;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.PermissionService;
-import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
@@ -71,7 +72,7 @@ class UserProfileAccessServiceImplTest {
 	@Mock
 	private ClientAccountService          clientAccountService;
 	@Mock
-	private SystemSettingService          systemSettingService;
+	private ClientFeatureService          clientFeatureService;
 	@Mock
 	private AuditEventPublisher           auditEventPublisher;
 
@@ -83,10 +84,10 @@ class UserProfileAccessServiceImplTest {
 		MockSecurityContext.setDefaultUser();   // WebUtil.getUserId() → TestFixtures.USER_ID
 
 		service = new UserProfileAccessServiceImpl(linkRepository, userRepository, queuedActionRepository,
-				participantService, permissionService, clientAccountService, systemSettingService,
+				participantService, permissionService, clientAccountService, clientFeatureService,
 				auditEventPublisher);
 
-		lenient().when(systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY))
+		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.MULTI_PROFILE_ACCESS), anyString()))
 				.thenReturn(true);
 
 		lenient().when(linkRepository.saveAndFlush(any(UserProfileAccess.class))).thenAnswer(i -> {
@@ -206,7 +207,9 @@ class UserProfileAccessServiceImplTest {
 		@Test
 		void featureOffIsRefusedAndAudited() {
 
-			when(systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY))
+			// The feature is now resolved on the target user's home type, so the user must exist to reach it.
+			homeAndTargetExist();
+			when(clientFeatureService.isEnabled(eq(ClientFeature.MULTI_PROFILE_ACCESS), anyString()))
 					.thenReturn(false);
 
 			assertThatThrownBy(() -> service.grantAccess(TARGET_USER_ID, COMPANY_ID, Set.of()))
