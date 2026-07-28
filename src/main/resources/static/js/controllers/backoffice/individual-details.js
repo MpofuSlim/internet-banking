@@ -43,13 +43,24 @@ const setup = {
 
         blockClientBtn.on('click', function () {
             confirmationPrompt(() => events.updateClientStatus('INACTIVE'),
-                'Block profile',
-                'The client will be signed out and every new instruction refused. Their accounts and history are kept. Continue?');
+                'Deactivate Client',
+                'The profile will be marked inactive. Their accounts and history are kept, and you can activate it again. Continue?');
         });
 
         unblockClientBtn.on('click', function () {
             confirmationPrompt(() => events.updateClientStatus('ACTIVE'),
-                'Unblock profile', 'The client will be able to sign in and transact again. Continue?');
+                'Activate Client', 'The client will be able to sign in and transact again. Continue?');
+        });
+
+        // Keep the switch labels reading the CURRENT state, as on the corporate detail page — the
+        // explanation lives in the form-text beneath and does not change.
+        clientTwoFactorToggle.on('change', function () {
+            $(this).siblings('.toggle-label').text(this.checked ? 'Enabled' : 'Disabled');
+        });
+
+        clientRtgsStpToggle.on('change', function () {
+            $(this).siblings('.toggle-label')
+                .text(this.checked ? 'Automatic processing enabled' : 'Manual review required');
         });
 
         deleteProfileBtn.on('click', function () {

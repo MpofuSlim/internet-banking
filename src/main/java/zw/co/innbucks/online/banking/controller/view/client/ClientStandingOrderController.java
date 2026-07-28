@@ -47,6 +47,14 @@ public class ClientStandingOrderController {
 
 	@GetMapping(value = "/new")
 	public ModelAndView newOrder() {
+
+		// Same guard as index(): this is the FORM, so reaching it with the feature off is precisely the
+		// "fill everything in, then get refused on submit" case. The service refuses the save either way —
+		// this just stops the wasted work.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.STANDING_ORDERS)) {
+			return new ModelAndView("redirect:/");
+		}
+
 		var modelView = new ModelAndView("client/standing-order-form");
 		modelView.addObject("clientId", WebUtil.getParticipantId());
 

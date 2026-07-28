@@ -43,5 +43,13 @@ public interface AttachmentService extends JpaCrudService<Attachment> {
 
 	InputStream openStream(Attachment attachment);
 
-	void softDelete(String attachmentId);
+	/**
+	 * Removes an attachment from view.
+	 * <p>
+	 * {@code actor} says which side is asking, and it is NOT decoration. A back-office upload is stamped
+	 * with the CLIENT's participant so the client can download it, so a participant check alone lets the
+	 * client delete the bank's own evidence. Back office, conversely, legitimately spans every client and
+	 * is scoped by feature permission rather than by participant.
+	 */
+	void softDelete(String attachmentId, UploadedRole actor);
 }

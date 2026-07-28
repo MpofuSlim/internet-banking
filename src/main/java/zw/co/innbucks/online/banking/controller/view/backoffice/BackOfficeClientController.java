@@ -48,6 +48,12 @@ public class BackOfficeClientController {
 	public static final String             NUMBER_OF_CORPORATES_TAG = "numberOfCorporates";
 	public static final String             NUMBER_OF_INDIVIDUALS_TAG = "numberOfIndividuals";
 
+	// Beneficiaries and standing orders are the SAME screens for both client types — one template each,
+	// picking its header via fragments/client-header. Only the row/back link differs, so the base path is
+	// handed to the view rather than hard-coded in the shared JS.
+	private static final String CORPORATE_BASE_PATH  = "/back-office/clients/corporates";
+	private static final String INDIVIDUAL_BASE_PATH = "/back-office/clients/individuals";
+
 	@GetMapping(value = "corporates")
 	public ModelAndView getCorporates() {
 
@@ -85,9 +91,9 @@ public class BackOfficeClientController {
 	@GetMapping(value = "corporates/{corporateId}/beneficiaries")
 	public ModelAndView getCorporateBeneficiaries(@PathVariable String corporateId) {
 
-		var modelView = new ModelAndView("backoffice/client/corporate-beneficiaries");
+		var modelView = new ModelAndView("backoffice/client/client-beneficiaries");
 		mapClient(corporateId, modelView);
-		return modelView;
+		return beneficiariesView(modelView, CORPORATE_BASE_PATH);
 	}
 
 	@GetMapping(value = "corporates/{corporateId}/beneficiaries/{beneficiaryId}")
@@ -95,25 +101,17 @@ public class BackOfficeClientController {
 	                                            @PathVariable String beneficiaryId,
 	                                            RedirectAttributes redirectAttributes) {
 
-		var modelView = new ModelAndView("backoffice/client/corporate-beneficiary-details");
+		var modelView = new ModelAndView("backoffice/client/client-beneficiary-details");
 		mapClient(corporateId, modelView);
-
-		var beneficiaryOptional = beneficiaryService.getClientBeneficiary(corporateId, beneficiaryId);
-		if (beneficiaryOptional.isEmpty()) {
-			redirectAttributes.addFlashAttribute("error", "Beneficiary not found");
-			return new ModelAndView("redirect:/back-office/clients/corporates/" + corporateId + "/beneficiaries");
-		}
-
-		modelView.addObject("beneficiary", beneficiaryMapper.mapFromDomain(beneficiaryOptional.get()));
-		return modelView;
+		return beneficiaryView(modelView, corporateId, beneficiaryId, CORPORATE_BASE_PATH, redirectAttributes);
 	}
 
 	@GetMapping(value = "corporates/{corporateId}/standing-orders")
 	public ModelAndView getCorporateStandingOrders(@PathVariable String corporateId) {
 
-		var modelView = new ModelAndView("backoffice/client/corporate-standing-orders");
+		var modelView = new ModelAndView("backoffice/client/client-standing-orders");
 		mapClient(corporateId, modelView);
-		return modelView;
+		return standingOrdersView(modelView, CORPORATE_BASE_PATH);
 	}
 
 	@GetMapping(value = "corporates/{corporateId}/standing-orders/{orderId}")
@@ -121,19 +119,9 @@ public class BackOfficeClientController {
 	                                              @PathVariable String orderId,
 	                                              RedirectAttributes redirectAttributes) {
 
-		var modelView = new ModelAndView("backoffice/client/corporate-standing-order-details");
+		var modelView = new ModelAndView("backoffice/client/client-standing-order-details");
 		mapClient(corporateId, modelView);
-
-		var orderOptional = standingOrderService.getClientStandingOrder(corporateId, orderId);
-		if (orderOptional.isEmpty()) {
-			redirectAttributes.addFlashAttribute("error", "Standing order not found");
-			return new ModelAndView("redirect:/back-office/clients/corporates/" + corporateId + "/standing-orders");
-		}
-
-		var dto = standingOrderMapper.mapFromDomain(orderOptional.get());
-		dto.setExecutionSummary(standingOrderService.getExecutionSummary(corporateId, orderId));
-		modelView.addObject("standingOrder", dto);
-		return modelView;
+		return standingOrderView(modelView, corporateId, orderId, CORPORATE_BASE_PATH, redirectAttributes);
 	}
 
 	@GetMapping(value = "corporates/{corporateId}/details")
@@ -225,8 +213,106 @@ public class BackOfficeClientController {
 		// Exactly one user by construction, but tolerate a profile whose user creation failed rather than
 		// blowing up the page — the card renders an empty state and back office can see something is wrong.
 		userService.getClientUsers(individualId).stream().findFirst()
-				.ifPresent(user -> modelView.addObject("user", userMapper.mapFromDomain(user)));
+				.ifPresent(user -> {
+					modelView.addObject("user", userMapper.mapFromDomain(user));
+					// The Profile Access card grants this person access to companies. It is keyed on the
+					// USER, and an individual has no user page of its own, so the matrix the grant/edit
+					// modals need is resolved here.
+					modelView.addObject("userRolesMatrix",
+							permissionService.getUserRoleMatrix(user.getPermissions()));
+				});
 
+		// Gates the Profile Access card server-side, so the feature being off means the card never renders —
+		// rather than rendering and then vanishing when its first API call comes back 403.
+		modelView.addObject("multiProfileAccessEnabled",
+				systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY));
+
+		return modelView;
+	}
+
+	@GetMapping(value = "individuals/{individualId}/beneficiaries")
+	public ModelAndView getIndividualBeneficiaries(@PathVariable String individualId) {
+
+		var modelView = new ModelAndView("backoffice/client/client-beneficiaries");
+		mapIndividual(individualId, modelView);
+		return beneficiariesView(modelView, INDIVIDUAL_BASE_PATH);
+	}
+
+	@GetMapping(value = "individuals/{individualId}/beneficiaries/{beneficiaryId}")
+	public ModelAndView getIndividualBeneficiary(@PathVariable String individualId,
+	                                             @PathVariable String beneficiaryId,
+	                                             RedirectAttributes redirectAttributes) {
+
+		var modelView = new ModelAndView("backoffice/client/client-beneficiary-details");
+		mapIndividual(individualId, modelView);
+		return beneficiaryView(modelView, individualId, beneficiaryId, INDIVIDUAL_BASE_PATH, redirectAttributes);
+	}
+
+	/**
+	 * Individuals default to the standing-orders feature ON, so back office must be able to see and stop an
+	 * order here — an order outlives the profile unless someone cancels it.
+	 */
+	@GetMapping(value = "individuals/{individualId}/standing-orders")
+	public ModelAndView getIndividualStandingOrders(@PathVariable String individualId) {
+
+		var modelView = new ModelAndView("backoffice/client/client-standing-orders");
+		mapIndividual(individualId, modelView);
+		return standingOrdersView(modelView, INDIVIDUAL_BASE_PATH);
+	}
+
+	@GetMapping(value = "individuals/{individualId}/standing-orders/{orderId}")
+	public ModelAndView getIndividualStandingOrder(@PathVariable String individualId,
+	                                               @PathVariable String orderId,
+	                                               RedirectAttributes redirectAttributes) {
+
+		var modelView = new ModelAndView("backoffice/client/client-standing-order-details");
+		mapIndividual(individualId, modelView);
+		return standingOrderView(modelView, individualId, orderId, INDIVIDUAL_BASE_PATH, redirectAttributes);
+	}
+
+	private ModelAndView beneficiariesView(ModelAndView modelView, String basePath) {
+
+		modelView.addObject("clientBasePath", basePath);
+		return modelView;
+	}
+
+	private ModelAndView standingOrdersView(ModelAndView modelView, String basePath) {
+
+		modelView.addObject("clientBasePath", basePath);
+		return modelView;
+	}
+
+	/** Shared by both client types — the beneficiary lookup is already scoped by clientId. */
+	private ModelAndView beneficiaryView(ModelAndView modelView, String clientId, String beneficiaryId,
+	                                     String basePath, RedirectAttributes redirectAttributes) {
+
+		modelView.addObject("clientBasePath", basePath);
+
+		var beneficiaryOptional = beneficiaryService.getClientBeneficiary(clientId, beneficiaryId);
+		if (beneficiaryOptional.isEmpty()) {
+			redirectAttributes.addFlashAttribute("error", "Beneficiary not found");
+			return new ModelAndView("redirect:" + basePath + "/" + clientId + "/beneficiaries");
+		}
+
+		modelView.addObject("beneficiary", beneficiaryMapper.mapFromDomain(beneficiaryOptional.get()));
+		return modelView;
+	}
+
+	/** Shared by both client types — the order lookup is already scoped by clientId. */
+	private ModelAndView standingOrderView(ModelAndView modelView, String clientId, String orderId,
+	                                       String basePath, RedirectAttributes redirectAttributes) {
+
+		modelView.addObject("clientBasePath", basePath);
+
+		var orderOptional = standingOrderService.getClientStandingOrder(clientId, orderId);
+		if (orderOptional.isEmpty()) {
+			redirectAttributes.addFlashAttribute("error", "Standing order not found");
+			return new ModelAndView("redirect:" + basePath + "/" + clientId + "/standing-orders");
+		}
+
+		var dto = standingOrderMapper.mapFromDomain(orderOptional.get());
+		dto.setExecutionSummary(standingOrderService.getExecutionSummary(clientId, orderId));
+		modelView.addObject("standingOrder", dto);
 		return modelView;
 	}
 

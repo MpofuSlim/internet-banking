@@ -50,7 +50,7 @@
                     <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
                        data-bs-target="#newIndividualClientModal"
                        sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INDIVIDUALS_MANAGE')">
-                        <i class="bi bi-person-add me-2"></i>New Individual
+                        <i class="bi bi-person-add me-2"></i>Add Individual Client
                     </a>
                 </div>
             </div>
@@ -66,7 +66,7 @@
                         <th>Email</th>
                         <th>Accounts</th>
                         <th>Status</th>
-                        <th>Onboarded</th>
+                        <th>Created</th>
                         <th></th>
                     </tr>
                     </thead>
@@ -170,14 +170,24 @@
                             <span class="invalid-feedback">Please enter a mobile number (9 to 15 digits).</span>
                         </div>
 
+                        <!-- Rule mirrors CredentialServiceImpl EXACTLY, and matches the corporate user modal.
+                             It previously advertised 4-50 characters and allowed hyphens, none of which the
+                             server accepts — the failure then landed mid-transaction and rolled back the
+                             already-flushed participant, with a message contradicting the form. -->
                         <div class="mb-4">
                             <label class="form-label" for="individualUsername">Username</label>
                             <input type="text" class="form-control form-control-light" name="individualUsername"
-                                   id="individualUsername" placeholder="john.moyo" aria-label="john.moyo"
-                                   pattern="[a-zA-Z0-9._\-]{4,50}" required>
-                            <span class="invalid-feedback">
-                                Use 4 to 50 letters, numbers, dots, underscores or hyphens.
+                                   id="individualUsername" placeholder="john.moyo" aria-label="Username"
+                                   autocomplete="off" data-lpignore="true"
+                                   minlength="5" maxlength="25"
+                                   pattern="^[a-zA-Z0-9][a-zA-Z0-9_.]*[a-zA-Z0-9]$" required>
+                            <!-- id lets the JS write a specific reason (e.g. "Username already exists") here -->
+                            <span class="invalid-feedback" id="individualUsernameError">
+                                Please enter a valid username.
                             </span>
+                            <small class="form-text text-muted">
+                                5-25 characters. Letters, numbers, underscores and dots allowed. Must start and end with a letter or number.
+                            </small>
                         </div>
 
                         <div class="form-check form-switch">

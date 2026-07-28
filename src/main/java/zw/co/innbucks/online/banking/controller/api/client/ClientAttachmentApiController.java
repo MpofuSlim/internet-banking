@@ -118,7 +118,7 @@ public class ClientAttachmentApiController {
 
 	@DeleteMapping("/{attachmentId}")
 	ResponseEntity<Void> softDelete(@PathVariable String attachmentId) {
-		service.softDelete(attachmentId);
+		service.softDelete(attachmentId, UploadedRole.CLIENT);
 		return ResponseEntity.noContent().build();
 	}
 }

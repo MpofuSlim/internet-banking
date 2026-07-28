@@ -83,8 +83,9 @@ const ClientFeatureExceptions = (function () {
         // min-width, not just the column width: the table lays out automatically and the feature
         // descriptions win the tug-of-war, squeezing the control until "Follow corporates (available)"
         // reads "Follow corporates (availa…". The floor is on the control so it cannot be squeezed.
+        // 17rem fits the longest option in full; keep in step with the th width in the fragment.
         return '<select class="form-select form-select-sm w-100 js-exception-select"' +
-            ' style="min-width: 14rem;"' +
+            ' style="min-width: 17rem;"' +
             ' id="' + id + '" data-feature="' + row.feature + '"' +
             (canManage ? '' : ' disabled') +
             ' aria-label="Availability of ' + escapeHtml(row.label) + ' for this client">' +

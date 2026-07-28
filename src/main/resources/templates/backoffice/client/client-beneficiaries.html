@@ -3,13 +3,13 @@
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
       layout:decorate="~{layouts/layout}">
 <head>
-  <title th:text="${client.name}">Corporate Beneficiaries</title>
+  <title th:text="${client.name}">Client Beneficiaries</title>
 </head>
 <body>
 <div layout:fragment="content">
   <div class="content container-fluid pt-1">
 
-    <div th:replace="~{fragments/corporate-client :: corporateClient (activeClientPage='beneficiaries')}"></div>
+    <div th:replace="~{fragments/client-header :: clientHeader (activeClientPage='beneficiaries')}"></div>
 
     <!-- Card -->
     <div class="card">
@@ -103,6 +103,9 @@
   <script th:inline="javascript">
     /*<![CDATA[*/
     clientId = /*[[${client.id}]]*/ 'default';
+    // The row link differs by client type; the paginated APIs above do not. Resolved server-side so the
+    // shared JS never has to know which kind of client it is looking at.
+    clientBasePath = /*[[${clientBasePath}]]*/ '/back-office/clients/corporates';
     /*]]>*/
   </script>
 
@@ -115,7 +118,7 @@
       HSCore.components.HSTomSelect.init('.js-select')
     })();
   </script>
-  <script th:src="@{/js/controllers/backoffice/corporate-beneficiaries.js}"></script>
+  <script th:src="@{/js/controllers/backoffice/client-beneficiaries.js}"></script>
 </section>
 </body>
 </html>
