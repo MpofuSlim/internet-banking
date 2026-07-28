@@ -223,9 +223,11 @@ public class BackOfficeClientController {
 				});
 
 		// Gates the Profile Access card server-side, so the feature being off means the card never renders —
-		// rather than rendering and then vanishing when its first API call comes back 403.
+		// rather than rendering and then vanishing when its first API call comes back 403. Resolved on the
+		// individual being managed: multi-profile is a client feature keyed on this client's type, so an
+		// individual can be granted company access even where the corporate rule is off (and vice versa).
 		modelView.addObject("multiProfileAccessEnabled",
-				systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY));
+				clientFeatureService.isEnabled(ClientFeature.MULTI_PROFILE_ACCESS, individualId));
 
 		return modelView;
 	}
