@@ -54,6 +54,11 @@
                                     <i class="bi-gear nav-icon"></i> Options
                                 </a>
                             </li>
+                            <li class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'SYSTEM_SETTINGS_VIEW')">
+                                <a class="nav-link" href="#featureExceptionsCard">
+                                    <i class="bi-toggles nav-icon"></i> Feature exceptions
+                                </a>
+                            </li>
                         </ul>
                     </div>
                     <!-- End Navbar Collapse -->
@@ -61,7 +66,9 @@
                 <!-- End Navbar -->
             </div>
 
-            <div class="col-md-7">
+            <!-- col-md-8 (not 7) completes the 12-column row with the offset+nav, so the Feature exceptions
+                 availability control gets its declared 16rem instead of being squeezed into an ellipsis. -->
+            <div class="col-md-8">
                 <div class="d-grid gap-3 gap-lg-5">
                     <!-- Basic Information Card -->
                     <div class="card" id="basicInfoSection">
@@ -178,7 +185,7 @@
                             <h4 class="card-title">Options</h4>
                         </div>
                         <div class="card-body">
-                            <div class="d-flex justify-content-center">
+                            <div class="d-flex flex-wrap justify-content-center">
                                 <a href="javascript:;" id="activateBtn" class="btn btn-sm btn-soft-success m-2">
                                     <i class="bi bi-unlock me-2"></i>
                                     Activate Client
@@ -187,10 +194,24 @@
                                     <i class="bi bi-ban me-2"></i>
                                     Deactivate Client
                                 </a>
+                                <!-- Irreversible: turns the company into a one-person profile. Gated on the
+                                     individual-management permission; the confirmation dialog carries the warning. -->
+                                <a href="javascript:;" id="convertToIndividualBtn"
+                                   class="btn btn-sm btn-soft-warning m-2"
+                                   sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INDIVIDUALS_MANAGE')">
+                                    <i class="bi bi-person-badge me-2"></i>
+                                    Convert to Individual
+                                </a>
                             </div>
                         </div>
                     </div>
                     <!-- End Options Card -->
+
+                    <!-- Feature exceptions (shared with the individual profile) -->
+                    <div th:replace="~{fragments/client-feature-exceptions :: featureExceptions ('corporates')}"></div>
+
+                    <!-- Shared confirmation dialog (driven by confirmationPrompt) -->
+                    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
                 </div>
                 <!-- Sticky Block End Point -->
                 <div id="stickyBlockEndPoint"></div>
@@ -212,6 +233,7 @@
     </script>
 
     <script th:src="@{/js/controllers/backoffice/corporate-details.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/client-feature-exceptions.js}"></script>
 
     <script>
         (function () {

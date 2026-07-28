@@ -10,6 +10,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-07-28
+
+### Added
+- Individual (retail) banking — a personal profile for banking as yourself, alongside the existing company profiles
+  - Back office can onboard an individual in one step: capture their name, email, mobile and username, and the profile and its login are created together
+  - The client gets an email with their username and a link to set a password, just as company users do
+  - An individual profile is one person: one login, a fixed set of permissions, and no user administration to manage
+  - You approve your own instructions — there is no second approver to wait for. Back office can decide whether you confirm each transaction with a one-time code, or complete it without one
+  - You get the everyday banking you'd expect: your balances and statements, transfers (RTGS, ZIPIT, internal and between your own accounts), airtime and utility payments, saved beneficiaries and standing orders
+  - Back office get an Individuals area to find a client, link and unlink their accounts, edit their profile, send a fresh password link, and deactivate a login or block a profile
+  - Onboarding a client is recorded in the audit trail — who admitted them and when — and so is an onboarding that was turned down, with the reason
+- Client Features — back office can switch a feature on or off for company or individual clients, without waiting for a software release
+  - A single Client Features screen lists every switchable feature with a toggle for each client type, and changes take effect straight away
+  - Switching a feature off hides it from that client's menu and refuses any new request for it, including one sent directly, so it can't be reached by the back door
+  - Covers every client-facing feature, so it doubles as an instant kill switch: if something starts misbehaving it can be turned off for a client type, or a single client, without waiting for a release
+  - Transfers (RTGS, internal, own-account and wallet), airtime and saved beneficiaries can each be switched on or off
+  - ZIPIT, telegraphic transfers and multi-profile access can each be enabled for one client type but not the other — ZIPIT for individuals only, say, or telegraphic transfers for companies only
+  - Airtime is its own switch, separate from tax payments, and is unchanged for everyone; ZIMRA customs duty and domestic tax each get their own switch and both start switched off, ready for back office to turn on when ZIMRA payments go live
+  - Standing orders a client already has keep running when the feature is switched off — only new ones are blocked. Cancel or pause the client's existing orders first if they should stop
+  - Some features can also be granted to one client as an exception — for example a single individual who is allowed to raise cash requests — from the Feature exceptions card on their profile
+  - Opening a switched-off page by a direct link now explains that it isn't available, instead of bouncing you to the dashboard with no reason given
+  - Everyday banking is untouched for existing clients — transfers, batches, service requests, standing orders, airtime and beneficiaries all stay switched on
+  - The features that were not yet in use start switched off for every client type — ZIPIT, telegraphic transfers, multi-profile access and both ZIMRA payments — so back office turns each on deliberately when it is ready
+  - Every switch is recorded in the audit trail — who changed it, what it was before, and whether it was for a whole client type or one client as an exception
+- Back office can give an individual access to the companies they also bank with
+  - One person, one login: they sign in once and switch between their own profile and each company, with a separate set of access rights at each
+  - Granted from the individual's own profile page, choosing the company by typing its name
+  - Access can be suspended and later restored, or removed altogether — either way the person keeps their own profile
+- Back office can now see an individual's beneficiaries, standing orders and audit trail
+  - The same three screens already available for a company, so a query about a personal customer is answered the same way as one about a company
+- Back office can convert a company profile into an individual (personal) profile
+  - Turns a company into a one-person profile: it approves its own payments with no second approver, keeps its single login, and is shown the individual menu
+  - Offered only to staff who manage individual profiles, and only when the company has a single active user and no payments in progress — otherwise it says what to tidy up first
+  - Cannot be undone, and every conversion is recorded in the audit trail
+- Back office can permanently delete an individual (personal) profile
+  - Removes the profile and its single login for good, from the profile's Options
+  - Refused while the profile still has linked accounts or payments in progress, so no history or funds are ever left behind
+  - Cannot be undone, and every deletion is recorded in the audit trail
+  - The individual profile page now uses the same familiar layout as the company pages — a side menu that jumps to Basic information, Login user, Feature exceptions and Options
+- Telegraphic transfers now confirm the payment has actually been sent, with the SWIFT message shared with you
+  - After International Banking authorise your transfer, they come back once the wire has been sent and mark it as processed, attaching the SWIFT confirmation
+  - You can view and download that SWIFT message from your transfer's supporting documents, and you're emailed when it's ready
+  - Your transfer now reads "Processed" only once the payment has actually gone out — not the moment it was approved
+- Tell us where the funds for your telegraphic transfer come from
+  - A new Source of Funds choice (FCA Nostro Funds, Interbank – RBZ Funds, Interbank – Market Purchases) replaces the domestic tax-waiver prompt, which doesn't apply to an international wire
+  - It appears on your application, the printable PDF, and on the back-office review
+- Telegraphic transfer references now follow International Banking's own numbering, so a payment ties back to their register at a glance
+
+### Changed
+- Client feature availability is now managed entirely from the one Client Features screen
+  - The separate on/off switches for ZIPIT, telegraphic transfers and multi-profile access have been retired and folded into Client Features, so there is a single place to control what each client type can do
+  - Whatever each of those three was set to before is carried over, so nothing a client can do today stops working — multi-profile access keeps running for the companies that have it
+  - Telegraphic transfers are the exception: they stay switched off everywhere until back office turn them on, because the feature is still being finished
+  - ZIMRA customs duty and domestic tax also start switched off, so they can be turned on deliberately when ZIMRA payments go live rather than appearing on their own
+- The back office screens for an individual now read the same as the ones for a company
+  - The same field names, wording and buttons throughout, so there is nothing new to learn when moving between a personal and a company customer
+  - Each switch says whether it is currently on or off, and explains what it does underneath
+- ZIPIT transfers now carry a single reference from end to end — the reference shown on your transfer is the same one recorded at the receiving bank and used for reconciliation, so a ZIPIT payment is easier to trace and match
+- The back office telegraphic transfer report now includes the source of funds, the beneficiary's country, and both the account and payment currencies
+- Back office review steps for telegraphic transfers read more clearly — a first approval, a second approval, then "Processed" once the wire is sent
+- Adding a company user now tells you straight away when a username is already taken
+  - As you finish typing a username, it's checked and flagged on the spot, so you can pick another before submitting
+  - If a name is taken at the moment you submit, the message points to the username field and says exactly that, instead of a vague "Request failed"
+- Granting a user access to another company is now a type-to-search picker
+  - Start typing the company's name to filter the list, instead of scrolling through every company
+- Saving a new company now keeps the form open and explains what went wrong, so you can correct it without re-entering everything
+- Onboarding an individual now checks the username the same way adding a company user does
+  - The username is checked as you finish typing, so a name already in use is flagged before you submit
+  - The rules shown on the form are now the ones that actually apply — 5 to 25 characters, starting and ending with a letter or number — instead of accepting a name that was refused only after the profile had been created
+- International Banking can turn down a telegraphic transfer after it has been authorised, up until the wire is sent
+  - Covers the case where the correspondent bank refuses the payment once it has already been approved here
+  - The customer is emailed the reason, as with any other rejection, and the transfer no longer sits showing "Submitted for Processing" with nowhere to go
+
+### Fixed
+- A profile that has been deactivated can now be deleted or converted
+  - Deactivating a client first is the natural thing to do before removing or converting them, and it was refusing both with "not active, please contact support"
+- Documents the bank provides can no longer be removed by the customer
+  - The SWIFT confirmation International Banking attach to a transfer is shared with the customer to read and download, but only the bank can take it away
+  - Customers also can no longer attach a document to someone else's payment
+- The new standing order form no longer opens for a client whose standing orders are switched off — previously it could be filled in completely and was only refused on submit
+  - Standing orders now also explain why, instead of quietly returning you to the dashboard with no message
+- A client's standing orders can no longer be left running after their profile is deleted or converted
+  - Deleting an individual, or converting a company into one, is now refused while any standing order could still collect — back office is told to cancel them first
+  - Previously those payments carried on being collected against a profile that no longer existed, with no way for the client to stop them
+- A telegraphic transfer is only marked as processed once its SWIFT confirmation is safely attached
+  - If attaching the confirmation fails, the transfer stays where it was so International Banking can simply try again, instead of being stuck showing as sent with no confirmation to show the customer
+- Bulk payments from a wallet to bank accounts now go through, instead of failing with "user is not registered"
+  - A batch that pays salaries or suppliers out of a wallet is now sent the same way as a single wallet-to-bank payment, so every beneficiary is paid
+  - Single payments were never affected — only batches, including back-office uploads and batches that draw on more than one source account
+
 ## [1.1.9] - 2026-07-21
 
 ### Added
@@ -750,7 +840,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.1.9...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.0...HEAD
+[1.2.0]: https://github.com/innbucks/online-banking/compare/1.1.9...1.2.0
 [1.1.9]: https://github.com/innbucks/online-banking/compare/1.1.8...1.1.9
 [1.1.8]: https://github.com/innbucks/online-banking/compare/1.1.7...1.1.8
 [1.1.7]: https://github.com/innbucks/online-banking/compare/1.1.6...1.1.7

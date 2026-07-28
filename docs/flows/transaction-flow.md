@@ -80,7 +80,7 @@ Extended types provide sub-classification for transfers:
 
 **Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/ExtendedType.java`
 
-ZIPIT and TELEGRAPHIC are each gated by a runtime system setting (`ZIPIT_ENABLED`, `TELEGRAPHIC_TRANSFER_ENABLED`), checked server-side at initiation — the UI hiding the option is not the control. ZIPIT additionally accepts **bank-account sources only**.
+**Every** transfer and payment type is gated by a client feature matrix cell, resolved in `featureGate()` and checked server-side at initiation — the UI hiding the option is not the control. ZIPIT and TELEGRAPHIC ship dark (seeded OFF); the everyday rails seed ON and act as kill switches. A `PAYMENT` splits by **provider** (mobile network → `AIRTIME`, otherwise ZIMRA) and then by **product** (`DOMESTIC_TAX` → `ZIMRA_DOMESTIC_TAX`, else `ZIMRA_CUSTOMS_DUTY`); wallet-resolved transfers answer to `WALLET_TRANSFER`. ZIPIT additionally accepts **bank-account sources only**.
 
 
 

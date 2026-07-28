@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title th:text="${client.name + ' - Details'}">Individual Details</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+
+        <!-- Shared individual header + tabs (kept as-is) -->
+        <div th:replace="~{fragments/individual-client :: individualClient (activeClientPage='details')}"></div>
+
+        <!-- Sticky side-nav + stacked cards — the layout back office already knows from the corporate
+             detail/user pages. Sections mirror what an individual profile actually holds. -->
+        <div class="row">
+            <div class="col-md-3 offset-md-1">
+                <!-- Navbar -->
+                <div class="navbar-expand-lg navbar-vertical mb-3 mb-lg-5">
+                    <div class="d-grid">
+                        <button type="button" class="navbar-toggler btn btn-white mb-3"
+                                data-bs-toggle="collapse" data-bs-target="#navbarVerticalNavMenu"
+                                aria-label="Toggle navigation" aria-expanded="false"
+                                aria-controls="navbarVerticalNavMenu">
+                            <span class="d-flex justify-content-between align-items-center">
+                                <span class="text-dark">Menu</span>
+                                <span class="navbar-toggler-default"><i class="bi-list"></i></span>
+                                <span class="navbar-toggler-toggled"><i class="bi-x"></i></span>
+                            </span>
+                        </button>
+                    </div>
+                    <div id="navbarVerticalNavMenu" class="collapse navbar-collapse">
+                        <ul id="navbarSettings"
+                            class="js-sticky-block js-scrollspy card card-navbar-nav nav nav-tabs nav-lg nav-vertical"
+                            data-hs-sticky-block-options='{
+                                "parentSelector": "#navbarVerticalNavMenu",
+                                "targetSelector": "#header",
+                                "breakpoint": "lg",
+                                "startPoint": "#navbarVerticalNavMenu",
+                                "endPoint": "#stickyBlockEndPoint",
+                                "stickyOffsetTop": 20
+                            }'>
+                            <li class="nav-item">
+                                <a class="nav-link active" href="#basicInfoSection">
+                                    <i class="bi-person nav-icon"></i> Basic information
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" href="#loginUserSection">
+                                    <i class="bi-person-badge nav-icon"></i> Login user
+                                </a>
+                            </li>
+                            <li class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'SYSTEM_SETTINGS_VIEW')">
+                                <a class="nav-link" href="#featureExceptionsCard">
+                                    <i class="bi-toggles nav-icon"></i> Feature exceptions
+                                </a>
+                            </li>
+                            <li class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INDIVIDUALS_MANAGE')">
+                                <a class="nav-link" href="#optionsSection">
+                                    <i class="bi-gear nav-icon"></i> Options
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- col-md-8 (not 7) completes the 12-column row with the offset+nav, so the Feature exceptions
+                 availability control gets its declared 16rem instead of being squeezed into an ellipsis. -->
+            <div class="col-md-8">
+                <div class="d-grid gap-3 gap-lg-5">
+
+                    <!-- Basic information -->
+                    <div class="card" id="basicInfoSection">
+                        <div class="card-header">
+                            <h2 class="card-title h4">Basic information</h2>
+                        </div>
+                        <div class="card-body">
+                            <form id="individualDetailsForm" class="js-validate needs-validation" novalidate>
+                                <div class="row mb-4">
+                                    <label for="clientName" class="col-sm-3 col-form-label form-label">Name</label>
+                                    <div class="col-sm-9">
+                                        <input type="text" class="form-control" id="clientName" name="clientName"
+                                               aria-label="Client name" th:value="${client.name}" required>
+                                        <div class="invalid-feedback" id="clientNameError">Please enter a valid name.</div>
+                                    </div>
+                                </div>
+
+                                <div class="row mb-4">
+                                    <label for="clientEmail" class="col-sm-3 col-form-label form-label">Email</label>
+                                    <div class="col-sm-9">
+                                        <input type="email" class="form-control" id="clientEmail" name="clientEmail"
+                                               aria-label="Client email" th:value="${client.email}" required>
+                                        <div class="invalid-feedback" id="clientEmailError">Please enter a valid email address.</div>
+                                    </div>
+                                </div>
+
+                                <div class="row mb-4">
+                                    <label class="col-sm-3 col-form-label form-label">Authorization</label>
+                                    <div class="col-sm-9">
+                                        <span class="form-control-plaintext">
+                                            Simple
+                                            <span class="d-block small text-secondary">
+                                                An individual is their own approver &mdash; there is no second user to
+                                                authorize against, so this cannot be changed.
+                                            </span>
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <!-- Toggle rows follow the corporate detail page exactly: a SHORT state word on
+                                     the switch label (kept live by the JS) and the explanation in form-text
+                                     beneath. A long label wraps under the switch's negative margin and reads as
+                                     detached from it. -->
+                                <div class="row mb-4">
+                                    <label for="clientTwoFactor" class="col-sm-3 col-form-label form-label">
+                                        Two-Factor Auth
+                                    </label>
+                                    <div class="col-sm-9">
+                                        <div class="form-check form-switch mt-2">
+                                            <input type="checkbox" class="form-check-input" id="clientTwoFactor"
+                                                   th:checked="${client.twoFactorAuthEnabled}">
+                                            <label class="form-check-label toggle-label" for="clientTwoFactor"
+                                                   th:text="${client.twoFactorAuthEnabled ? 'Enabled' : 'Disabled'}">
+                                                Enabled
+                                            </label>
+                                        </div>
+                                        <small class="form-text text-muted">
+                                            When enabled, the client confirms each transaction with a one-time code.
+                                        </small>
+                                    </div>
+                                </div>
+
+                                <div class="row mb-4">
+                                    <label for="clientRtgsStp" class="col-sm-3 col-form-label form-label">RTGS STP</label>
+                                    <div class="col-sm-9">
+                                        <div class="form-check form-switch mt-2">
+                                            <input type="checkbox" class="form-check-input" id="clientRtgsStp"
+                                                   th:checked="${client.rtgsStpEnabled}">
+                                            <label class="form-check-label toggle-label" for="clientRtgsStp"
+                                                   th:text="${client.rtgsStpEnabled ? 'Automatic processing enabled' : 'Manual review required'}">
+                                                Automatic processing enabled
+                                            </label>
+                                        </div>
+                                        <small class="form-text text-muted">
+                                            When disabled, all RTGS transactions require manual review before straight through processing (STP).
+                                        </small>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex justify-content-end gap-3"
+                                     sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INDIVIDUALS_MANAGE')">
+                                    <button id="detailsResetBtn" type="button" class="btn btn-white">Discard changes</button>
+                                    <button id="detailsSaveBtn" type="submit" class="btn btn-primary">Save changes</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Login user -->
+                    <div class="card" id="loginUserSection">
+                        <div class="card-header">
+                            <h4 class="card-title">Login user</h4>
+                            <p class="card-text text-secondary small mb-0">
+                                An individual profile has exactly one user.
+                            </p>
+                        </div>
+
+                        <div class="card-body" th:if="${user != null}">
+                            <ul class="list-unstyled list-py-2 mb-4">
+                                <li>
+                                    <span class="d-block small text-secondary">Name</span>
+                                    <span th:text="${user.firstName + ' ' + user.lastName}"></span>
+                                </li>
+                                <li>
+                                    <span class="d-block small text-secondary">Username</span>
+                                    <span th:text="${user.credential != null ? user.credential.username : '-'}"></span>
+                                </li>
+                                <li>
+                                    <span class="d-block small text-secondary">Email</span>
+                                    <span th:text="${user.email}"></span>
+                                </li>
+                                <li>
+                                    <span class="d-block small text-secondary">Mobile</span>
+                                    <span th:text="${user.msisdn}"></span>
+                                </li>
+                                <li>
+                                    <span class="d-block small text-secondary">Status</span>
+                                    <span th:if="${user.active}" class="badge bg-soft-success text-success">ACTIVE</span>
+                                    <span th:unless="${user.active}"
+                                          class="badge bg-soft-danger text-danger">DEACTIVATED</span>
+                                </li>
+                            </ul>
+
+                            <div class="d-grid gap-2 account-actions"
+                                 sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INDIVIDUALS_MANAGE')">
+                                <button id="resetPasswordBtn" type="button" class="btn btn-soft-warning"
+                                        th:attr="data-user-id=${user.id}">
+                                    <i class="bi bi-key me-2"></i>Send password reset link
+                                </button>
+                                <button id="deactivateUserBtn" type="button" class="btn btn-soft-danger"
+                                        th:if="${user.active}" th:attr="data-user-id=${user.id}">
+                                    <i class="bi bi-person-dash me-2"></i>Deactivate user
+                                </button>
+                                <button id="activateUserBtn" type="button" class="btn btn-soft-success"
+                                        th:unless="${user.active}" th:attr="data-user-id=${user.id}">
+                                    <i class="bi bi-person-check me-2"></i>Activate user
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="card-body text-center" th:if="${user == null}">
+                            <i class="bi-person-exclamation text-warning mb-2" style="font-size: 2rem;"></i>
+                            <p class="text-secondary mb-0">
+                                This profile has no login user. It cannot be used until one is created &mdash;
+                                please contact support.
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Feature exceptions (shared with the corporate profile; card id = featureExceptionsCard) -->
+                    <div th:replace="~{fragments/client-feature-exceptions :: featureExceptions ('individuals')}"></div>
+
+                    <!-- Options -->
+                    <div class="card" id="optionsSection"
+                         sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INDIVIDUALS_MANAGE')">
+                        <div class="card-header">
+                            <h4 class="card-title">Options</h4>
+                        </div>
+                        <div class="card-body">
+                            <!-- Says only what the code actually does. Participant.active is not read on login,
+                                 on session revalidation or on the money path, so deactivating the CLIENT does not
+                                 itself stop a sign-in — deactivating the login user does. Do not restore the
+                                 stronger wording without the enforcement to back it. -->
+                            <p class="text-secondary small">
+                                Deactivating marks the profile inactive and keeps their accounts and history &mdash;
+                                it can be undone. To stop this client signing in, deactivate their login user above.
+                                Deleting removes the profile and its login for good and cannot be undone.
+                            </p>
+                            <!-- Same verbs as the corporate profile ("Activate/Deactivate Client"): the noun already
+                                 separates this from "Deactivate user" on the Login user card above. -->
+                            <!-- Plain flex-wrap, as on the corporate Options card. NOT .confirm-actions — that
+                                 forces equal-width children for the dialog's short No/Yes pair, which squashes
+                                 "Permanently delete profile" into three wrapped lines on a phone. -->
+                            <div class="d-flex flex-wrap justify-content-center">
+                                <a href="javascript:;" id="unblockClientBtn" class="btn btn-sm btn-soft-success m-2"
+                                   th:unless="${client.isActive}">
+                                    <i class="bi bi-unlock me-2"></i>Activate Client
+                                </a>
+                                <a href="javascript:;" id="blockClientBtn" class="btn btn-sm btn-soft-danger m-2"
+                                   th:if="${client.isActive}">
+                                    <i class="bi bi-ban me-2"></i>Deactivate Client
+                                </a>
+                                <a href="javascript:;" id="deleteProfileBtn" class="btn btn-sm btn-soft-danger m-2">
+                                    <i class="bi bi-trash me-2"></i>Permanently delete profile
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+                <!-- Sticky Block End Point -->
+                <div id="stickyBlockEndPoint"></div>
+            </div>
+        </div>
+
+        <!-- Profile Access — the companies this person can also bank as. Mounted on the details page
+             because an individual has exactly one user and therefore no user page of its own.
+             Its own full-width row, exactly as on the corporate user page: the access table carries a
+             badge per permission and is squeezed into a sideways scroll inside the narrower card column.
+             showPermissionsLink=false — an individual's own mandate is fixed, so there is nothing to
+             link to. -->
+        <th:block th:if="${user != null}">
+            <div class="row mt-3 mt-lg-5 mb-5">
+                <div class="col-md-11 offset-md-1">
+                    <div th:replace="~{fragments/profile-access :: profileAccessCard (showPermissionsLink=false)}"></div>
+                </div>
+            </div>
+        </th:block>
+    </div>
+
+    <!-- Profile Access modals — page level, outside the card grid so they are not clipped by it. -->
+    <div th:replace="~{fragments/profile-access :: profileAccessModals}"></div>
+
+    <!-- Shared confirmation dialog (driven by confirmationPrompt) -->
+    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
+</div>
+
+<section layout:fragment="optional">
+
+    <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
+    <script th:src="@{/vendor/hs-scrollspy/dist/hs-scrollspy.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <!-- Tom Select turns the profile picker into a type-to-search dropdown — the list is the full
+         participant roster, unusable as a plain scroll-through select. -->
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        clientId = /*[[${client.id}]]*/ 'default';
+        // Profile Access is keyed on the USER. An individual has exactly one, so it is resolved here
+        // rather than on a user page; empty when the profile has no login, and the card is hidden anyway.
+        var userId = /*[[${user != null ? user.id : ''}]]*/ '';
+        /*]]>*/
+    </script>
+
+    <script th:src="@{/js/controllers/backoffice/individual-details.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/client-feature-exceptions.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/profile-access.js}"></script>
+
+    <script>
+        (function () {
+            window.onload = function () {
+                // Sticky in-page nav + scrollspy — identical wiring to the corporate detail/user pages.
+                new HSStickyBlock('.js-sticky-block', {
+                    targetSelector: document.getElementById('header').classList.contains('navbar-fixed') ? '#header' : null
+                })
+
+                new bootstrap.ScrollSpy(document.body, {
+                    target: '#navbarSettings',
+                    offset: 100
+                })
+
+                new HSScrollspy('#navbarVerticalNavMenu', {
+                    breakpoint: 'lg',
+                    scrollOffset: -20
+                })
+            }
+        })()
+    </script>
+</section>
+</body>
+</html>

@@ -30,25 +30,205 @@
 
         <!-- Card -->
         <div class="card">
-            <!-- Body -->
-            <div class="card-body">
-                <div class="text-center py-5">
-                    <i class="bi-people text-secondary mb-3" style="font-size: 3rem;"></i>
-                    <h4 class="mb-1">Individual client management isn't available here yet</h4>
-                    <p class="text-muted mb-0">
-                        Your bank currently has
-                        <span class="fw-semibold" th:text="${numberOfIndividuals}">0</span>
-                        individual client<span th:unless="${numberOfIndividuals == 1}">s</span>.
-                        A dedicated view for managing them is on the way. In the meantime, use
-                        <a th:href="@{/back-office/clients/corporates}">Corporate Clients</a>
-                        to manage corporate accounts.
-                    </p>
+            <!-- Header -->
+            <div class="card-header card-header-content-md-between">
+                <div class="mb-2 mb-md-0">
+                    <form>
+                        <!-- Search -->
+                        <div class="input-group input-group-merge input-group-flush">
+                            <div class="input-group-prepend input-group-text">
+                                <i class="bi-search"></i>
+                            </div>
+                            <input id="datatableSearch" type="search" class="form-control" placeholder="Search by name"
+                                   aria-label="Search by name">
+                        </div>
+                        <!-- End Search -->
+                    </form>
+                </div>
+
+                <div class="d-grid d-sm-flex gap-2">
+                    <a class="btn btn-sm btn-soft-primary" href="javascript:;" data-bs-toggle="modal"
+                       data-bs-target="#newIndividualClientModal"
+                       sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INDIVIDUALS_MANAGE')">
+                        <i class="bi bi-person-add me-2"></i>Add Individual Client
+                    </a>
                 </div>
             </div>
-            <!-- End Body -->
+            <!-- End Header -->
+
+            <!-- Table -->
+            <div class="table-responsive datatable-custom">
+                <table id="individualsDataTable"
+                       class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <th class="table-column-pe-0">Name</th>
+                        <th>Email</th>
+                        <th>Accounts</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+            <!-- End Table -->
+
+            <!-- Footer -->
+            <div class="card-footer">
+                <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                            <span class="me-2">Showing:</span>
+
+                            <!-- Select -->
+                            <div class="tom-select-custom">
+                                <select id="datatableEntries"
+                                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                                        data-hs-tom-select-options='{
+                                            "searchInDropdown": false,
+                                            "hideSearch": true
+                                          }'>
+                                    <option value="10" selected>10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                            <!-- End Select -->
+
+                            <span class="text-secondary me-2">of</span>
+
+                            <!-- Pagination Quantity -->
+                            <span id="datatableWithPaginationInfoTotalQty"></span>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+
+                    <div class="col-sm-auto">
+                        <div class="d-flex justify-content-center justify-content-sm-end">
+                            <!-- Pagination -->
+                            <nav id="datatablePagination" aria-label="Individuals pagination"></nav>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+                </div>
+                <!-- End Row -->
+            </div>
+            <!-- End Footer -->
         </div>
         <!-- End Card -->
     </div>
+
+    <!-- Onboard a new individual Modal -->
+    <div class="modal fade" id="newIndividualClientModal" tabindex="-1"
+         aria-labelledby="newIndividualClientModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <form id="individualForm" class="js-validate needs-validation" novalidate method="POST" th:action="@{/}">
+                    <div class="modal-header">
+                        <h4 class="modal-title" id="newIndividualClientModalLabel">New Individual Client</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <!-- Body -->
+                    <div class="modal-body">
+                        <p class="text-secondary small">
+                            The profile and its login user are created together. A link to set a password is emailed
+                            to the address below.
+                        </p>
+
+                        <div class="row">
+                            <div class="col-sm-6 mb-4">
+                                <label class="form-label" for="individualFirstName">First Name</label>
+                                <input type="text" class="form-control form-control-light" name="individualFirstName"
+                                       id="individualFirstName" placeholder="John" aria-label="John" required>
+                                <span class="invalid-feedback">Please enter a first name.</span>
+                            </div>
+                            <div class="col-sm-6 mb-4">
+                                <label class="form-label" for="individualLastName">Surname</label>
+                                <input type="text" class="form-control form-control-light" name="individualLastName"
+                                       id="individualLastName" placeholder="Moyo" aria-label="Moyo" required>
+                                <span class="invalid-feedback">Please enter a surname.</span>
+                            </div>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label" for="individualEmail">Email</label>
+                            <input type="email" class="form-control form-control-light" name="individualEmail"
+                                   id="individualEmail" placeholder="email@address.com"
+                                   aria-label="email@address.com" required>
+                            <span class="invalid-feedback">Please enter a valid email address.</span>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label" for="individualMsisdn">Mobile Number</label>
+                            <input type="text" class="form-control form-control-light" name="individualMsisdn"
+                                   id="individualMsisdn" placeholder="263771234567" aria-label="263771234567"
+                                   pattern="[0-9]{9,15}" required>
+                            <span class="invalid-feedback">Please enter a mobile number (9 to 15 digits).</span>
+                        </div>
+
+                        <!-- Rule mirrors CredentialServiceImpl EXACTLY, and matches the corporate user modal.
+                             It previously advertised 4-50 characters and allowed hyphens, none of which the
+                             server accepts — the failure then landed mid-transaction and rolled back the
+                             already-flushed participant, with a message contradicting the form. -->
+                        <div class="mb-4">
+                            <label class="form-label" for="individualUsername">Username</label>
+                            <input type="text" class="form-control form-control-light" name="individualUsername"
+                                   id="individualUsername" placeholder="john.moyo" aria-label="Username"
+                                   autocomplete="off" data-lpignore="true"
+                                   minlength="5" maxlength="25"
+                                   pattern="^[a-zA-Z0-9][a-zA-Z0-9_.]*[a-zA-Z0-9]$" required>
+                            <!-- id lets the JS write a specific reason (e.g. "Username already exists") here -->
+                            <span class="invalid-feedback" id="individualUsernameError">
+                                Please enter a valid username.
+                            </span>
+                            <small class="form-text text-muted">
+                                5-25 characters. Letters, numbers, underscores and dots allowed. Must start and end with a letter or number.
+                            </small>
+                        </div>
+
+                        <div class="form-check form-switch">
+                            <input type="checkbox" class="form-check-input" id="individualTwoFactor" checked>
+                            <label class="form-check-label" for="individualTwoFactor">
+                                Confirm transactions with a one-time code
+                                <span class="d-block small text-secondary">
+                                    Leave this on unless the client should be able to complete a transfer without
+                                    entering a code.
+                                </span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <div class="d-flex justify-content-end gap-3 ms-auto">
+                            <button id="formResetBtn" type="button" class="btn btn-white" data-bs-dismiss="modal"
+                                    aria-label="Close">
+                                Cancel
+                            </button>
+                            <button id="formSubmitBtn" type="submit" class="btn btn-primary">
+                                Onboard Individual
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
 </div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
+    <script th:src="@{/js/controllers/backoffice/individuals.js}"></script>
+</section>
 </body>
 </html>

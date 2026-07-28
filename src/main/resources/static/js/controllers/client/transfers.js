@@ -17,6 +17,7 @@ let telegraphicTransferStreetInput, telegraphicTransferBuildingNameInput, telegr
 let telegraphicTransferBranchCodeInput, telegraphicTransferSortCodeInput;
 let telegraphicTransferIntermediarySwitch, telegraphicTransferIntermediarySwiftInput, telegraphicTransferIntermediaryIbanInput;
 let telegraphicTransferPurposeInput, telegraphicTransferPurposeCodeInput, telegraphicTransferInvoiceNoInput, telegraphicTransferBillOfEntryNoInput;
+let telegraphicTransferSourceOfFundsInput;
 let telegraphicTransferDeliveryPeriodInput, telegraphicTransferDocumentsInput, telegraphicTransferDocumentsList, telegraphicTransferDocumentsError;
 
 const setup = {
@@ -74,6 +75,7 @@ const setup = {
         tranAlertHeader = $('#tranAlertHeader');
         deliveryChannelSpan = $('#deliveryChannelSpan');
         telegraphicTransferDestinationCurrencyInput = $('#telegraphicTransferDestinationCurrency');
+        telegraphicTransferSourceOfFundsInput = $('#telegraphicTransferSourceOfFunds');
         telegraphicTransferSwiftCodeInput = $('#telegraphicTransferSwiftCodeInput');
         telegraphicTransferBeneficiaryCountryInput = $('#telegraphicTransferBeneficiaryCountry');
         telegraphicTransferBeneficiaryTownInput = $('#telegraphicTransferBeneficiaryTown');
@@ -1239,8 +1241,8 @@ const telegraphicTransfer = {
     },
 
     isReady: function () {
-        var requiredInputs = [sourceAccountInput, telegraphicTransferDestinationCurrencyInput, beneficiaryNameInput,
-            destinationAccountInput, telegraphicTransferBeneficiaryCountryInput, telegraphicTransferBeneficiaryTownInput,
+        var requiredInputs = [sourceAccountInput, telegraphicTransferDestinationCurrencyInput, telegraphicTransferSourceOfFundsInput,
+            beneficiaryNameInput, destinationAccountInput, telegraphicTransferBeneficiaryCountryInput, telegraphicTransferBeneficiaryTownInput,
             telegraphicTransferStreetInput, telegraphicTransferBuildingNameInput, telegraphicTransferSuburbInput,
             telegraphicTransferPurposeInput, telegraphicTransferInvoiceNoInput, tranAmountInput, tranConfirmationSwitch];
         // Only the chosen basis's references are asked for — the hidden branch is empty by design.
@@ -1274,6 +1276,9 @@ const telegraphicTransfer = {
                 telegraphicTransferSuburbInput.val(), telegraphicTransferBeneficiaryTownInput.val(),
                 countryLabel].filter(Boolean).join(', '));
         $('#telegraphicTransferPurposeSummarySpan').text(telegraphicTransferPurposeInput.val());
+        // Show the human label the client picked, not the enum value.
+        $('#telegraphicTransferSourceOfFundsSummarySpan').text(
+            telegraphicTransferSourceOfFundsInput.find('option:selected').text());
         var advance = telegraphicTransfer.selectedPaymentBasis() === 'ADVANCE_PAYMENT';
         $('#telegraphicTransferChargeSummarySpan').text(
             [$('input[name="telegraphicTransferChargeType"]:checked').val(),
@@ -1327,6 +1332,7 @@ const telegraphicTransfer = {
                 && telegraphicTransferDeliveryPeriodInput.val()
                 ? parseInt(telegraphicTransferDeliveryPeriodInput.val(), 10) : null,
             destinationCurrency: telegraphicTransferDestinationCurrencyInput.val(),
+            sourceOfFunds: telegraphicTransferSourceOfFundsInput.val() || null,
             beneficiaryBankCountry: telegraphicTransfer._beneficiaryBank ? telegraphicTransfer._beneficiaryBank.country : null,
             hasIntermediaryBank: !!intermediarySelected,
             intermediaryBankName: intermediarySelected ? telegraphicTransfer._intermediaryBank.bankName : null,

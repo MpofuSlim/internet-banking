@@ -10,7 +10,7 @@
 <div layout:fragment="content">
     <div class="content container-fluid pt-1">
 
-        <div th:replace="~{fragments/corporate-client :: corporateClient (activeClientPage='standing-orders')}"></div>
+        <div th:replace="~{fragments/client-header :: clientHeader (activeClientPage='standing-orders')}"></div>
 
         <div class="row justify-content-lg-center">
             <div class="col-lg-10">
@@ -321,7 +321,7 @@
                                  }'>
                                 <div class="d-grid gap-2 gap-sm-3 mb-3">
                                     <a class="btn btn-soft-primary"
-                                       th:href="@{/back-office/clients/corporates/{corporateId}/standing-orders(corporateId=${client.id})}">
+                                       th:href="@{|${clientBasePath}/${client.id}/standing-orders|}">
                                         <i class="bi bi-arrow-left me-1"></i>Back to Standing Orders
                                     </a>
                                 </div>

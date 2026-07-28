@@ -186,6 +186,13 @@
                                 </div>
                             </li>
                             <li class="list-group-item text-dark"
+                                th:if="${transaction.telegraphicTransferRequest != null and transaction.telegraphicTransferRequest.sourceOfFunds != null}">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span>Source of Funds</span>
+                                    <span th:text="${transaction.telegraphicTransferRequest.sourceOfFunds.label}"></span>
+                                </div>
+                            </li>
+                            <li class="list-group-item text-dark"
                                 th:if="${transaction.telegraphicTransferRequest != null}">
                                 <span class="text-muted small d-block mb-1">Purpose of Payment</span>
                                 <span th:text="${transaction.telegraphicTransferRequest.purposeOfPayment}"></span>
@@ -321,12 +328,17 @@
                             <button type="button" class="btn btn-soft-success d-none" id="processBtn"
                                     sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_PROCESS')"
                                     data-bs-toggle="modal" data-bs-target="#processModal">
-                                <i class="bi-check2-circle me-1"></i> Process
+                                <i class="bi-patch-check me-1"></i> Approve
                             </button>
                             <button type="button" class="btn btn-soft-success d-none" id="approveBtn"
                                     sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_APPROVE')"
                                     data-bs-toggle="modal" data-bs-target="#approveModal">
                                 <i class="bi-patch-check me-1"></i> Approve
+                            </button>
+                            <button type="button" class="btn btn-soft-success d-none" id="confirmSettlementBtn"
+                                    sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_PROCESS')"
+                                    data-bs-toggle="modal" data-bs-target="#confirmSettlementModal">
+                                <i class="bi-cash-stack me-1"></i> Mark as Processed
                             </button>
                             <button type="button" class="btn btn-soft-warning d-none" id="requestInfoBtn"
                                     sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_PROCESS')"
@@ -377,19 +389,20 @@
             <div class="modal-content">
                 <form id="processForm" class="js-validate needs-validation" novalidate>
                     <div class="modal-header">
-                        <h4 class="modal-title">Process Request</h4>
+                        <h4 class="modal-title">Approve Request</h4>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
-                        <p class="text-muted">Confirm the form details and supporting documents are in order.
-                            The request moves to the supervisor for final approval.</p>
+                        <p class="text-muted">This is the <strong>first of two approvals</strong>. Confirm the form details
+                            and supporting documents are in order — the request then moves to a supervisor for the second
+                            approval.</p>
                         <textarea id="processCommentInput" class="form-control" rows="3" maxlength="500"
                                   placeholder="Optional comment for the supervisor"></textarea>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-white" id="processCancelBtn" data-bs-dismiss="modal">Close</button>
                         <button type="submit" class="btn btn-soft-success" id="processSubmitBtn">
-                            <i class="bi-check2-circle me-1"></i> Process
+                            <i class="bi-patch-check me-1"></i> Approve
                         </button>
                     </div>
                 </form>
@@ -407,8 +420,9 @@
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
-                        <p class="text-muted">The request will be marked as processed and the client notified.
-                            The wire itself is executed manually by International Banking.</p>
+                        <p class="text-muted">This <strong>authorises</strong> the wire — it does not complete it.
+                            International Banking then settle it manually (forex, SWIFT, core banking) and return to
+                            <strong>Confirm Settlement</strong>, at which point the client is told the transfer is complete.</p>
                         <textarea id="approveCommentInput" class="form-control" rows="3" maxlength="500"
                                   placeholder="Optional approval comment"></textarea>
                     </div>
@@ -416,6 +430,41 @@
                         <button type="button" class="btn btn-white" id="approveCancelBtn" data-bs-dismiss="modal">Close</button>
                         <button type="submit" class="btn btn-soft-success" id="approveSubmitBtn">
                             <i class="bi-patch-check me-1"></i> Approve
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Confirm Settlement Modal -->
+    <div class="modal fade" id="confirmSettlementModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="confirmSettlementForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h4 class="modal-title">Mark as Processed</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="text-muted">Confirm the wire has been sent on SWIFT and attach the SWIFT message. The
+                            client will see the transfer as <strong>Processed</strong>, be notified, and can download the
+                            SWIFT message from their portal.</p>
+                        <div class="mb-3">
+                            <label class="form-label" for="confirmSettlementFilesInput">SWIFT message document</label>
+                            <input type="file" class="form-control" id="confirmSettlementFilesInput"
+                                   accept="application/pdf,image/jpeg,image/png" multiple required
+                                   aria-label="SWIFT message document">
+                            <span class="invalid-feedback">Please attach the SWIFT message document</span>
+                            <span class="form-text small text-muted">PDF/JPG/PNG, up to 50&nbsp;MB per file.</span>
+                        </div>
+                        <textarea id="confirmSettlementCommentInput" class="form-control" rows="3" maxlength="500"
+                                  placeholder="Optional note (e.g. SWIFT reference)"></textarea>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" id="confirmSettlementCancelBtn" data-bs-dismiss="modal">Close</button>
+                        <button type="submit" class="btn btn-soft-success" id="confirmSettlementSubmitBtn">
+                            <i class="bi-cash-stack me-1"></i> Mark as Processed
                         </button>
                     </div>
                 </form>

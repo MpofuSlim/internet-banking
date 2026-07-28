@@ -83,6 +83,44 @@ class BackOfficeClientUserApiControllerTest {
 	}
 
 	@Nested
+	@DisplayName("GET /username-available")
+	class UsernameAvailable {
+
+		@Test
+		void reportsAvailableUsername() throws Exception {
+			when(userService.isUsernameAvailable("janedoe")).thenReturn(true);
+
+			mockMvc.perform(get("/api/back-office/client/client-1/user/username-available")
+							.param("username", "janedoe"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.available").value(true));
+		}
+
+		@Test
+		void reportsTakenUsername() throws Exception {
+			when(userService.isUsernameAvailable("janedoe")).thenReturn(false);
+
+			mockMvc.perform(get("/api/back-office/client/client-1/user/username-available")
+							.param("username", "janedoe"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.available").value(false));
+		}
+
+		// The literal /username-available segment must win over the inherited {id} GET (which 405s),
+		// exactly like /paginated does — otherwise the check would route to the disabled generic getter.
+		@Test
+		void routesToTheCheckNotTheDisabledGenericGet() throws Exception {
+			when(userService.isUsernameAvailable(anyString())).thenReturn(true);
+
+			mockMvc.perform(get("/api/back-office/client/client-1/user/username-available")
+							.param("username", "janedoe"))
+					.andExpect(status().isOk());
+
+			verify(userService).isUsernameAvailable("janedoe");
+		}
+	}
+
+	@Nested
 	@DisplayName("POST /initiatePasswordReset")
 	class PasswordReset {
 

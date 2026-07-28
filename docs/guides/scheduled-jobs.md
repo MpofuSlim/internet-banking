@@ -403,9 +403,10 @@ service-config:
   zipit-reconciliation-max-attempts: 1440
 ```
 
-> **Rollout flag:** the ZIPIT on/off switch is a **runtime system setting** (`ZIPIT_ENABLED`), NOT a
-> `service-config` value — toggle it from the admin **System Settings** screen with no restart. Absent
-> or disabled → ZIPIT is off (sidebar link hidden, `/transfer/zipit` redirects, initiation rejected).
+> **Feature gate:** the ZIPIT on/off switch is a **client feature matrix** cell (`ClientFeature.ZIPIT`),
+> NOT a `service-config` value — toggle it from the admin **Client Features** screen with no restart, per
+> client type or for a single client. Off → ZIPIT is unavailable to that client (sidebar link hidden,
+> `/transfer/zipit` redirects, initiation rejected).
 
 
 

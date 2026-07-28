@@ -16,7 +16,7 @@ class AppConfigTest {
 
 	@Test
 	void asyncExecutorIsBoundedWithCallerRunsBackpressure() {
-		AppConfig config = new AppConfig(null, null, null, null, null, null);
+		AppConfig config = new AppConfig(null, null, null, null, null, null, null);
 
 		ThreadPoolTaskExecutor executor = (ThreadPoolTaskExecutor) config.getAsyncExecutor();
 

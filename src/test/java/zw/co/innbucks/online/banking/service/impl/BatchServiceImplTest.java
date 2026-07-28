@@ -22,6 +22,7 @@ import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.BatchType;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -33,6 +34,7 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
@@ -50,6 +52,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -66,6 +69,7 @@ class BatchServiceImplTest {
 	@Mock private UserService userService;
 	@Mock private NotificationService notificationService;
 	@Mock private ServiceConfig serviceConfig;
+	@Mock private ClientFeatureService clientFeatureService;
 
 	@Mock private AuditEventPublisher auditEventPublisher;
 
@@ -76,7 +80,12 @@ class BatchServiceImplTest {
 		service = new BatchServiceImpl(repository, actionService, accountService, transactionService,
 				authorizationService, systemSettingService,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
-				userService, notificationService, serviceConfig, auditEventPublisher);
+				userService, notificationService, serviceConfig, clientFeatureService, auditEventPublisher);
+		// Batch payments AND every batch rail (RTGS/ZIPIT/internal) are on for this client unless a test
+		// says otherwise — a bare mock returns false and trips a feature gate before the behaviour under
+		// test runs. A specific test can still override one feature to false.
+		lenient().when(clientFeatureService.isEnabled(any(ClientFeature.class), anyString()))
+				.thenReturn(true);
 	}
 
 	private Batch batchWithStatus(TranStatus status, DebitMode debitMode) {
@@ -397,7 +406,7 @@ class BatchServiceImplTest {
 					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
 			when(authorizationService.initiateAction(any(), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
-			when(systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)).thenReturn(true);
+			when(clientFeatureService.isEnabled(eq(ClientFeature.ZIPIT), anyString())).thenReturn(true);
 
 			service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
 					BatchType.ZIPIT_TRANSFER, "BANK", DebitMode.BULK,

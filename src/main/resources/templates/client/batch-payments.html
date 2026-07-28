@@ -136,15 +136,15 @@
                                 <select class="js-select form-select" autocomplete="off" required id="batchType"
                                         data-hs-tom-select-options='{"placeholder": "Select type of batch..."}'>
                                     <option value="">Select type of batch...</option>
-                                    <option value="INTERNAL_TRANSFER"
+                                    <option value="INTERNAL_TRANSFER" th:if="${clientFeatures.INTERNAL_TRANSFER}"
                                             data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-arrow-left-right"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">Internal Transfer</span><span class="tom-select-custom-hide small">Transfers within InnBucks to any bank or wallet account</span></div></div>'>
                                         Internal Transfer
                                     </option>
-                                    <option value="RTGS_TRANSFER"
+                                    <option value="RTGS_TRANSFER" th:if="${clientFeatures.RTGS}"
                                             data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-box-arrow-up-right"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">RTGS Transfer</span><span class="tom-select-custom-hide small">Transfers to accounts outside InnBucks</span></div></div>'>
                                         RTGS Transfer
                                     </option>
-                                    <option value="ZIPIT_TRANSFER" th:if="${zipitEnabled}"
+                                    <option value="ZIPIT_TRANSFER" th:if="${clientFeatures.ZIPIT}"
                                             data-option-template='<div class="d-flex align-items-start"><div class="flex-shrink-0"><i class="bi-lightning-charge"></i></div><div class="flex-grow-1 ms-2"><span class="d-block fw-semibold">ZIPIT Transfer</span><span class="tom-select-custom-hide small">Instant transfers to other banks</span></div></div>'>
                                         ZIPIT Transfer
                                     </option>
@@ -334,19 +334,20 @@
                                         <li>
                                             <div class="card-title h-5 mt-3 text-dark">Download Sample Files</div>
                                             <ul class="list-checked list-checked-soft-bg-primary mb-0">
-                                                <li class="list-checked-item">
+                                                <li class="list-checked-item" th:if="${clientFeatures.INTERNAL_TRANSFER}">
                                                     <a th:href="@{~/samples/internalTransferBatchPaymentSample.csv}"
                                                        class="text-info">Internal Transfer</a>
                                                 </li>
-                                                <li class="list-checked-item">
+                                                <li class="list-checked-item" th:if="${clientFeatures.RTGS}">
                                                     <a th:href="@{~/samples/rtgsTransferBatchPaymentSample.csv}"
                                                        class="text-info">RTGS Transfer</a>
                                                 </li>
-                                                <li class="list-checked-item" th:if="${zipitEnabled}">
+                                                <li class="list-checked-item" th:if="${clientFeatures.ZIPIT}">
                                                     <a th:href="@{~/samples/zipitTransferBatchPaymentSample.csv}"
                                                        class="text-info">ZIPIT Transfer</a>
                                                 </li>
-                                                <li class="list-checked-item">
+                                                <!-- The bank directory is only useful alongside an RTGS batch, so it follows the RTGS gate. -->
+                                                <li class="list-checked-item" th:if="${clientFeatures.RTGS}">
                                                     <a th:href="@{~/samples/rtgsBanks.csv}"
                                                        class="text-info">RTGS Banks</a>
                                                 </li>

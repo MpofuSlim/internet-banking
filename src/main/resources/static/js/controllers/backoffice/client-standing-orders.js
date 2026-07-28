@@ -59,7 +59,7 @@ const setup = {
                 data: 'id',
                 orderable: false,
                 render: function (data) {
-                    return '<a href="/back-office/clients/corporates/' + clientId + '/standing-orders/' + data +
+                    return '<a href="' + clientBasePath + '/' + clientId + '/standing-orders/' + data +
                         '" class="btn btn-sm btn-white"><i class="bi bi-eye me-1"></i>View</a>';
                 }
             }

@@ -24,10 +24,11 @@ import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Role;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.domain.model.UserProfileAccess;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.repository.UserRepository;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SessionStatus;
-import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.UserProfileAccessService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -61,7 +62,7 @@ class ProfileSwitchServiceImplTest {
 	@Mock private ParticipantService         participantService;
 	@Mock private UserProfileAccessService profileAccessService;
 	@Mock private UserService                userService;
-	@Mock private SystemSettingService       systemSettingService;
+	@Mock private ClientFeatureService       clientFeatureService;
 	@Mock private AuditEventPublisher        auditEventPublisher;
 
 	private ProfileSwitchServiceImpl service;
@@ -72,9 +73,9 @@ class ProfileSwitchServiceImplTest {
 		MockSecurityContext.setDefaultUser();   // participantId = HOME_ID, authorities include INITIATE_TRANSACTION
 
 		service = new ProfileSwitchServiceImpl(userRepository, participantService, profileAccessService, userService,
-				systemSettingService, auditEventPublisher);
+				clientFeatureService, auditEventPublisher);
 
-		lenient().when(systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY))
+		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.MULTI_PROFILE_ACCESS), anyString()))
 				.thenReturn(true);
 
 		// buildPrincipal is the real seam between the mandate chosen by the gate and the authorities that land
@@ -331,7 +332,7 @@ class ProfileSwitchServiceImplTest {
 		@Test
 		void featureOffIsRefused() {
 
-			when(systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY))
+			when(clientFeatureService.isEnabled(eq(ClientFeature.MULTI_PROFILE_ACCESS), anyString()))
 					.thenReturn(false);
 
 			assertRefused("not enabled");
@@ -443,7 +444,7 @@ class ProfileSwitchServiceImplTest {
 			assertThat(service.isActiveProfileStillPermitted()).isTrue();
 
 			// Not merely cheap — never asked. This runs on every request of every session in the app.
-			verifyNoInteractions(userRepository, participantService, profileAccessService, systemSettingService);
+			verifyNoInteractions(userRepository, participantService, profileAccessService, clientFeatureService);
 		}
 
 		@Test
@@ -466,7 +467,7 @@ class ProfileSwitchServiceImplTest {
 
 			switchedIn();
 
-			when(systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY))
+			when(clientFeatureService.isEnabled(eq(ClientFeature.MULTI_PROFILE_ACCESS), anyString()))
 					.thenReturn(false);
 
 			assertThat(service.isActiveProfileStillPermitted()).isFalse();

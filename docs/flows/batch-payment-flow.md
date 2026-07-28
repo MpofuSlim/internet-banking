@@ -92,8 +92,9 @@ differs, which is what routes it to the right rails at dispatch.
 > **Interbank batches (RTGS, ZIPIT) are refused from a wallet source in BOTH debit modes**, not quietly
 > forced to INDIVIDUAL. A wallet has no bulk path and no way to mark a child already-funded, so the basket
 > debit *and* every child would each hit the wallet — charging the customer twice. (A single, non-batch
-> RTGS from a wallet is unaffected: it still routes through the wallet-to-RTGS suspense.) ZIPIT batches are
-> additionally gated by the runtime `ZIPIT_ENABLED` setting.
+> RTGS from a wallet is unaffected: it still routes through the wallet-to-RTGS suspense.) Each batch rail is
+> additionally gated by its client feature matrix cell — `ClientFeature.ZIPIT`, `RTGS` or
+> `INTERNAL_TRANSFER` — so back office can withdraw one rail from a client without touching the others.
 
 
 

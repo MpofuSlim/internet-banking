@@ -2,6 +2,16 @@ let clientUsersDataTable;
 let addClientUserForm, addClientUserModal, formResetBtn, formSubmitBtn;
 let firstNameInput, lastNameInput, emailInput, msisdnInput, usernameInput, permissionsSelect;
 
+// Live username-availability check ---------------------------------------------------------------
+// Mirrors the server rule (CredentialServiceImpl): 5-25 chars, starts/ends alphanumeric, dots and
+// underscores allowed in the middle. Only usernames that already pass this are worth an availability
+// round-trip. The default feedback text is restored whenever the field is cleared of a server reason.
+const USERNAME_DEFAULT_ERROR = 'Please enter a valid username.';
+const USERNAME_FORMAT = /^[a-zA-Z0-9][a-zA-Z0-9_.]*[a-zA-Z0-9]$/;
+let usernameCheckTimer = null;
+// Monotonic token so a slow response for an earlier value can never overwrite a newer one's verdict.
+let usernameCheckSeq = 0;
+
 const setup = {
     bindUI: () => {
         addClientUserModal = $('#addClientUserModal');
@@ -30,10 +40,24 @@ const setup = {
         addClientUserModal.on('hidden.bs.modal', function () {
             addClientUserForm.removeClass('was-validated');
             addClientUserForm[0].reset();
+            helpers.clearUsernameError();
             const tomSelectInstance = permissionsSelect[0]?.tomselect;
             if (tomSelectInstance) {
                 tomSelectInstance.clear();
             }
+        });
+    },
+    onUsernameInput: () => {
+        // Any keystroke invalidates a prior "taken" verdict, so clear it immediately, then re-check once
+        // typing settles. Checking on blur too catches a paste-and-tab that never fires the debounce.
+        usernameInput.on('input', function () {
+            helpers.clearUsernameError();
+            clearTimeout(usernameCheckTimer);
+            usernameCheckTimer = setTimeout(events.checkUsernameAvailability, 500);
+        });
+        usernameInput.on('blur', function () {
+            clearTimeout(usernameCheckTimer);
+            events.checkUsernameAvailability();
         });
     },
     initializeComponents: () => {
@@ -133,8 +157,20 @@ const events = {
                         clientUsersDataTable.ajax.reload(null, false);
                     }
                 },
-                error: function () {
-                    displayToaster('Request failed', null, 'error');
+                error: function (xhr) {
+                    const message = getSafeErrorMessage(xhr, 'Something went wrong adding the user. Please try again.');
+
+                    // The commonest create failure is a duplicate username — the live check catches most, but a
+                    // race (or a check skipped) still surfaces the server's plain-text reject. Pin it to the field
+                    // so the operator sees WHICH input to fix, not just a generic "Request failed" toast.
+                    if (xhr.status === 400 && message.toLowerCase().includes('username already exists')) {
+                        showFieldError('username', 'This username is already taken. Please choose another.');
+                        displayToaster('Username taken', 'That username is already in use. Please choose a different one.', 'error');
+                        usernameInput.trigger('focus');
+                        return;
+                    }
+
+                    displayToaster('Request failed', message, 'error');
                 },
                 complete: function () {
                     disableFormSubmit(false, formSubmitBtn, formResetBtn);
@@ -143,10 +179,51 @@ const events = {
         } else {
             displayToaster('Adding client user failed', 'Something went wrong adding client user', 'warning');
         }
+    },
+
+    checkUsernameAvailability: () => {
+        const username = usernameInput.val().trim();
+
+        // Nothing to check until the value is a well-formed username — a half-typed one isn't "taken",
+        // it's just incomplete, and the browser's own format validation already covers that on submit.
+        if (!USERNAME_FORMAT.test(username) || username.length < 5 || username.length > 25) {
+            return;
+        }
+
+        const seq = ++usernameCheckSeq;
+
+        $.ajax({
+            type: 'GET',
+            url: `/api/back-office/client/${clientId}/user/username-available`,
+            data: {username: username},
+            success: function (response) {
+                // Ignore a stale response whose value the operator has already typed past.
+                if (seq !== usernameCheckSeq || usernameInput.val().trim() !== username) {
+                    return;
+                }
+                if (response && response.available === false) {
+                    showFieldError('username', 'This username is already taken. Please choose another.');
+                } else {
+                    helpers.clearUsernameError();
+                }
+            },
+            // A failed availability check is advisory only — never block the operator. The create call
+            // still enforces uniqueness server-side, so a missed check just falls back to the old behaviour.
+            error: function () {
+                console.debug('Username availability check failed for ' + username);
+            }
+        });
     }
 }
 
 const helpers = {
+    // Reset the username field to its neutral state: drop the invalid styling and restore the default
+    // helper text, so a stale "already taken" message never lingers over a fresh value.
+    clearUsernameError: () => {
+        usernameInput.removeClass('is-invalid');
+        $('#usernameError').text(USERNAME_DEFAULT_ERROR);
+    },
+
     getClientUser: () => {
         return {
             firstName: firstNameInput.val(),
@@ -167,6 +244,7 @@ $(document).ready(function () {
     setup.modalEvents();
     setup.initializeComponents();
     setup.onFormSubmit();
+    setup.onUsernameInput();
     initializeCsrf();
     setup.initializeDataTable();
 });

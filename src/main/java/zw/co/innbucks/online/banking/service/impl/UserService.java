@@ -266,6 +266,14 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return Optional.ofNullable(userRepository.findFirstByCredential_Username(username));
 	}
 
+	// Lets the create form flag a taken username inline, before submit. Delegates to the credential
+	// rule so availability and the create-time uniqueness check can never diverge.
+	@Transactional(readOnly = true)
+	public boolean isUsernameAvailable(String username) {
+
+		return !credentialService.isUsernameTaken(username);
+	}
+
 	@Transactional(readOnly = true)
 	public Optional<User> getClientUser(String clientId, String userId) {
 
@@ -526,6 +534,13 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
 						String.format("Failed to locate requested user with id: %s", userId)));
 
+		// The permission picker is a corporate concept. An individual's set is fixed at onboarding
+		// (assignUserRole) — editing it could strip APPROVE_TRANSACTION and leave the person unable to
+		// complete their own transfers, with no second approver to fall back on.
+		if (participantService.isIndividual(clientId)) {
+			throw new ValidationException("Individual profiles have a fixed permission set");
+		}
+
 		// 2-5. Validate the suffixes and resolve them to Permission rows. Shared with a user's profile
 		// links (UserProfileAccessService) so the same ticked boxes can never grant different things
 		// here and there. Re-thrown as a 400 to keep this endpoint's long-standing response contract.
@@ -583,6 +598,44 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 	}
 
+	// The fixed retail permission set every individual holds. Referenced by assignUserRole (onboarding)
+	// AND applyIndividualPermissionSet (corporate conversion), so the two can never diverge — a mismatch
+	// would give converted individuals a different mandate from onboarded ones. APPROVE_TRANSACTION is
+	// mandatory: the individual self-approves, and authorizeAction demands it even for SIMPLE completion.
+	private static final List<SystemPermission> INDIVIDUAL_PERMISSIONS = List.of(
+			SystemPermission.ROLE_CLIENT,
+			SystemPermission.ROLE_CLIENT_ACCOUNT_BALANCE,
+			SystemPermission.ROLE_CLIENT_ACCOUNT_STATEMENT,
+			SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION,
+			SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION,
+			SystemPermission.ROLE_CLIENT_VIEW_TRANSACTIONS);
+
+	/**
+	 * Replaces a user's mandate with the fixed individual permission set — used when a corporate is
+	 * converted to an individual. Clears any corporate permissions and roles first: the individual set is
+	 * absolute, and a leftover corporate permission (say BATCH_INITIATE) would outlive the conversion and
+	 * be reachable the moment the client feature matrix ever re-enabled that capability. The
+	 * SessionValidityInterceptor re-issues the principal on the user's next request, so a converted user's
+	 * authorities change live, not at next sign-in.
+	 */
+	@Transactional
+	@CacheEvict(value = "userCache", allEntries = true)
+	public void applyIndividualPermissionSet(User user) {
+
+		if (user.getRoles() != null) {
+			user.getRoles().clear();
+		}
+		if (user.getPermissions() == null) {
+			user.setPermissions(new HashSet<>());
+		} else {
+			user.getPermissions().clear();
+		}
+		INDIVIDUAL_PERMISSIONS.forEach(permission ->
+				permissionService.getPermissionByName(permission).ifPresent(p -> user.getPermissions().add(p)));
+
+		userRepository.saveAndFlush(user);
+	}
+
 	@SneakyThrows
 	private void assignUserRole(User user) {
 
@@ -595,10 +648,22 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				user.getUserPermissions().forEach(userPermissions -> permissions.add(SystemPermission.valueOf(
 						"ROLE_CLIENT_".concat(userPermissions))));
 			}
+			// An individual gets a fixed retail set, never the corporate permission picker's selection —
+			// any userPermissions on the request are deliberately ignored. APPROVE_TRANSACTION is not
+			// optional here: the individual is their own approver, and authorizeAction's per-action
+			// permission check demands ROLE_CLIENT + ROLE_CLIENT_APPROVE_TRANSACTION even for the SIMPLE
+			// self-approval that completes their own transfer.
+			case INDIVIDUAL -> permissions.addAll(INDIVIDUAL_PERMISSIONS);
 			case BACK_OFFICE -> assignBackOfficeRoles(user);
 		}
 
 		if (!CollectionUtils.isEmpty(permissions)) {
+			// A User built with the Lombok builder — as onboardIndividual does — has a NULL permission set:
+			// the field has no initializer, and only the DTO mapper the admin screens go through allocates
+			// one. Assign into it without this and provisioning dies on a NullPointerException.
+			if (user.getPermissions() == null) {
+				user.setPermissions(new HashSet<>());
+			}
 			permissions.forEach(permission -> {
 				var permissionOptional = permissionService.getPermissionByName(permission);
 				permissionOptional.ifPresent(p -> user.getPermissions().add(p));
@@ -1009,8 +1074,28 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 //					existingUser.getEmail()));
 //		}
 
+		validateSingleUserForIndividual(user.getParticipantId());
+
 		credentialService.validateCredential(user.getCredential());
 
+	}
+
+	/**
+	 * An individual profile is one person: exactly one login user, created with the profile. A second
+	 * user would also be a second approver, quietly turning a self-approving retail profile into an
+	 * unintended maker-checker one. The generic client user endpoints are shared with corporates, so
+	 * the cap is enforced here rather than at any single controller.
+	 */
+	@SneakyThrows
+	private void validateSingleUserForIndividual(String participantId) {
+
+		if (!participantService.isIndividual(participantId)) {
+			return;
+		}
+
+		if (userRepository.countAllByParticipantId(participantId) > 0) {
+			throw new ValidationException("An individual profile can only have one user");
+		}
 	}
 
 	@Transactional(readOnly = true)

@@ -43,6 +43,9 @@ import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
@@ -75,7 +78,8 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	protected final UserService            userService;
 	protected final NotificationService    notificationService;
 	protected final ServiceConfig          serviceConfig;
-	protected final AuditEventPublisher   auditEventPublisher;
+	protected final ClientFeatureService   clientFeatureService;
+	protected final AuditEventPublisher    auditEventPublisher;
 
 	private static final String AUDIT_RESOURCE_TYPE = "Batch";
 
@@ -273,6 +277,17 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	                                            Optional<Currency> currency,
 	                                            boolean multiSourceAccount) {
 
+		// Server-side half of the client feature matrix — hiding the nav is not security, since every
+		// client user holds the same ROLE_CLIENT authorities whatever their type.
+		if (!clientFeatureService.isEnabled(ClientFeature.BATCH_PAYMENTS, WebUtil.getParticipantId())) {
+			log.warn("Batch upload blocked — batch payments not enabled for clientId: {}, requestedBy: {}",
+					WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.INVALID_REQUEST)
+					.responseDescription("Batch payments are not available on this profile")
+					.build();
+		}
+
 		if (batchFile.isEmpty()) {
 			return ActionResponseDto.builder()
 					.responseCode(ResponseCodes.INVALID_REQUEST)
@@ -349,6 +364,16 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 		// hit the wallet, charging the customer twice. So a wallet source is refused for these batch types in
 		// BOTH debit modes rather than quietly forced to INDIVIDUAL. Single (non-batch) RTGS from a wallet is
 		// unaffected — it still routes through the wallet-to-RTGS suspense.
+		// Per-rail kill switch, the same matrix the single transfers use. BATCH_PAYMENTS above gates batch
+		// UPLOADS as a whole; this additionally kills one rail (e.g. RTGS) without disabling every batch.
+		var railFeature = batchRailFeature(batchType);
+		if (railFeature != null && !clientFeatureService.isEnabled(railFeature, WebUtil.getParticipantId())) {
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.INVALID_REQUEST)
+					.responseDescription(railFeature.getLabel() + " are not available at the moment")
+					.build();
+		}
+
 		if (BatchType.RTGS_TRANSFER == batchType && "WALLET".equalsIgnoreCase(accountType)) {
 			return ActionResponseDto.builder()
 					.responseCode(ResponseCodes.INVALID_REQUEST)
@@ -356,19 +381,11 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 					.build();
 		}
 
-		if (BatchType.ZIPIT_TRANSFER == batchType) {
-			if (!systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)) {
-				return ActionResponseDto.builder()
-						.responseCode(ResponseCodes.INVALID_REQUEST)
-						.responseDescription("ZIPIT transfers are not available at the moment")
-						.build();
-			}
-			if ("WALLET".equalsIgnoreCase(accountType)) {
-				return ActionResponseDto.builder()
-						.responseCode(ResponseCodes.INVALID_REQUEST)
-						.responseDescription("ZIPIT batches are available from bank accounts only")
-						.build();
-			}
+		if (BatchType.ZIPIT_TRANSFER == batchType && "WALLET".equalsIgnoreCase(accountType)) {
+			return ActionResponseDto.builder()
+					.responseCode(ResponseCodes.INVALID_REQUEST)
+					.responseDescription("ZIPIT batches are available from bank accounts only")
+					.build();
 		}
 
 		var effectiveSourceAccountBranch = multiSourceAccount ? null : sourceAccountBranch;
@@ -534,6 +551,16 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 	 * the branch from the account number); a non-blank branch that is not a known code rejects the whole
 	 * upload with a row-identifying message.
 	 */
+	/** The client feature a batch rail sits behind — its per-rail kill switch, matching single transfers. */
+	private ClientFeature batchRailFeature(BatchType batchType) {
+
+		return switch (batchType) {
+			case RTGS_TRANSFER -> ClientFeature.RTGS;
+			case ZIPIT_TRANSFER -> ClientFeature.ZIPIT;
+			case INTERNAL_TRANSFER -> ClientFeature.INTERNAL_TRANSFER;
+		};
+	}
+
 	private Optional<ActionResponseDto> validateMultiSourceInternalBranches(Batch batch, boolean multiSourceAccount,
 	                                                                         BatchType batchType) {
 

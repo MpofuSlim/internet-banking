@@ -13,6 +13,7 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -23,6 +24,7 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -40,6 +42,9 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import zw.co.innbucks.online.banking.domain.model.Participant;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.ArgumentMatchers.eq;
 
 /**
  * Characterization tests for the service-request approval flow — written BEFORE the
@@ -59,6 +64,7 @@ class ServiceRequestServiceImplTest {
 	@Mock private NotificationService notificationService;
 	@Mock private AuthorizationService authorizationService;
 	@Mock private FileExportService fileExportService;
+	@Mock private ClientFeatureService clientFeatureService;
 
 	@Mock private AuditEventPublisher auditEventPublisher;
 
@@ -68,9 +74,13 @@ class ServiceRequestServiceImplTest {
 	void setUp() {
 		// real delegator on purpose — the characterization stays end-to-end through the flow
 		service = new ServiceRequestServiceImpl(repository, serviceConfig, userService, actionService,
-				accountService, participantService, notificationService, authorizationService, fileExportService,
-				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
+				accountService, participantService, clientFeatureService, notificationService, authorizationService,
+				fileExportService, new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
 				auditEventPublisher);
+		// Service requests are on for this client unless a test says otherwise — a bare mock would
+		// return false and trip the feature gate before any behaviour under test runs.
+		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.SERVICE_REQUESTS), any(Participant.class)))
+				.thenReturn(true);
 	}
 
 	private ServiceRequest serviceRequest(TranStatus status) {

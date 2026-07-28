@@ -119,9 +119,9 @@
                                                     <select class="js-select form-select" id="soBeneficiaryType" required
                                                             data-hs-tom-select-options='{"placeholder": "Select beneficiary type..."}'>
                                                         <option value="">Select beneficiary type...</option>
-                                                        <option value="INTERNAL">Internal Transfer</option>
-                                                        <option value="RTGS">RTGS Transfer</option>
-                                                        <option value="ZIPIT" th:if="${zipitEnabled}">ZIPIT Transfer</option>
+                                                        <option value="INTERNAL" th:if="${clientFeatures.INTERNAL_TRANSFER}">Internal Transfer</option>
+                                                        <option value="RTGS" th:if="${clientFeatures.RTGS}">RTGS Transfer</option>
+                                                        <option value="ZIPIT" th:if="${clientFeatures.ZIPIT}">ZIPIT Transfer</option>
                                                     </select>
                                                     <span class="invalid-feedback">Please select beneficiary type</span>
                                                 </div>

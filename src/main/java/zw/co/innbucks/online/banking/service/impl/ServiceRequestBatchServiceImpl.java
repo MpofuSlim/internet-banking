@@ -36,6 +36,9 @@ import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ParticipantService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.ServiceRequestBatchService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -80,7 +83,8 @@ public class ServiceRequestBatchServiceImpl extends AbstractJpaCrudService<Servi
 	protected final AuthorizationService          authorizationService;
 	protected final FileExportService             fileExportService;
 	protected final ApprovalDelegator             approvalDelegator;
-	protected final AuditEventPublisher          auditEventPublisher;
+	protected final ClientFeatureService          clientFeatureService;
+	protected final AuditEventPublisher           auditEventPublisher;
 
 	protected static final String AUDIT_RESOURCE_TYPE = "ServiceRequestBatch";
 
@@ -94,6 +98,14 @@ public class ServiceRequestBatchServiceImpl extends AbstractJpaCrudService<Servi
 	@SneakyThrows
 	public ActionResponseDto processBatchUpload(MultipartFile batchFile, String reference, String sourceAccountId,
 	                                            String feeAccountId, List<String> notificationEmails) {
+
+		// Server-side half of the client feature matrix — hiding the nav is not security, since every
+		// client user holds the same ROLE_CLIENT authorities whatever their type.
+		if (!clientFeatureService.isEnabled(ClientFeature.CASH_REQUEST_BATCHES, WebUtil.getParticipantId())) {
+			log.warn("Cash instruction batch upload blocked — not enabled for clientId: {}, requestedBy: {}",
+					WebUtil.getParticipantId(), WebUtil.getUserFullName());
+			return error("Cash request batches are not available on this profile");
+		}
 
 		if (batchFile == null || batchFile.isEmpty()) {
 			return error("Failed to read file, please check the file and try again!");

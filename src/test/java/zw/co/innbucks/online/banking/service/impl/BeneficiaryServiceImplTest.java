@@ -14,6 +14,7 @@ import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
@@ -25,6 +26,7 @@ import zw.co.innbucks.online.banking.repository.BeneficiaryRepository;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.TransactionService;
@@ -42,6 +44,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -59,6 +62,7 @@ class BeneficiaryServiceImplTest {
 	@Mock private NotificationService notificationService;
 	@Mock private AuthorizationService authorizationService;
 	@Mock private TransactionService transactionService;
+	@Mock private ClientFeatureService clientFeatureService;
 
 	@Mock private AuditEventPublisher auditEventPublisher;
 
@@ -69,7 +73,11 @@ class BeneficiaryServiceImplTest {
 		service = new BeneficiaryServiceImpl(repository, userService, actionService, serviceConfig,
 				participantService, authProfileService, notificationService, authorizationService,
 				transactionService, new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
-				auditEventPublisher);
+				clientFeatureService, auditEventPublisher);
+		// Beneficiaries are on for this client unless a test says otherwise — a bare mock returns false and
+		// would trip the kill switch before the behaviour under test runs.
+		lenient().when(clientFeatureService.isEnabledForCurrentClient(ClientFeature.BENEFICIARIES))
+				.thenReturn(true);
 	}
 
 	@Nested

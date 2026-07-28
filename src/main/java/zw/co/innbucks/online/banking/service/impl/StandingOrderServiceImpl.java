@@ -23,6 +23,7 @@ import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.StandingOrderExecutionSummary;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.enums.Action;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
@@ -43,9 +44,9 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
-import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -88,13 +89,13 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 	final UserService                userService;
 	final ActionService              actionService;
 	final ParticipantService         participantService;
+	final ClientFeatureService       clientFeatureService;
 	final ClientAccountService       clientAccountService;
 	final NotificationService        notificationService;
 	final AuthorizationService       authorizationService;
 	final TransactionService         transactionService;
 	final HazelcastInstance          hazelcastInstance;
 	final ServiceConfig              serviceConfig;
-	final SystemSettingService       systemSettingService;
 	final TransactionTemplate        transactionTemplate;
 	final ApprovalDelegator          approvalDelegator;
 	final AuditEventPublisher        auditEventPublisher;
@@ -114,6 +115,18 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 
 		var participant = participantService.get(WebUtil.getParticipantId())
 				.orElseThrow(() -> new ValidationException("Invalid participant"));
+
+		// Server-side half of the client feature matrix — hiding the nav is not security, since every
+		// client user holds the same ROLE_CLIENT authorities whatever their type.
+		//
+		// SCOPE, DELIBERATE: this gates SETUP only. Withdrawing the feature stops NEW standing orders; it
+		// does NOT stop orders the client already has — the scheduler keeps executing those. Cancelling a
+		// live recurring payment is a money decision for the client or back office to take explicitly, not
+		// a side effect of an admin toggle. Consequence to keep in mind: an existing order keeps debiting
+		// while its page is hidden, so withdraw the feature only after the client's orders are dealt with.
+		if (!clientFeatureService.isEnabled(ClientFeature.STANDING_ORDERS, participant)) {
+			throw new ValidationException("Standing orders are not available on this profile");
+		}
 
 		validateSchedule(order);
 
@@ -637,9 +650,10 @@ public class StandingOrderServiceImpl extends AbstractJpaCrudService<StandingOrd
 			}
 		}
 
-		// ZIPIT v1: gated by the rollout flag, and bank-account sources only (mirrors single transfers).
+		// ZIPIT: gated by the per-client-type feature matrix, and bank-account sources only (mirrors single
+		// transfers).
 		if (order.getExtendedType() == ExtendedType.ZIPIT) {
-			if (!systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)) {
+			if (!clientFeatureService.isEnabled(ClientFeature.ZIPIT, WebUtil.getParticipantId())) {
 				throw new ValidationException("ZIPIT transfers are not available at the moment");
 			}
 			if ("WALLET".equalsIgnoreCase(account.getAccountType())) {

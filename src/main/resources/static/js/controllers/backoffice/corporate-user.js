@@ -14,12 +14,8 @@ let permissionsForm, savePermissionsBtn;
 let activateUserBtn, deactivateUserBtn, resetPasswordBtn, deleteUserBtn;
 
 // DOM element references - Profile Access (multi-profile links)
-let profileAccessSection, profileAccessTableBody;
-let addLinkModal, addLinkForm, linkProfileSelect, addLinkSubmitBtn, addLinkCancelBtn, duplicateWarningBody;
-let editLinkModal, editLinkForm, editLinkSubmitBtn, editLinkCancelBtn;
 
 // Profile links currently on the page, keyed by link id — the source for the edit modal's ticks
-let profileAccessRows = [];
 
 // Field mapping: DTO field names to HTML element IDs
 const fieldMap = {
@@ -33,7 +29,6 @@ const fieldMap = {
 // Setup object - initialization
 const setup = {
     bindUI: () => {
-        setup.bindProfileAccessUI();
         // User details form elements
         userDetailsForm = $('#userDetailsForm');
         saveBasicInfoBtn = $('#saveBasicInfoBtn');
@@ -132,74 +127,6 @@ const setup = {
     // Profile access (multi-profile links)
     // ---------------------------------------------------------------------------
 
-    bindProfileAccessUI: () => {
-        profileAccessSection = $('#profileAccessSection');
-        profileAccessTableBody = $('#profileAccessTableBody');
-
-        addLinkModal = $('#addLinkModal');
-        addLinkForm = $('#addLinkForm');
-        linkProfileSelect = $('#linkProfileSelect');
-        addLinkSubmitBtn = $('#addLinkSubmitBtn');
-        addLinkCancelBtn = $('#addLinkCancelBtn');
-        duplicateWarningBody = $('#duplicateWarningBody');
-
-        editLinkModal = $('#editLinkModal');
-        editLinkForm = $('#editLinkForm');
-        editLinkSubmitBtn = $('#editLinkSubmitBtn');
-        editLinkCancelBtn = $('#editLinkCancelBtn');
-    },
-
-    profileAccessEvents: () => {
-        // Fresh state every time the Add modal opens — a stale profile/tick set from a
-        // previous open would silently grant the wrong access.
-        addLinkModal.on('show.bs.modal', function () {
-            helpers.resetAddLinkModal();
-            events.loadLinkableProfiles();
-        });
-
-        linkProfileSelect.on('change', function () {
-            events.checkDuplicates($(this).val());
-        });
-
-        addLinkForm.on('submit', function (e) {
-            e.preventDefault();
-            events.grantProfileAccess();
-        });
-
-        editLinkForm.on('submit', function (e) {
-            e.preventDefault();
-            events.updateProfileAccess();
-        });
-
-        // Delegated — rows are re-rendered after every change
-        profileAccessTableBody.on('click', '.js-edit-link', function () {
-            helpers.openEditLinkModal($(this).data('link-id'));
-        });
-
-        profileAccessTableBody.on('click', '.js-suspend-link', function () {
-            const linkId = $(this).data('link-id');
-            const profileName = $(this).data('profile-name');
-            confirmationPrompt(() => events.setProfileAccessActive(linkId, false),
-                'Suspend this access?',
-                `The user will no longer be able to switch to ${profileName}. Their default profile is unaffected. You can restore this later.`);
-        });
-
-        profileAccessTableBody.on('click', '.js-restore-link', function () {
-            events.setProfileAccessActive($(this).data('link-id'), true);
-        });
-
-        profileAccessTableBody.on('click', '.js-remove-link', function () {
-            const linkId = $(this).data('link-id');
-            const profileName = $(this).data('profile-name');
-            confirmationPrompt(() => events.revokeProfileAccess(linkId),
-                'Remove this access?',
-                `This removes the user's access to ${profileName} and the rights they hold there. You can grant access again later.`);
-        });
-
-        // Mirror the server rule (view is added when initiate or approve is picked) in both matrices
-        helpers.bindViewTransactionsRule($('#addLinkPermissions'));
-        helpers.bindViewTransactionsRule($('#editLinkPermissions'));
-    }
 };
 
 // Events object - AJAX calls and user interactions
@@ -378,162 +305,6 @@ const events = {
     // Profile access (multi-profile links)
     // ---------------------------------------------------------------------------
 
-    profileAccessRowsUrl: () => `/api/back-office/client/${clientId}/user/${userId}/profile-access`,
-
-    loadProfileAccess: () => {
-        $.ajax({
-            type: 'GET',
-            url: events.profileAccessRowsUrl(),
-            success: function (response) {
-                profileAccessRows = isNullOrUndefined(response) ? [] : response;
-                helpers.renderProfileLinks(profileAccessRows);
-            },
-            error: function (xhr) {
-                // 403 = the feature is switched off for this environment. Nothing to
-                // manage, so take the whole card (and its menu entry) off the page
-                // rather than showing an error the operator can do nothing about.
-                if (xhr.status === 403) {
-                    toggleElementsVisibility(['profileAccessSection', 'profileAccessNavItem']);
-                    return;
-                }
-                helpers.renderProfileAccessMessage('Could not load profile access. Refresh the page to try again.');
-                const message = getSafeErrorMessage(xhr, 'Failed to load profile access. Please try again.');
-                displayToaster('Request failed', message, 'error');
-            }
-        });
-    },
-
-    loadLinkableProfiles: () => {
-        $.ajax({
-            type: 'GET',
-            url: `${events.profileAccessRowsUrl()}/linkable-profiles`,
-            success: function (response) {
-                helpers.populateProfileSelect(isNullOrUndefined(response) ? [] : response);
-            },
-            error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Failed to load profiles. Please try again.');
-                displayToaster('Request failed', message, 'error');
-            }
-        });
-    },
-
-    checkDuplicates: (participantId) => {
-        toggleElementVisibility('duplicateWarning');
-
-        if (!participantId) {
-            return;
-        }
-
-        $.ajax({
-            type: 'GET',
-            url: `${events.profileAccessRowsUrl()}/duplicates`,
-            data: { participantId: participantId },
-            success: function (response) {
-                helpers.renderDuplicateWarning(response, helpers.selectedProfileName());
-            },
-            error: function () {
-                // A failed duplicate check must not block the grant — the warning is advisory.
-                console.error('Duplicate profile check failed for participant ' + participantId);
-            }
-        });
-    },
-
-    grantProfileAccess: () => {
-        const participantId = linkProfileSelect.val();
-
-        if (!participantId) {
-            linkProfileSelect.addClass('is-invalid');
-            displayToaster('Validation error', 'Please choose a profile', 'error');
-            return;
-        }
-        linkProfileSelect.removeClass('is-invalid');
-
-        disableFormSubmit(true, addLinkSubmitBtn);
-        disableFormSubmit(true, addLinkCancelBtn);
-
-        $.ajax({
-            type: 'POST',
-            url: events.profileAccessRowsUrl(),
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({
-                participantId: participantId,
-                permissions: helpers.collectPermissions($('#addLinkPermissions'))
-            }),
-            success: function () {
-                addLinkModal.modal('hide');
-                displayToaster('Success', 'Profile access granted', 'success');
-                events.loadProfileAccess();
-            },
-            error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Failed to grant profile access. Please try again.');
-                displayToaster('Request failed', message, 'error');
-            },
-            complete: function () {
-                disableFormSubmit(false, addLinkSubmitBtn);
-                disableFormSubmit(false, addLinkCancelBtn);
-            }
-        });
-    },
-
-    updateProfileAccess: () => {
-        const linkId = editLinkForm.data('link-id');
-
-        disableFormSubmit(true, editLinkSubmitBtn);
-        disableFormSubmit(true, editLinkCancelBtn);
-
-        $.ajax({
-            type: 'PUT',
-            url: `${events.profileAccessRowsUrl()}/${linkId}/permissions`,
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({ permissions: helpers.collectPermissions($('#editLinkPermissions')) }),
-            success: function () {
-                editLinkModal.modal('hide');
-                displayToaster('Success', 'Profile access updated', 'success');
-                events.loadProfileAccess();
-            },
-            error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Failed to update profile access. Please try again.');
-                displayToaster('Request failed', message, 'error');
-            },
-            complete: function () {
-                disableFormSubmit(false, editLinkSubmitBtn);
-                disableFormSubmit(false, editLinkCancelBtn);
-            }
-        });
-    },
-
-    setProfileAccessActive: (linkId, active) => {
-        $.ajax({
-            type: 'PUT',
-            url: `${events.profileAccessRowsUrl()}/${linkId}/status`,
-            contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({ active: active }),
-            success: function () {
-                displayToaster('Success', active ? 'Profile access restored' : 'Profile access suspended', 'success');
-                events.loadProfileAccess();
-            },
-            error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Failed to update profile access. Please try again.');
-                displayToaster('Request failed', message, 'error');
-            }
-        });
-    },
-
-    revokeProfileAccess: (linkId) => {
-        $.ajax({
-            type: 'DELETE',
-            url: `${events.profileAccessRowsUrl()}/${linkId}`,
-            success: function () {
-                displayToaster('Success', 'Profile access removed', 'success');
-                events.loadProfileAccess();
-            },
-            error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Failed to remove profile access. Please try again.');
-                displayToaster('Request failed', message, 'error');
-            }
-        });
-    },
-
     deleteUser: () => {
         $.ajax({
             type: 'DELETE',
@@ -704,202 +475,16 @@ const helpers = {
         }
     },
 
-    resetAddLinkModal: () => {
-        linkProfileSelect.val('').removeClass('is-invalid');
-        helpers.applyPermissionsToMatrix($('#addLinkPermissions'), []);
-        toggleElementVisibility('duplicateWarning');
-    },
-
-    selectedProfileName: () => linkProfileSelect.find('option:selected').text(),
-
-    openEditLinkModal: (linkId) => {
-        const link = profileAccessRows.find(candidate => candidate.linkId === linkId);
-        if (isNullOrUndefined(link)) {
-            return;
-        }
-
-        editLinkForm.data('link-id', linkId);
-        $('#editLinkProfileName').text(link.participantName);
-        helpers.applyPermissionsToMatrix($('#editLinkPermissions'), link.permissions);
-        editLinkModal.modal('show');
-    },
-
-    populateProfileSelect: (profiles) => {
-        linkProfileSelect.empty()
-            .append($('<option>').val('').text('Choose a profile…'));
-
-        profiles.forEach(function (profile) {
-            const type = helpers.humanize(profile.participantType);
-            linkProfileSelect.append(
-                $('<option>').val(profile.id)
-                    .text(type ? `${profile.name} (${type})` : profile.name));
-        });
-    },
-
-    renderDuplicateWarning: (duplicates, profileName) => {
-        if (isNullOrUndefined(duplicates) || duplicates.length === 0) {
-            toggleElementVisibility('duplicateWarning');
-            return;
-        }
-
-        const items = duplicates.map(function (duplicate) {
-            const matchedOn = [];
-            if (duplicate.matchedOnEmail) {
-                matchedOn.push('email address');
-            }
-            if (duplicate.matchedOnMsisdn) {
-                matchedOn.push('mobile number');
-            }
-            const inactiveNote = duplicate.active ? '' : ', currently inactive';
-
-            return '<li>Someone at <strong>' + escapeHtml(profileName) + '</strong> already uses this '
-                + escapeHtml(matchedOn.join(' and ') || 'email address or mobile number')
-                + ' (<strong>' + escapeHtml(duplicate.fullName) + '</strong>' + escapeHtml(inactiveNote) + ').</li>';
-        });
-
-        duplicateWarningBody.html(
-            '<span class="d-block fw-semibold mb-1">Possible duplicate profile</span>'
-            + '<ul class="mb-1 ps-3">' + items.join('') + '</ul>'
-            + '<span class="d-block fs-6">They may be this person\'s separate login for that profile. '
-            + 'Grant the access, then deactivate the duplicate. Nothing is merged automatically.</span>');
-
-        toggleElementVisibility('duplicateWarning', true);
-    },
-
-    renderProfileAccessMessage: (message) => {
-        profileAccessTableBody.empty()
-            .append($('<tr>').append(
-                $('<td>').attr('colspan', 5).addClass('text-center text-muted py-4').text(message)));
-    },
-
-    renderProfileLinks: (links) => {
-        if (links.length === 0) {
-            helpers.renderProfileAccessMessage('This user can only sign in to their own profile. Grant access to add another.');
-            return;
-        }
-
-        profileAccessTableBody.empty();
-        links.forEach(function (link) {
-            profileAccessTableBody.append(helpers.buildProfileAccessRow(link));
-        });
-
-        // Stamp column headers onto the cells so the table reflows into cards on phones
-        applyMobileCardLabels('#profileAccessTable');
-    },
-
-    buildProfileAccessRow: (link) => {
-        const row = $('<tr>');
-
-        // Profile — name, then the kind of profile beneath it. The type is an attribute OF the profile, not
-        // an independent fact, so it belongs in this cell rather than owning a column of its own.
-        // .text() throughout, so user-entered names are never parsed as HTML.
-        // ONE child per cell. The shared mobile card layer turns each td into a flex row with
-        // flex-wrap:nowrap (label left, value right), so several children become several un-wrappable
-        // flex items and the card scrolls sideways at 375px. Wrapping keeps that to a single item.
-        const profile = $('<td>');
-        const profileBody = $('<div>');
-        const nameLine = $('<span>').addClass('d-block text-dark').text(link.participantName);
-        if (link.home) {
-            nameLine.append($('<span>').addClass('badge bg-soft-dark text-dark ms-2').text('Default'));
-        }
-        profileBody.append(nameLine);
-        profileBody.append($('<small>').addClass('text-muted').text(helpers.humanize(link.participantType)));
-        row.append(profile.append(profileBody));
-
-        // Access — one badge per granted permission
-        const access = $('<td>');
-        // Badges live inside ONE wrapper that is allowed to wrap — see the note above.
-        const accessBody = $('<div>').addClass('d-flex flex-wrap gap-1 justify-content-end justify-content-md-start');
-        const permissions = isNullOrUndefined(link.permissions) ? [] : link.permissions;
-        if (permissions.length === 0) {
-            // A link with no permissions is legitimate — it grants sign-in and nothing else. Say so, rather
-            // than leaving a dash the reader has to interpret.
-            accessBody.append($('<small>').addClass('text-muted').text('Sign-in only'));
-        } else {
-            permissions.forEach(function (permission) {
-                accessBody.append($('<span>').addClass('badge bg-soft-primary text-primary')
-                    .text(helpers.humanize(permission)));
-            });
-        }
-        row.append(access.append(accessBody));
-
-        row.append($('<td>').append(link.active
-            ? $('<span>').addClass('badge bg-soft-success text-success').text('ACTIVE')
-            : $('<span>').addClass('badge bg-soft-danger text-danger').text('SUSPENDED')));
-
-        // Granted — when, and by whom. One fact (where this access came from), so one column.
-        const granted = $('<td>');
-        if (link.linked) {
-            const grantedBody = $('<div>');
-            grantedBody.append($('<span>').addClass('d-block text-nowrap')
-                .text(moment(link.linked).format('DD MMM YYYY HH:mm')));
-            // The operator's NAME. A raw user id here tells the next person reading this nothing.
-            if (link.linkedByName) {
-                grantedBody.append($('<small>').addClass('d-block text-muted').text('by ' + link.linkedByName));
-            }
-            granted.append(grantedBody);
-        } else {
-            granted.text('—');
-        }
-        row.append(granted);
-
-        row.append(helpers.buildProfileAccessActions(link));
-
-        return row;
-    },
-
-    // The default profile is the user's OWN membership: it lives on the user record, not on a link, so it
-    // cannot be suspended or removed here. A bare "—" left the operator with no idea where to change it —
-    // point them at the System Permissions card above, which is the thing that actually governs it.
-    buildProfileAccessActions: (link) => {
-        const actions = $('<td>');
-
-        if (link.home) {
-            return actions.append($('<a>')
-                .attr('href', '#permissionsSection')
-                .addClass('fs-6 text-primary')
-                .text('Manage in System Permissions'));
-        }
-
-        // Same one-child rule as the other cells — the buttons wrap inside this box, not against the td,
-        // which is what keeps the mobile card from scrolling sideways.
-        const box = $('<div>').addClass('d-flex flex-wrap gap-1 justify-content-end justify-content-md-start');
-
-        box.append($('<button>').attr('type', 'button')
-            .addClass('btn btn-sm btn-soft-warning js-edit-link')
-            .attr('data-link-id', link.linkId)
-            .html('<i class="bi-pencil me-1"></i>Edit access'));
-
-        if (link.active) {
-            box.append($('<button>').attr('type', 'button')
-                .addClass('btn btn-sm btn-soft-warning js-suspend-link')
-                .attr('data-link-id', link.linkId)
-                .attr('data-profile-name', link.participantName)
-                .html('<i class="bi-pause-circle me-1"></i>Suspend'));
-        } else {
-            box.append($('<button>').attr('type', 'button')
-                .addClass('btn btn-sm btn-soft-success js-restore-link')
-                .attr('data-link-id', link.linkId)
-                .html('<i class="bi-play-circle me-1"></i>Restore'));
-        }
-
-        box.append($('<button>').attr('type', 'button')
-            .addClass('btn btn-sm btn-soft-danger js-remove-link')
-            .attr('data-link-id', link.linkId)
-            .attr('data-profile-name', link.participantName)
-            .html('<i class="bi-trash me-1"></i>Remove'));
-
-        return actions.append(box);
-    }
+    // Tom Select hides the native <select> and renders its own control, so read/clear/validate all go
+    // through the instance, not the element's .val()/option:selected.
 };
 
-// Initialization
+// Initialization. Profile Access lives in profile-access.js (shared with the individual details page)
+// and wires itself up on ready.
 $(document).ready(function () {
     setup.bindUI();
     initializeCsrf();
     setup.onFormSubmit();
     setup.onClickEvents();
     setup.initPermissionToggles();
-    setup.profileAccessEvents();
-    events.loadProfileAccess();
 });

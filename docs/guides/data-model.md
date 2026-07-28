@@ -113,7 +113,8 @@ The sections below detail the money-path entities. This table names every entity
 | `BackOfficeReview` / `BackOfficeReviewEvent` | `back_office_reviews`, `back_office_review_events` | Back-office review workflow over client-submitted work |
 | `Attachment` | `attachments` | Stored documents (TT supporting docs, invoices) |
 | `AttachmentUploadSession` | `attachment_upload_sessions` | Upload-first staging bound atomically to a resource at initiation |
-| `SystemSetting` | `system_settings` | Runtime feature flags (`ZIPIT_ENABLED`, `TELEGRAPHIC_TRANSFER_ENABLED`, `AUDIT_ENABLED`, branch codes) — no restart to toggle |
+| `SystemSetting` | `system_settings` | System-wide runtime settings (`AUDIT_ENABLED`, RTGS thresholds, branch codes) — no restart to toggle. Client-facing feature gates live on `ClientFeatureSetting` instead |
+| `ClientFeatureSetting` | `client_feature_settings` | The client feature matrix — one row per feature × client type, plus optional per-client override rows (`participant_id` set). Missing row = OFF |
 | `AuditLog` | `audit_logs` | Append-only, monthly-partitioned audit trail |
 
 

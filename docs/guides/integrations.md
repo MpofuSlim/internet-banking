@@ -240,7 +240,8 @@ guess. The `reconcileProcessingZipitTransactions` poller settles those with a re
 
 **Eligibility:** the beneficiary bank must carry `BankTranType.ZIPIT` in the auth-profile bank list.
 
-**Gating:** the runtime `ZIPIT_ENABLED` system setting (no restart). Bank-account sources only.
+**Gating:** the `ClientFeature.ZIPIT` matrix cell — per client type, with per-client overrides, from
+Admin → Client Features (no restart). Bank-account sources only.
 
 
 

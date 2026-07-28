@@ -245,6 +245,32 @@ class BackOfficeReviewServiceImplTest {
 	}
 
 	@Nested
+	class ConfirmSettlement {
+
+		@Test
+		void approvedReviewSettlesWithClientVisibleEvent() {
+			review.setStatus(BackOfficeReviewStatus.APPROVED);
+			asUser("officer-1", OFFICER_ROLE);
+
+			var settled = service.confirmSettlement("review-1", "SWIFT ref ABC123");
+
+			assertThat(settled.getStatus()).isEqualTo(BackOfficeReviewStatus.SETTLED);
+			assertThat(lastEvent().getEventType()).isEqualTo(ReviewEventType.SETTLED);
+			assertThat(lastEvent().getVisibility()).isEqualTo(ReviewVisibility.CLIENT_VISIBLE);
+		}
+
+		@Test
+		void onlyFromApprovedState() {
+			// still awaiting approval — cannot jump straight to settled
+			review.setStatus(BackOfficeReviewStatus.PENDING_APPROVAL);
+			asUser("officer-1", OFFICER_ROLE);
+
+			assertThatThrownBy(() -> service.confirmSettlement("review-1", "x"))
+					.isInstanceOf(ValidationException.class);
+		}
+	}
+
+	@Nested
 	class Reject {
 
 		@Test
@@ -287,11 +313,26 @@ class BackOfficeReviewServiceImplTest {
 
 		@Test
 		void terminalReviewCannotBeRejectedAgain() {
-			review.setStatus(BackOfficeReviewStatus.APPROVED);
+			// SETTLED, not APPROVED. This test used to assert APPROVED was terminal, which is what left an
+			// authorised-but-unsendable wire with no way out — see the test below.
+			review.setStatus(BackOfficeReviewStatus.SETTLED);
 			asUser("officer-1", OFFICER_ROLE);
 
 			assertThatThrownBy(() -> service.reject("review-1", "x"))
 					.isInstanceOf(ValidationException.class);
+		}
+
+		@Test
+		void anAuthorisedTransferCanStillBeRejectedBeforeTheWireIsSent() {
+			// APPROVED is the gap between authorisation and the wire actually going out, and the
+			// correspondent can refuse it in that window. Settlement used to be the only transition out, so
+			// such a transfer was stuck forever with the client reading "Submitted for Processing".
+			review.setStatus(BackOfficeReviewStatus.APPROVED);
+			asUser("officer-1", OFFICER_ROLE);
+
+			var rejected = service.reject("review-1", "correspondent refused the wire");
+
+			assertThat(rejected.getStatus()).isEqualTo(BackOfficeReviewStatus.REJECTED);
 		}
 	}
 

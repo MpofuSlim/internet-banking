@@ -151,21 +151,21 @@ class SystemSettingServiceImplTest {
 		@Test
 		@DisplayName("a settings change is recorded with what it WAS as well as what it now is")
 		void recordsTheChangeWithItsBeforeAndAfter() {
-			// These are the bank's runtime switches — ZIPIT_ENABLED, AUDIT_ENABLED, the RTGS thresholds.
+			// These are the bank's runtime switches — AUDIT_ENABLED, the RTGS thresholds, branch codes.
 			// "Someone changed a setting" is useless on its own; the before value is what makes the
 			// record able to answer what actually changed.
-			SystemSetting existing = setting("ZIPIT_ENABLED", "true", true);
-			when(repository.findByKey("ZIPIT_ENABLED")).thenReturn(Optional.of(existing));
+			SystemSetting existing = setting("AUDIT_ENABLED", "true", true);
+			when(repository.findByKey("AUDIT_ENABLED")).thenReturn(Optional.of(existing));
 			when(repository.save(existing)).thenReturn(existing);
 
-			service.update("ZIPIT_ENABLED", "false", false);
+			service.update("AUDIT_ENABLED", "false", false);
 
 			var event = ArgumentCaptor.forClass(AuditEvent.class);
 			verify(auditEventPublisher).publish(event.capture());
 
 			assertThat(event.getValue().getAction()).isEqualTo(AuditAction.CONFIG_CHANGED);
 			assertThat(event.getValue().getDetails())
-					.containsEntry("key", "ZIPIT_ENABLED")
+					.containsEntry("key", "AUDIT_ENABLED")
 					.containsEntry("previousValue", "true")
 					.containsEntry("newValue", "false")
 					.containsEntry("previouslyEnabled", true)

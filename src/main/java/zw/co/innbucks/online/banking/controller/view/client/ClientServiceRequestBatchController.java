@@ -1,6 +1,8 @@
 package zw.co.innbucks.online.banking.controller.view.client;
 
 import lombok.RequiredArgsConstructor;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,9 +29,17 @@ public class ClientServiceRequestBatchController {
 	protected final ClientAccountService       accountService;
 	protected final ServiceRequestBatchMapper  batchMapper;
 	protected final ServiceRequestBatchService batchService;
+	protected final ClientFeatureService clientFeatureService;
 
 	@GetMapping
 	public ModelAndView index() {
+
+		// Hiding the nav link does not stop direct navigation. Without this the client could fill in the
+		// whole form and only be refused on submit, losing the work. Mirrors the ZIPIT flag guard.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.CASH_REQUEST_BATCHES)) {
+			return new ModelAndView("redirect:/");
+		}
+
 
 		var modelView = new ModelAndView("client/service-request-batches");
 		modelView.addObject("clientId", WebUtil.getParticipantId());

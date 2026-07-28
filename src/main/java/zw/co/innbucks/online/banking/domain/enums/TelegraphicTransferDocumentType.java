@@ -15,5 +15,8 @@ public enum TelegraphicTransferDocumentType {
 	BILL_OF_ENTRY,
 	RBZ_DECLARATION,
 	EXCHANGE_CONTROL_APPROVAL,
-	OTHER
+	OTHER,
+	// Uploaded by International Banking (not the client) at settlement — the SWIFT/MT103 message that
+	// proves the wire was sent. Shared with the client as the confirmation of a completed transfer.
+	SWIFT_MESSAGE
 }
