@@ -27,24 +27,33 @@ invoked from `AppConfig.seedInitialData` after the feature seed) does all of it,
 - Deletes the three retired `system_settings` rows if present.
 - Deletes the orphaned `client_feature_settings` rows for the old `UTILITY_PAYMENTS` feature (it was
   split into `AIRTIME` + `ZIMRA_CUSTOMS_DUTY` + `ZIMRA_DOMESTIC_TAX`).
-- Forces the existing `TELEGRAPHIC_TRANSFER` type cells OFF **once** (guarded on the old flag row still
-  being present), so a feature that shipped dark does not go live for corporates the moment its global
-  flag is removed. Runs only on the migrating boot — a later operator toggle is never clobbered.
+- **Carries each retired flag's value onto its feature's two type cells**, so the environment keeps the
+  behaviour it had. `ZIPIT` and `MULTI_PROFILE_ACCESS` are new constants that seed OFF, so an environment
+  where either was **on** would otherwise lose it silently on deploy.
+- **`TELEGRAPHIC_TRANSFER` is the deliberate exception: forced OFF whatever the flag said.** It is unfinished
+  and ships dark in this release, and it is also the one migrated feature that already had cells (seeded
+  corporate-ON) as well as a flag — without the force it would go live for corporates the moment the flag is
+  removed.
+
+All of the above runs **only while the flag row still exists**, i.e. on the migrating boot. A later operator
+toggle is never clobbered on a subsequent restart.
 
 New enum values need no CHECK-constraint SQL (`EnumCheckConstraintReconciler` rebuilds it on boot) and no
 `@ColumnDefault` change (`ClientFeatureSetting.enabled` already has one).
 
-## ⚠️ Features ship OFF — enable what this environment needs
+## Migrated features keep the state they had — except telegraphic
 
-Migrated features **start switched OFF for everyone.** This is deliberate: nothing turns a money rail on
-across all clients on deploy. After the app is up, an admin sets what this environment should have on
-**Admin → Client Features** (changes are live, no restart):
+The migration carries each flag's value across, so **no live capability is withdrawn on deploy** and nothing
+turns a money rail on that was not already on. What you should expect afterwards:
 
-| Feature | Corporate | Individual | Set it to what the environment had before |
-|---|---|---|---|
-| ZIPIT transfers | off → set | off → set | whatever `ZIPIT_ENABLED` was, per the client types you want |
-| Telegraphic transfers | off → **on** (its live audience) | off | on for corporates once International Banking is ready; individuals no |
-| Multi-profile access | off → set | off → set | on for the client types that had `MULTI_PROFILE_ACCESS_ENABLED` |
+| Feature | After the migrating boot | Action |
+|---|---|---|
+| ZIPIT transfers | whatever `ZIPIT_ENABLED` was, on **both** client types | none, unless you want to narrow it to one type |
+| Multi-profile access | whatever `MULTI_PROFILE_ACCESS_ENABLED` was, on **both** client types | none — **production had this ON**, so it stays on |
+| Telegraphic transfers | **off**, whatever the flag said | turn on for corporates when International Banking are ready |
+
+The old flags were system-wide, so an enabled flag lands on **both** client types. Narrowing a feature to one
+type is a toggle on **Admin → Client Features** (live, no restart).
 
 Airtime, ZIMRA customs duty (both types) and ZIMRA domestic tax (corporates only) are seeded ON and need
 no action — they preserve the previous combined "utility payments" behaviour, minus domestic tax for

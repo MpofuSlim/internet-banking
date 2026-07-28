@@ -34,19 +34,23 @@ class ClientFeatureTest {
 	}
 
 	@Test
-	@DisplayName("airtime and ZIMRA customs stay available to both types; ZIMRA domestic is corporate-only")
+	@DisplayName("splitting utility payments keeps airtime live and leaves both ZIMRA products dark")
 	void paymentSplitKeepsTheRightAudience() {
 
 		// Airtime was split out of the old combined feature and must not vanish for anyone.
 		assertThat(ClientFeature.AIRTIME.seedDefaultFor(ParticipantType.CORPORATE)).isTrue();
 		assertThat(ClientFeature.AIRTIME.seedDefaultFor(ParticipantType.INDIVIDUAL)).isTrue();
 
-		// Individuals file customs, not domestic tax.
-		assertThat(ClientFeature.ZIMRA_CUSTOMS_DUTY.seedDefaultFor(ParticipantType.CORPORATE)).isTrue();
-		assertThat(ClientFeature.ZIMRA_CUSTOMS_DUTY.seedDefaultFor(ParticipantType.INDIVIDUAL)).isTrue();
-
-		assertThat(ClientFeature.ZIMRA_DOMESTIC_TAX.seedDefaultFor(ParticipantType.CORPORATE)).isTrue();
-		assertThat(ClientFeature.ZIMRA_DOMESTIC_TAX.seedDefaultFor(ParticipantType.INDIVIDUAL)).isFalse();
+		// ZIMRA is not live. Nothing but the absence of registered tax accounts keeps it out of reach
+		// today, so it seeds dark and ops enables it at go-live — a registration must not be able to
+		// expose an unproven payment rail on its own.
+		for (ClientFeature feature : new ClientFeature[]{
+				ClientFeature.ZIMRA_CUSTOMS_DUTY, ClientFeature.ZIMRA_DOMESTIC_TAX}) {
+			assertThat(feature.seedDefaultFor(ParticipantType.CORPORATE))
+					.as("%s corporate default", feature).isFalse();
+			assertThat(feature.seedDefaultFor(ParticipantType.INDIVIDUAL))
+					.as("%s individual default", feature).isFalse();
+		}
 	}
 
 	@Test

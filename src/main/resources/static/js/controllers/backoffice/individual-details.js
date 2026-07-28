@@ -48,8 +48,12 @@ const setup = {
         });
 
         unblockClientBtn.on('click', function () {
+            // Mirrors the honest wording on the Options card: Participant.active is not read on login,
+            // on session revalidation or on the money path, so activating the CLIENT does not by itself
+            // restore a sign-in — the login user does. Do not promise what the flag does not do.
             confirmationPrompt(() => events.updateClientStatus('ACTIVE'),
-                'Activate Client', 'The client will be able to sign in and transact again. Continue?');
+                'Activate Client',
+                'The profile will be marked active again. If their login user is deactivated, activate it above to let them sign in. Continue?');
         });
 
         // Keep the switch labels reading the CURRENT state, as on the corporate detail page — the

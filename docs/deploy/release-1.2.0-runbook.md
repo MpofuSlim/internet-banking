@@ -6,7 +6,12 @@ house rule this runbook does **not** open DB connections; all SQL is handed to w
 
 Depends on **core `1.3.4`** — unchanged. No core release is needed.
 
-`mvn clean verify` green on `develop` @ `28a9a245`: **1272 tests, 0 failures, 0 errors**, all JaCoCo floors met.
+Companion document: **[client-feature-toggle-migration-runbook.md](client-feature-toggle-migration-runbook.md)** —
+the detail behind the retired feature flags (§0, §4, §7). Read it alongside this one; where the two differ, this
+runbook is authoritative for the 1.2.0 deploy.
+
+`mvn clean verify` green on `release/1.2.0` (develop merged in, 2026-07-28): **1281 tests, 0 failures, 0 errors**,
+all JaCoCo floors met.
 
 > ✅ **Production is on `1.1.9`.** 1.1.9 shipped no manual SQL, so everything below is the `1.1.9 → 1.2.0`
 > delta only.
@@ -57,16 +62,55 @@ Depends on **core `1.3.4`** — unchanged. No core release is needed.
       reference and expects zimswitch to use it verbatim as the switch RRN. Deploy online-banking first and
       in-flight ZIPIT sends can carry a reference the switch does not echo back the way reconciliation expects.
       **If ZIPIT is off in this environment, this does not apply.**
-- [ ] **Confirm the current state of the runtime flags** — this release changes none of them, so record what they
-      are before and check they are unchanged after:
-      `ZIPIT_ENABLED`, `TELEGRAPHIC_TRANSFER_ENABLED`, `MULTI_PROFILE_ACCESS_ENABLED`, `AUDIT_ENABLED`.
-      ⚠️ A flag row can be **missing** rather than merely off, and a missing key reads as false.
+- [ ] ⚠️ **CAPTURE THE THREE RETIRED FLAG VALUES — the deploy DELETES them.** This release retires
+      `ZIPIT_ENABLED`, `TELEGRAPHIC_TRANSFER_ENABLED` and `MULTI_PROFILE_ACCESS_ENABLED` onto the feature matrix;
+      a one-time boot migration removes the rows. Once they are gone there is no record of what this environment
+      ran with, and a faithful rollback (§7) needs it. Run this **before** the deploy and keep the output:
+      ```sql
+      SELECT setting_key, enabled FROM system_settings
+      WHERE setting_key IN ('ZIPIT_ENABLED', 'TELEGRAPHIC_TRANSFER_ENABLED',
+                            'MULTI_PROFILE_ACCESS_ENABLED', 'AUDIT_ENABLED');
+      ```
+      ⚠️ A flag row can be **missing** rather than merely off, and a missing key reads as false — so absent and
+      disabled behave identically, but only one of them can be restored from memory.
+      `AUDIT_ENABLED` is **not** retired; record it and confirm it is unchanged after.
+- [ ] **Know what the migration will do with each captured value.** The boot migration is **value-preserving for
+      ZIPIT and multi-profile access** — it copies the flag onto both type cells, so a capability that is live
+      today stays live and one that is off stays off. **Telegraphic transfers are the deliberate exception:
+      forced OFF whatever the flag said**, because TT is unfinished and ships dark in this release.
+
+      | Flag captured above | What the deploy does |
+      |---|---|
+      | `MULTI_PROFILE_ACCESS_ENABLED` = **on** (production) | Both type cells come up **ON**. The profile switcher keeps working through the deploy — no manual step, no window. |
+      | `ZIPIT_ENABLED` = **off** (production) | Cells stay **OFF**. The migration never turns a money rail on. |
+      | `TELEGRAPHIC_TRANSFER_ENABLED` = anything | Cells forced **OFF**. Ops enables TT later, per environment. |
+
+      ⚠️ This is the step to check if the profile switcher goes missing after deploy: the migration runs **only
+      while the flag row still exists**, so it happens on the migrating boot and never again.
 - [ ] **Single instance first.** §3 STEP 5 creates two partial unique indexes on the new feature-matrix table.
       The boot-time seed that fills that table is a check-then-insert running on *every* node, so two nodes
       starting together can each insert the same cell. Start **one** node, run STEP 5, then scale out. See §4.
 - [ ] **App DB user has `ALTER TABLE` rights** — the enum-CHECK reconciler rebuilds every string-enum CHECK at
       boot (`permissions.name` among them, which is what lets the two new permissions seed).
 - [ ] Config-server keys reviewed (§1) — **none is boot-fatal**, all have code defaults.
+- [ ] ⚠️ **Confirm static-asset content versioning is ON in config-server for this environment.** This release
+      changes `helper.js`, `transfers.js`, `transaction-details.js` and several back-office scripts, and
+      **renames two** (`corporate-beneficiaries.js` → `client-beneficiaries.js`, `corporate-standing-orders.js`
+      → `client-standing-orders.js`). Assets are served with a long cache, so a client running last release's
+      cached JS against this release's templates is a broken page **that a reload does not fix**.
+      ✅ **Both halves verified — no action expected, just confirm it still holds.**
+      - **Templates:** all **440** asset references use Thymeleaf `@{}` (zero plain `href`/`src`, zero relative
+        paths), so every URL is hash-stamped.
+      - **Config:** `config-vault/online-banking.yaml` sets
+        `spring.web.resources.chain.strategy.content.enabled: true` with `paths: /**` and
+        `cache.cacheControl.maxAge: 365d`, and **no prod/staging file overrides `spring.web`** — so the base
+        applies in production.
+
+      **Prove it after boot** (§5) rather than trusting the config: open any page, View Source, and confirm
+      script/link URLs carry a hash — `/js/controllers/utils/helper-<hash>.js`, not `/js/…/helper.js`. A bare
+      filename means the chain is off, and with a 365-day cache **every** returning client would run last
+      release's JavaScript. If it is ever off, fix it before the deploy — after, the stale copy is already
+      pinned in browsers.
 
 ---
 
@@ -93,13 +137,16 @@ No key is **new-and-required** for this deploy. Nothing else changed.
 | `telegraphic_transfer_requests.source_of_funds` | New column, deliberately **nullable** — a nullable enum ADD is safe against a table that already holds rows. |
 | New enum values (`BackOfficeReviewStatus.SETTLED`, `ReviewEventType.SETTLED`, `AttachmentCategory.TELEGRAPHIC_TRANSFER_SWIFT`, `TelegraphicTransferDocumentType.SWIFT_MESSAGE`, `SourceOfFunds.*`, new `AuditAction`s, `SystemPermission.INDIVIDUALS_*`) | `EnumCheckConstraintReconciler` rebuilds each column's CHECK at boot, widen-only (enum ∪ values already on disk), before the permission seed. **No hand-written ALTER — this repo is the exception to the global rule.** |
 | The two new permission **rows** | Seeded on boot by `AppConfig.setUpPermissions`. |
+| **The three retired feature flags** | Deleted on boot by `ClientFeatureService.retireLegacyFeatureFlags`, after the matrix seed. One-time and idempotent. Capture their values first — §0. |
 
 Deploy and start the build. **Confirm in the boot log:**
 
 - `Started OnlineBankingApplication`
 - `Enum CHECK reconciler: rebuilt N enum constraint(s)`, with no `reconcile skipped` WARN on `permissions`
-- `Client features: seeded N missing cell(s) from their declared defaults` — expect **12** on first boot
-  (6 features × 2 client types), **0** on every boot after
+- `Client features: seeded N missing cell(s) from their declared defaults` — expect **30** on first boot
+  (15 features × 2 client types), **0** on every boot after
+- `Retired legacy feature flags: removed N SystemSetting row(s) …` — **on the migrating boot only.** N is however
+  many of the three rows existed; 0 rows and no line at all is also correct if none were ever created here.
 - no `permissions_name_check` violation
 
 ---
@@ -136,20 +183,51 @@ permissions and safe to run while the feature stays dark.
 
 ## 4. The feature matrix — what ops must know
 
-The matrix is **live on deploy with no flag**. It is seeded to preserve today's behaviour: **every feature is on
-for corporates**, so no corporate loses anything. Individuals are seeded conservatively:
+The matrix is **live on deploy with no flag**, and it now gates **every** client-facing capability — the everyday
+transfer rails included, so it doubles as a per-client-type kill switch for a misbehaving rail. It is seeded to
+preserve today's behaviour: **every capability a corporate has today stays on**, and the three features that were
+dark stay dark. Individuals are seeded conservatively.
 
 | Feature | Corporate | Individual | Grantable per client? |
 |---|---|---|---|
 | Batch payments | on | **off** | no |
 | Service requests (cash instructions) | on | **off** | yes |
 | Cash request batches | on | **off** | yes |
-| Telegraphic transfers | on | **off** | yes |
+| Telegraphic transfers | **off** | **off** | yes |
+| ZIPIT transfers | **off** | **off** | yes |
+| RTGS transfers | on | on | yes |
+| Internal transfers | on | on | yes |
+| Own account transfers | on | on | yes |
+| Wallet transfers | on | on | yes |
 | Standing orders | on | on | no |
-| Airtime and utility payments | on | on | no |
+| Airtime | on | on | no |
+| ZIMRA customs duty | **off** | **off** | yes |
+| ZIMRA domestic tax | **off** | **off** | yes |
+| Beneficiaries | on | on | yes |
+| Multi-profile access | **off** | **off** | no |
 
-Transfers and beneficiaries are deliberately **not** in the matrix — beneficiaries have a second entry point
-mid-transfer, where refusing would abort the transfer rather than decline the save.
+**15 features × 2 client types = 30 seeded cells.** Three of them read differently from the old table above
+because they moved here from the retired standalone flags (§0), and they keep the dark seed those flags gave
+them:
+
+- **Telegraphic transfers seed OFF for corporates too.** Its intended live audience is corporate-only, but ops
+  sets that on the Client Features screen **after** the migration, when International Banking are ready — not
+  as a side effect of this deploy.
+- **ZIPIT and multi-profile access seed OFF but are then set from their old flag** by the boot migration, so the
+  table above is the *seed*, not necessarily what you will see. **Production has multi-profile ON**, so its two
+  cells come up **ON** and the profile switcher never stops working. ZIPIT is off in production and stays off.
+  No manual re-enable step — but confirm it in §5 rather than assuming.
+- **Airtime and the two ZIMRA products** were one "utility payments" feature and are now three switches.
+  **Airtime keeps the ON/ON seed** — it is live and splitting a live capability must not withdraw it.
+  **Both ZIMRA products seed OFF for both types**, matching the fact that ZIMRA is not live: the client flows
+  are unreleased, and the only thing keeping them out of reach today is that no client has ZIMRA-registered tax
+  accounts. That is an incidental gate — a single back-office account registration would otherwise expose an
+  unproven payment rail. Ops enables ZIMRA on this screen at go-live, exactly like telegraphic transfers, and
+  sets domestic tax corporate-only at that point (individuals file customs, not domestic tax).
+
+Beneficiaries is in the matrix but honours the switch **asymmetrically, on purpose**: the standalone
+Beneficiaries page refuses when it is off, while the mid-transfer "save beneficiary" tick is silently skipped —
+so switching it off never aborts a payment that was otherwise fine.
 
 > ⚠️ **STEP 5's partial indexes are not housekeeping.** `seedMissingCells()` is a check-then-insert that runs on
 > **every** node at **every** boot. Two nodes starting together can each insert the same cell. A duplicate is
@@ -174,9 +252,19 @@ access** — `ROLE_ADMIN` bypasses the permission you are trying to test.
 
 **P0 — Deploy gate**
 - [ ] App boots; enum reconciler logged its rebuild with no `reconcile skipped` on `permissions`.
-- [ ] Feature matrix seeded 12 cells; STEP 6 shows corporates on for everything.
-- [ ] Runtime flags unchanged from the values recorded in §0. **`TELEGRAPHIC_TRANSFER_ENABLED` is still off** —
-      no TT entry in the client sidebar, `/transfer/telegraphic` redirects.
+- [ ] Feature matrix seeded **30** cells; STEP 6 shows one row per feature per client type, and corporates on for
+      everything except the three that ship dark (telegraphic, ZIPIT, multi-profile).
+- [ ] **The three retired flags are gone from Admin → System Settings**, which now lists only `AUDIT_ENABLED` and
+      the config blobs. `AUDIT_ENABLED` itself is unchanged from the value recorded in §0.
+- [ ] **Telegraphic transfers are still dark** — Client Features shows the toggle off for both client types, no TT
+      entry in the client sidebar, and `/transfer/telegraphic` redirects home with a message.
+- [ ] **ZIPIT and multi-profile access match §0's capture.** Client Features must show multi-profile **ON** for
+      corporates in production. Sign in as a user with access to more than one company and confirm the **profile
+      switcher is still in the topbar and still switches** — this is the one live client-facing capability the
+      migration touches, and the migration cannot be re-run once the flag row is gone.
+- [ ] **Static assets are being served hash-stamped** (§0). View Source on any client page: script and stylesheet
+      URLs must carry a hash. A bare `/js/controllers/utils/helper.js` means every returning client will run
+      last release's cached JavaScript against this release's pages.
 - [ ] Existing corporate clients are unchanged: sidebar, transfers, batches, service requests all as before.
 - [ ] No cleartext 2FA token in the logs.
 
@@ -235,6 +323,12 @@ affected users' next sign-in.
       pages with a table that 403s.
 - [ ] Confirm the individual feature defaults in §4 are what the business wants. They are seeded, not fixed —
       change them from Admin → Client Features before onboarding anyone, not after.
+- [ ] ⚠️ **Turn `Multi-profile access` ON for INDIVIDUAL, or the headline feature is invisible.** "Give an
+      individual access to the companies they also bank with" renders behind a server-side gate resolved on the
+      **individual being managed**, so with the individual cell off the **Profile Access card never appears** on
+      their profile page — no error, no empty state, just a missing card that reads as a build problem. The
+      production migration turns multi-profile on for **corporates** (it was on); the individual cell is only
+      set here. Multi-profile is type-level, so this is a matrix toggle, not a per-client exception.
 
 **Run**
 - [ ] `docs/db/individual-banking.sql` **STEPS 2, 3 and 4** (2 and 3 grant; 4 verifies).
@@ -281,14 +375,34 @@ work alone.
 
 ## 7. Rollback
 
-**Redeploy 1.1.9.** No DB rollback is needed for the schema.
+**Redeploy 1.1.9.** No DB rollback is needed **for the schema** — but one DB step IS required first, below.
 
-✅ **Because individual banking stays dark, this deploy's rollback is clean.** Nothing writes a new permission
-grant, no individual profile can be created, and the new audit actions all belong to features nobody can reach.
-The rows below are what would close the window **later**, at §6 go-live.
+✅ **Because individual banking stays dark, the *schema* side of this rollback is clean.** Nothing writes a new
+permission grant, no individual profile can be created, and the new audit actions all belong to features nobody
+can reach. The rows below are what would close the window **later**, at §6 go-live.
+
+> ⛔ **NOT clean: the three retired feature flags are DELETED, and 1.1.9 cannot re-create them.**
+> `retireLegacyFeatureFlags` issues a real `DELETE` (`SystemSetting` has `@Where` but **no `@SQLDelete`**, so it
+> is not a soft delete), and 1.1.9 reads each key with `.orElse(false)`. Roll back without restoring them and
+> ZIPIT, telegraphic transfers and multi-profile access are **silently dark on 1.1.9, with no row on the System
+> Settings screen to switch back on**. Harmless where all three were already off — which is production — but
+> it must be a checked step, not an assumption.
+>
+> **Before 1.1.9 restarts:**
+> 1. Re-run `docs/db/zipit-enabled-setting.sql` and `docs/db/telegraphic-transfer-enabled-setting.sql`.
+>    Both are idempotent and insert the row **disabled**.
+> 2. ⚠️ **`docs/db/multi-profile-access.sql` will NOT do it** — its INSERT is commented out (§4.5 of that file,
+>    which only *documents* the statement). Insert `MULTI_PROFILE_ACCESS_ENABLED` by hand, or uncomment and run
+>    that block.
+> 3. `UPDATE` each row back to the value §0 captured. Without §0's capture there is no record of what it was.
+>
+> 🪤 **Do not run those three scripts on the way FORWARD.** Re-inserting `TELEGRAPHIC_TRANSFER_ENABLED` re-arms
+> the one-time `forceTypeRuleOff` migration, which flips a deliberately-enabled telegraphic cell back OFF on the
+> next boot — a feature ops just turned on, silently turning itself off.
 
 | Item | Reversible? |
 |---|---|
+| **The three retired `system_settings` rows** | ❌ **deleted on boot, never re-created by 1.1.9.** See the box above — restore before 1.1.9 starts. |
 | New tables (`client_feature_settings`, `number_sequences`) | ✅ additive; 1.1.9 ignores them |
 | New nullable column (`telegraphic_transfer_requests.source_of_funds`) | ✅ additive |
 | Enum CHECKs rebuilt by the reconciler | ✅ widen-only + `NOT VALID` — a wider constraint cannot reject 1.1.9's writes |
