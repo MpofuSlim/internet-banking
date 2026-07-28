@@ -10,26 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.2.0] - 2026-07-22
+## [1.2.0] - 2026-07-28
 
 ### Added
-- Back office can give an individual access to the companies they also bank with
-  - One person, one login: they sign in once and switch between their own profile and each company, with a separate set of access rights at each
-  - Granted from the individual's own profile page, choosing the company by typing its name
-  - Access can be suspended and later restored, or removed altogether — either way the person keeps their own profile
-- Back office can now see an individual's beneficiaries, standing orders and audit trail
-  - The same three screens already available for a company, so a query about a personal customer is answered the same way as one about a company
-- Back office can convert a company profile into an individual (personal) profile
-  - Turns a company into a one-person profile: it approves its own payments with no second approver, keeps its single login, and is shown the individual menu
-  - Offered only to staff who manage individual profiles, and only when the company has a single active user and no payments in progress — otherwise it says what to tidy up first
-  - Cannot be undone, and every conversion is recorded in the audit trail
-
-- Back office can permanently delete an individual (personal) profile
-  - Removes the profile and its single login for good, from the profile's Options
-  - Refused while the profile still has linked accounts or payments in progress, so no history or funds are ever left behind
-  - Cannot be undone, and every deletion is recorded in the audit trail
-  - The individual profile page now uses the same familiar layout as the company pages — a side menu that jumps to Basic information, Login user, Feature exceptions and Options
-
 - Individual (retail) banking — a personal profile for banking as yourself, alongside the existing company profiles
   - Back office can onboard an individual in one step: capture their name, email, mobile and username, and the profile and its login are created together
   - The client gets an email with their username and a link to set a password, just as company users do
@@ -44,13 +27,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Covers every client-facing feature, so it doubles as an instant kill switch: if something starts misbehaving it can be turned off for a client type, or a single client, without waiting for a release
   - Transfers (RTGS, internal, own-account and wallet), airtime and saved beneficiaries can each be switched on or off
   - ZIPIT, telegraphic transfers and multi-profile access can each be enabled for one client type but not the other — ZIPIT for individuals only, say, or telegraphic transfers for companies only
-  - Airtime is its own switch, separate from tax payments; ZIMRA is split so customs duty is available to both companies and individuals while domestic tax is for companies only
+  - Airtime is its own switch, separate from tax payments, and is unchanged for everyone; ZIMRA customs duty and domestic tax each get their own switch and both start switched off, ready for back office to turn on when ZIMRA payments go live
   - Standing orders a client already has keep running when the feature is switched off — only new ones are blocked. Cancel or pause the client's existing orders first if they should stop
   - Some features can also be granted to one client as an exception — for example a single individual who is allowed to raise cash requests — from the Feature exceptions card on their profile
   - Opening a switched-off page by a direct link now explains that it isn't available, instead of bouncing you to the dashboard with no reason given
-  - Company clients keep everything they have today; nothing is switched off by this change
+  - Everyday banking is untouched for existing clients — transfers, batches, service requests, standing orders, airtime and beneficiaries all stay switched on
+  - The features that were not yet in use start switched off for every client type — ZIPIT, telegraphic transfers, multi-profile access and both ZIMRA payments — so back office turns each on deliberately when it is ready
   - Every switch is recorded in the audit trail — who changed it, what it was before, and whether it was for a whole client type or one client as an exception
-
+- Back office can give an individual access to the companies they also bank with
+  - One person, one login: they sign in once and switch between their own profile and each company, with a separate set of access rights at each
+  - Granted from the individual's own profile page, choosing the company by typing its name
+  - Access can be suspended and later restored, or removed altogether — either way the person keeps their own profile
+- Back office can now see an individual's beneficiaries, standing orders and audit trail
+  - The same three screens already available for a company, so a query about a personal customer is answered the same way as one about a company
+- Back office can convert a company profile into an individual (personal) profile
+  - Turns a company into a one-person profile: it approves its own payments with no second approver, keeps its single login, and is shown the individual menu
+  - Offered only to staff who manage individual profiles, and only when the company has a single active user and no payments in progress — otherwise it says what to tidy up first
+  - Cannot be undone, and every conversion is recorded in the audit trail
+- Back office can permanently delete an individual (personal) profile
+  - Removes the profile and its single login for good, from the profile's Options
+  - Refused while the profile still has linked accounts or payments in progress, so no history or funds are ever left behind
+  - Cannot be undone, and every deletion is recorded in the audit trail
+  - The individual profile page now uses the same familiar layout as the company pages — a side menu that jumps to Basic information, Login user, Feature exceptions and Options
 - Telegraphic transfers now confirm the payment has actually been sent, with the SWIFT message shared with you
   - After International Banking authorise your transfer, they come back once the wire has been sent and mark it as processed, attaching the SWIFT confirmation
   - You can view and download that SWIFT message from your transfer's supporting documents, and you're emailed when it's ready
@@ -63,8 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Client feature availability is now managed entirely from the one Client Features screen
   - The separate on/off switches for ZIPIT, telegraphic transfers and multi-profile access have been retired and folded into Client Features, so there is a single place to control what each client type can do
-  - After this update those three features start switched off for everyone; back office turns them on for the client types (or individual clients) that should have them
-  - Individuals no longer see ZIMRA domestic tax, which is a company payment; they keep customs duty
+  - Whatever each of those three was set to before is carried over, so nothing a client can do today stops working — multi-profile access keeps running for the companies that have it
+  - Telegraphic transfers are the exception: they stay switched off everywhere until back office turn them on, because the feature is still being finished
+  - ZIMRA customs duty and domestic tax also start switched off, so they can be turned on deliberately when ZIMRA payments go live rather than appearing on their own
 - The back office screens for an individual now read the same as the ones for a company
   - The same field names, wording and buttons throughout, so there is nothing new to learn when moving between a personal and a company customer
   - Each switch says whether it is currently on or off, and explains what it does underneath
@@ -91,6 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The SWIFT confirmation International Banking attach to a transfer is shared with the customer to read and download, but only the bank can take it away
   - Customers also can no longer attach a document to someone else's payment
 - The new standing order form no longer opens for a client whose standing orders are switched off — previously it could be filled in completely and was only refused on submit
+  - Standing orders now also explain why, instead of quietly returning you to the dashboard with no message
 - A client's standing orders can no longer be left running after their profile is deleted or converted
   - Deleting an individual, or converting a company into one, is now refused while any standing order could still collect — back office is told to cancel them first
   - Previously those payments carried on being collected against a profile that no longer existed, with no way for the client to stop them

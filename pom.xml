@@ -202,9 +202,16 @@
                               Floors are a RATCHET, not a target: they exist to stop coverage sliding
                               back, so each sits a couple of points BELOW actual (headroom for an
                               unrelated refactor) and is raised as coverage grows. NEVER lower one.
-                              Actuals at the 2026-07-14 review, on the LINE counter:
-                                BUNDLE 55.3% · service.impl 62.3% · api.client 40.5%
-                                api.admin 65.0% · api.backoffice 46.0%
+                              Actuals at the 1.2.0 release cut (2026-07-28), on the LINE counter:
+                                BUNDLE 57.4% · service.impl 65.1% · api.client 40.5%
+                                api.admin 62.6% · api.backoffice 43.2% · security.interceptor 100%
+
+                              BUNDLE and service.impl are raised this release (they grew). api.admin and
+                              api.backoffice are NOT: both FELL (65.0 -> 62.6 and 46.0 -> 43.2) because
+                              1.2.0 added controller surface — individuals, profile access, client
+                              features, telegraphic round-2 — faster than tests. Their floors already sit
+                              close (api.backoffice has ~1pt of headroom), so raising them now would red
+                              the build on the next endpoint. Add tests there before touching the number.
                             -->
                             <rules>
                                 <rule>
@@ -213,7 +220,7 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.53</minimum>
+                                            <minimum>0.55</minimum>
                                         </limit>
                                     </limits>
                                 </rule>
@@ -226,7 +233,7 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.60</minimum>
+                                            <minimum>0.62</minimum>
                                         </limit>
                                     </limits>
                                 </rule>
