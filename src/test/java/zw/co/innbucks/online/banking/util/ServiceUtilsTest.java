@@ -184,6 +184,36 @@ class ServiceUtilsTest {
 
 			assertThat(tx.getExtendedType()).isEqualTo(ExtendedType.PAYMENT);
 		}
+
+		// Regression: a back-office / multi-source batch carries no linked-account type, so the caller
+		// passes "" here. Before the fix the wallet source went unrecognised, the child stayed INTERNAL,
+		// and the dispatcher rewrote it to P2P (PAYMENT/NONE) — veengu then failed with "user is not
+		// registered". The wallet account number alone must be enough to promote to WALLET_TO_BANK.
+		@Test
+		void walletSourceToBankWithoutAccountTypePromotesToWalletToBank() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.INTERNAL);
+			tx.setSourceAccount("3008243126494");   // wallet (starts with 3)
+			tx.setBeneficiaryAccount("0063331182401"); // bank (starts with 0)
+
+			ServiceUtils.mapTransferType(tx, "");
+
+			assertThat(tx.getExtendedType()).isEqualTo(ExtendedType.WALLET_TO_BANK);
+		}
+
+		// A genuine wallet-to-wallet (own-account / P2P) must stay INTERNAL even with a wallet source —
+		// the dispatcher's INTERNAL + wallet branch legitimately routes these to veengu as a P2P transfer.
+		@Test
+		void walletToWalletStaysInternal() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setExtendedType(ExtendedType.INTERNAL);
+			tx.setSourceAccount("3008243126494");      // wallet
+			tx.setBeneficiaryAccount("3003957289371"); // wallet
+
+			ServiceUtils.mapTransferType(tx, "");
+
+			assertThat(tx.getExtendedType()).isEqualTo(ExtendedType.INTERNAL);
+		}
 	}
 
 	@Nested
@@ -220,6 +250,36 @@ class ServiceUtilsTest {
 			String ref = ServiceUtils.getReference(tx);
 
 			assertThat(ref).startsWith("OB");
+		}
+
+		// ZIPIT references are minted already in the switch RRN shape (ISO field 37: alphanumeric, 12 chars)
+		// so zimswitch-integration can use them verbatim as the RRN — one reference across the bank debit,
+		// the switch credit and reconciliation, instead of a separate derived RRN to join on.
+		@Test
+		void zipitReferenceIsTwelveCharAlphanumericForVerbatimUseAsTheSwitchRrn() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setType(TranType.TRANSFER);
+			tx.setExtendedType(ExtendedType.ZIPIT);
+
+			String ref = ServiceUtils.getReference(tx);
+
+			assertThat(ref).hasSize(12).matches("[A-Za-z0-9]{12}");
+		}
+
+		// Every ZIPIT send needs its own switch-safe reference, batch children included — a shared reference
+		// would look like a retry to the switch and only the first beneficiary would be paid. A batch child
+		// therefore gets the same 12-char shape, NOT the "OBBP" batch prefix used by the internal rails.
+		@Test
+		void zipitBatchChildIsAlsoTwelveCharAlphanumeric() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setType(TranType.TRANSFER);
+			tx.setExtendedType(ExtendedType.ZIPIT);
+			tx.setBatchId("batch-1");
+
+			String ref = ServiceUtils.getReference(tx);
+
+			assertThat(ref).hasSize(12).matches("[A-Za-z0-9]{12}");
+			assertThat(ref).doesNotStartWith("OBBP");
 		}
 	}
 

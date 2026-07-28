@@ -1,0 +1,189 @@
+<!--
+  Profile Access — one login reaching several profiles. Shared by the corporate USER page and the
+  individual DETAILS page (an individual has exactly one user, shown inline there, so it has no user page
+  of its own; the card would otherwise have nowhere to live).
+
+  The service allows any participant type except back office as a link target — a business owner's personal
+  profile sitting beside their companies is the motivating case, and it only works if it can be granted
+  from BOTH sides.
+
+  Requires in the model: `multiProfileAccessEnabled`, `userRolesMatrix`.
+  Requires as page globals: `clientId`, `userId` (see profile-access.js).
+
+  `showPermissionsLink` — true on the corporate user page, which has a System Permissions card to point at.
+  An individual's mandate is fixed, so there is nothing to link to and the sentence changes instead.
+-->
+<th:block th:fragment="profileAccessCard (showPermissionsLink)">
+    <div id="profileAccessSection" class="card" th:if="${multiProfileAccessEnabled}">
+        <div class="card-header card-header-content-md-between">
+            <h4 class="card-title">Profile Access</h4>
+            <button type="button" id="grantAccessBtn" class="btn btn-sm btn-soft-success"
+                    data-bs-toggle="modal" data-bs-target="#addLinkModal">
+                <i class="bi-building-add me-2"></i>Grant access to a profile
+            </button>
+        </div>
+        <div class="card-body">
+            <!-- Say plainly where each kind of access is managed. The default profile is the user's OWN
+                 membership, governed elsewhere rather than by this table — without saying so, the "—" in its
+                 Actions column reads as a dead end. -->
+            <p class="text-muted fs-6 mb-4">
+                This user signs in once and switches between the profiles listed here, and each profile
+                carries its own access rights — they might sign for payments at one and only view the
+                accounts at another.
+                <span class="d-block mt-2" th:if="${showPermissionsLink}">
+                    <strong class="text-dark">Default profile</strong> — the user's own. Change what they can
+                    do there in <a href="#permissionsSection">System Permissions</a> above; to stop them
+                    signing in at all, deactivate the user under Options. It cannot be suspended or removed
+                    here.
+                </span>
+                <span class="d-block mt-2" th:unless="${showPermissionsLink}">
+                    <strong class="text-dark">Default profile</strong> — the user's own. An individual profile
+                    carries a fixed set of permissions, so there is nothing to change there; to stop them
+                    signing in at all, deactivate the user above. It cannot be suspended or removed here.
+                </span>
+                <span class="d-block mt-1">
+                    <strong class="text-dark">Other profiles</strong> — <em>Suspend</em> withdraws access but
+                    keeps the record, and can be restored later. <em>Remove</em> takes the access away. Either
+                    way the user keeps their own default profile.
+                </span>
+            </p>
+            <div class="table-responsive">
+                <table id="profileAccessTable"
+                       class="table table-hover table-borderless table-thead-bordered table-align-middle card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <!-- Explicit widths: Access carries the most content and must not be starved by
+                             Actions, and Granted needs enough room for a date on one line ("13 Jul 2026
+                             08:54" wrapped to three lines at auto width). -->
+                        <th style="width: 18%">Profile</th>
+                        <th style="width: 34%">Access</th>
+                        <th style="width: 10%">Status</th>
+                        <th style="width: 16%">Granted</th>
+                        <th style="width: 22%">Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody id="profileAccessTableBody">
+                    <tr>
+                        <td colspan="5" class="text-center text-muted py-4">Loading profile access…</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</th:block>
+
+<!--
+  The two modals. Kept OUT of the card fragment so they can sit at page level — a modal nested inside a
+  card grid inherits its stacking and clipping.
+-->
+<th:block th:fragment="profileAccessModals">
+    <div class="modal fade" id="addLinkModal" tabindex="-1" aria-labelledby="addLinkModalLabel"
+         aria-hidden="true" th:if="${multiProfileAccessEnabled}">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="addLinkForm" class="needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h4 class="modal-title" id="addLinkModalLabel">Grant access to a profile</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body pb-0">
+                        <div class="mb-4">
+                            <label class="form-label" for="linkProfileSelect">Profile</label>
+                            <select class="form-select" id="linkProfileSelect" required
+                                    aria-describedby="duplicateWarning">
+                                <option value="">Choose a profile…</option>
+                            </select>
+                            <div class="invalid-feedback" id="linkProfileError">Please choose a profile.</div>
+                        </div>
+
+                        <!-- Duplicate-profile warning — populated when a profile is chosen. Never merges
+                             anything; back office decides what to do with the other profile. -->
+                        <div id="duplicateWarning" class="alert alert-soft-warning text-dark d-none" role="alert">
+                            <div class="d-flex">
+                                <div class="flex-shrink-0"><i class="bi-exclamation-triangle"></i></div>
+                                <div class="flex-grow-1 ms-2" id="duplicateWarningBody"></div>
+                            </div>
+                        </div>
+
+                        <div class="mb-2">
+                            <span class="form-label d-block mb-1">Access at this profile</span>
+                            <small class="text-muted d-block mb-2">
+                                View transactions is switched on automatically when the user can initiate or
+                                approve.
+                            </small>
+                            <div class="list-group list-group-flush list-group-no-gutters" id="addLinkPermissions">
+                                <div class="list-group-item px-0 py-2"
+                                     th:each="userRole, iterStat : ${userRolesMatrix}">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input add-link-permission-toggle" type="checkbox"
+                                               th:id="${'addLinkPerm_' + iterStat.index}"
+                                               th:data-permission="${userRole.permissionSuffix}">
+                                        <label class="form-check-label" th:for="${'addLinkPerm_' + iterStat.index}">
+                                            <span class="d-block text-dark" th:text="${userRole.name}">Role Name</span>
+                                            <small class="text-muted"
+                                                   th:text="${userRole.description}">Role Description</small>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <div class="d-flex justify-content-end gap-3 ms-auto">
+                            <button id="addLinkCancelBtn" type="button" class="btn btn-white" data-bs-dismiss="modal"
+                                    aria-label="Close">Cancel
+                            </button>
+                            <button id="addLinkSubmitBtn" type="submit" class="btn btn-primary">Grant access</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit access at a linked profile -->
+    <div class="modal fade" id="editLinkModal" tabindex="-1" aria-labelledby="editLinkModalLabel"
+         aria-hidden="true" th:if="${multiProfileAccessEnabled}">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="editLinkForm" class="needs-validation" novalidate>
+                    <div class="modal-header">
+                        <h4 class="modal-title" id="editLinkModalLabel">Edit access</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body pb-0">
+                        <p class="mb-3">
+                            Access at <strong id="editLinkProfileName">this profile</strong>.
+                        </p>
+                        <small class="text-muted d-block mb-2">
+                            View transactions is switched on automatically when the user can initiate or approve.
+                        </small>
+                        <div class="list-group list-group-flush list-group-no-gutters" id="editLinkPermissions">
+                            <div class="list-group-item px-0 py-2" th:each="userRole, iterStat : ${userRolesMatrix}">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input edit-link-permission-toggle" type="checkbox"
+                                           th:id="${'editLinkPerm_' + iterStat.index}"
+                                           th:data-permission="${userRole.permissionSuffix}">
+                                    <label class="form-check-label" th:for="${'editLinkPerm_' + iterStat.index}">
+                                        <span class="d-block text-dark" th:text="${userRole.name}">Role Name</span>
+                                        <small class="text-muted"
+                                               th:text="${userRole.description}">Role Description</small>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <div class="d-flex justify-content-end gap-3 ms-auto">
+                            <button id="editLinkCancelBtn" type="button" class="btn btn-white" data-bs-dismiss="modal"
+                                    aria-label="Close">Cancel
+                            </button>
+                            <button id="editLinkSubmitBtn" type="submit" class="btn btn-primary">Save access</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</th:block>

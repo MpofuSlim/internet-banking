@@ -2,6 +2,7 @@ package zw.co.innbucks.online.banking.service.attachment;
 
 import zw.co.innbucks.online.banking.domain.enums.AttachmentCategory;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
+import zw.co.innbucks.online.banking.domain.enums.UploadedRole;
 
 import java.util.List;
 import java.util.Optional;
@@ -43,8 +44,24 @@ public final class AttachmentPolicies {
 			.allowedMimeTypes(DEFAULT_MIME_TYPES)
 			.build();
 
+	// Back-office SWIFT/MT103 settlement proof uploaded at confirmation. A wire is settled once, so a
+	// small handful of pages at most; the client sees it as the transfer's completion document.
+	public static final CategoryPolicy TELEGRAPHIC_TRANSFER_SWIFT_POLICY = CategoryPolicy.builder()
+			.ownerType(OwnerType.TRANSACTION)
+			.category(AttachmentCategory.TELEGRAPHIC_TRANSFER_SWIFT)
+			.required(true).minCount(1).maxCount(5)
+			.maxSizeBytes(DEFAULT_FILE_CAP)
+			.maxTotalSizeBytes(DEFAULT_TOTAL_CAP)
+			.allowedMimeTypes(DEFAULT_MIME_TYPES)
+			// BACK_OFFICE only — this is the BANK's evidence that the wire left. The client reads and
+			// downloads it but must never be able to post one: the category is picked by the caller in the
+			// request body, so without this a client upload would render back as a bank document.
+			.allowedUploadedRole(UploadedRole.BACK_OFFICE)
+			.build();
+
 	private static final List<CategoryPolicy> ALL = List.of(
-			INVOICE_POLICY, TELEGRAPHIC_TRANSFER_SUPPORTING_POLICY, TELEGRAPHIC_TRANSFER_RESPONSE_POLICY);
+			INVOICE_POLICY, TELEGRAPHIC_TRANSFER_SUPPORTING_POLICY, TELEGRAPHIC_TRANSFER_RESPONSE_POLICY,
+			TELEGRAPHIC_TRANSFER_SWIFT_POLICY);
 
 	private AttachmentPolicies() {}
 

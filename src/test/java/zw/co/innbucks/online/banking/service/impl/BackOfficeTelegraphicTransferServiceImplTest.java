@@ -49,6 +49,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -126,14 +127,13 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 	class Approve {
 
 		@Test
-		void syncsTransactionToCompletedAndEmailsTheClient() {
+		void authorisesWithoutCompletingAndEmailsTheClient() {
 			service.approve("tx-1", "all checks passed");
 
 			verify(reviewService).approve("review-1", "all checks passed");
-			assertThat(transaction.getStatus()).isEqualTo(TranStatus.COMPLETED);
-			assertThat(transaction.getProcessed()).isNotNull();
-			// "000" is core-banking success; the client badge depends on COMPLETED + non-000
-			assertThat(transaction.getResponseCode()).isNotEqualTo("000");
+			// Approval AUTHORISES only — the wire is NOT completed here (that happens at confirmSettlement,
+			// once International Banking settle it off-system). The transaction stays AUTH_APPROVED.
+			assertThat(transaction.getStatus()).isEqualTo(TranStatus.AUTH_APPROVED);
 			verify(transactionService).put(transaction);
 			verify(notificationService).sendEmail(
 					eq(new String[]{"initiator@acme.co.zw"}), anyString(), anyString(), eq(true));
@@ -147,6 +147,41 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 
 			verify(transactionService).put(transaction);
 			verifyNoInteractions(notificationService);
+		}
+	}
+
+	@Nested
+	class ConfirmSettlement {
+
+		@BeforeEach
+		void authorised() {
+			transaction.setClientId("participant-1");
+			review.setStatus(BackOfficeReviewStatus.APPROVED);
+		}
+
+		@Test
+		void bindsSwiftProofToClientCompletesTransactionAndEmailsTheClient() {
+			service.confirmSettlement("tx-1", "SWIFT ref ABC123", java.util.List.of("swift-1"));
+
+			// SWIFT proof bound to the transaction, stamped with the CLIENT's participant so the client sees it.
+			verify(attachmentService).completeSession("swift-1", OwnerType.TRANSACTION, "tx-1", "participant-1");
+			verify(reviewService).confirmSettlement("review-1", "SWIFT ref ABC123");
+			assertThat(transaction.getStatus()).isEqualTo(TranStatus.COMPLETED);
+			assertThat(transaction.getProcessed()).isNotNull();
+			// keeps a non-"000" response code — the client badge reads COMPLETED + non-000 TELEGRAPHIC as "PROCESSED"
+			assertThat(transaction.getResponseCode()).isNotEqualTo("000");
+			verify(transactionService).put(transaction);
+			verify(notificationService).sendEmail(
+					eq(new String[]{"initiator@acme.co.zw"}), anyString(), anyString(), eq(true));
+		}
+
+		@Test
+		void requiresAtLeastOneSwiftDocument() {
+			assertThatThrownBy(() -> service.confirmSettlement("tx-1", "no doc", java.util.List.of()))
+					.isInstanceOf(ValidationException.class);
+
+			verifyNoInteractions(attachmentService);
+			verify(reviewService, never()).confirmSettlement(anyString(), anyString());
 		}
 	}
 

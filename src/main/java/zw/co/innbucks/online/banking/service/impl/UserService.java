@@ -266,6 +266,14 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 		return Optional.ofNullable(userRepository.findFirstByCredential_Username(username));
 	}
 
+	// Lets the create form flag a taken username inline, before submit. Delegates to the credential
+	// rule so availability and the create-time uniqueness check can never diverge.
+	@Transactional(readOnly = true)
+	public boolean isUsernameAvailable(String username) {
+
+		return !credentialService.isUsernameTaken(username);
+	}
+
 	@Transactional(readOnly = true)
 	public Optional<User> getClientUser(String clientId, String userId) {
 
@@ -590,6 +598,44 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 
 	}
 
+	// The fixed retail permission set every individual holds. Referenced by assignUserRole (onboarding)
+	// AND applyIndividualPermissionSet (corporate conversion), so the two can never diverge — a mismatch
+	// would give converted individuals a different mandate from onboarded ones. APPROVE_TRANSACTION is
+	// mandatory: the individual self-approves, and authorizeAction demands it even for SIMPLE completion.
+	private static final List<SystemPermission> INDIVIDUAL_PERMISSIONS = List.of(
+			SystemPermission.ROLE_CLIENT,
+			SystemPermission.ROLE_CLIENT_ACCOUNT_BALANCE,
+			SystemPermission.ROLE_CLIENT_ACCOUNT_STATEMENT,
+			SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION,
+			SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION,
+			SystemPermission.ROLE_CLIENT_VIEW_TRANSACTIONS);
+
+	/**
+	 * Replaces a user's mandate with the fixed individual permission set — used when a corporate is
+	 * converted to an individual. Clears any corporate permissions and roles first: the individual set is
+	 * absolute, and a leftover corporate permission (say BATCH_INITIATE) would outlive the conversion and
+	 * be reachable the moment the client feature matrix ever re-enabled that capability. The
+	 * SessionValidityInterceptor re-issues the principal on the user's next request, so a converted user's
+	 * authorities change live, not at next sign-in.
+	 */
+	@Transactional
+	@CacheEvict(value = "userCache", allEntries = true)
+	public void applyIndividualPermissionSet(User user) {
+
+		if (user.getRoles() != null) {
+			user.getRoles().clear();
+		}
+		if (user.getPermissions() == null) {
+			user.setPermissions(new HashSet<>());
+		} else {
+			user.getPermissions().clear();
+		}
+		INDIVIDUAL_PERMISSIONS.forEach(permission ->
+				permissionService.getPermissionByName(permission).ifPresent(p -> user.getPermissions().add(p)));
+
+		userRepository.saveAndFlush(user);
+	}
+
 	@SneakyThrows
 	private void assignUserRole(User user) {
 
@@ -607,13 +653,7 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 			// optional here: the individual is their own approver, and authorizeAction's per-action
 			// permission check demands ROLE_CLIENT + ROLE_CLIENT_APPROVE_TRANSACTION even for the SIMPLE
 			// self-approval that completes their own transfer.
-			case INDIVIDUAL -> permissions.addAll(List.of(
-					SystemPermission.ROLE_CLIENT,
-					SystemPermission.ROLE_CLIENT_ACCOUNT_BALANCE,
-					SystemPermission.ROLE_CLIENT_ACCOUNT_STATEMENT,
-					SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION,
-					SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION,
-					SystemPermission.ROLE_CLIENT_VIEW_TRANSACTIONS));
+			case INDIVIDUAL -> permissions.addAll(INDIVIDUAL_PERMISSIONS);
 			case BACK_OFFICE -> assignBackOfficeRoles(user);
 		}
 

@@ -32,15 +32,16 @@
               <span th:if="${!client.isActive}" class="badge bg-soft-danger text-danger">INACTIVE</span>
             </li>
 
+            <!-- Same slot, same wording as the corporate header. An individual is always SIMPLE, but back
+                 office reads this chip on both profiles and expects the authorization to be what it names. -->
             <li class="list-inline-item">
               <i class="bi bi-shield-check me-1"></i>
-              <span th:if="${client.twoFactorAuthEnabled}">Transactions confirmed with a code</span>
-              <span th:unless="${client.twoFactorAuthEnabled}">Transactions confirmed without a code</span>
+              <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(client.authType + ' authorization')}"></span>
             </li>
 
             <li class="list-inline-item">
               <i class="bi-credit-card-2-front me-1"></i>
-              <span th:text="${client.numberOfAccounts} + ' linked accounts'"></span>
+              <span th:text="${client.numberOfAccounts} + (${client.numberOfAccounts} == 1 ? ' linked account' : ' linked accounts')"></span>
             </li>
           </ul>
         </div>
@@ -68,9 +69,34 @@
       </li>
       <li class="nav-item">
         <a class="nav-link"
+           th:classappend="${activeClientPage == 'beneficiaries' ? 'active' : ''}"
+           th:href="@{/back-office/clients/individuals/{individualId}/beneficiaries(individualId=${client.id})}">
+          Beneficiaries
+        </a>
+      </li>
+      <!-- Individuals default to STANDING_ORDERS enabled, so they DO have orders — and an order that
+           outlives its owner is the one thing back office must be able to find. -->
+      <li class="nav-item">
+        <a class="nav-link"
+           th:classappend="${activeClientPage == 'standing-orders' ? 'active' : ''}"
+           th:href="@{/back-office/clients/individuals/{individualId}/standing-orders(individualId=${client.id})}">
+          Standing Orders
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link"
            th:classappend="${activeClientPage == 'details' ? 'active' : ''}"
            th:href="@{/back-office/clients/individuals/{individualId}/details(individualId=${client.id})}">
           Details
+        </a>
+      </li>
+      <!-- Same gate and same target as the corporate header: the server enforces AUDIT_VIEW on
+           /admin/audit regardless; this only avoids offering a door that will not open. scopeLabel is
+           display text, the filter is on participantId. -->
+      <li class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'AUDIT_VIEW')">
+        <a class="nav-link"
+           th:href="@{/admin/audit(participantId=${client.id}, scopeLabel=${client.name})}">
+          Audit Trail
         </a>
       </li>
     </ul>

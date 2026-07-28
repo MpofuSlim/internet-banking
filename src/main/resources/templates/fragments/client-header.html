@@ -1,0 +1,17 @@
+<!--
+  Picks the right client header for the participant type, so a page that is the SAME for a corporate and
+  an individual (beneficiaries, standing orders) does not have to exist twice.
+
+  ⚠️ The th:if and the th:replace MUST sit on different elements. th:replace has precedence 100 and th:if
+  has 300, so putting both on one element runs the inclusion FIRST and silently discards the condition —
+  every visitor would then get both headers. The th:block carries the condition; the div carries the
+  inclusion.
+-->
+<th:block th:fragment="clientHeader (activeClientPage)">
+  <th:block th:if="${client.participantType != null and client.participantType.name() == 'INDIVIDUAL'}">
+    <div th:replace="~{fragments/individual-client :: individualClient(${activeClientPage})}"></div>
+  </th:block>
+  <th:block th:unless="${client.participantType != null and client.participantType.name() == 'INDIVIDUAL'}">
+    <div th:replace="~{fragments/corporate-client :: corporateClient(${activeClientPage})}"></div>
+  </th:block>
+</th:block>

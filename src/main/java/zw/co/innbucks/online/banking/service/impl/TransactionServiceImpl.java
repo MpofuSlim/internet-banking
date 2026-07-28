@@ -84,6 +84,7 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
+import zw.co.innbucks.online.banking.service.ReferenceSequenceService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.FileExportService;
@@ -184,6 +185,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	protected final TelegraphicTransferRequestRepository       telegraphicTransferRequestRepository;
 	protected final AttachmentService         attachmentService;
 	protected final BackOfficeReviewService   reviewService;
+	protected final ReferenceSequenceService  referenceSequenceService;
 	protected final ApprovalDelegator         approvalDelegator;
 	protected final TransactionTemplate       transactionTemplate;
 	protected final AuditEventPublisher       auditEventPublisher;
@@ -357,17 +359,47 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	 * The feature a transfer type sits behind, or null when it is always available. Only the types
 	 * business can withdraw from a client type are listed — the everyday transfer rails are not gateable.
 	 */
-	private ClientFeature featureGate(ExtendedType extendedType) {
+	private ClientFeature featureGate(Transaction transaction) {
 
-		if (extendedType == null) {
+		if (transaction == null || transaction.getExtendedType() == null) {
 			return null;
 		}
 
-		return switch (extendedType) {
+		return switch (transaction.getExtendedType()) {
 			case TELEGRAPHIC -> ClientFeature.TELEGRAPHIC_TRANSFER;
-			case PAYMENT -> ClientFeature.UTILITY_PAYMENTS;
-			case RTGS, ZIPIT, INTERNAL, OWN_ACCOUNT, WALLET_TO_BANK, BANK_TO_WALLET -> null;
+			case ZIPIT -> ClientFeature.ZIPIT;
+			case RTGS -> ClientFeature.RTGS;
+			case INTERNAL -> ClientFeature.INTERNAL_TRANSFER;
+			case OWN_ACCOUNT -> ClientFeature.OWN_ACCOUNT_TRANSFER;
+			// Both wallet directions share one kill switch; a wallet-resolved transfer has no own view page.
+			case WALLET_TO_BANK, BANK_TO_WALLET -> ClientFeature.WALLET_TRANSFER;
+			// A PAYMENT is airtime or ZIMRA, split by provider (mobile-network/unresolved = airtime; any
+			// other named provider = ZIMRA), then ZIMRA splits again by product. The provider fork mirrors
+			// enrichUtilityTransaction and lives in isUtilityProvider so the two cannot drift.
+			case PAYMENT -> !isUtilityProvider(transaction.getProvider())
+					? ClientFeature.AIRTIME
+					: zimraFeature(transaction.getProviderProduct());
 		};
+	}
+
+	/** A named provider that is not a mobile network — a ZIMRA/utility payment, not airtime. */
+	private static boolean isUtilityProvider(String provider) {
+
+		return StringUtils.hasText(provider)
+				&& !"Econet".equalsIgnoreCase(provider)
+				&& !"NetOne".equalsIgnoreCase(provider);
+	}
+
+	/**
+	 * The feature a ZIMRA payment sits behind. Domestic tax is corporate-only; customs is open to
+	 * individuals too, so customs is the default for any product that is not explicitly domestic — a new
+	 * ZIMRA/utility product must add its own gate here rather than inherit the corporate-only one silently.
+	 */
+	private static ClientFeature zimraFeature(String providerProduct) {
+
+		return "DOMESTIC_TAX".equalsIgnoreCase(providerProduct)
+				? ClientFeature.ZIMRA_DOMESTIC_TAX
+				: ClientFeature.ZIMRA_CUSTOMS_DUTY;
 	}
 
 	@Override
@@ -389,8 +421,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		// Server-side half of the client feature matrix. Hiding the nav is not security: every client
 		// user holds the same ROLE_CLIENT authorities regardless of type, so a withdrawn feature must
-		// also be refused here. Core transfers (RTGS/ZIPIT/internal/own-account/wallet) carry no gate.
-		var gatedFeature = featureGate(transaction.getExtendedType());
+		// also be refused here. EVERY transfer/payment rail now resolves to its own ClientFeature (see
+		// featureGate) — the matrix is the per-client-type kill switch for any of them.
+		var gatedFeature = featureGate(transaction);
 
 		if (gatedFeature != null && !clientFeatureService.isEnabled(gatedFeature, participant)) {
 			log.warn("{} blocked — not enabled for clientId: {}, requestedBy: {}",
@@ -443,10 +476,6 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// route a wallet-sourced ZIPIT — that path stays available to other channels via
 		// zimswitch-integration, but is NOT exposed here.
 		validateZipitSource(transaction, accountType);
-
-		// Telegraphic Transfer is likewise gated by its rollout flag (its DETAILS are validated separately,
-		// further down, by validateTelegraphicTransfer).
-		validateTelegraphicTransferEnabled(transaction);
 
 		validateTransaction(transaction);
 
@@ -805,37 +834,19 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	private static final BigDecimal PAYMENT_MAX_AMOUNT = new BigDecimal("500");
 
 	/**
-	 * ZIPIT v1 source guard: the rollout flag must be on, and the source MUST be a bank account —
-	 * wallet-sourced ZIPIT stays available to other channels via zimswitch-integration but is not
-	 * exposed here. Server-side belt to the UI (which also hides wallet sources) so a forged API
-	 * request cannot slip a wallet-sourced ZIPIT through. @SneakyThrows mirrors validateTransaction
-	 * so the checked ValidationException surfaces to the global handler without a throws clause.
+	 * ZIPIT source guard: the source MUST be a bank account — wallet-sourced ZIPIT stays available to
+	 * other channels via zimswitch-integration but is not exposed here. Server-side belt to the UI (which
+	 * also hides wallet sources) so a forged API request cannot slip a wallet-sourced ZIPIT through.
+	 * Whether ZIPIT is available at all is the ClientFeature.ZIPIT gate in initiate(), not this method.
+	 * @SneakyThrows mirrors validateTransaction so the checked ValidationException surfaces without a throws.
 	 */
 	@SneakyThrows
 	private void validateZipitSource(Transaction transaction, String accountType) {
 		if (ZIPIT != transaction.getExtendedType()) {
 			return;
 		}
-		if (!systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)) {
-			throw new ValidationException("ZIPIT transfers are not available at the moment");
-		}
 		if ("WALLET".equalsIgnoreCase(accountType)) {
 			throw new ValidationException("ZIPIT transfers are available from bank accounts only");
-		}
-	}
-
-	/**
-	 * Telegraphic Transfer rollout guard: the flag must be on. Server-side belt to the UI (which hides the
-	 * nav link and blocks the view) so a forged API request cannot initiate an outbound international payment
-	 * in an environment where the feature has not been switched on.
-	 */
-	@SneakyThrows
-	private void validateTelegraphicTransferEnabled(Transaction transaction) {
-		if (ExtendedType.TELEGRAPHIC != transaction.getExtendedType()) {
-			return;
-		}
-		if (!systemSettingService.isFeatureEnabled(SystemSettingService.TELEGRAPHIC_TRANSFER_ENABLED_KEY)) {
-			throw new ValidationException("Telegraphic transfers are not available at the moment");
 		}
 	}
 
@@ -917,6 +928,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 				|| serviceConfig.getTelegraphicTransferSupportedCurrencies().stream()
 						.noneMatch(c -> c.equalsIgnoreCase(telegraphicTransferRequest.getDestinationCurrency()))) {
 			throw new ValidationException("Destination currency is not supported for telegraphic transfers");
+		}
+		if (telegraphicTransferRequest.getSourceOfFunds() == null) {
+			throw new ValidationException("Source of funds is required");
 		}
 		if (StringUtils.hasText(telegraphicTransferRequest.getPurposeCode())
 				&& !CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferPurposeCodes())
@@ -1060,9 +1074,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	private void enrichUtilityTransaction(Transaction transaction) {
 
 		// ZIMRA and other non-airtime providers: provider is set from the frontend
-		if (StringUtils.hasText(transaction.getProvider())
-				&& !"Econet".equalsIgnoreCase(transaction.getProvider())
-				&& !"NetOne".equalsIgnoreCase(transaction.getProvider())) {
+		if (isUtilityProvider(transaction.getProvider())) {
 
 			if (!StringUtils.hasText(transaction.getBeneficiaryAccount())) {
 				throw new ValidationException("Beneficiary account is required");
@@ -1845,7 +1857,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (TELEGRAPHIC == transaction.getExtendedType()) {
 			transaction.setStatus(AUTH_APPROVED);
 			transaction.setProcessed(LocalDateTime.now());
-			transaction.setReference(getReference(transaction));
+			// TT references follow International Banking's own register (YYMMDD + INNTT + running number),
+			// not the generic OB+STAN — minted from a persistent, node-safe counter in its own transaction.
+			transaction.setReference(referenceSequenceService.nextTelegraphicTransferReference());
 			transaction.setResponseCode(ResponseCodes.TRAN_PENDING_BACK_OFFICE_PROCESSING);
 			transaction.setResponseDescription("Request approved and submitted for processing");
 

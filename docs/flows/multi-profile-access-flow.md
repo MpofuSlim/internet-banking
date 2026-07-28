@@ -3,7 +3,8 @@
 One login, several companies. A user signs for the parent and its subsidiaries without a separate profile
 per entity — while **each company keeps its own mandate, approval limits and maker-checker rules**.
 
-Source: CR-04. Runtime flag: **`MULTI_PROFILE_ACCESS_ENABLED`** (absent → OFF).
+Source: CR-04. Gate: **`ClientFeature.MULTI_PROFILE_ACCESS`** on the client feature matrix, resolved on the
+user's **home** company type (absent cell → OFF). Ships seeded OFF for both types.
 
 > **Not "super user".** A linked user holds **no elevated privilege** — they hold whatever mandate each
 > company grants them, which may be view-only. `ROLE_ADMIN` is the actual super administrator; do not
@@ -197,16 +198,16 @@ The switcher says **Switch profile**; the page is **My Profiles**; the user's de
 **Default** (not "Home"). The user's own login details page was renamed **My Details** to clear the collision
 with "My Profiles".
 
-⚠️ **The code still says company/participant** (`MULTI_PROFILE_ACCESS_ENABLED`, `ProfileAccessDto`,
-`PROFILE_SWITCHED`, `UserProfileAccess`). That divergence is deliberate — renaming the enum values and the
-flag key would churn the audit trail and a live system setting for no functional gain — but keep it in mind
-when writing user-facing copy: **never** put the word "company" in front of a user.
+⚠️ **The code still says company/participant** (`ProfileAccessDto`, `PROFILE_SWITCHED`,
+`UserProfileAccess`). That divergence is deliberate — renaming the enum values would churn the audit trail
+for no functional gain — but keep it in mind when writing user-facing copy: **never** put the word
+"company" in front of a user.
 
 ---
 
 ## The kill switch, precisely
 
-`MULTI_PROFILE_ACCESS_ENABLED` OFF (verified live):
+`ClientFeature.MULTI_PROFILE_ACCESS` OFF for the user's home company type (verified live):
 
 - the topbar switcher disappears — a single-profile user's topbar is **byte-identical** to before the feature
 - "My Profiles" leaves the sidebar, and `/profiles` redirects to the dashboard

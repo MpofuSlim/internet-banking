@@ -109,11 +109,30 @@ public class BackOfficeReviewServiceImpl implements BackOfficeReviewService {
 
 	@Override
 	@SneakyThrows
+	public BackOfficeReview confirmSettlement(String reviewId, String comment) {
+
+		var review = getReview(reviewId);
+		requireState(review, BackOfficeReviewStatus.APPROVED);
+
+		// Client-visible — this is the event that tells the client the transfer actually completed.
+		appendEvent(review, ReviewEventType.SETTLED, ReviewActorType.BACK_OFFICE,
+				ReviewVisibility.CLIENT_VISIBLE, comment, actingRole());
+		review.setStatus(BackOfficeReviewStatus.SETTLED);
+		return reviewRepository.saveAndFlush(review);
+	}
+
+	@Override
+	@SneakyThrows
 	public BackOfficeReview reject(String reviewId, String reason) {
 
 		var review = getReview(reviewId);
+		// APPROVED is included deliberately: it is NOT terminal. A telegraphic transfer sits there between
+		// authorisation and the wire actually being sent, and the correspondent can refuse it in that
+		// window. Without this arm, confirmSettlement was the only way out and such a transfer was stuck
+		// forever — the client left reading "Submitted for Processing" with no rejection and no email.
 		requireState(review, BackOfficeReviewStatus.PENDING_PROCESSING,
-				BackOfficeReviewStatus.PENDING_APPROVAL, BackOfficeReviewStatus.PENDING_CLIENT_ACTION);
+				BackOfficeReviewStatus.PENDING_APPROVAL, BackOfficeReviewStatus.PENDING_CLIENT_ACTION,
+				BackOfficeReviewStatus.APPROVED);
 
 		if (!StringUtils.hasText(reason)) {
 			throw new ValidationException("A rejection reason is required");

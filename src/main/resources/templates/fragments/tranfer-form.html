@@ -269,8 +269,26 @@
   </div>
   <div th:replace="~{fragments/tranfer-form ::amountRow}"></div>
   <!-- No narration for TT: Purpose of Payment (step 3) + Invoice/Bill-of-Entry No. cover the reference.
-       IMTT waiver sits here in step 1, right after the amount it applies to. -->
-  <th:block th:replace="~{fragments/tranfer-form ::imttWaiverRows}"></th:block>
+       Source of Funds sits here in step 1 (it replaces the domestic IMTT waiver, which does not apply
+       to an international wire — International Banking report the wire on its FCA funding source). -->
+  <div class="row mb-4">
+    <label for="telegraphicTransferSourceOfFunds"
+           class="col-sm-3 offset-sm-1 col-form-label form-label">
+      Source of Funds
+    </label>
+    <div class="col-sm-6 tom-select-custom">
+      <div class="js-form-message">
+        <select class="js-select form-select" id="telegraphicTransferSourceOfFunds" required
+                data-hs-tom-select-options='{"placeholder": "Select source of funds..."}'>
+          <option value="">Select source of funds...</option>
+          <option value="FCA_NOSTRO_FUNDS">FCA Nostro Funds</option>
+          <option value="INTERBANK_RBZ_FUNDS_WBWS">Interbank - RBZ Funds (WBWS)</option>
+          <option value="INTERBANK_MARKET_PURCHASES">Interbank - Market Purchases</option>
+        </select>
+        <span class="invalid-feedback">Please select the source of funds</span>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- ============================================================= -->

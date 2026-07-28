@@ -41,6 +41,13 @@ public interface BackOfficeReviewService {
 	 */
 	BackOfficeReview approve(String reviewId, String comment);
 
+	/**
+	 * APPROVED → SETTLED. The post-approval settlement confirmation: International Banking has settled
+	 * the wire off-system and attached the SWIFT proof, so the client is told the transfer is complete.
+	 * Records a client-visible SETTLED event. The role gate lives in SecurityConfig.
+	 */
+	BackOfficeReview confirmSettlement(String reviewId, String comment);
+
 	/** Any non-terminal state → REJECTED. Reason is mandatory. */
 	BackOfficeReview reject(String reviewId, String reason);
 

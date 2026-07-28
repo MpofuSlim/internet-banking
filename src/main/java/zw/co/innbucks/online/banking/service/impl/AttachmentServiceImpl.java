@@ -25,6 +25,7 @@ import zw.co.innbucks.online.banking.domain.model.Attachment;
 import zw.co.innbucks.online.banking.domain.model.AttachmentUploadSession;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.AttachmentRepository;
+import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.repository.AttachmentUploadSessionRepository;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
@@ -63,6 +64,7 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 	private static final long CORPORATE_QUOTA  = AttachmentConstants.CORPORATE_QUOTA_BYTES;
 
 	private final AttachmentRepository              repository;
+	private final TransactionRepository             transactionRepository;
 	private final AttachmentUploadSessionRepository sessionRepository;
 	private final ParticipantService                participantService;
 	private final StorageBackend                    storageBackend;
@@ -70,12 +72,14 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 	private final Path                              uploadRoot;
 
 	public AttachmentServiceImpl(AttachmentRepository repository,
+	                             TransactionRepository transactionRepository,
 	                             AttachmentUploadSessionRepository sessionRepository,
 	                             ParticipantService participantService,
 	                             StorageBackend storageBackend,
 	                             AttachmentAccessLogger accessLogger,
 	                             AttachmentsConfig attachmentsConfig) {
 		this.repository        = repository;
+		this.transactionRepository = transactionRepository;
 		this.sessionRepository = sessionRepository;
 		this.participantService = participantService;
 		this.storageBackend    = storageBackend;
@@ -105,9 +109,18 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 				.orElseThrow(() -> new ValidationException(
 						"No attachment policy for " + req.getOwnerType() + " / " + req.getCategory()));
 
+		// The category comes from the REQUEST BODY, so it is the caller's choice — the endpoint being a
+		// client one does not stop them naming a back-office category. Refuse here or the bank's own
+		// evidence (a SWIFT settlement proof) becomes something a client can manufacture.
+		if (!policy.permitsUploadBy(role)) {
+			throw new ValidationException(
+					String.format("%s documents cannot be uploaded here", req.getCategory()));
+		}
+
 		validateSizeAgainstPolicy(req.getTotalSizeBytes(), policy);
 		validateMimeAgainstPolicy(req.getDeclaredContentType(), policy);
 		if (StringUtils.hasText(req.getOwnerId())) {
+			requireOwnedBy(role, req.getOwnerType(), req.getOwnerId(), participantId);
 			validateOwnerCount(req.getOwnerType(), req.getOwnerId(), policy);
 		}
 		validateParticipantQuota(participantId, req.getTotalSizeBytes());
@@ -203,12 +216,18 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 
 	@Override
 	public AttachmentCompleteResponse completeSession(String sessionId) {
-		return completeSession(sessionId, null, null);
+		return completeSession(sessionId, null, null, null);
+	}
+
+	@Override
+	public AttachmentCompleteResponse completeSession(String sessionId, OwnerType ownerType, String ownerId) {
+		return completeSession(sessionId, ownerType, ownerId, null);
 	}
 
 	@Override
 	@SneakyThrows
-	public AttachmentCompleteResponse completeSession(String sessionId, OwnerType ownerType, String ownerId) {
+	public AttachmentCompleteResponse completeSession(String sessionId, OwnerType ownerType, String ownerId,
+			String ownerParticipantId) {
 
 		AttachmentUploadSession session = loadOwnedSession(sessionId);
 
@@ -224,6 +243,13 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 		if (effectiveOwnerType == null || !StringUtils.hasText(effectiveOwnerId)) {
 			throw new ValidationException("Upload session has no owner — finalise via the owning service");
 		}
+
+		// The owner is usually bound HERE, not at create: the transfer wizard uploads its supporting
+		// documents before the transaction exists. So this is the point the client-supplied id actually
+		// lands, and it needs the same ownership check. Checked against the SESSION's participant, not the
+		// caller's — a back-office completion legitimately runs on the client's behalf.
+		requireOwnedBy(session.getUploadedRole(), effectiveOwnerType, effectiveOwnerId,
+				session.getParticipantId());
 
 		Path sessionDir = Paths.get(session.getTempDir());
 		List<Integer> received = listReceivedChunks(sessionDir);
@@ -283,7 +309,9 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 		};
 
 		Attachment attachment = Attachment.builder()
-				.participantId(session.getParticipantId())
+				// Normally the uploader's participant owns the file; an explicit ownerParticipantId
+				// re-homes it to the owning client (back-office SWIFT proof shared with the client).
+				.participantId(StringUtils.hasText(ownerParticipantId) ? ownerParticipantId : session.getParticipantId())
 				.ownerType(effectiveOwnerType)
 				.ownerId(effectiveOwnerId)
 				.category(session.getCategory())
@@ -360,15 +388,28 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 
 	@Override
 	@SneakyThrows
-	public void softDelete(String attachmentId) {
+	public void softDelete(String attachmentId, UploadedRole actor) {
 
 		Attachment a = repository.findById(attachmentId)
 				.orElseThrow(() -> new ResourceNotFoundException("Attachment not found"));
 
-		String participantId = WebUtil.getParticipantId();
-		if (!a.getParticipantId().equals(participantId)) {
-			throw new ValidationException("You do not have access to this attachment");
+		if (UploadedRole.CLIENT == actor) {
+			String participantId = WebUtil.getParticipantId();
+			if (!a.getParticipantId().equals(participantId)) {
+				throw new ValidationException("You do not have access to this attachment");
+			}
+
+			// The participant check alone is NOT enough. A back-office upload is deliberately stamped with
+			// the CLIENT's participant so the client can see and download it — the SWIFT settlement proof
+			// is exactly that — so the check above PASSES for them. Without this the client could delete
+			// the bank's own evidence, and @Where(deleted is null) would hide it from back office too.
+			if (UploadedRole.BACK_OFFICE == a.getUploadedRole()) {
+				throw new ValidationException("This document was provided by the bank and cannot be removed");
+			}
 		}
+		// BACK_OFFICE deliberately skips the participant check: a back-office user's own participant is the
+		// back-office one and never matches the client's, so applying it here refused every delete. Their
+		// access is scoped by feature permission on the endpoint instead.
 
 		a.setDeleted(LocalDateTime.now());
 		repository.saveAndFlush(a);
@@ -376,6 +417,31 @@ public class AttachmentServiceImpl extends AbstractJpaCrudService<Attachment> im
 	}
 
 	// ─── Internal helpers ────────────────────────────────────────────────
+
+	/**
+	 * Refuses a CLIENT binding an upload to a resource that is not theirs.
+	 * <p>
+	 * The owner is named in the request and was never checked. The row it creates carries the UPLOADER's
+	 * participant, so the victim never sees it and no document leaks — but back office lists a transaction's
+	 * attachments UNFILTERED, so a planted file would appear in their review of someone else's transfer.
+	 * Worse, {@code validateOwnerCount} counts per owner regardless of participant, so a third party could
+	 * fill a category's cap and block the real upload — including back office's own SWIFT settlement proof,
+	 * which would leave a wire unable to be confirmed.
+	 * <p>
+	 * BACK_OFFICE is exempt: it legitimately attaches to any client's resource, and is gated by feature
+	 * permission on the endpoint instead. TRANSACTION is the only owner type with a live path today.
+	 */
+	@SneakyThrows
+	private void requireOwnedBy(UploadedRole role, OwnerType ownerType, String ownerId, String participantId) {
+
+		if (UploadedRole.CLIENT != role || OwnerType.TRANSACTION != ownerType) {
+			return;
+		}
+
+		if (transactionRepository.findFirstByIdAndClientId(ownerId, participantId).isEmpty()) {
+			throw new ValidationException("You do not have access to this transaction");
+		}
+	}
 
 	@SneakyThrows
 	private AttachmentUploadSession loadOwnedSession(String sessionId) {
