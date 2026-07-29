@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Back office can send a client user a password reset link again
+  - On a company user's page, Reset Password, Deactivate User and Permanently Delete User did nothing at all when clicked — no confirmation appeared and no message explained why
+  - Granting a user access to another company profile was affected in the same way
+  - All of these now open their confirmation as they should, and the reset link reaches the client's inbox
+
 ## [1.2.0] - 2026-07-28
 
 ### Added
