@@ -10,7 +10,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Back office can copy a transaction's key details straight from its details page
+  - A copy button sits beside the beneficiary account, the reference, the provider reference and the ZimSwitch reference (RRN) — the values that get retyped into the core banking and switch screens
+  - Copying confirms with a brief message so you know it took
+  - The source account has no copy button on purpose: it is only ever shown partly hidden, so copying it would hand you nothing you could use
+
+### Changed
+- The back office transaction details page now matches the customer's version
+  - A Back to Transactions button returns you to the list
+  - The response description gets the full width of its row, so a long message is no longer squeezed into a corner
+  - Copy buttons are comfortable to tap on a phone, everywhere they appear in the app
+
 ### Fixed
+- Amounts no longer show a dollar sign next to the currency
+  - A ZWG payment read as "ZWG $7.00", which made every non-dollar amount look like dollars
+  - Corrected on transaction, standing order, service request, batch cash request and batch payment pages, for both customers and back office
+- The back office transaction details page now shows a status for every transaction
+  - A transaction that was part-approved, in flight, or approved and awaiting processing showed no status at all — the status area was simply blank
+- Approving a transaction no longer asks for a code that was never sent
+  - If a customer's profile is set up to complete transactions without a one-time code, and the approval failed, the page asked for a verification code that had never been sent and there was no way forward
+  - The failure is now explained and you can try again
+- "Receive the code another way" now works when approving a transaction in back office
+  - The button did nothing at all when clicked; it now sends the code by the other channel, and both resend buttons say where the next code will go
 - Back office can send a client user a password reset link again
   - On a company user's page, Reset Password, Deactivate User and Permanently Delete User did nothing at all when clicked — no confirmation appeared and no message explained why
   - Granting a user access to another company profile was affected in the same way
