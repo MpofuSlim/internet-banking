@@ -43,6 +43,10 @@ build/
 # descend into an excluded directory, so a negation below it would never be evaluated.
 /.claude/*
 !/.claude/skills/
+# qa-credentials.md is tracked by explicit decision so a new machine can run QA without being
+# told the logins out-of-band. DEV-ONLY throwaway credentials — never add a staging or production
+# secret to it; git history keeps a password even after a later commit removes it.
+!/.claude/qa-credentials.md
 /.claude-qa/
 qa-fixtures/
 # QA/screenshot scratch dropped at the repo root — no legitimate image lives here
