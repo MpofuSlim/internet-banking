@@ -10,6 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- International Banking are warned before turning down a transfer that has already been authorised
+  - The reject box now says plainly that two approvers have already signed the wire, and to stop it only if it has not yet gone out on SWIFT
+  - The routine guidance — that rejection is final and the client is emailed your reason — has moved under the box, so it no longer crowds the screen
+
+### Fixed
+- Text throughout the app is easier to read
+  - Status labels, highlighted notices and helper text now meet accessibility contrast guidance, in both light and dark mode
+  - The message International Banking send when they need more information from you was previously very faint against its background and easy to miss entirely
+- A processed telegraphic transfer now reads "Processed" on the transfer's own page, matching your transactions list
+  - The two screens disagreed: the list said "Processed" while the transfer's own page still said "Bank Approved" after the wire had been sent
+- The second approval step for a telegraphic transfer now describes what happens next correctly
+  - It pointed to a step by a name that no longer exists, and promised the client would be told the transfer was "complete" — the wording they actually see is "Processed", because the money still has to travel through correspondent banks
+
 ## [1.2.1] - 2026-07-30
 
 ### Added
