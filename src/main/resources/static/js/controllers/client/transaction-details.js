@@ -3,6 +3,10 @@ let authInputText, actionIdHiddenInput, tokenReferenceHiddenInput, tranResponseM
 let twoStepCodeInput1, authCodeInput, rejectionMessageInput;
 let authHeader, deliveryChannelSpan;
 
+// Whether THIS approval issued a verification code. Read on the failure path, which cannot ask the
+// DOM: the submit handler has already hidden the OTP panel by the time an error comes back.
+let twoFactorAuthRequired = false;
+
 const setup = {
     bindUI: () => {
         tranAuthorizationModal = $('#tranAuthorizationModal');
@@ -101,12 +105,13 @@ const setup = {
             toggleElementVisibility('authInputTextDiv');
             toggleProperty('authorizeTranBtn', 'disabled', 'disabled', true);
             toggleElementVisibility('authProcessingDisplayDiv', true);
-            toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv']);
+            toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'noAuthDisplayDiv']);
             toggleElementVisibility('authSpinnerDiv', true);
             manageElementClass(authSpinnerText, 'text-primary', true);
             manageElementClass(authSpinnerText, 'text-danger');
             authSpinnerText.text("Processing...");
             authHeader.text("Processing Request");   // failure path retitles — restore the default
+            twoFactorAuthRequired = false;           // re-read from the next initiate, never carried over
         })
     },
     initializeUtils: () => {
@@ -179,6 +184,8 @@ const events = {
 
                         toggleElementVisibility('authProcessingDisplayDiv');
                         toggleProperty('authorizeTranBtn', 'disabled');
+
+                        twoFactorAuthRequired = !!response.twoFactorAuthEnabled;
 
                         if (response.twoFactorAuthEnabled) {
                             authHeader.text("2-Step Transaction Authorization");
@@ -304,11 +311,21 @@ const events = {
                 error: function (xhr) {
                     helper.resetAuthInputTextBox();
                     const message = getSafeErrorMessage(xhr, 'Transaction approval failed.');
-                    authInputText.text(message);
-                    manageElementClass(authInputText, 'text-danger', true);
                     toggleProperty('authorizeTranBtn', 'disabled');
                     toggleElementVisibility('authProcessingDisplayDiv');
-                    toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
+
+                    if (twoFactorAuthRequired) {
+                        authInputText.text(message);
+                        manageElementClass(authInputText, 'text-danger', true);
+                        toggleElementsVisibility(['authInputDisplayDiv', 'authInputTextDiv', 'authReferenceDisplayDiv'], true);
+                    } else {
+                        // No code was ever sent, so showing the six boxes would ask for something that
+                        // does not exist and leave the user unable to retry. Restore the panel they had
+                        // and report the failure where they can actually see it — authInputText lives
+                        // INSIDE the OTP panel, so it is invisible on this branch.
+                        toggleElementsVisibility(['noAuthDisplayDiv'], true);
+                        displayToaster('Request failed', message, 'error');
+                    }
                 }
             });
         }
