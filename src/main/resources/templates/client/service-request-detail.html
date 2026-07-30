@@ -201,8 +201,7 @@
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <strong>Amount</strong>
                                                 <strong>
-                                                    <span th:text="${request.currency?.name()}">currency</span>
-                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(request.amount, '')}">
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(request.amount, request.currency?.name())}">
                                                     </span>
                                                 </strong>
                                             </div>

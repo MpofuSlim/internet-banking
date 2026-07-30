@@ -310,11 +310,10 @@
                  card is spaced like a sibling rather than jammed under Options. mb-5 keeps it off the footer. -->
             <div class="row mt-3 mt-lg-5 mb-5">
                 <div class="col-md-11 offset-md-1">
-                <!-- Profile Access — the profiles this user can sign in to, besides their own.
-                     Rows come from the profile-links API. The whole card is gated server-side on the
-                     feature flag, so with the feature off it never renders (the API refuses too). -->
-                <div th:replace="~{fragments/profile-access :: profileAccessCard (showPermissionsLink=true)}"></div>
-                </div>
+                    <!-- Profile Access — the profiles this user can sign in to, besides their own.
+                         Rows come from the profile-links API. The whole card is gated server-side on the
+                         feature flag, so with the feature off it never renders (the API refuses too). -->
+                    <div th:replace="~{fragments/profile-access :: profileAccessCard (showPermissionsLink=true)}"></div>
                 </div>
             </div>
         </div>
