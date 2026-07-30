@@ -1313,3 +1313,20 @@ html.theme-dark .text-warning {
 .profile-switch-item {
     min-height: 44px;
 }
+
+/* Copy-to-clipboard icon buttons (.copy-id-btn — references, account numbers, SWIFT codes).
+   The bare icon is a ~14x17 hit area, far under a usable touch target, and it is the ONLY way to
+   lift a reference off a detail page on a phone. Padding rather than min-height: the button sits
+   inline beside the value it copies, so growing its box vertically would push the row apart.
+   Phones only — the desktop cursor does not need the extra area and the rows stay tight. */
+@media (max-width: 575.98px) {
+    .copy-id-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 44px;
+        min-height: 44px;
+        margin: -0.75rem -0.5rem -0.75rem 0.25rem;   /* grow the hit area, not the layout */
+        vertical-align: middle;
+    }
+}
