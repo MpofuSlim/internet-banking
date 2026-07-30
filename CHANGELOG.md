@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-07-30
+
 ### Added
 - Back office can copy a transaction's key details straight from its details page
   - A copy button sits beside the beneficiary account, the reference, the provider reference and the ZimSwitch reference (RRN) — the values that get retyped into the core banking and switch screens
@@ -868,7 +870,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.0...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.1...HEAD
+[1.2.1]: https://github.com/innbucks/online-banking/compare/1.2.0...1.2.1
 [1.2.0]: https://github.com/innbucks/online-banking/compare/1.1.9...1.2.0
 [1.1.9]: https://github.com/innbucks/online-banking/compare/1.1.8...1.1.9
 [1.1.8]: https://github.com/innbucks/online-banking/compare/1.1.7...1.1.8
