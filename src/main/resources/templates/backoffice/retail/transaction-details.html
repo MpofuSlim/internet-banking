@@ -23,13 +23,28 @@
                     <div class="card mb-lg-5">
                         <div class="card-header card-header-content-between">
                             <div class="d-sm-flex align-items-sm-center">
-                        <span class="badge bg-secondary ms-2 ms-sm-3"
+                        <span class="badge bg-soft-secondary text-secondary ms-2 ms-sm-3"
                               th:if="${transaction.status.name() eq 'CANCELLED'}">
-                            <span class="legend-indicator bg-white"></span>TRAN CANCELLED
+                            <span class="legend-indicator bg-secondary"></span>TRAN CANCELLED
                         </span>
                         <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
                                       th:if="${transaction.status.name() eq 'INITIATED'}">
                             <span class="legend-indicator bg-primary"></span>AUTH APPROVAL PENDING
+                        </span>
+                        <!-- EXTENDED auth rests here between the first and second approval; without a
+                             badge the whole status area renders blank in that state. -->
+                        <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'PARTIALLY_APPROVED'}">
+                            <span class="legend-indicator bg-primary"></span>PARTIALLY APPROVED
+                        </span>
+                        <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'AUTH_APPROVED'}">
+                            <span class="legend-indicator bg-info"></span>AUTH APPROVED
+                        </span>
+                        <!-- The state back office chases a stuck RTGS/ZIPIT in — it must be visible. -->
+                        <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                                      th:if="${transaction.status.name() eq 'PROCESSING'}">
+                            <span class="legend-indicator bg-info"></span>TRAN PROCESSING
                         </span>
                         <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
                                       th:if="${transaction.status.name() eq 'COMPLETED'
@@ -79,7 +94,10 @@
                                             <li class="list-group-item text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Source Account</span>
-                                                    <span>
+                                                    <!-- No copy button: TransactionMapper.afterMap ALWAYS masks
+                                                         sourceAccount, so the only value available here is
+                                                         "01533****2001" — copying it hands over nothing usable. -->
+                                                    <span class="text-end">
                                                         <span th:text="${transaction.sourceAccount}"></span>
                                                         <span class="text-muted ms-1"
                                                               th:if="${transaction.sourceAccountBranch != null and !transaction.sourceAccountBranch.isEmpty()}"
@@ -123,11 +141,14 @@
                                                           th:text="'Beneficiary Mobile Number'"></span>
                                                     <span th:if="${transaction.type.name() != 'UTILITY'}"
                                                           th:text="'Beneficiary Account'"></span>
-                                                    <span>
+                                                    <span class="text-end">
                                                         <span th:text="${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"></span>
                                                         <span class="text-muted ms-1"
                                                               th:if="${transaction.beneficiaryAccountBranch != null and !transaction.beneficiaryAccountBranch.isEmpty()}"
                                                               th:text="'· Branch ' + ${transaction.beneficiaryAccountBranch}"></span>
+                                                        <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                                           th:attr="data-copy-value=${transaction.beneficiaryMsisdn ?: transaction.beneficiaryAccount}"
+                                                           title="Copy beneficiary account" aria-label="Copy beneficiary account"><i class="bi-clipboard"></i></a>
                                                     </span>
                                                 </div>
                                             </li>
@@ -222,14 +243,24 @@
                                                 th:if="${transaction.reference != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Reference</span>
-                                                    <span th:text="${transaction.reference}"></span>
+                                                    <span class="text-end">
+                                                        <span th:text="${transaction.reference}"></span>
+                                                        <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                                           th:attr="data-copy-value=${transaction.reference}" title="Copy reference"
+                                                           aria-label="Copy reference"><i class="bi-clipboard"></i></a>
+                                                    </span>
                                                 </div>
                                             </li>
                                             <li class="list-group-item text-dark"
                                                 th:if="${transaction.type.name() == 'UTILITY' and transaction.upstreamReference != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Provider Reference</span>
-                                                    <span th:text="${transaction.upstreamReference}"></span>
+                                                    <span class="text-end">
+                                                        <span th:text="${transaction.upstreamReference}"></span>
+                                                        <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                                           th:attr="data-copy-value=${transaction.upstreamReference}" title="Copy provider reference"
+                                                           aria-label="Copy provider reference"><i class="bi-clipboard"></i></a>
+                                                    </span>
                                                 </div>
                                             </li>
                                             <!-- Back office traces a ZIPIT with the beneficiary's bank by the RRN, not
@@ -239,11 +270,18 @@
                                                 th:if="${transaction.extendedType != null and transaction.extendedType.name() == 'ZIPIT' and transaction.upstreamReference != null}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>ZimSwitch Reference (RRN)</span>
-                                                    <span th:text="${transaction.upstreamReference}"></span>
+                                                    <span class="text-end">
+                                                        <span th:text="${transaction.upstreamReference}"></span>
+                                                        <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
+                                                           th:attr="data-copy-value=${transaction.upstreamReference}" title="Copy RRN"
+                                                           aria-label="Copy RRN"><i class="bi-clipboard"></i></a>
+                                                    </span>
                                                 </div>
                                             </li>
+                                            <!-- Hidden while PROCESSING: the timestamp is stamped on dispatch, so showing
+                                                 it beside an in-flight payment reads as "already settled". -->
                                             <li class="list-group-item text-dark"
-                                                th:if="${transaction.processed != null}">
+                                                th:if="${transaction.processed != null and transaction.status.name() != 'PROCESSING'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Processed On</span>
                                                     <span
@@ -253,19 +291,17 @@
                                             </li>
                                             <li class="list-group-item text-dark"
                                                 th:if="${transaction.responseDescription != null}">
-                                                <div class="d-flex justify-content-between align-items-center">
-                                                    <span>Response Description</span>
-                                                    <span th:text="${transaction.responseDescription}">
-                                                    </span>
-                                                </div>
+                                                <!-- Stacked: response description is a full sentence; giving it the
+                                                     full row width reads better than squeezing it into a right-aligned cell. -->
+                                                <span class="text-muted small d-block mb-1">Response Description</span>
+                                                <span th:text="${transaction.responseDescription}"></span>
                                             </li>
                                             <li class="list-group-item list-group-item-light text-dark">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <strong>Amount</strong>
                                                     <strong>
-                                                        <span th:text="${transaction.currency}">currency</span>
                                                         <span
-                                                                th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
+                                                                th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, transaction.currency)}">
                                                         </span>
                                                     </strong>
                                                 </div>
@@ -286,6 +322,12 @@
                                    "endPoint": "#stickyBlockEndPoint",
                                    "stickyOffsetTop": 20
                                  }'>
+                                <!-- Back to Transactions -->
+                                <div class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3">
+                                    <a class="btn btn-soft-primary" th:href="@{/back-office/transactions}">
+                                        <i class="bi bi-arrow-left me-1"></i>Back to Transactions
+                                    </a>
+                                </div>
                                 <div id="tranOptionsDiv">
                                     <div id="popDiv" class="d-grid gap-2 gap-sm-3 mb-2 mb-sm-3"
                                          th:if="${transaction.status.name() eq 'COMPLETED' and transaction.responseCode eq '000'}">
@@ -533,9 +575,8 @@
                             <div class="d-flex justify-content-between align-items-center">
                                 <strong>Amount Sent</strong>
                                 <strong>
-                                    <span th:text="${transaction.currency}">currency</span>
                                     <span
-                                            th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, '')}">
+                                            th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(transaction.amount, transaction.currency)}">
                                                             amount</span>
                                 </strong>
                             </div>
@@ -581,7 +622,7 @@
                                      alt="" data-hs-theme-appearance="dark">
                             </div>
                             <div class="mb-2">
-                                <h3 class="display-5">2-Step Transaction Authorization</h3>
+                                <h3 class="display-5" id="authHeader">Processing Request</h3>
                                 <div id="authProcessingDisplayDiv">
                                     <div id="authSpinnerDiv" class="d-flex justify-content-center">
                                         <div class="spinner-border text-primary" role="status"
@@ -594,10 +635,17 @@
                                     </h3>
                                 </div>
                                 <div id="authReferenceDisplayDiv" class="d-none">
-                                    <p class="mb-0">We sent a verification code to your email with reference
-                                        <span class="h4" id="verificationCodeSpan"></span>
+                                    <p class="mb-0">We sent a verification code to your
+                                        <span id="deliveryChannelSpan">email</span>
+                                        with reference <span class="h4" id="verificationCodeSpan"></span>
                                     </p>
-                                    <p>Enter the code from the email below</p>
+                                    <p>Enter the code below</p>
+                                </div>
+                                <!-- Approver has 2FA switched off — there is no code to wait for. -->
+                                <div class="d-none" id="noAuthDisplayDiv">
+                                    <p class="mb-0">
+                                        Almost there! Tap Authorize to process this transaction
+                                    </p>
                                 </div>
                             </div>
                             <div id="authInputDisplayDiv" class="d-none">
@@ -620,7 +668,7 @@
                                         <div class="col-sm">
                                             <div class="d-grid">
                                                 <button type="button"
-                                                        class="btn btn-sm btn-ghost-primary alternativeTokenChannelBtn">
+                                                        class="btn btn-sm btn-ghost-primary resentTokenAlternateChannelBtn">
                                                     Receive the code another way
                                                 </button>
                                             </div>
