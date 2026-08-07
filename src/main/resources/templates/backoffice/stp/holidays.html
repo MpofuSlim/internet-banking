@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>RTGS Holidays</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" href="#">Back Office</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">RTGS Holidays</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">RTGS Holidays</h1>
+                    <p class="page-header-text">Non-business days on the RTGS calendar. Outbound RTGS is held
+                        on these dates and released on the next business day.</p>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Card -->
+        <div class="card">
+            <!-- Header -->
+            <div class="card-header card-header-content-md-between">
+                <div class="mb-2 mb-md-0">
+                    <form>
+                        <!-- Search -->
+                        <div class="input-group input-group-merge input-group-flush">
+                            <div class="input-group-prepend input-group-text">
+                                <i class="bi-search"></i>
+                            </div>
+                            <input id="datatableSearch" type="search" class="form-control" placeholder="Search holidays"
+                                   aria-label="Search holidays">
+                        </div>
+                        <!-- End Search -->
+                    </form>
+                </div>
+                <div class="d-grid d-sm-flex gap-2" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'RTGS_HOLIDAYS_MANAGE')">
+                    <a id="addHolidayBtn" class="btn btn-sm btn-soft-primary" href="javascript:;">
+                        <i class="bi-plus me-1"></i> Add holiday
+                    </a>
+                </div>
+            </div>
+            <!-- End Header -->
+
+            <!-- Business day status strip. Hidden as a whole until the status is known, so a failed
+                 read leaves no empty band above the table. -->
+            <div id="businessDayStatus" class="card-body py-3 d-none">
+                <div id="businessDayWarning" class="alert alert-soft-warning text-dark mb-0 d-none" role="alert">
+                    <i class="bi-calendar-x me-2"></i><span id="businessDayWarningText"></span>
+                </div>
+                <p id="businessDayInfo" class="text-muted small mb-0 d-none">
+                    <i class="bi-calendar-check me-2"></i><span id="businessDayInfoText"></span>
+                </p>
+            </div>
+            <!-- End Business day status strip -->
+
+            <!-- Server-decided manage flag: row action buttons only render when present -->
+            <div id="canManageRtgsHolidays" class="d-none" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'RTGS_HOLIDAYS_MANAGE')"></div>
+
+            <!-- Table -->
+            <div class="table-responsive datatable-custom">
+                <table id="holidaysDataTable"
+                       class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <th>Date</th>
+                        <th>Name</th>
+                        <th>Created</th>
+                        <th>Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+            <!-- End Table -->
+
+            <!-- Footer -->
+            <div class="card-footer">
+                <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                            <span class="me-2">Showing:</span>
+
+                            <!-- Select -->
+                            <div class="tom-select-custom">
+                                <select id="datatableEntries"
+                                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                                        data-hs-tom-select-options='{
+                                            "searchInDropdown": false,
+                                            "hideSearch": true
+                                          }'>
+                                    <option value="10" selected>10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                    <option value="-1">All</option>
+                                </select>
+                            </div>
+                            <!-- End Select -->
+
+                            <span class="text-secondary me-2">of</span>
+
+                            <!-- Pagination Quantity -->
+                            <span id="datatableWithPaginationInfoTotalQty"></span>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+
+                    <div class="col-sm-auto">
+                        <div class="d-flex justify-content-center justify-content-sm-end">
+                            <!-- Pagination -->
+                            <nav id="datatablePagination" aria-label="Holidays pagination"></nav>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+                </div>
+                <!-- End Row -->
+            </div>
+            <!-- End Footer -->
+        </div>
+        <!-- End Card -->
+    </div>
+
+    <!-- Confirmation Dialog -->
+    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
+
+    <!-- Add Holiday Modal -->
+    <div class="modal fade" id="holidayModal" tabindex="-1" aria-labelledby="holidayModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form id="holidayForm" class="js-validate needs-validation" novalidate method="POST" th:action="@{/}">
+                    <div class="modal-header">
+                        <h4 class="modal-title" id="holidayModalLabel">Add holiday</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-4">
+                            <label class="form-label" for="holidayDate">Date</label>
+                            <input type="date" class="form-control form-control-light" name="holidayDate"
+                                   id="holidayDate" required>
+                            <span class="invalid-feedback">Please pick a date from tomorrow onwards.</span>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label" for="holidayName">Name</label>
+                            <input type="text" class="form-control form-control-light" name="holidayName"
+                                   id="holidayName" placeholder="Heroes' Day" required maxlength="100">
+                            <span class="invalid-feedback">Please enter the holiday name.</span>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <div class="d-flex justify-content-end gap-3 ms-auto">
+                            <button id="holidayFormResetBtn" type="button" class="btn btn-white" data-bs-dismiss="modal"
+                                    aria-label="Close"> Cancel
+                            </button>
+                            <button id="holidayFormSubmitBtn" type="submit" class="btn btn-primary">
+                                Add holiday
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
+    <script th:src="@{/js/controllers/backoffice/stp/holidays.js}"></script>
+</section>
+</body>
+</html>

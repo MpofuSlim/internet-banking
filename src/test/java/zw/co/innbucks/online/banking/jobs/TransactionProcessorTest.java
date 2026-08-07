@@ -19,6 +19,7 @@ import zw.co.innbucks.core.util.TransactionUtil;
 import com.hazelcast.cp.CPSubsystem;
 import com.hazelcast.cp.lock.FencedLock;
 import zw.co.innbucks.core.dto.profile.BankDto;
+import zw.co.innbucks.core.dto.trustlink.BusinessDayStatusDto;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
@@ -35,6 +36,7 @@ import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.BackOfficeRtgsService;
+import zw.co.innbucks.online.banking.service.BackOfficeStpHolidayService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
@@ -44,6 +46,7 @@ import zw.co.innbucks.online.banking.support.TestFixtures;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -78,6 +81,7 @@ class TransactionProcessorTest {
 	@Mock private NotificationService notificationService;
 	@Mock private HazelcastInstance hazelcastInstance;
 	@Mock private AuditEventPublisher auditEventPublisher;
+	@Mock private BackOfficeStpHolidayService holidayService;
 
 	private TransactionProcessor processor;
 
@@ -85,7 +89,8 @@ class TransactionProcessorTest {
 	void setUp() {
 		processor = new TransactionProcessor(batchService, serviceConfig, trustlinkClient, transactionService,
 				authProfileService, bankersRealmClient, safTransactionService, participantService,
-				backOfficeRtgsService, notificationService, hazelcastInstance, auditEventPublisher);
+				backOfficeRtgsService, notificationService, hazelcastInstance, auditEventPublisher,
+				holidayService);
 
 		// Skip @PostConstruct — wire a direct-execution pool for deterministic tests
 		ExecutorService direct = Executors.newSingleThreadExecutor();
@@ -678,6 +683,70 @@ class TransactionProcessorTest {
 
 			verify(transactionService).getPendingSwiftTransactions(50);
 			verify(lock).unlock();
+		}
+	}
+
+	@Nested
+	@DisplayName("processPendingSwiftMessages() — holiday gate")
+	class SwiftHolidayGate {
+
+		@Mock private CPSubsystem cpSubsystem;
+		@Mock private FencedLock lock;
+
+		@BeforeEach
+		void lockAcquired() {
+			when(hazelcastInstance.getCPSubsystem()).thenReturn(cpSubsystem);
+			when(cpSubsystem.getLock("swift-message-poller")).thenReturn(lock);
+			when(lock.tryLock()).thenReturn(true);
+		}
+
+		@Test
+		void holdsEverythingOnANonBusinessDay() throws Exception {
+			when(holidayService.getBusinessDayStatus()).thenReturn(BusinessDayStatusDto.builder()
+					.date(LocalDate.now()).businessDay(false).holidayName("Heroes' Day")
+					.nextBusinessDay(LocalDate.now().plusDays(2)).build());
+
+			processor.processPendingSwiftMessages();
+
+			// Entries stay PENDING and go out on the next business-day run — nothing is even read.
+			verify(transactionService, never()).getPendingSwiftTransactions(anyInt());
+			verify(lock).unlock();
+		}
+
+		@Test
+		void asksTrustlinkOnlyOncePerCalendarDay() throws Exception {
+			when(holidayService.getBusinessDayStatus()).thenReturn(BusinessDayStatusDto.builder()
+					.date(LocalDate.now()).businessDay(false).build());
+
+			processor.processPendingSwiftMessages();
+			processor.processPendingSwiftMessages();
+
+			verify(holidayService, times(1)).getBusinessDayStatus();
+		}
+
+		@Test
+		void failsOpenWhenTheStatusCannotBeRead() throws Exception {
+			// Trustlink runs the same gate at the terminal hop, so a blip here must never stop RTGS.
+			when(holidayService.getBusinessDayStatus()).thenThrow(new RuntimeException("connect timed out"));
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingSwiftTransactions(50)).thenReturn(Collections.emptyList());
+
+			processor.processPendingSwiftMessages();
+
+			verify(transactionService).getPendingSwiftTransactions(50);
+			verify(lock).unlock();
+		}
+
+		@Test
+		void processesNormallyOnABusinessDay() throws Exception {
+			when(holidayService.getBusinessDayStatus()).thenReturn(BusinessDayStatusDto.builder()
+					.date(LocalDate.now()).businessDay(true).build());
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingSwiftTransactions(50)).thenReturn(Collections.emptyList());
+
+			processor.processPendingSwiftMessages();
+
+			verify(transactionService).getPendingSwiftTransactions(50);
 		}
 	}
 }

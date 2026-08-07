@@ -17,6 +17,7 @@ import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
 import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
 import zw.co.innbucks.core.dto.profile.BankDto;
+import zw.co.innbucks.core.dto.trustlink.BusinessDayStatusDto;
 import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
@@ -41,6 +42,7 @@ import zw.co.innbucks.online.banking.domain.model.SafTransaction;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.BackOfficeRtgsService;
+import zw.co.innbucks.online.banking.service.BackOfficeStpHolidayService;
 import zw.co.innbucks.online.banking.service.BatchService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
@@ -49,6 +51,7 @@ import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -100,8 +103,18 @@ public class TransactionProcessor {
 	protected final HazelcastInstance     hazelcastInstance;
 	protected final AuditEventPublisher   auditEventPublisher;
 
+	protected final BackOfficeStpHolidayService holidayService;
+
 	/** Every audit record about a batch names it the same way (see BatchServiceImpl). */
 	private static final String AUDIT_RESOURCE_TYPE = "Batch";
+
+	/**
+	 * The business-day verdict for one calendar day, held so the swift push asks trustlink once a day
+	 * rather than once every five minutes. A day's verdict cannot drift in a way that matters: adding
+	 * a holiday mid-morning only ever CLOSES the gate, and trustlink's own gate closes it there anyway.
+	 */
+	private volatile LocalDate            businessDayStatusDate;
+	private volatile BusinessDayStatusDto businessDayStatus;
 
 	private ExecutorService batchExecutor;
 
@@ -705,9 +718,39 @@ public class TransactionProcessor {
 			return;
 		}
 		try {
+			// The MON-FRI cron already suppresses weekends; this adds the holidays it cannot see.
+			// Entries stay at notificationStatus=PENDING and go out on the next business-day run —
+			// the same queue point and the same release path weekends have always used.
+			if (!isBusinessDay()) {
+				log.info("RTGS holiday — outbound swift notifications held for the next business day");
+				return;
+			}
 			processPendingSwiftMessagesLocked();
 		} finally {
 			lock.unlock();
+		}
+	}
+
+	/**
+	 * FAIL-OPEN by design. trustlink-integration runs the same gate at the terminal hop and is the
+	 * actual enforcement point, so a network blip here costs nothing — while failing closed would
+	 * silently hold every RTGS payment of the day on an outage that has nothing to do with the
+	 * calendar. The worst case of proceeding is a message trustlink then holds itself.
+	 */
+	private boolean isBusinessDay() {
+
+		var today = LocalDate.now();
+
+		try {
+			if (!today.equals(businessDayStatusDate) || businessDayStatus == null) {
+				businessDayStatus = holidayService.getBusinessDayStatus();
+				businessDayStatusDate = today;
+			}
+			return businessDayStatus == null || businessDayStatus.isBusinessDay();
+		} catch (Exception e) {
+			log.warn("Could not read the RTGS business-day status — proceeding (trustlink enforces the gate): {}",
+					e.getMessage());
+			return true;
 		}
 	}
 

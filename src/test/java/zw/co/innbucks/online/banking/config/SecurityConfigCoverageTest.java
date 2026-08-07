@@ -64,6 +64,29 @@ class SecurityConfigCoverageTest {
 	}
 
 	@Test
+	void rtgsHolidayCalendarSplitsViewFromManage() {
+		assertRule("HttpMethod.GET, \"/back-office/stp/holidays\"", "RTGS_HOLIDAYS_VIEW");
+		assertRule(".requestMatchers(\"/api/back-office/stp/holidays/**\")", "RTGS_HOLIDAYS_MANAGE");
+		// The GET rule must stay first, or every read would demand the manage authority.
+		assertThat(positionOf("HttpMethod.GET, \"/back-office/stp/holidays\""))
+				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/stp/holidays/**\")"));
+	}
+
+	@Test
+	void stpEntriesPortalIsGetOnlyAndReadOnly() {
+		assertRule("HttpMethod.GET, \"/back-office/stp/entries\"", "STP_ENTRIES_VIEW");
+
+		// The portal has no mutation. A non-GET matcher would hand a future resend/repair endpoint an
+		// authority written for reading — it must arrive with its own explicit rule instead.
+		assertThat(source).doesNotContain(".requestMatchers(\"/api/back-office/stp/entries/**\")");
+
+		// Holiday rules stay above the entries rules; neither may sit under a /back-office/stp/** catch-all.
+		assertThat(positionOf("HttpMethod.GET, \"/back-office/stp/holidays\""))
+				.isLessThan(positionOf("HttpMethod.GET, \"/back-office/stp/entries\""));
+		assertThat(source).doesNotContain("\"/back-office/stp/**\"", "\"/api/back-office/stp/**\"");
+	}
+
+	@Test
 	void telegraphicTransferReviewSplitsViewProcessApprove() {
 		assertRule("HttpMethod.GET, \"/back-office/transactions/telegraphic-transfer/**\"", "TELEGRAPHIC_TRANSFER_VIEW");
 		assertRule("\"/api/back-office/transactions/telegraphic-transfer/*/approve\"", "TELEGRAPHIC_TRANSFER_APPROVE");

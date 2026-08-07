@@ -19,7 +19,9 @@ import static zw.co.innbucks.online.banking.domain.enums.PermissionScope.SYSTEM;
  * permission to cover a second business action; add a new one.
  *
  * The database stores these names in permissions.name under an enum CHECK
- * constraint — new values need the constraint rebuilt via deploy SQL.
+ * constraint. It needs NO deploy SQL: {@link
+ * zw.co.innbucks.online.banking.config.EnumCheckConstraintReconciler} rebuilds
+ * the constraint from this enum on every boot, before seeding inserts the row.
  */
 public enum SystemPermission {
 
@@ -57,6 +59,11 @@ public enum SystemPermission {
 	RTGS_VIEW("View the RTGS review queue and reports", BACK_OFFICE, "RTGS review"),
 	RTGS_APPROVE("Approve or reject client-submitted RTGS transfers", BACK_OFFICE, "RTGS review"),
 
+	// ----- back office: STP entries (the MT103 traffic exchanged with TrustLink) -----
+	// Read-only for now: the portal shows the traffic, it cannot touch it. Resend/repair/return
+	// arrive as their own maker-checker permissions, never by widening this one.
+	STP_ENTRIES_VIEW("View STP entries (RTGS MT103 traffic)", BACK_OFFICE, "STP entries"),
+
 	// ----- back office: telegraphic transfer review (client-submitted, international) -----
 	TELEGRAPHIC_TRANSFER_VIEW("View the telegraphic transfer queue and reports", BACK_OFFICE, "Telegraphic transfers"),
 	TELEGRAPHIC_TRANSFER_PROCESS("Process and request information on telegraphic transfers", BACK_OFFICE, "Telegraphic transfers"),
@@ -84,6 +91,8 @@ public enum SystemPermission {
 	ROLES_MANAGE("Create, update and delete roles", BACK_OFFICE, "Roles"),
 	DEPARTMENTS_VIEW("View back office departments", BACK_OFFICE, "Departments"),
 	DEPARTMENTS_MANAGE("Create, update and delete back office departments", BACK_OFFICE, "Departments"),
+	RTGS_HOLIDAYS_VIEW("View the RTGS holiday calendar", BACK_OFFICE, "RTGS holidays"),
+	RTGS_HOLIDAYS_MANAGE("Add and remove RTGS holidays", BACK_OFFICE, "RTGS holidays"),
 	AUDIT_VIEW("Search and view the audit trail", BACK_OFFICE, "Audit trail"),
 	AUDIT_EXPORT("Export audit trail records to CSV", BACK_OFFICE, "Audit trail"),
 

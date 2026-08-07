@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- RTGS holiday calendar — Back Office now controls which days RTGS runs
+  - A new RTGS Holidays screen lists the Zimbabwe non-business days; authorised staff add or remove dates (from tomorrow onwards) and changes apply immediately
+  - Outbound RTGS captured on a weekend or holiday is held automatically and goes out on the next business day
+  - The screen shows whether today is a business day and when held payments will release
+  - Every calendar change is recorded in the audit trail and cannot be silenced
+  - Managing the calendar sits with System Support Supervisor; Operations see it read-only
+- STP Messages — Back Office can see every RTGS MT103 exchanged with TrustLink
+  - A new read-only screen under the RTGS menu lists inbound and outbound messages, with the same filters and date picker as the Review Queue
+  - Each message opens on its own page — a link you can paste into tickets — showing the full detail grouped the way a payments person reads an MT103
+  - Every field can be copied with one click, and the raw MT103 can be copied or downloaded under the exact file name exchanged with TrustLink
+  - On a non-business day both RTGS screens say so, including when queued payments will release
+- The RTGS menu now groups Review Queue, STP Messages and Holidays in one place
 - International Banking are warned before turning down a transfer that has already been authorised
   - The reject box now says plainly that two approvers have already signed the wire, and to stop it only if it has not yet gone out on SWIFT
   - The routine guidance — that rejection is final and the client is emailed your reason — has moved under the box, so it no longer crowds the screen

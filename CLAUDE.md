@@ -10,9 +10,11 @@ Enterprise Spring Boot 3.2.4 banking application providing online banking servic
 ## FILE MAP
 
 ### Templates
-- `src/main/resources/templates/` - Thymeleaf templates by role (client/, admin/, backoffice/). Each role
-  folder is **FLAT** — `client/transfer.html`, `client/transaction-details.html`, … There is no
-  per-feature subfolder; do not create one.
+- `src/main/resources/templates/` - Thymeleaf templates by role (client/, admin/, backoffice/).
+  `client/` and `admin/` are **FLAT** — `client/transfer.html`, `admin/departments.html`, … do not
+  add a per-feature subfolder there. `backoffice/` **IS** subfoldered by feature: `client/`,
+  `retail/`, `transactions/`, `telegraphic-transfer/`, `zimra/`, `stp/` (RTGS holiday calendar and
+  the rest of the STP V2 suite). `static/js/controllers/backoffice/` mirrors those subfolders.
 
 ### Feature Subsystems
 Beyond core transactions/batches, these live under the same layered structure (entity in `domain/model`, logic in `service/impl`, endpoints in `controller/{api,view}/{role}`):
