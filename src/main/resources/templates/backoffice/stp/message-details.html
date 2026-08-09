@@ -16,16 +16,16 @@
                         <ol class="breadcrumb breadcrumb-no-gutter">
                             <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
                             <li class="breadcrumb-item">
-                                <a class="breadcrumb-link" th:href="@{/back-office/stp/entries}">STP Messages</a>
+                                <a class="breadcrumb-link" th:href="@{/back-office/stp/messages}">STP Messages</a>
                             </li>
                             <li class="breadcrumb-item active" aria-current="page">Message</li>
                         </ol>
                     </nav>
                     <h1 class="page-header-title">STP Message</h1>
-                    <p class="page-header-text mb-0"><code id="entryReference"></code></p>
+                    <p class="page-header-text mb-0"><code id="messageReference"></code></p>
                 </div>
                 <div class="col-sm-auto">
-                    <a class="btn btn-sm btn-white" th:href="@{/back-office/stp/entries}">
+                    <a class="btn btn-sm btn-white" th:href="@{/back-office/stp/messages}">
                         <i class="bi-arrow-left me-1"></i> Back to messages
                     </a>
                 </div>
@@ -40,24 +40,39 @@
         </div>
 
         <!-- Spinner shows while the detail (including the raw MT103 lob) is fetched -->
-        <div id="entryLoading" class="text-center py-5">
+        <div id="messageLoading" class="text-center py-5">
             <div class="spinner-border text-primary" role="status">
                 <span class="visually-hidden">Loading...</span>
             </div>
         </div>
 
-        <div id="entryDetails" class="d-none">
+        <!-- Persistent panel when the message can't load (stale/bad link, or trustlink down): a toast
+             alone leaves a blank page the user is left staring at if they miss or dismiss it. -->
+        <div id="messageError" class="d-none">
+            <div class="card">
+                <div class="card-body text-center py-6">
+                    <i class="bi-exclamation-circle display-4 text-body-secondary d-block mb-3"></i>
+                    <h4 class="mb-1">Message unavailable</h4>
+                    <p class="text-body-secondary mb-3" id="messageErrorText">This STP message could not be loaded.</p>
+                    <a class="btn btn-sm btn-white" th:href="@{/back-office/stp/messages}">
+                        <i class="bi-arrow-left me-1"></i> Back to messages
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <div id="messageDetails" class="d-none">
             <div class="row">
                 <div class="col-lg-7 mb-3 mb-lg-0">
-                    <!-- Entry fields, grouped the way a payments person reads an MT103 -->
+                    <!-- Message fields, grouped the way a payments person reads an MT103 -->
                     <div class="card h-100">
                         <!-- Badges + received date in the card header - the same shape as the RTGS
                              transaction details card, so the two RTGS screens read as one family -->
                         <div class="card-header card-header-content-between">
                             <h4 class="card-header-title">Message</h4>
-                            <div id="entryBadges" class="d-sm-flex align-items-sm-center"></div>
+                            <div id="messageBadges" class="d-sm-flex align-items-sm-center"></div>
                         </div>
-                        <ul id="entryFields" class="list-group list-group-flush"></ul>
+                        <ul id="messageFields" class="list-group list-group-flush"></ul>
                     </div>
                 </div>
                 <div class="col-lg-5">
@@ -65,7 +80,7 @@
                     <div class="card h-100">
                         <div class="card-header card-header-content-between">
                             <h4 class="card-header-title">Raw MT103</h4>
-                            <!-- Hidden until the entry renders WITH a stored message - copying or
+                            <!-- Hidden until the message renders WITH a stored body - copying or
                                  downloading the "not stored" placeholder helps nobody. -->
                             <div id="rawMessageActions" class="d-flex gap-2 d-none">
                                 <button type="button" id="copyRawMessageBtn" class="btn btn-sm btn-white">
@@ -78,7 +93,7 @@
                         </div>
                         <div class="card-body">
                             <!-- Untrusted upstream text: written with .text(), never .html() -->
-                            <pre id="entryRawMessage" class="bg-light border rounded p-3 mb-0 small"
+                            <pre id="messageRawMessage" class="bg-light border rounded p-3 mb-0 small"
                                  style="max-height: 34rem; overflow: auto; white-space: pre-wrap; word-break: break-word;"></pre>
                         </div>
                     </div>
@@ -90,7 +105,7 @@
 
 <section layout:fragment="optional">
     <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
-    <script th:src="@{/js/controllers/backoffice/stp/entry-details.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/stp/message-details.js}"></script>
 </section>
 </body>
 </html>

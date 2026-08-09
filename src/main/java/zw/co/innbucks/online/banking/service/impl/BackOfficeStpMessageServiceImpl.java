@@ -8,33 +8,35 @@ import zw.co.innbucks.core.dto.trustlink.SwiftMessageDetailDto;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessagePageDto;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
-import zw.co.innbucks.online.banking.service.BackOfficeStpEntryService;
+import zw.co.innbucks.online.banking.service.BackOfficeStpMessageService;
 
 import java.time.LocalDate;
 import java.util.function.Supplier;
 
 /**
- * Read-only proxy onto trustlink-integration's STP entry search. No audit events: this mirrors
+ * Read-only proxy onto trustlink-integration's STP message search. No audit events: this mirrors
  * every other back office VIEW page — the trail records what people DO, and reading a list is
  * already covered by the access log.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class BackOfficeStpEntryServiceImpl implements BackOfficeStpEntryService {
+public class BackOfficeStpMessageServiceImpl implements BackOfficeStpMessageService {
 
 	/** Matches the upstream cap; asking for more only earns a 400 from trustlink. */
 	private static final int MAX_PAGE_SIZE = 200;
 
 	private static final String UPSTREAM_UNAVAILABLE =
-			"STP entries are unavailable at the moment, please try again later.";
+			"STP messages are unavailable at the moment, please try again later.";
+	private static final String NOT_FOUND =
+			"That STP message could not be found.";
 
 	private final TrustlinkClient trustlinkClient;
 
 	@Override
-	public SwiftMessagePageDto searchEntries(int page, int size, LocalDate from, LocalDate to, String direction,
-	                                         String status, String currency, String reference, String account,
-	                                         String bic) throws ValidationException {
+	public SwiftMessagePageDto searchMessages(int page, int size, LocalDate from, LocalDate to, String direction,
+	                                          String status, String currency, String reference, String account,
+	                                          String bic) throws ValidationException {
 
 		var safePage = Math.max(page, 0);
 		var safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
@@ -49,10 +51,10 @@ public class BackOfficeStpEntryServiceImpl implements BackOfficeStpEntryService 
 	}
 
 	@Override
-	public SwiftMessageDetailDto getEntry(String id) throws ValidationException {
+	public SwiftMessageDetailDto getMessage(String id) throws ValidationException {
 
 		if (!StringUtils.hasText(id)) {
-			throw new ValidationException("STP entry id is required");
+			throw new ValidationException("STP message id is required");
 		}
 
 		return call("detail " + id, () -> trustlinkClient.getSwiftMessage(id));
@@ -66,16 +68,11 @@ public class BackOfficeStpEntryServiceImpl implements BackOfficeStpEntryService 
 
 	/**
 	 * Runs one trustlink call and converts anything it throws into the exception the controller
-	 * layer already surfaces as a readable message. Feign's own exceptions carry upstream URLs and
-	 * response bodies — never worth putting in front of a user, always worth having in the log.
+	 * layer already surfaces as a readable message. A 404 (stale deep link to a removed message)
+	 * says "not found", not "unavailable" — see {@link TrustlinkCalls}.
 	 */
 	private <T> T call(String description, Supplier<T> upstreamCall) throws ValidationException {
 
-		try {
-			return upstreamCall.get();
-		} catch (Exception e) {
-			log.error("Trustlink STP entry call failed [{}]: {}", description, e.getMessage(), e);
-			throw new ValidationException(UPSTREAM_UNAVAILABLE);
-		}
+		return TrustlinkCalls.call(log, "STP message " + description, UPSTREAM_UNAVAILABLE, NOT_FOUND, upstreamCall);
 	}
 }

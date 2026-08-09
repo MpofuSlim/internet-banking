@@ -33,6 +33,8 @@ public class BackOfficeStpHolidayServiceImpl implements BackOfficeStpHolidayServ
 
 	private static final String UPSTREAM_UNAVAILABLE =
 			"The RTGS holiday calendar is unavailable at the moment, please try again later.";
+	private static final String NOT_FOUND =
+			"That holiday is no longer on the calendar — refresh the page.";
 
 	private final TrustlinkClient     trustlinkClient;
 	private final AuditEventPublisher auditEventPublisher;
@@ -141,16 +143,11 @@ public class BackOfficeStpHolidayServiceImpl implements BackOfficeStpHolidayServ
 
 	/**
 	 * Runs one trustlink call and converts anything it throws into the exception the controller
-	 * layer already surfaces as a readable message. Feign's own exceptions carry upstream URLs and
-	 * response bodies — never worth putting in front of a user, always worth having in the log.
+	 * layer already surfaces as a readable message. Trustlink's own validation rejections
+	 * (duplicate date, tomorrow-onwards rule) are relayed as written — see {@link TrustlinkCalls}.
 	 */
 	private <T> T call(String description, Supplier<T> upstreamCall) throws ValidationException {
 
-		try {
-			return upstreamCall.get();
-		} catch (Exception e) {
-			log.error("Trustlink holiday calendar call failed [{}]: {}", description, e.getMessage(), e);
-			throw new ValidationException(UPSTREAM_UNAVAILABLE);
-		}
+		return TrustlinkCalls.call(log, "holiday " + description, UPSTREAM_UNAVAILABLE, NOT_FOUND, upstreamCall);
 	}
 }

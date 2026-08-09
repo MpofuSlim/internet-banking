@@ -119,13 +119,13 @@ public class SecurityConfig {
 						.requestMatchers("/api/back-office/stp/holidays/**")
 							.hasAnyAuthority("ROLE_ADMIN", "RTGS_HOLIDAYS_MANAGE")
 
-						// ---- STP entries portal (read-only view of the MT103 traffic, proxied to
+						// ---- STP messages portal (read-only view of the MT103 traffic, proxied to
 						// trustlink-integration). GET only on purpose: the page has no mutation, and the
 						// non-GET methods deliberately fall through to the back office backstop rather than
 						// being handed to a VIEW authority — a future resend/repair endpoint must arrive with
 						// its own explicit rule, not inherit one written for reading. ----
-						.requestMatchers(HttpMethod.GET, "/back-office/stp/entries", "/back-office/stp/entries/**", "/api/back-office/stp/entries/**")
-							.hasAnyAuthority("ROLE_ADMIN", "STP_ENTRIES_VIEW")
+						.requestMatchers(HttpMethod.GET, "/back-office/stp/messages", "/back-office/stp/messages/**", "/api/back-office/stp/messages/**")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGES_VIEW")
 
 						// ---- telegraphic transfer review queue (client-submitted, international;
 						// must precede /back-office/transactions). Maker (process/request-info/

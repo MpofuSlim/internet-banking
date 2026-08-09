@@ -14,7 +14,7 @@ import zw.co.innbucks.core.dto.trustlink.BusinessDayStatusDto;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessageDetailDto;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessageSummaryDto;
 import zw.co.innbucks.core.exception.ValidationException;
-import zw.co.innbucks.online.banking.service.BackOfficeStpEntryService;
+import zw.co.innbucks.online.banking.service.BackOfficeStpMessageService;
 import zw.co.innbucks.online.banking.service.BackOfficeStpHolidayService;
 
 import java.time.LocalDate;
@@ -23,19 +23,19 @@ import java.util.List;
 import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 
 /**
- * Thin read-only proxy onto trustlink-integration's STP entry search. Exposes no mutating
+ * Thin read-only proxy onto trustlink-integration's STP message search. Exposes no mutating
  * endpoint at all — that is what makes the portal safe to ship ahead of resend/repair/return.
  */
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(BASE_URI + "/back-office/stp/entries")
-public class BackOfficeStpEntryApiController {
+@RequestMapping(BASE_URI + "/back-office/stp/messages")
+public class BackOfficeStpMessageApiController {
 
 	/** Mirrors the upstream page-size cap so the "All" entry cannot ask for a page it will refuse. */
 	private static final int MAX_PAGE_SIZE = 200;
 
-	private final BackOfficeStpEntryService   service;
+	private final BackOfficeStpMessageService service;
 	private final BackOfficeStpHolidayService holidayService;
 
 	/**
@@ -43,7 +43,7 @@ public class BackOfficeStpEntryApiController {
 	 * so paging is delegated to the upstream: DataTables' row offset becomes a page number.
 	 */
 	@GetMapping("/paginated")
-	ResponseEntity<DataTableDto<SwiftMessageSummaryDto>> getEntries(
+	ResponseEntity<DataTableDto<SwiftMessageSummaryDto>> getMessages(
 			@RequestParam("draw") int draw,
 			@RequestParam("start") int start,
 			@RequestParam("length") int length,
@@ -61,7 +61,7 @@ public class BackOfficeStpEntryApiController {
 		int size = length > 0 ? length : MAX_PAGE_SIZE;
 		int page = start / size;
 
-		var result = service.searchEntries(page, size, from, to, direction, status, currency,
+		var result = service.searchMessages(page, size, from, to, direction, status, currency,
 				reference, account, bic);
 
 		// recordsTotal == recordsFiltered on purpose: the upstream applies the filters, so the only
@@ -79,7 +79,7 @@ public class BackOfficeStpEntryApiController {
 	}
 
 	/**
-	 * Same calendar the holidays screen reads, exposed under the entries permission: an entries-only
+	 * Same calendar the holidays screen reads, exposed under the messages permission: a messages-only
 	 * viewer still needs "outbound is held today" to make sense of a list full of PENDING rows.
 	 */
 	@GetMapping("/business-day-status")
@@ -88,9 +88,9 @@ public class BackOfficeStpEntryApiController {
 		return ResponseEntity.ok(holidayService.getBusinessDayStatus());
 	}
 
-	@GetMapping("/{entryId}")
-	ResponseEntity<SwiftMessageDetailDto> getEntry(@PathVariable String entryId) throws ValidationException {
+	@GetMapping("/{messageId}")
+	ResponseEntity<SwiftMessageDetailDto> getMessage(@PathVariable String messageId) throws ValidationException {
 
-		return ResponseEntity.ok(service.getEntry(entryId));
+		return ResponseEntity.ok(service.getMessage(messageId));
 	}
 }

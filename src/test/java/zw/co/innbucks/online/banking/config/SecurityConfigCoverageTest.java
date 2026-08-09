@@ -73,16 +73,16 @@ class SecurityConfigCoverageTest {
 	}
 
 	@Test
-	void stpEntriesPortalIsGetOnlyAndReadOnly() {
-		assertRule("HttpMethod.GET, \"/back-office/stp/entries\"", "STP_ENTRIES_VIEW");
+	void stpMessagesPortalIsGetOnlyAndReadOnly() {
+		assertRule("HttpMethod.GET, \"/back-office/stp/messages\"", "STP_MESSAGES_VIEW");
 
 		// The portal has no mutation. A non-GET matcher would hand a future resend/repair endpoint an
 		// authority written for reading — it must arrive with its own explicit rule instead.
-		assertThat(source).doesNotContain(".requestMatchers(\"/api/back-office/stp/entries/**\")");
+		assertThat(source).doesNotContain(".requestMatchers(\"/api/back-office/stp/messages/**\")");
 
-		// Holiday rules stay above the entries rules; neither may sit under a /back-office/stp/** catch-all.
+		// Holiday rules stay above the messages rules; neither may sit under a /back-office/stp/** catch-all.
 		assertThat(positionOf("HttpMethod.GET, \"/back-office/stp/holidays\""))
-				.isLessThan(positionOf("HttpMethod.GET, \"/back-office/stp/entries\""));
+				.isLessThan(positionOf("HttpMethod.GET, \"/back-office/stp/messages\""));
 		assertThat(source).doesNotContain("\"/back-office/stp/**\"", "\"/api/back-office/stp/**\"");
 	}
 

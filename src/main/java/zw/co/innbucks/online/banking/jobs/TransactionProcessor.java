@@ -17,7 +17,6 @@ import zw.co.innbucks.core.dto.enums.MessageType;
 import zw.co.innbucks.core.dto.enums.PaymentTypeDto;
 import zw.co.innbucks.core.dto.enums.TransactionTypeDto;
 import zw.co.innbucks.core.dto.profile.BankDto;
-import zw.co.innbucks.core.dto.trustlink.BusinessDayStatusDto;
 import zw.co.innbucks.core.model.BankTranType;
 import zw.co.innbucks.core.rest.client.BankersRealmClient;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
@@ -51,7 +50,6 @@ import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -107,14 +105,6 @@ public class TransactionProcessor {
 
 	/** Every audit record about a batch names it the same way (see BatchServiceImpl). */
 	private static final String AUDIT_RESOURCE_TYPE = "Batch";
-
-	/**
-	 * The business-day verdict for one calendar day, held so the swift push asks trustlink once a day
-	 * rather than once every five minutes. A day's verdict cannot drift in a way that matters: adding
-	 * a holiday mid-morning only ever CLOSES the gate, and trustlink's own gate closes it there anyway.
-	 */
-	private volatile LocalDate            businessDayStatusDate;
-	private volatile BusinessDayStatusDto businessDayStatus;
 
 	private ExecutorService batchExecutor;
 
@@ -736,17 +726,15 @@ public class TransactionProcessor {
 	 * actual enforcement point, so a network blip here costs nothing — while failing closed would
 	 * silently hold every RTGS payment of the day on an outage that has nothing to do with the
 	 * calendar. The worst case of proceeding is a message trustlink then holds itself.
+	 *
+	 * Asked fresh on every run, never cached: holidays can be DELETED same-day (a date entered in
+	 * error), and a verdict cached at 09:00 would keep holding the whole day's payments after the
+	 * calendar is corrected — while trustlink's live gate and every screen say the gate is open.
 	 */
 	private boolean isBusinessDay() {
-
-		var today = LocalDate.now();
-
 		try {
-			if (!today.equals(businessDayStatusDate) || businessDayStatus == null) {
-				businessDayStatus = holidayService.getBusinessDayStatus();
-				businessDayStatusDate = today;
-			}
-			return businessDayStatus == null || businessDayStatus.isBusinessDay();
+			var status = holidayService.getBusinessDayStatus();
+			return status == null || status.isBusinessDay();
 		} catch (Exception e) {
 			log.warn("Could not read the RTGS business-day status — proceeding (trustlink enforces the gate): {}",
 					e.getMessage());

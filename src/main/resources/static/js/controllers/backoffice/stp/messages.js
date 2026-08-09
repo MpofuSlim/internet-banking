@@ -1,8 +1,8 @@
 /**
- * Back Office STP Entries Controller — read-only list of the MT103 traffic exchanged with TrustLink.
- * Each row links to the standalone details page (backoffice/stp/entry-details.js).
+ * Back Office STP Messages Controller — read-only list of the MT103 traffic exchanged with TrustLink.
+ * Each row links to the standalone details page (backoffice/stp/message-details.js).
  */
-let stpEntriesDataTable;
+let stpMessagesDataTable;
 let directionFilter, statusFilter, referenceFilter, accountFilter;
 // Fed by the daterangepicker (paved path: backoffice/transactions/rtgs.js) - null means no date filter.
 let fromDate = null, toDate = null;
@@ -14,7 +14,7 @@ const setup = {
         referenceFilter = $('#referenceFilter');
         accountFilter = $('#accountFilter');
 
-        // Deep link: /back-office/stp/entries?reference=REF123 opens pre-filtered - the URL other
+        // Deep link: /back-office/stp/messages?reference=REF123 opens pre-filtered - the URL other
         // screens and tickets can point at. The table first loads after this, so no extra reload.
         const linkedReference = new URLSearchParams(window.location.search).get('reference');
         if (!isNullOrUndefined(linkedReference) && linkedReference.trim() !== '') {
@@ -55,8 +55,8 @@ const setup = {
     },
     initializeDataTable: () => {
         initServerSideDataTable(
-            '#stpEntriesDataTable',
-            '/api/back-office/stp/entries/paginated',
+            '#stpMessagesDataTable',
+            '/api/back-office/stp/messages/paginated',
             helpers.tableColumns(),
             {
                 ordering: false,
@@ -69,12 +69,12 @@ const setup = {
             }
         );
         // The init helper does not return the API; grab it by selector for row()/ajax.reload().
-        stpEntriesDataTable = $('#stpEntriesDataTable').DataTable();
+        stpMessagesDataTable = $('#stpMessagesDataTable').DataTable();
     },
     onClickEvents: () => {
         $('#filterBtn').on('click', function () {
             // Back to page one: a filter applied on page 9 of the old result set shows an empty table.
-            stpEntriesDataTable.ajax.reload();
+            stpMessagesDataTable.ajax.reload();
         });
 
         $('#clearFilterBtn').on('click', function () {
@@ -93,7 +93,7 @@ const setup = {
             fromDate = null;
             toDate = null;
 
-            stpEntriesDataTable.ajax.reload();
+            stpMessagesDataTable.ajax.reload();
         });
     }
 }
@@ -102,7 +102,7 @@ const events = {
     loadGateStatus: () => {
         $.ajax({
             type: 'GET',
-            url: '/api/back-office/stp/entries/business-day-status',
+            url: '/api/back-office/stp/messages/business-day-status',
             success: function (status) {
                 // Only a closed gate earns a banner - on a business day the list speaks for itself.
                 if (isNullOrUndefined(status) || status.businessDay !== false) {
@@ -113,7 +113,7 @@ const events = {
                     ? 'the next business day'
                     : moment(status.nextBusinessDay).format("DD MMM YYYY");
                 $('#gateClosedStripText')
-                    .text(`Non-business day${reason}. Outbound RTGS is held; queued entries release on ${releaseDay}.`);
+                    .text(`Non-business day${reason}. Outbound RTGS is held; queued messages release on ${releaseDay}.`);
                 toggleElementVisibility('gateClosedStrip', true);
             },
             error: function () {
@@ -212,9 +212,9 @@ const helpers = {
         {
             data: 'id',
             render: function (data) {
-                // A real link, not a button: ops open entries in new tabs beside TrustLink/SWIFT
+                // A real link, not a button: ops open messages in new tabs beside TrustLink/SWIFT
                 // screens, and the URL is what gets pasted into tickets.
-                return `<a class="btn btn-sm btn-soft-primary" href="/back-office/stp/entries/${escapeHtml(data)}">
+                return `<a class="btn btn-sm btn-soft-primary" href="/back-office/stp/messages/${escapeHtml(data)}">
                         <i class="bi-eye"></i> Details</a>`;
             }
         }

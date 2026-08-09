@@ -714,14 +714,23 @@ class TransactionProcessorTest {
 		}
 
 		@Test
-		void asksTrustlinkOnlyOncePerCalendarDay() throws Exception {
-			when(holidayService.getBusinessDayStatus()).thenReturn(BusinessDayStatusDto.builder()
-					.date(LocalDate.now()).businessDay(false).build());
+		void releasesHeldEntriesAsSoonAsTheGateReopens() throws Exception {
+			// The verdict is asked fresh every run — a holiday deleted same-day (a date entered in
+			// error) must reopen the gate on the very next run, not after a restart or at midnight.
+			when(holidayService.getBusinessDayStatus())
+					.thenReturn(BusinessDayStatusDto.builder()
+							.date(LocalDate.now()).businessDay(false).holidayName("Entered in error").build())
+					.thenReturn(BusinessDayStatusDto.builder()
+							.date(LocalDate.now()).businessDay(true).build());
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingSwiftTransactions(50)).thenReturn(Collections.emptyList());
 
 			processor.processPendingSwiftMessages();
-			processor.processPendingSwiftMessages();
+			verify(transactionService, never()).getPendingSwiftTransactions(anyInt());
 
-			verify(holidayService, times(1)).getBusinessDayStatus();
+			processor.processPendingSwiftMessages();
+			verify(holidayService, times(2)).getBusinessDayStatus();
+			verify(transactionService).getPendingSwiftTransactions(50);
 		}
 
 		@Test

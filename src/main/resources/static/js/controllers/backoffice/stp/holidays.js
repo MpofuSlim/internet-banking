@@ -167,8 +167,10 @@ const helpers = {
         },
         {
             data: 'name',
-            fnCreatedCell: function (nTd, sData) {
-                $(nTd).text(sData);
+            // render, not fnCreatedCell: DataTables writes the raw value through innerHTML BEFORE
+            // createdCell runs, so a .text() there still lets markup in the name execute in transit.
+            render: function (data) {
+                return isNullOrUndefined(data) ? '' : escapeHtml(data);
             }
         },
         {

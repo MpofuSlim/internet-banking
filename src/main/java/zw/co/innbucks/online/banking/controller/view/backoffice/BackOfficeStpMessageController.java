@@ -11,13 +11,13 @@ import org.springframework.web.servlet.ModelAndView;
 @Slf4j
 @Controller
 @RequiredArgsConstructor
-@RequestMapping(path = "/back-office/stp/entries")
-public class BackOfficeStpEntryController {
+@RequestMapping(path = "/back-office/stp/messages")
+public class BackOfficeStpMessageController {
 
 	@GetMapping
 	public ModelAndView index() {
 
-		return new ModelAndView("backoffice/stp/entries");
+		return new ModelAndView("backoffice/stp/messages");
 	}
 
 	/**
@@ -25,9 +25,9 @@ public class BackOfficeStpEntryController {
 	 * queries, open beside their other platforms, and that later STP actions (resend/repair) can
 	 * grow on. The id is read from the path by the page's controller script.
 	 */
-	@GetMapping("/{entryId}")
-	public ModelAndView details(@PathVariable String entryId) {
+	@GetMapping("/{messageId}")
+	public ModelAndView details(@PathVariable String messageId) {
 
-		return new ModelAndView("backoffice/stp/entry-details");
+		return new ModelAndView("backoffice/stp/message-details");
 	}
 }

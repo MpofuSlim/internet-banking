@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - RTGS holiday calendar — Back Office now controls which days RTGS runs
   - A new RTGS Holidays screen lists the Zimbabwe non-business days; authorised staff add or remove dates (from tomorrow onwards) and changes apply immediately
   - Outbound RTGS captured on a weekend or holiday is held automatically and goes out on the next business day
+  - Removing a wrongly-entered holiday releases that day's held payments on the very next run — no restart or waiting until tomorrow
+  - A rejected calendar change says why — "a holiday already exists for that date" rather than a generic "service unavailable"
   - The screen shows whether today is a business day and when held payments will release
   - Every calendar change is recorded in the audit trail and cannot be silenced
   - Managing the calendar sits with System Support Supervisor; Operations see it read-only

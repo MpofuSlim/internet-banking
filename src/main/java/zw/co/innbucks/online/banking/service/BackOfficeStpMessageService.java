@@ -7,7 +7,7 @@ import zw.co.innbucks.core.exception.ValidationException;
 import java.time.LocalDate;
 
 /**
- * The back office's window onto the STP entries (MT103s) exchanged with TrustLink.
+ * The back office's window onto the STP messages (MT103s) exchanged with TrustLink.
  * trustlink-integration owns the messages — this app keeps NO copy, it proxies every read through
  * {@code TrustlinkClient} so the terminal hop stays the single source of truth.
  *
@@ -18,16 +18,16 @@ import java.time.LocalDate;
  * DefaultExceptionHandler renders as a plain-text 400 that helper.js {@code getSafeErrorMessage}
  * shows verbatim — a raw Feign exception would reach the user as a stack-trace-shaped 500.
  */
-public interface BackOfficeStpEntryService {
+public interface BackOfficeStpMessageService {
 
 	/**
-	 * One page of STP entries, newest first (the upstream sorts {@code created DESC} and caps the
+	 * One page of STP messages, newest first (the upstream sorts {@code created DESC} and caps the
 	 * page size). Every filter is optional; string filters are case-insensitive contains upstream.
 	 */
-	SwiftMessagePageDto searchEntries(int page, int size, LocalDate from, LocalDate to, String direction,
-	                                  String status, String currency, String reference, String account,
-	                                  String bic) throws ValidationException;
+	SwiftMessagePageDto searchMessages(int page, int size, LocalDate from, LocalDate to, String direction,
+	                                   String status, String currency, String reference, String account,
+	                                   String bic) throws ValidationException;
 
-	/** The full entry, including the raw MT103 text — untrusted content, escape before rendering. */
-	SwiftMessageDetailDto getEntry(String id) throws ValidationException;
+	/** The full message, including the raw MT103 text — untrusted content, escape before rendering. */
+	SwiftMessageDetailDto getMessage(String id) throws ValidationException;
 }

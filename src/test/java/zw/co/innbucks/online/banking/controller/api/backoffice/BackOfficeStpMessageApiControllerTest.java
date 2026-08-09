@@ -14,7 +14,7 @@ import zw.co.innbucks.core.dto.trustlink.BusinessDayStatusDto;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessageDetailDto;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessagePageDto;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessageSummaryDto;
-import zw.co.innbucks.online.banking.service.BackOfficeStpEntryService;
+import zw.co.innbucks.online.banking.service.BackOfficeStpMessageService;
 import zw.co.innbucks.online.banking.service.BackOfficeStpHolidayService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 
@@ -33,16 +33,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
-class BackOfficeStpEntryApiControllerTest {
+class BackOfficeStpMessageApiControllerTest {
 
-	@Mock private BackOfficeStpEntryService   service;
+	@Mock private BackOfficeStpMessageService service;
 	@Mock private BackOfficeStpHolidayService holidayService;
 
 	private MockMvc mockMvc;
 
 	@BeforeEach
 	void setUp() {
-		mockMvc = MockMvcBuilders.standaloneSetup(new BackOfficeStpEntryApiController(service, holidayService)).build();
+		mockMvc = MockMvcBuilders.standaloneSetup(new BackOfficeStpMessageApiController(service, holidayService)).build();
 		MockSecurityContext.setDefaultUser();
 	}
 
@@ -56,7 +56,7 @@ class BackOfficeStpEntryApiControllerTest {
 				.totalElements(totalElements)
 				.content(IntStream.range(0, rows)
 						.<SwiftMessageSummaryDto>mapToObj(index -> SwiftMessageSummaryDto.builder()
-								.id("entry-" + index)
+								.id("message-" + index)
 								.paymentReference("REF" + index)
 								.amount(BigDecimal.TEN)
 								.build())
@@ -70,10 +70,10 @@ class BackOfficeStpEntryApiControllerTest {
 
 		@Test
 		void rowOffsetAndLengthBecomeAPageNumberAndSize() throws Exception {
-			when(service.searchEntries(anyInt(), anyInt(), isNull(), isNull(), isNull(), isNull(), isNull(),
+			when(service.searchMessages(anyInt(), anyInt(), isNull(), isNull(), isNull(), isNull(), isNull(),
 					isNull(), isNull(), isNull())).thenReturn(page(10, 95));
 
-			mockMvc.perform(get("/api/back-office/stp/entries/paginated")
+			mockMvc.perform(get("/api/back-office/stp/messages/paginated")
 							.param("draw", "4").param("start", "30").param("length", "10"))
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.draw").value(4))
@@ -84,15 +84,15 @@ class BackOfficeStpEntryApiControllerTest {
 					.andExpect(jsonPath("$.data[0].paymentReference").value("REF0"));
 
 			// start 30 / length 10 is page 3 — a wrong divisor here silently serves the wrong rows.
-			verify(service).searchEntries(3, 10, null, null, null, null, null, null, null, null);
+			verify(service).searchMessages(3, 10, null, null, null, null, null, null, null, null);
 		}
 
 		@Test
 		void everyFilterIsPassedThroughToTheService() throws Exception {
-			when(service.searchEntries(anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any()))
+			when(service.searchMessages(anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any()))
 					.thenReturn(page(1, 1));
 
-			mockMvc.perform(get("/api/back-office/stp/entries/paginated")
+			mockMvc.perform(get("/api/back-office/stp/messages/paginated")
 							.param("draw", "1").param("start", "0").param("length", "25")
 							.param("from", "2026-08-01").param("to", "2026-08-07")
 							.param("direction", "OUTBOUND").param("status", "SETTLED")
@@ -100,29 +100,29 @@ class BackOfficeStpEntryApiControllerTest {
 							.param("account", "0011").param("bic", "MBCAZWHX"))
 					.andExpect(status().isOk());
 
-			verify(service).searchEntries(0, 25, LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 7),
+			verify(service).searchMessages(0, 25, LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 7),
 					"OUTBOUND", "SETTLED", "USD", "REF123", "0011", "MBCAZWHX");
 		}
 
 		@Test
 		void negativeLengthIsTheAllEntryAndAsksForTheLargestAllowedPage() throws Exception {
-			when(service.searchEntries(anyInt(), anyInt(), isNull(), isNull(), isNull(), isNull(), isNull(),
+			when(service.searchMessages(anyInt(), anyInt(), isNull(), isNull(), isNull(), isNull(), isNull(),
 					isNull(), isNull(), isNull())).thenReturn(page(2, 2));
 
-			mockMvc.perform(get("/api/back-office/stp/entries/paginated")
+			mockMvc.perform(get("/api/back-office/stp/messages/paginated")
 							.param("draw", "1").param("start", "0").param("length", "-1"))
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.data.length()").value(2));
 
-			verify(service).searchEntries(0, 200, null, null, null, null, null, null, null, null);
+			verify(service).searchMessages(0, 200, null, null, null, null, null, null, null, null);
 		}
 
 		@Test
 		void anEmptyUpstreamPageYieldsZeroedCountsRatherThanAnError() throws Exception {
-			when(service.searchEntries(anyInt(), anyInt(), isNull(), isNull(), isNull(), isNull(), isNull(),
+			when(service.searchMessages(anyInt(), anyInt(), isNull(), isNull(), isNull(), isNull(), isNull(),
 					isNull(), isNull(), isNull())).thenReturn(null);
 
-			mockMvc.perform(get("/api/back-office/stp/entries/paginated")
+			mockMvc.perform(get("/api/back-office/stp/messages/paginated")
 							.param("draw", "1").param("start", "0").param("length", "10"))
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.recordsTotal").value(0))
@@ -135,7 +135,7 @@ class BackOfficeStpEntryApiControllerTest {
 	class BusinessDayStatus {
 
 		@Test
-		void servesTheCalendarVerdictAndWinsOverTheEntryIdRoute() throws Exception {
+		void servesTheCalendarVerdictAndWinsOverTheMessageIdRoute() throws Exception {
 			when(holidayService.getBusinessDayStatus()).thenReturn(BusinessDayStatusDto.builder()
 					.date(LocalDate.of(2026, 8, 10))
 					.businessDay(false)
@@ -143,10 +143,10 @@ class BackOfficeStpEntryApiControllerTest {
 					.nextBusinessDay(LocalDate.of(2026, 8, 12))
 					.build());
 
-			// The literal path must resolve here, not to GET /{entryId} with id "business-day-status".
+			// The literal path must resolve here, not to GET /{messageId} with id "business-day-status".
 			// Date FORMAT is not asserted: standaloneSetup lacks the app's JavaTime JSON config, so
 			// LocalDate serialises differently here than in the running app (ISO strings, verified live).
-			mockMvc.perform(get("/api/back-office/stp/entries/business-day-status"))
+			mockMvc.perform(get("/api/back-office/stp/messages/business-day-status"))
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.businessDay").value(false))
 					.andExpect(jsonPath("$.holidayName").value("Heroes' Day"))
@@ -160,15 +160,15 @@ class BackOfficeStpEntryApiControllerTest {
 
 		@Test
 		void servesTheDetailIncludingTheRawMessage() throws Exception {
-			when(service.getEntry("entry-1")).thenReturn(SwiftMessageDetailDto.builder()
-					.id("entry-1")
+			when(service.getMessage("message-1")).thenReturn(SwiftMessageDetailDto.builder()
+					.id("message-1")
 					.rawMessage(":20:REF123")
 					.paymentNarration("Invoice 42")
 					.build());
 
-			mockMvc.perform(get("/api/back-office/stp/entries/entry-1"))
+			mockMvc.perform(get("/api/back-office/stp/messages/message-1"))
 					.andExpect(status().isOk())
-					.andExpect(jsonPath("$.id").value("entry-1"))
+					.andExpect(jsonPath("$.id").value("message-1"))
 					.andExpect(jsonPath("$.rawMessage").value(":20:REF123"))
 					.andExpect(jsonPath("$.paymentNarration").value("Invoice 42"));
 		}

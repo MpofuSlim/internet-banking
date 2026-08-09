@@ -59,10 +59,10 @@ public enum SystemPermission {
 	RTGS_VIEW("View the RTGS review queue and reports", BACK_OFFICE, "RTGS review"),
 	RTGS_APPROVE("Approve or reject client-submitted RTGS transfers", BACK_OFFICE, "RTGS review"),
 
-	// ----- back office: STP entries (the MT103 traffic exchanged with TrustLink) -----
+	// ----- back office: STP messages (the MT103 traffic exchanged with TrustLink) -----
 	// Read-only for now: the portal shows the traffic, it cannot touch it. Resend/repair/return
 	// arrive as their own maker-checker permissions, never by widening this one.
-	STP_ENTRIES_VIEW("View STP entries (RTGS MT103 traffic)", BACK_OFFICE, "STP entries"),
+	STP_MESSAGES_VIEW("View STP messages (RTGS MT103 traffic)", BACK_OFFICE, "STP messages"),
 
 	// ----- back office: telegraphic transfer review (client-submitted, international) -----
 	TELEGRAPHIC_TRANSFER_VIEW("View the telegraphic transfer queue and reports", BACK_OFFICE, "Telegraphic transfers"),

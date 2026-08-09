@@ -1,5 +1,8 @@
 package zw.co.innbucks.online.banking.service.impl;
 
+import feign.FeignException;
+import feign.Request;
+import feign.Response;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -17,12 +20,15 @@ import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -44,6 +50,15 @@ class BackOfficeStpHolidayServiceImplTest {
 		var captor = ArgumentCaptor.forClass(AuditEvent.class);
 		verify(auditEventPublisher).publish(captor.capture());
 		return captor.getValue();
+	}
+
+	/** A real Feign error, exactly as trustlink's DefaultExceptionHandler produces it. */
+	private FeignException feignError(int status, String body) {
+		var request = Request.create(Request.HttpMethod.GET, "/api/holidays",
+				Map.of(), null, StandardCharsets.UTF_8, null);
+		return FeignException.errorStatus("trustlink", Response.builder()
+				.status(status).reason("").request(request)
+				.body(body, StandardCharsets.UTF_8).build());
 	}
 
 	@Nested
@@ -117,6 +132,34 @@ class BackOfficeStpHolidayServiceImplTest {
 		}
 
 		@Test
+		void trustlinkValidationRejectionIsRelayedAsWritten() {
+			// The 400 body IS trustlink's user-safe message — masking it as "unavailable" sends ops
+			// retrying a rejection that can never succeed.
+			when(trustlinkClient.createHoliday(any()))
+					.thenThrow(feignError(400, "A holiday already exists for 2026-12-25"));
+
+			assertThatThrownBy(() -> service.createHoliday(
+					HolidayDto.builder().date(LocalDate.of(2026, 12, 25)).name("Christmas").build()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessage("A holiday already exists for 2026-12-25");
+
+			verify(auditEventPublisher, never()).publish(any());
+		}
+
+		@Test
+		void aJsonShaped400StaysBehindTheGenericMessage() {
+			// A JSON body is some other 400 (bean validation etc.) — its shape was never written
+			// for an end user.
+			when(trustlinkClient.createHoliday(any()))
+					.thenThrow(feignError(400, "{\"errors\":[\"date must not be null\"]}"));
+
+			assertThatThrownBy(() -> service.createHoliday(
+					HolidayDto.builder().date(LocalDate.now()).name("Heroes' Day").build()))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("unavailable");
+		}
+
+		@Test
 		void upstreamFailureIsTranslatedAndNothingIsAudited() {
 			when(trustlinkClient.createHoliday(any())).thenThrow(new RuntimeException("500 from trustlink"));
 
@@ -162,6 +205,20 @@ class BackOfficeStpHolidayServiceImplTest {
 			var event = capturePublishedEvent();
 			assertThat(event.getResourceId()).isEqualTo("holiday-1");
 			assertThat(event.getDetails()).containsEntry("change", "removed").doesNotContainKey("name");
+		}
+
+		@Test
+		void deletingAMissingHolidaySaysNotFoundNotUnavailable() {
+			when(trustlinkClient.getHolidays(any(), any())).thenReturn(List.of());
+			doThrow(feignError(404, "Failed to locate requested resource with id: holiday-9"))
+					.when(trustlinkClient).deleteHoliday("holiday-9");
+
+			assertThatThrownBy(() -> service.deleteHoliday("holiday-9"))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("no longer on the calendar");
+
+			// A delete that did not happen must never leave a record saying it did.
+			verify(auditEventPublisher, never()).publish(any());
 		}
 
 		@Test

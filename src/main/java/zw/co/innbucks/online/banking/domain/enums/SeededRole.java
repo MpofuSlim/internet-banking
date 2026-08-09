@@ -20,7 +20,7 @@ import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_A
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_HOLIDAYS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_HOLIDAYS_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_VIEW;
-import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_ENTRIES_VIEW;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGES_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.SYSTEM_SETTINGS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TELEGRAPHIC_TRANSFER_APPROVE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TELEGRAPHIC_TRANSFER_PROCESS;
@@ -67,7 +67,7 @@ public enum SeededRole {
 			// Operations runs the RTGS day: seeing the STP traffic and the holiday calendar is part of
 			// that job, so both _VIEWs seed here. Managing the calendar stays with System Support Supervisor.
 			EnumSet.of(RTGS_VIEW, TRANSFER_VIEW, TRANSFER_INITIATE, BATCH_VIEW, BATCH_INITIATE,
-					CORPORATES_VIEW, STP_ENTRIES_VIEW, RTGS_HOLIDAYS_VIEW)),
+					CORPORATES_VIEW, STP_MESSAGES_VIEW, RTGS_HOLIDAYS_VIEW)),
 
 	OPERATIONS_SUPERVISOR("Operations Supervisor",
 			"Operations Officer capabilities plus approval of transfers, RTGS and batches",

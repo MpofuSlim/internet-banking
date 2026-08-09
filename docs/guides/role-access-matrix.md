@@ -42,7 +42,7 @@ Roles are **data** — a custom role granting the same permissions gets the same
 | **SA** | *(not a role)* `ROLE_ADMIN` | Hardcoded break-glass authority listed in **every** back-office rule. Deliberately not editable data — admin access cannot be lost to a bad role edit. |
 | **T** | Teller | `CORPORATES_VIEW`, `TRANSFER_VIEW`, `TRANSFER_INITIATE`, `RTGS_VIEW`, `BATCH_VIEW`, `BATCH_INITIATE`, `ZIMRA_VIEW`, `ZIMRA_PROCESS` |
 | **TS** | Teller Supervisor | Teller **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE` |
-| **O** | Operations Officer | `CORPORATES_VIEW`, `TRANSFER_VIEW`, `TRANSFER_INITIATE`, `RTGS_VIEW`, `BATCH_VIEW`, `BATCH_INITIATE` (no ZIMRA), `STP_ENTRIES_VIEW`, `RTGS_HOLIDAYS_VIEW` |
+| **O** | Operations Officer | `CORPORATES_VIEW`, `TRANSFER_VIEW`, `TRANSFER_INITIATE`, `RTGS_VIEW`, `BATCH_VIEW`, `BATCH_INITIATE` (no ZIMRA), `STP_MESSAGES_VIEW`, `RTGS_HOLIDAYS_VIEW` |
 | **OS** | Operations Supervisor | Operations Officer **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE` |
 | **IB** | International Banking Officer | `TELEGRAPHIC_TRANSFER_VIEW`, `TELEGRAPHIC_TRANSFER_PROCESS` — telegraphic transfers only |
 | **IBS** | International Banking Supervisor | IB **+** `TELEGRAPHIC_TRANSFER_APPROVE` |
@@ -54,7 +54,7 @@ Roles are **data** — a custom role granting the same permissions gets the same
 `CORPORATE_AUTHORIZATIONS_VIEW`, `CORPORATE_USERS_VIEW`, `CORPORATE_BENEFICIARIES_VIEW`,
 `CORPORATE_STANDING_ORDERS_VIEW`, `CORPORATE_ZIMRA_VIEW`, `CORPORATE_DETAILS_VIEW`, `PROFILE_ACCESS_VIEW`,
 `TRANSFER_VIEW`, `RTGS_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW`, `BATCH_VIEW`, `ZIMRA_VIEW`, `APPROVAL_TIERS_VIEW`,
-`USERS_VIEW`, `ROLES_VIEW`, `DEPARTMENTS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_ENTRIES_VIEW`, `SYSTEM_SETTINGS_VIEW`,
+`USERS_VIEW`, `ROLES_VIEW`, `DEPARTMENTS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGES_VIEW`, `SYSTEM_SETTINGS_VIEW`,
 `AUDIT_VIEW`.
 
 ⚠️ `AUDIT_EXPORT` does **not** end in `_VIEW`, so **no seeded role holds it** — not even Auditor. Only
@@ -69,14 +69,14 @@ reading the trail on screen and walking out with a copy of it are different deci
 
 | Menu entry | Path | Guard (besides `ROLE_ADMIN`) | T | TS | O | OS | IB | IBS | SS | SSS | AU |
 |---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **Back Office** (section heading) | — | any of `CORPORATES_VIEW`, `INDIVIDUALS_VIEW`, `TRANSFER_INITIATE`, `TRANSFER_VIEW`, `BATCH_VIEW`, `RTGS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_ENTRIES_VIEW`, `ZIMRA_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **Back Office** (section heading) | — | any of `CORPORATES_VIEW`, `INDIVIDUALS_VIEW`, `TRANSFER_INITIATE`, `TRANSFER_VIEW`, `BATCH_VIEW`, `RTGS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGES_VIEW`, `ZIMRA_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Corporates | `/back-office/clients/corporates` | `CORPORATES_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | Transfers → RTGS Transfer | `/back-office/transfer/rtgs` | `TRANSFER_INITIATE` | ✓ | ✓ | ✓ | ✓ |   |   |   |   |   |
 | Transactions | `/back-office/transactions` | `TRANSFER_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | Batch Payments | `/back-office/batch-payments` | `BATCH_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | RTGS > Review Queue | `/back-office/transactions/rtgs` | `RTGS_VIEW` | ✓ | ✓ | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | RTGS > Holidays | `/back-office/stp/holidays` | `RTGS_HOLIDAYS_VIEW` |   |   | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
-| RTGS > STP Messages | `/back-office/stp/entries` | `STP_ENTRIES_VIEW` |   |   | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
+| RTGS > STP Messages | `/back-office/stp/messages` | `STP_MESSAGES_VIEW` |   |   | ✓ | ✓ |   |   | ✓ | ✓ | ✓ |
 | Telegraphic Transfers | `/back-office/transactions/telegraphic-transfer` | `TELEGRAPHIC_TRANSFER_VIEW` |   |   |   |   | ✓ | ✓ | ✓ | ✓ | ✓ |
 | ZIMRA TIN Verification | `/back-office/zimra/tin-verification` | `ZIMRA_VIEW` | ✓ | ✓ |   |   |   |   | ✓ | ✓ | ✓ |
 | Exchange Rates | `/exchange-rates` | *(none — any authenticated user)* | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -145,7 +145,7 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 13 | any | `/api/back-office/transactions/rtgs/**` | `RTGS_APPROVE` |
 | 13a | GET | `/back-office/stp/holidays`, `/api/back-office/stp/holidays/**` | `RTGS_HOLIDAYS_VIEW` |
 | 13b | any | `/api/back-office/stp/holidays/**` | `RTGS_HOLIDAYS_MANAGE` — keep both **above** any future `/back-office/stp/**` catch-all |
-| 13c | GET | `/back-office/stp/entries`, `/back-office/stp/entries/**` (standalone entry details), `/api/back-office/stp/entries/**` | `STP_ENTRIES_VIEW` — **GET only**: the portal is read-only, so non-GET falls through to the back-office backstop. A future resend/repair endpoint must arrive with its own explicit rule, never inherit this one |
+| 13c | GET | `/back-office/stp/messages`, `/back-office/stp/messages/**` (standalone message details), `/api/back-office/stp/messages/**` | `STP_MESSAGES_VIEW` — **GET only**: the portal is read-only, so non-GET falls through to the back-office backstop. A future resend/repair endpoint must arrive with its own explicit rule, never inherit this one |
 | 14 | GET | `/back-office/transactions/telegraphic-transfer/**` + API | `TELEGRAPHIC_TRANSFER_VIEW` |
 | 15 | POST | `/api/back-office/transactions/telegraphic-transfer/*/approve` | `TELEGRAPHIC_TRANSFER_APPROVE` |
 | 16 | POST | `/api/back-office/transactions/telegraphic-transfer/*/reject` | `TELEGRAPHIC_TRANSFER_PROCESS` **or** `TELEGRAPHIC_TRANSFER_APPROVE` |
