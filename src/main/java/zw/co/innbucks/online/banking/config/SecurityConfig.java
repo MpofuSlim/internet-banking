@@ -111,6 +111,22 @@ public class SecurityConfig {
 						.requestMatchers("/api/back-office/transactions/rtgs/**")
 							.hasAnyAuthority("ROLE_ADMIN", "RTGS_APPROVE")
 
+						// ---- RTGS holiday calendar (STP ops config, proxied to trustlink-integration).
+						// Future STP portal rules will claim the wider /back-office/stp/** space — keep
+						// these holiday-specific matchers ABOVE any later STP catch-all. ----
+						.requestMatchers(HttpMethod.GET, "/back-office/stp/holidays", "/api/back-office/stp/holidays/**")
+							.hasAnyAuthority("ROLE_ADMIN", "RTGS_HOLIDAYS_VIEW")
+						.requestMatchers("/api/back-office/stp/holidays/**")
+							.hasAnyAuthority("ROLE_ADMIN", "RTGS_HOLIDAYS_MANAGE")
+
+						// ---- STP messages portal (read-only view of the MT103 traffic, proxied to
+						// trustlink-integration). GET only on purpose: the page has no mutation, and the
+						// non-GET methods deliberately fall through to the back office backstop rather than
+						// being handed to a VIEW authority — a future resend/repair endpoint must arrive with
+						// its own explicit rule, not inherit one written for reading. ----
+						.requestMatchers(HttpMethod.GET, "/back-office/stp/messages", "/back-office/stp/messages/**", "/api/back-office/stp/messages/**")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGES_VIEW")
+
 						// ---- telegraphic transfer review queue (client-submitted, international;
 						// must precede /back-office/transactions). Maker (process/request-info/
 						// resume/notes) needs PROCESS; the supervisor decision needs APPROVE; reject

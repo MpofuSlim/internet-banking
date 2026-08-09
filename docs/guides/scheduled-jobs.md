@@ -502,6 +502,13 @@ Notification status has no intermediate in-flight value, so there is no per-row 
 without the lock two members could both submit the same MT message. A node that misses the lock skips the
 cycle.
 
+**Holiday gate:** the MON-FRI cron already suppresses weekends; inside the lock the run also asks
+trustlink-integration for the business-day status (`BackOfficeStpHolidayService`, cached per calendar
+day) and returns without processing on a public holiday. Entries stay `PENDING` and go out on the next
+business-day run — the same queue point weekends have always used. **Fail-open:** an unreadable status
+logs a warning and proceeds, because trustlink runs the same gate at the terminal hop and failing closed
+would stop RTGS on a network blip. Holidays are maintained on Back Office → RTGS Holidays.
+
 **Process:**
 1. Query RTGS transactions pending SWIFT notification (capped at `tranPollerLimit`)
 2. For each transaction:

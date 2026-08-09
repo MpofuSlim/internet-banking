@@ -35,7 +35,18 @@ build/
 /.playwright-mcp/
 /docs/plans/
 /docs/qa-evidence/
-/.claude/
+# Local Claude working files stay out of history — QA credentials, the local settings
+# overlay and scratch worktrees. The one exception is skills/: CLAUDE.md delegates the
+# feature recipes, testing paved path and manual-QA steps to those files, so if they are
+# not tracked a fresh clone gets documentation pointing at files it does not have.
+# Listing the directory contents (not the directory itself) is required — git will not
+# descend into an excluded directory, so a negation below it would never be evaluated.
+/.claude/*
+!/.claude/skills/
+# qa-credentials.md is tracked by explicit decision so a new machine can run QA without being
+# told the logins out-of-band. DEV-ONLY throwaway credentials — never add a staging or production
+# secret to it; git history keeps a password even after a later commit removes it.
+!/.claude/qa-credentials.md
 /.claude-qa/
 qa-fixtures/
 # QA/screenshot scratch dropped at the repo root — no legitimate image lives here

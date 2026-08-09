@@ -10,6 +10,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.2.2] - 2026-08-09
+
+### Added
+- RTGS holiday calendar — Back Office now controls which days RTGS runs
+  - A new RTGS Holidays screen lists the Zimbabwe non-business days; authorised staff add or remove dates (from tomorrow onwards) and changes apply immediately
+  - Outbound RTGS captured on a weekend or holiday is held automatically and goes out on the next business day
+  - Removing a wrongly-entered holiday releases that day's held payments on the very next run — no restart or waiting until tomorrow
+  - A rejected calendar change says why — "a holiday already exists for that date" rather than a generic "service unavailable"
+  - The screen shows whether today is a business day and when held payments will release
+  - Every calendar change is recorded in the audit trail and cannot be silenced
+  - Managing the calendar sits with System Support Supervisor; Operations see it read-only
+- STP Messages — Back Office can see every RTGS MT103 exchanged with TrustLink
+  - A new read-only screen under the RTGS menu lists inbound and outbound messages, with the same filters and date picker as the Review Queue
+  - Each message opens on its own page — a link you can paste into tickets — showing the full detail grouped the way a payments person reads an MT103
+  - Every field can be copied with one click, and the raw MT103 can be copied or downloaded under the exact file name exchanged with TrustLink
+  - On a non-business day both RTGS screens say so, including when queued payments will release
+- The RTGS menu now groups Review Queue, STP Messages and Holidays in one place
+- International Banking are warned before turning down a transfer that has already been authorised
+  - The reject box now says plainly that two approvers have already signed the wire, and to stop it only if it has not yet gone out on SWIFT
+  - The routine guidance — that rejection is final and the client is emailed your reason — has moved under the box, so it no longer crowds the screen
+
+### Fixed
+- Text throughout the app is easier to read
+  - Status labels, highlighted notices and helper text now meet accessibility contrast guidance, in both light and dark mode
+  - The message International Banking send when they need more information from you was previously very faint against its background and easy to miss entirely
+- A processed telegraphic transfer now reads "Processed" on the transfer's own page, matching your transactions list
+  - The two screens disagreed: the list said "Processed" while the transfer's own page still said "Bank Approved" after the wire had been sent
+- The second approval step for a telegraphic transfer now describes what happens next correctly
+  - It pointed to a step by a name that no longer exists, and promised the client would be told the transfer was "complete" — the wording they actually see is "Processed", because the money still has to travel through correspondent banks
+
 ## [1.2.1] - 2026-07-30
 
 ### Added

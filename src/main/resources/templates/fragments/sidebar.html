@@ -183,7 +183,7 @@
             </div>
           </section>
 
-          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'INDIVIDUALS_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'ZIMRA_VIEW', 'TELEGRAPHIC_TRANSFER_VIEW')">
+          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'INDIVIDUALS_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'RTGS_HOLIDAYS_VIEW', 'STP_MESSAGES_VIEW', 'ZIMRA_VIEW', 'TELEGRAPHIC_TRANSFER_VIEW')">
             <span class="dropdown-header mt-4">Back Office</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
@@ -234,12 +234,31 @@
                 <span class="nav-link-title">Batch Payments</span>
               </a>
             </div>
-            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'RTGS_VIEW')">
-              <a class="nav-link" th:href="@{/back-office/transactions/rtgs}" data-placement="left"
-                 th:classappend="${#strings.contains(servletPath, '/back-office/transactions/rtgs') ? 'active':''}">
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'RTGS_VIEW', 'STP_MESSAGES_VIEW', 'RTGS_HOLIDAYS_VIEW')">
+              <a class="nav-link dropdown-toggle" href="#navbarBackOfficeRtgsMenu" role="button"
+                 data-bs-toggle="collapse" data-bs-target="#navbarBackOfficeRtgsMenu"
+                 th:attr="aria-expanded=${#strings.contains(servletPath, '/back-office/transactions/rtgs')
+                 or #strings.contains(servletPath, '/back-office/stp/') ? 'true' : 'false'}"
+                 th:classappend="${#strings.contains(servletPath, '/back-office/transactions/rtgs')
+                 or #strings.contains(servletPath, '/back-office/stp/') ? 'active':'collapsed'}"
+                 aria-controls="navbarBackOfficeRtgsMenu">
                 <i class="bi bi-bank nav-icon"></i>
-                <span class="nav-link-title">RTGS Review</span>
+                <span class="nav-link-title">RTGS</span>
               </a>
+              <div class="nav-collapse collapse" data-bs-parent="#navbarVerticalMenu"
+                   id="navbarBackOfficeRtgsMenu"
+                   th:classappend="${#strings.contains(servletPath, '/back-office/transactions/rtgs')
+                   or #strings.contains(servletPath, '/back-office/stp/') ? 'show':''}">
+                <a class="nav-link" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'RTGS_VIEW')"
+                   th:classappend="${#strings.contains(servletPath, '/back-office/transactions/rtgs') ? 'active':''}"
+                   th:href="@{/back-office/transactions/rtgs}">Review Queue</a>
+                <a class="nav-link" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'STP_MESSAGES_VIEW')"
+                   th:classappend="${#strings.contains(servletPath, '/back-office/stp/messages') ? 'active':''}"
+                   th:href="@{/back-office/stp/messages}">STP Messages</a>
+                <a class="nav-link" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'RTGS_HOLIDAYS_VIEW')"
+                   th:classappend="${#strings.contains(servletPath, '/back-office/stp/holidays') ? 'active':''}"
+                   th:href="@{/back-office/stp/holidays}">Holidays</a>
+              </div>
             </div>
             <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'TELEGRAPHIC_TRANSFER_VIEW')">
               <a class="nav-link" th:href="@{/back-office/transactions/telegraphic-transfer}" data-placement="left"

@@ -196,7 +196,8 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 		transaction.setStatus(TranStatus.COMPLETED);
 		transaction.setProcessed(LocalDateTime.now());
 		// responseCode stays "003" deliberately — "000" means core-banking success, and the
-		// client badge reads COMPLETED + non-000 TELEGRAPHIC as "BANK APPROVED".
+		// client badge reads COMPLETED + non-000 TELEGRAPHIC as "PROCESSED" (not "completed":
+		// the wire is on SWIFT, the beneficiary credit is still downstream).
 		transaction.setResponseDescription("Telegraphic transfer settled by International Banking");
 		transactionService.put(transaction);
 

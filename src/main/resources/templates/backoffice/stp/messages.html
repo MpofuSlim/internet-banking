@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>STP Messages</title>
+    <link rel="stylesheet" th:href="@{/vendor/daterangepicker/daterangepicker.css}">
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" href="#">Back Office</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">STP Messages</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">STP Messages</h1>
+                    <p class="page-header-text">Every RTGS MT103 exchanged with TrustLink, inbound and outbound.
+                        This is a read-only view.</p>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Card -->
+        <div class="card">
+            <!-- Header -->
+            <div class="card-header card-header-content-md-between">
+                <div class="mb-2 mb-md-0">
+                    <div class="row g-2">
+                        <div class="col-auto">
+                            <input type="text" id="referenceFilter" class="form-control form-control-sm"
+                                   placeholder="Reference" maxlength="50" aria-label="Filter by reference"
+                                   style="min-width: 150px;">
+                        </div>
+                        <div class="col-auto">
+                            <div class="tom-select-custom">
+                                <select id="directionFilter" class="js-select form-select form-select-sm"
+                                        autocomplete="off" aria-label="Filter by direction"
+                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                                    <option value="ALL">All Directions</option>
+                                    <option value="INBOUND">Inbound</option>
+                                    <option value="OUTBOUND">Outbound</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-auto">
+                            <div class="tom-select-custom">
+                                <select id="statusFilter" class="js-select form-select form-select-sm"
+                                        autocomplete="off" aria-label="Filter by status"
+                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                                    <option value="ALL">All Statuses</option>
+                                    <option value="PENDING">Pending</option>
+                                    <option value="PROCESSING">Processing</option>
+                                    <option value="SUBMITTED">Submitted</option>
+                                    <option value="SETTLED">Settled</option>
+                                    <option value="COMPLETED">Completed</option>
+                                    <option value="REJECTED">Rejected</option>
+                                    <option value="FAILED">Failed</option>
+                                    <option value="ERROR">Error</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-auto">
+                            <input type="text" id="dateRangeFilter" class="form-control form-control-sm"
+                                   placeholder="Select date range" aria-label="Filter by date range"
+                                   style="min-width: 200px;">
+                        </div>
+                        <div class="col-auto">
+                            <input type="text" id="accountFilter" class="form-control form-control-sm"
+                                   placeholder="Sender or beneficiary account" maxlength="50"
+                                   aria-label="Filter by account" style="min-width: 170px;">
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-primary" id="filterBtn">
+                                <i class="bi-funnel me-1"></i> Filter
+                            </button>
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-white" id="clearFilterBtn">
+                                <i class="bi-x-circle me-1"></i> Clear
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- End Header -->
+
+            <!-- Shown only while the RTGS gate is closed - on a business day the list needs no banner,
+                 and a failed status read stays silent (the strip is information, not a control). -->
+            <div id="gateClosedStrip" class="card-body py-3 d-none">
+                <div class="alert alert-soft-warning text-dark mb-0" role="alert">
+                    <i class="bi-calendar-x me-2"></i><span id="gateClosedStripText"></span>
+                </div>
+            </div>
+
+            <!-- Table -->
+            <div class="table-responsive datatable-custom">
+                <table id="stpMessagesDataTable"
+                       class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <th>Date</th>
+                        <th>Direction</th>
+                        <th>Reference</th>
+                        <th>Amount</th>
+                        <th>Beneficiary</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+            <!-- End Table -->
+
+            <!-- Footer -->
+            <div class="card-footer">
+                <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                            <span class="me-2">Showing:</span>
+
+                            <!-- Select -->
+                            <div class="tom-select-custom">
+                                <select id="datatableEntries"
+                                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                                        data-hs-tom-select-options='{
+                                            "searchInDropdown": false,
+                                            "hideSearch": true
+                                          }'>
+                                    <option value="10" selected>10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                            <!-- End Select -->
+
+                            <span class="text-secondary me-2">of</span>
+
+                            <!-- Pagination Quantity -->
+                            <span id="datatableWithPaginationInfoTotalQty"></span>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+
+                    <div class="col-sm-auto">
+                        <div class="d-flex justify-content-center justify-content-sm-end">
+                            <!-- Pagination -->
+                            <nav id="datatablePagination" aria-label="STP messages pagination"></nav>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+                </div>
+                <!-- End Row -->
+            </div>
+            <!-- End Footer -->
+        </div>
+        <!-- End Card -->
+    </div>
+
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/daterangepicker.js}"></script>
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
+    <script th:src="@{/js/controllers/backoffice/stp/messages.js}"></script>
+</section>
+</body>
+</html>

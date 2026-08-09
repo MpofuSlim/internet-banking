@@ -420,9 +420,10 @@
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
-                        <p class="text-muted">This <strong>authorises</strong> the wire — it does not complete it.
-                            International Banking then settle it manually (forex, SWIFT, core banking) and return to
-                            <strong>Confirm Settlement</strong>, at which point the client is told the transfer is complete.</p>
+                        <p class="text-muted">This is the <strong>second of two approvals</strong>. It authorises the
+                            wire but does not send it — International Banking then send the payment and use
+                            <strong>Mark as Processed</strong> to attach the SWIFT message, which is when the client
+                            is told.</p>
                         <textarea id="approveCommentInput" class="form-control" rows="3" maxlength="500"
                                   placeholder="Optional approval comment"></textarea>
                     </div>
@@ -482,10 +483,18 @@
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
+                        <!-- Revealed only from APPROVED: rejecting there aborts a wire two approvers already
+                             authorised, which is a materially different decision from turning down a new request.
+                             It earns the prominent slot precisely because it is the exceptional case; the routine
+                             guidance sits under the field as helper text so it costs no reading up front. -->
+                        <p class="text-danger d-none" id="rejectApprovedWarning"><strong>This transfer has already
+                            been authorised.</strong> Only reject it if the wire has not yet been sent on SWIFT.</p>
                         <div class="js-form-message">
                             <textarea id="rejectReasonInput" class="form-control" rows="3" maxlength="500" required
                                       placeholder="Reason for rejection — shown to the client"></textarea>
                             <span class="invalid-feedback">Please enter a rejection reason</span>
+                            <span class="form-text small text-muted">Rejection is final and the client is emailed
+                                your reason.</span>
                         </div>
                     </div>
                     <div class="modal-footer">

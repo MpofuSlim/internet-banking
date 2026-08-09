@@ -65,9 +65,13 @@
                                       th:if="${transaction.status.name() eq 'AUTH_APPROVED' and transaction.extendedType.name() eq 'TELEGRAPHIC'}">
                             <span class="legend-indicator bg-info"></span>SUBMITTED FOR PROCESSING
                         </span>
+                        <!-- "PROCESSED", never "BANK APPROVED" or "COMPLETED": the bank has sent the wire on
+                             SWIFT, but the beneficiary's credit is downstream via correspondent banks, so anything
+                             stronger over-promises. Must stay in step with helper.js getTranDisplayBadge, which the
+                             transactions LIST renders from — the two screens are one click apart. -->
                         <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
                                       th:if="${transaction.status.name() eq 'COMPLETED' and transaction.extendedType.name() eq 'TELEGRAPHIC' and transaction.responseCode ne '000'}">
-                            <span class="legend-indicator bg-success"></span>BANK APPROVED
+                            <span class="legend-indicator bg-success"></span>PROCESSED
                         </span>
                                 <span class="ms-2 ms-sm-3">
                             <i class="bi-calendar-week"></i>

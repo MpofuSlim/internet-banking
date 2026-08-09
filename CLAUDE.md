@@ -9,54 +9,12 @@ Enterprise Spring Boot 3.2.4 banking application providing online banking servic
 <file_map>
 ## FILE MAP
 
-### Source Code Structure
-```
-src/main/java/zw/co/innbucks/online/banking/
-├── config/                    # Spring configuration classes
-│   ├── SecurityConfig.java    # Spring Security 6, session management, RBAC
-│   ├── AppConfig.java         # Component scanning, Feign clients, async
-│   ├── CacheConfig.java       # Hazelcast distributed caching
-│   └── WebConfig.java         # MVC config, interceptors
-├── controller/
-│   ├── api/                   # REST API controllers
-│   │   ├── admin/             # Admin user/role management APIs
-│   │   ├── backoffice/        # Back office operations APIs
-│   │   └── client/            # Client transaction/batch APIs
-│   └── view/                  # Thymeleaf MVC controllers
-│       ├── admin/             # Admin views (users, roles, audit)
-│       ├── backoffice/        # Back office views
-│       └── client/            # Client views (transactions, batches)
-├── domain/
-│   ├── model/                 # JPA entities (User, Transaction, Batch, etc.)
-│   ├── dto/                   # Data transfer objects
-│   ├── enums/                 # Status enums (TranStatus, AuthType, etc.)
-│   ├── mapper/                # Entity-DTO mappers
-│   └── exception/             # Custom exceptions
-├── repository/                # Spring Data JPA repositories
-├── service/                   # Business logic interfaces
-│   └── impl/                  # Service implementations
-├── security/
-│   ├── handlers/              # Auth success/failure handlers
-│   ├── interceptor/           # 2FA, terms acceptance, SessionValidity (live revocation), login redirect
-│   └── listener/              # Authentication event listener
-├── audit/                     # Audit trail: AuditEventPublisher (the ONLY write path), listener,
-│                              #   ApprovalAuditActions, AuditSanitizer, partition catalog
-├── jobs/                      # Scheduled job processors
-└── util/                      # Utility classes (FileUtils, WebUtil, ResponseCodes)
-```
-
-### Configuration Files
-- `src/main/resources/application.yaml` - Spring Cloud Config client setup
-- `pom.xml` - Maven dependencies and build configuration
-
 ### Templates
-- `src/main/resources/templates/` - Thymeleaf templates by role (client/, admin/, backoffice/). Each role
-  folder is **FLAT** — `client/transfer.html`, `client/transaction-details.html`, … There is no
-  per-feature subfolder; do not create one.
-
-### Documentation
-- `docs/guides/` - Architecture, security, integrations, configuration
-- `docs/flows/` - Authentication, transaction, batch, approval workflows
+- `src/main/resources/templates/` - Thymeleaf templates by role (client/, admin/, backoffice/).
+  `client/` and `admin/` are **FLAT** — `client/transfer.html`, `admin/departments.html`, … do not
+  add a per-feature subfolder there. `backoffice/` **IS** subfoldered by feature: `client/`,
+  `retail/`, `transactions/`, `telegraphic-transfer/`, `zimra/`, `stp/` (RTGS holiday calendar and
+  the rest of the STP V2 suite). `static/js/controllers/backoffice/` mirrors those subfolders.
 
 ### Feature Subsystems
 Beyond core transactions/batches, these live under the same layered structure (entity in `domain/model`, logic in `service/impl`, endpoints in `controller/{api,view}/{role}`):
@@ -448,47 +406,9 @@ if (transaction == null) {
 <workflow>
 ## COMMON WORKFLOWS
 
-### Adding a New Transaction Type
-1. Add enum value to `ExtendedType` in `domain/enums/ExtendedType.java` (current: `RTGS, ZIPIT, INTERNAL, OWN_ACCOUNT, WALLET_TO_BANK, BANK_TO_WALLET, PAYMENT, TELEGRAPHIC`). **No deploy SQL** — `EnumCheckConstraintReconciler` rebuilds the column's CHECK on boot (see Database Conventions).
-2. Add processing logic in `TransactionServiceImpl.processTransaction()`
-3. Add Feign client method if new external service needed
-4. Add scheduled job if batch processing required
-5. Create view templates in `templates/client/transactions/`
-6. Add controller endpoints (view + API)
-7. **Audit it** — the new type moves money; its initiation, cancellation and outcome must be recorded (see Auditing Any New Feature)
-8. **UI compliance check** — verify against Frontend Conventions (paved path)
-
-### Adding a New Approval Action
-0. **Map it in `audit/ApprovalAuditActions.java`** (resource type + approved/verified/rejected audit actions), or its approvals are NEVER recorded — a silent hole in the audit trail. `ApprovalAuditActionsTest` fails the build if you forget. The rest of its lifecycle (initiated / cancelled / completed / failed) is the service's own job — see Auditing Any New Feature.
-1. Add enum value to `Action` in `domain/enums/Action.java` (current: `AUTH, TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, ADD_BENEFICIARY, STANDING_ORDER, SERVICE_REQUEST_BATCH`)
-2. Create entity class with approval-required fields
-3. Build a `QueuedAction` and call `AuthorizationService.initiateAction(...)` (amount-aware overload if the action carries a value) — see Approval Workflow Integration. Wire the new `Action` into `AuthorizationServiceImpl.authorizeAction()` and `TokenServiceImpl` switch statements (both must handle every `Action`, or approval/2FA silently drops the new type).
-4. Add callback method for approval completion
-5. Create approval view in appropriate role folder
-6. **UI compliance check** — verify against Frontend Conventions (paved path)
-
-### Adding a New Scheduled Job
-1. Create method in `jobs/TransactionProcessor.java` or new job class
-2. Add `@Scheduled` annotation with cron expression
-3. Prefer `fixedDelayString = "${app.job.schedule.<name>:<ms>}"` for money-path pollers (config-server tunable); use a cron only for windowed/report jobs. **Guard any job that mutates shared rows** with a Hazelcast `FencedLock` or an atomic status claim — the app runs multi-node, and an unguarded poller will double-debit.
-4. Document in `docs/guides/scheduled-jobs.md`
-
-### Adding a New API Endpoint
-1. Create DTO in `domain/dto/` for request/response
-2. Add service method with business logic
-3. Create API controller in `controller/api/{role}/`
-4. Add security configuration in `SecurityConfig.java` if needed
-5. **Audit it if it changes state** — see Auditing Any New Feature (a read-only endpoint needs no record; anything that writes does)
-6. Document in `docs/guides/api-endpoints.md`
-
-### Adding a New Service Request Type
-1. Add enum value to `RequestType` in `domain/enums/RequestType.java`
-2. Add type-specific validation in `ServiceRequestServiceImpl.initiate()` if needed
-3. Update email templates in `ServiceUtils.java` if type-specific content required
-4. Update UI form in `templates/client/service-requests.html` if additional fields needed
-5. Configure notification recipients in config server
-6. **Audit it** — see Auditing Any New Feature
-7. Document in `docs/flows/service-request-flow.md`
+### Adding a New … (Transaction Type / Approval Action / Scheduled Job / API Endpoint / Service Request Type)
+Step-by-step recipes → **the `add-feature-recipes` skill**. The two Definition-of-Done checklists below
+always apply on top of whichever recipe you follow.
 
 ### Auditing Any New Feature (Checklist)
 
@@ -559,23 +479,8 @@ Every feature that touches templates or JS MUST pass this — it is **part of th
 - **[CHANGELOG.md](CHANGELOG.md)** - Version history and release notes
 
 ### Changelog Writing Style
-CHANGELOG.md is read by non-technical users (bank staff, support teams). Write entries that:
-- **Focus on user impact** - "Your theme choice is remembered" not "Fixed localStorage persistence"
-- **Use friendly language** - "Error messages now display clearly" not "Refactored error handler logic"
-- **Avoid jargon** - No "dead code", "refactor", "localStorage", "DOM", "API endpoints"
-- **Describe what users see** - "Password requirements now visible before typing" not "Added helper text div"
-- **Group related changes** - Use sub-bullets for details under a main change
-
-```markdown
-# Good examples
-- Dark mode now stays on when you navigate between pages
-  - Your theme choice is remembered as you use the app
-  - Error pages now also respect your dark mode preference
-
-# Bad examples (too technical)
-- Fixed localStorage.removeItem() call in scripts.html that was clearing theme
-- Added data-hs-appearance preload links to error templates
-```
+CHANGELOG.md is read by non-technical users (bank staff, support teams). Format, voice and worked
+examples → `~/.claude/CLAUDE.md` `## CHANGELOGS` (already loaded in every session).
 
 Comprehensive documentation available in `docs/`:
 
@@ -600,121 +505,12 @@ Comprehensive documentation available in `docs/`:
 
 ## TESTING
 
-Every new feature MUST ship with tests. See the phased test plan under `docs/plans/` for the full strategy and aspirational targets (70% on `service/impl/`, 50% on `controller/`).
+Every new feature MUST ship with tests. Stack, layout, per-layer paved paths, the coverage table and the
+`mvn` commands → **the `testing` skill**.
 
-### Test stack
-
-- **JUnit 5** runner, **AssertJ** assertions, **Mockito** (with `mockito-inline` for static mocking), **H2** for repository tests.
-- **MockMvc** (standalone setup) for controller tests — avoids full Spring context boot.
-- **@DataJpaTest** for repository tests — uses `src/test/resources/application.yaml` + `application-test.yaml` to disable config-server and eureka.
-- **JaCoCo** enforces coverage floors on `mvn verify` (see `pom.xml` `<rules>`).
-
-### Layout
-
-```
-src/test/java/zw/co/innbucks/online/banking/
-├── support/
-│   ├── TestFixtures.java         # builders for Transaction, Batch, Beneficiary, User, AuthenticatedUser
-│   └── MockSecurityContext.java  # setCurrentUser / setDefaultUser / clear
-├── util/                         # *UtilTest
-├── domain/enums/                 # invariant tests (terminal vs intermediate partitioning)
-├── service/impl/                 # @ExtendWith(MockitoExtension.class)
-├── repository/                   # @DataJpaTest
-├── controller/api/{client|backoffice|admin}/  # MockMvc standalone
-├── controller/view/{client|admin|backoffice}/ # MockMvc standalone
-└── jobs/                         # Mockito + ReflectionTestUtils for private methods
-```
-
-### Paved paths
-
-**Service tests** — `@ExtendWith(MockitoExtension.class)` + `@Mock` dependencies + `new ServiceImpl(...)`. When the service uses `AbstractJpaCrudService.put()`, remember `repository.findById()` must return the entity first:
-```java
-when(repository.saveAndFlush(any(Entity.class))).thenAnswer(i -> {
-    Entity e = i.getArgument(0);
-    if (e.getId() == null) e.setId("generated-id");  // simulate UUIDGenerator
-    return e;
-});
-when(repository.findById(anyString())).thenAnswer(i -> Optional.of(entity));
-```
-
-**Controller tests** — `MockMvcBuilders.standaloneSetup(controller).build()`. Validation 400s work out of the box (`@Valid` + bean-validation annotations on DTOs). For `ResourceNotFoundException` or other business exceptions, there is no global advice wired in standalone mode — assert on service invocation instead of HTTP status, or register the advice via `.setControllerAdvice(...)`.
-
-**Repository tests** — `@DataJpaTest` + `@ActiveProfiles("test")`. No further properties needed — the test `application.yaml` disables cloud config. Use `TestEntityManager#persistFlushFind` for setup and clear between tests if needed.
-
-**Auth context** — any code path that reads `WebUtil.getCurrentUser()` needs `MockSecurityContext.setDefaultUser()` in `@BeforeEach` and `MockSecurityContext.clear()` in `@AfterEach`. Override authorities per test for permission guards.
-
-**Enum invariants** — when TranStatus gains a new value, the TRANSITION/TERMINAL partitioning test in `TranStatusTest` will fail on purpose, forcing the author to decide which bucket the new state belongs to.
-
-### Coverage expectations
-
-Floors are a **ratchet, not a target**: each sits a couple of points BELOW actual so an unrelated refactor
-cannot redden the build, and is raised as coverage grows. **NEVER lower one.** Actuals below are LINE
-coverage at the 1.2.0 release cut (2026-07-28).
-
-| Area | Aspirational | Current floor (build fails below) |
-|------|-------------|----------------------------------|
-| Overall (`BUNDLE`) | — | **55%** (actual 57.4%) |
-| `service/impl/` (PACKAGE) | 70% | **62%** (actual 65.1%) |
-| `controller/api/client/` (PACKAGE) | 50% | **38%** (actual 40.5%) |
-| `controller/api/admin/` (PACKAGE) | 50% | **60%** (actual 62.6% — **fell** from 65.0% in 1.2.0) |
-| `controller/api/backoffice/` (PACKAGE) | 50% | **42%** (actual 43.2% — **fell** from 46.0%; ~1pt of headroom) |
-| `security/interceptor/` (PACKAGE) | 100% | **95%** (actual 100%) |
-
-⚠️ **The two back-office/admin controller packages went DOWN in 1.2.0** — individuals, profile access, client
-features and telegraphic round-2 added controller surface faster than tests. Both still clear their floors, but
-`controller/api/backoffice/` has roughly one point of headroom, so **the next untested endpoint there reddens
-the build**. Add tests before raising either number; do not "fix" a failure by lowering the floor.
-
-The `security/interceptor/` floor is deliberately high. The package is small and holds
-`SessionValidityInterceptor` — the gate that makes deactivation and permission revocation bite on the NEXT
-REQUEST instead of at next sign-in. It is the enforcement point for every revocation in the app, and it sat
-at **0% coverage** until 2026-07-14. Its tests pin the graduated response (account invalid → END the
-session; mandate changed → re-issue the principal, do NOT log them out; profile access withdrawn → return
-them to their own profile) and that re-validation happens on **every** authenticated request — the moment
-someone "optimises" that into a cache, a revocation goes back to being a promise.
-
-Raise floors in `pom.xml` (never lower) as coverage grows. Each new test-covered controller package should gain its own rule.
-
-### Commands
-
-```bash
-# Test only (no coverage check)
-mvn test
-
-# Test + coverage check (fails if below floor)
-mvn verify
-
-# Single test class
-mvn test -Dtest=TransactionServiceImplTest
-
-# Single nested test
-mvn test -Dtest='TransactionServiceImplTest$Cancel#pendingTransactionCanBeCancelled'
-
-# HTML coverage report
-open target/site/jacoco/index.html
-```
+⚠️ Coverage floors in `pom.xml` are a **ratchet: NEVER lower one** to make a build pass — add tests instead.
 
 ## QA COMMANDS
 
-```bash
-# Build without tests
-mvn clean package -DskipTests
-
-# Run tests
-mvn test
-
-# Run specific test class
-mvn test -Dtest=TransactionServiceTest
-
-# Start application (requires config-server)
-mvn spring-boot:run -Dspring-boot.run.profiles=dev
-```
-
-### Manual QA / smoke testing (paved path)
-
-When validating a change against the running app (feature sign-off, bug-fix confirmation, release smoke):
-
-- **Drive every smoke/QA scenario through the UI** with the Playwright browser tools — real login, real clicks, real forms — not raw API/fetch calls. The point is to prove the user-facing flow, including the JS layer, templates, and server gate together. Reach for a direct API call only when a scenario genuinely can't be produced through the UI (e.g. forcing a negative-auth POST a hidden button won't emit), and say so.
-- **Review the UI/UX of every touched page with the `frontend-design` skill** — as the quality/legibility lens (hierarchy, spacing, contrast, button legibility, humanised labels, dates `DD MMM YYYY HH:mm`, focus/aria, empty/error states), NOT a licence to introduce a new aesthetic. House style wins; model from the closest canonical page.
-- The user starts the local stack (config-server / discovery / online-banking) from the IDE — do NOT drive `mvn spring-boot:run` in the background. App runs on `http://localhost:7095`; QA credentials live in `.claude/qa-credentials.md` (gitignored).
-- OTP for 2FA users is emitted to `C:\var\log\apps\online-banking-human.log` as `[QA] Token generated … clearToken` when `serviceConfig.logClearToken=true` (dev only).
+Build/run commands and the manual QA / smoke-testing paved path (drive scenarios through the UI, local
+stack, app URL, QA credentials, dev-log OTP) → **the `manual-qa` skill**.
