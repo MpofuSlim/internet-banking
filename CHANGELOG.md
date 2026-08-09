@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.2.2] - 2026-08-09
+
 ### Added
 - RTGS holiday calendar — Back Office now controls which days RTGS runs
   - A new RTGS Holidays screen lists the Zimbabwe non-business days; authorised staff add or remove dates (from tomorrow onwards) and changes apply immediately
