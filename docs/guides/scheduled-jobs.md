@@ -717,17 +717,20 @@ public class ReportsProcessor {
 - `0 15 12 * * MON-FRI` — 12:15 PM (after the 12:10 PM Trustlink cut-off)
 
 **Purpose:**
-Gives the RTGS team multiple intra-day snapshots so they can track float positions in advance of the 12:10 PM cut-off. Each run is **cumulative** — it reports every RTGS transaction processed since the previous weekday's 12:10 PM cut-off, up to the current snapshot time.
+Gives the RTGS team multiple intra-day snapshots so they can track float positions in advance of the 12:10 PM cut-off. Each run is **cumulative** — it reports every RTGS transaction processed since the previous business day's 12:10 PM cut-off, up to the current snapshot time.
+
+**Holiday gate:** the MON-FRI crons suppress weekends; a check against the trustlink business-day status (`BackOfficeStpHolidayService.getBusinessDayStatus()`) adds the holidays they cannot see — on an RTGS holiday no report is sent (ops read a report landing on a holiday as "STP is running"). **Fail-open**: if trustlink cannot be reached the report still goes out, mirroring the swift-push gate in `TransactionProcessor`.
 
 **Process:**
-1. Calculate time range for this run (start is always the previous weekday's 12:10 PM; Monday rolls back to Friday 12:10 PM):
-   - 08:00 run: previous weekday 12:10 PM → today 08:00 AM
-   - 10:00 run: previous weekday 12:10 PM → today 10:00 AM
-   - 12:15 run: previous weekday 12:10 PM → today 12:10 PM (full picture post cut-off)
-2. Query RTGS transactions in time range
-3. Group by currency (USD, ZWG)
-4. Generate CSV report for each currency
-5. Email reports to rtgs@innbucks.co.zw
+1. Skip the run entirely if today is not an RTGS business day (fail-open on a status-read failure)
+2. Calculate time range for this run (start is always the **previous business day's** 12:10 PM — weekends AND holidays are skipped, because RTGS transactions still process internally on a holiday while the holiday's own report runs are suppressed; holiday lookup fail-opens to weekday-only rollback):
+   - 08:00 run: previous business day 12:10 PM → today 08:00 AM
+   - 10:00 run: previous business day 12:10 PM → today 10:00 AM
+   - 12:15 run: previous business day 12:10 PM → today 12:10 PM (full picture post cut-off)
+3. Query RTGS transactions in time range
+4. Group by currency (USD, ZWG)
+5. Generate CSV report for each currency
+6. Email reports to rtgs@innbucks.co.zw
 
 **CSV Headers:**
 - Processed Date/Time
@@ -930,7 +933,7 @@ Provides management with a high-level view of transaction volumes and values acr
 | **Attachment Session Cleanup** | Hourly | N/A | Purge expired upload sessions + their temp files |
 | **Audit Fallback Retry** | Every 5min | N/A | Replay audit records that missed the database (quarantines poison records) |
 | **Audit Partition Management** | 01:00 1st of month **+ on startup** | N/A | Keep audit_logs partitions two months ahead (deletes nothing) |
-| **RTGS Reports** | 08:00, 10:00, 12:15 PM weekdays | N/A | Cumulative intra-day RTGS reports since previous cut-off |
+| **RTGS Reports** | 08:00, 10:00, 12:15 PM weekdays (skipped on RTGS holidays, fail-open) | N/A | Cumulative intra-day RTGS reports since the previous business day's cut-off |
 | **Payroll Report** | 6:00 AM daily | N/A | Daily payroll report |
 | **Monthly Payroll Report** | 7:00 AM 1st of month | N/A | Previous month's payroll extract |
 | **Transactions Extract** | 6:30 AM daily | N/A | Daily reconciliation |
