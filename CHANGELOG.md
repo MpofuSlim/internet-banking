@@ -10,6 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- The STP message page now tells the payment's story at a glance
+  - A summary header shows who is paying whom, the amount, the status and the key references — each reference copies with one click
+  - The message's journey is shown as a step-by-step trail, the way SWIFT's own payment tracker does it: raised, handed to TrustLink, settled or failed, with the reason recorded at each step
+  - The MT103 can be read two ways: an annotated view that explains each SWIFT tag in plain language, or the exact raw text as exchanged with TrustLink — copy and download always give the raw text
+  - Empty fields are no longer shown, so the details list only says what there is to say
+  - When Back Office actions (resend, repair) arrive in a later release, who requested and who approved will appear on the same journey trail
+  - Messages from before this release simply show "No history recorded yet"
+
+### Changed
+- The intra-day RTGS reports now respect the RTGS holiday calendar
+  - On a public holiday the 08:00, 10:00 and 12:15 report emails are not sent — previously they arrived looking like a normal business day even though RTGS was not running
+  - The first report after a holiday covers the skipped day too, so transactions captured during the holiday still appear in a report
+  - If the holiday calendar cannot be reached the reports send as before — an outage never silences them
+
 
 ## [1.2.2] - 2026-08-09
 

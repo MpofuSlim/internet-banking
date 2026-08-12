@@ -62,36 +62,84 @@
         </div>
 
         <div id="messageDetails" class="d-none">
+            <!-- Hero: the one-glance answer a payments person wants - who is paying whom, how much,
+                 and where it stands. Parties read left-to-right in MT103 order (:50K: -> :59:),
+                 which IS the direction of the money regardless of inbound/outbound. -->
+            <div class="card mb-3">
+                <div class="card-body">
+                    <div class="row align-items-center g-3">
+                        <div class="col-lg-7">
+                            <div id="messageParties"
+                                 class="d-flex align-items-center gap-3 flex-wrap"></div>
+                        </div>
+                        <div class="col-lg-5 text-lg-end">
+                            <h2 id="messageAmount" class="display-6 mb-1"></h2>
+                            <div id="messageBadges"></div>
+                        </div>
+                    </div>
+                    <hr class="my-3">
+                    <!-- The references other systems accept - one click to copy, no hunting -->
+                    <div id="messageReferenceChips" class="d-flex flex-wrap align-items-center gap-2"></div>
+                </div>
+            </div>
+
             <div class="row">
-                <div class="col-lg-7 mb-3 mb-lg-0">
-                    <!-- Message fields, grouped the way a payments person reads an MT103 -->
-                    <div class="card h-100">
-                        <!-- Badges + received date in the card header - the same shape as the RTGS
-                             transaction details card, so the two RTGS screens read as one family -->
-                        <div class="card-header card-header-content-between">
-                            <h4 class="card-header-title">Message</h4>
-                            <div id="messageBadges" class="d-sm-flex align-items-sm-center"></div>
+                <div class="col-lg-7 mb-3 mb-lg-0 d-flex flex-column gap-3">
+                    <!-- The message's journey (SWIFT-gpi style): raised, handed to TrustLink,
+                         settled or failed - and, once maker-checker actions land, who requested
+                         and approved what. All values are upstream text: escapeHtml() everywhere. -->
+                    <div class="card">
+                        <div class="card-header">
+                            <h4 class="card-header-title">Journey</h4>
+                        </div>
+                        <div class="card-body">
+                            <ul id="messageJourney" class="step step-icon-xs mb-0"></ul>
+                            <p id="messageJourneyEmpty" class="text-muted mb-0 d-none">No history recorded yet.</p>
+                        </div>
+                    </div>
+
+                    <!-- Everything else, empty fields HIDDEN - completeness without the noise -->
+                    <div class="card">
+                        <div class="card-header">
+                            <h4 class="card-header-title">Details</h4>
                         </div>
                         <ul id="messageFields" class="list-group list-group-flush"></ul>
                     </div>
                 </div>
                 <div class="col-lg-5">
-                    <!-- The message exactly as exchanged with TrustLink -->
-                    <div class="card h-100">
-                        <div class="card-header card-header-content-between">
-                            <h4 class="card-header-title">Raw MT103</h4>
-                            <!-- Hidden until the message renders WITH a stored body - copying or
-                                 downloading the "not stored" placeholder helps nobody. -->
-                            <div id="rawMessageActions" class="d-flex gap-2 d-none">
-                                <button type="button" id="copyRawMessageBtn" class="btn btn-sm btn-white">
-                                    <i class="bi-clipboard me-1"></i> Copy
-                                </button>
-                                <button type="button" id="downloadRawMessageBtn" class="btn btn-sm btn-white">
-                                    <i class="bi-download me-1"></i> Download
-                                </button>
+                    <!-- The MT103 two ways: annotated (each tag with its meaning) for reading,
+                         raw for byte-exact comparison with TrustLink. Copy/Download always the raw. -->
+                    <div class="card">
+                        <!-- flex-wrap: the toggle + copy/download group is wider than a phone
+                             leaves beside the title - it drops to its own line instead of
+                             forcing the whole page to scroll sideways -->
+                        <div class="card-header card-header-content-between flex-wrap gap-2">
+                            <h4 class="card-header-title">MT103</h4>
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <ul id="mt103ViewToggle" class="nav nav-segment d-none" role="tablist">
+                                    <li class="nav-item">
+                                        <a class="nav-link active" id="mt103AnnotatedTab" href="javascript:;">Annotated</a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link" id="mt103RawTab" href="javascript:;">Raw</a>
+                                    </li>
+                                </ul>
+                                <!-- Hidden until the message renders WITH a stored body - copying or
+                                     downloading the "not stored" placeholder helps nobody. -->
+                                <div id="rawMessageActions" class="d-flex gap-2 d-none">
+                                    <button type="button" id="copyRawMessageBtn" class="btn btn-sm btn-white"
+                                            title="Copy the raw MT103" aria-label="Copy the raw MT103">
+                                        <i class="bi-clipboard"></i>
+                                    </button>
+                                    <button type="button" id="downloadRawMessageBtn" class="btn btn-sm btn-white"
+                                            title="Download the raw MT103" aria-label="Download the raw MT103">
+                                        <i class="bi-download"></i>
+                                    </button>
+                                </div>
                             </div>
                         </div>
-                        <div class="card-body">
+                        <ul id="messageAnnotated" class="list-group list-group-flush"></ul>
+                        <div id="messageRawWrapper" class="card-body d-none">
                             <!-- Untrusted upstream text: written with .text(), never .html() -->
                             <pre id="messageRawMessage" class="bg-light border rounded p-3 mb-0 small"
                                  style="max-height: 34rem; overflow: auto; white-space: pre-wrap; word-break: break-word;"></pre>
