@@ -919,7 +919,7 @@ POST /api/client/service-request/initiate
 ```
 
 **Validation:**
-- For CASH_INSTRUCTION: Source account must be read-only
+- For CASH_INSTRUCTION: Source account must be cash-request eligible — read-only custodial, or full-access USD bank account (not a wallet) when `ClientFeature.USD_CASH_REQUESTS` is on for the client
 
 **Location:** `ClientServiceRequestApiController.java`
 
@@ -1403,8 +1403,9 @@ GET /service-requests
 
 **Permission:** Authenticated. `ClientServiceRequestController` carries **no `@Secured`**, and
 `/service-requests/**` is **not** in the `hasRole("CLIENT")` matcher list — it falls through to
-`anyRequest().authenticated()`. The sidebar link is shown only to clients with read-only accounts
-(`hasReadOnlyAccounts`), which is presentation, not access control.
+`anyRequest().authenticated()`. The sidebar link is shown only to clients with a cash-request-eligible
+account (`hasCashRequestAccounts` — read-only custodial, or full-access USD bank account when
+`ClientFeature.USD_CASH_REQUESTS` is on; wallets excluded), which is presentation, not access control.
 
 **Location:** `ClientServiceRequestController.java`
 

@@ -30,7 +30,10 @@ This document explains how service requests work in the InnBucks Online Banking 
 The Service Request feature provides a generic mechanism for clients to submit requests that require approval before processing. Unlike transactions which involve financial transfers, service requests are used for operational instructions that need to be communicated to internal teams (e.g., cash management, business banking).
 
 **Primary Use Case: Cash Instructions**
-- Clients with read-only custodial accounts can submit cash instructions
+- Clients with an eligible source account can submit cash instructions: read-only custodial accounts
+  always qualify; full-access USD (FCA) **bank** accounts qualify when `ClientFeature.USD_CASH_REQUESTS`
+  is on for the client (wallets are excluded from the widening; ships dark; per-type + per-client
+  toggle — switching it off restores custodial-only)
 - Instructions are approved through the standard maker-checker workflow
 - Upon approval, notifications are sent to configured team mailboxes
 
@@ -50,7 +53,7 @@ The system supports the following request types:
 
 | Type | Description | Account Requirement |
 |------|-------------|---------------------|
-| **CASH_INSTRUCTION** | Cash handling instructions for custodial accounts | Read-only accounts only |
+| **CASH_INSTRUCTION** | Cash handling instructions | Read-only custodial account, or full-access USD bank account (not a wallet) when `USD_CASH_REQUESTS` is enabled |
 
 **Location:** `src/main/java/zw/co/innbucks/online/banking/domain/enums/RequestType.java`
 
@@ -115,7 +118,7 @@ public class ServiceRequest extends AbstractEntity {
 Users navigate to `/service-requests` and submit a request with:
 
 - **Request Type** - e.g., CASH_INSTRUCTION
-- **Source Account** - Read-only custodial account
+- **Source Account** - Eligible account (read-only custodial, or full-access USD bank account when `USD_CASH_REQUESTS` is on; wallets excluded)
 - **Fee Account** - Account for fee deductions
 - **Amount** - The amount for the instruction (required, must be greater than 0)
 - **Narration** - Brief summary for easy reference (e.g., "USD 50,000 cash delivery to Branch X")
@@ -140,10 +143,12 @@ public ActionResponseDto initiate(ServiceRequest serviceRequest) {
     // 2. Validate source account exists and belongs to client
     var account = accountService.getClientAccount(clientId, sourceAccount);
 
-    // 3. For CASH_INSTRUCTION: Validate account is read-only
+    // 3. For CASH_INSTRUCTION: Validate account eligibility — read-only custodial always qualifies;
+    //    full-access USD (FCA) BANK accounts only while ClientFeature.USD_CASH_REQUESTS is on for
+    //    the client (wallets are excluded from the widening)
     if (RequestType.CASH_INSTRUCTION == serviceRequest.getType()
-        && !sourceAccount.isReadOnlyAccount()) {
-        return error("Cash instructions can only be initiated for read-only custodial accounts");
+        && !accountService.isCashRequestEligible(sourceAccount)) {
+        return error("Cash instructions are not available for the selected account");
     }
 
     // 4. Validate fee account belongs to the client
@@ -475,7 +480,8 @@ CSV upload  ──▶  ServiceRequestBatch (parent, status=INITIATED)
 optional notification emails) → `ServiceRequestBatchServiceImpl.processBatchUpload(...)`.
 
 1. File must be a **CSV**, non-empty, **≤ 5MB**.
-2. Source account must belong to the client and be a **read-only custodial account** — the same rule a
+2. Source account must belong to the client and be **cash-request eligible** (read-only custodial, or
+   full-access USD bank account when `USD_CASH_REQUESTS` is on; wallets excluded) — the same rule a
    standalone cash instruction obeys.
 3. Fee account must belong to the client.
 4. Parse the CSV; keep only rows carrying the required fields. **If every row is invalid the upload is
@@ -675,7 +681,7 @@ POST /api/client/service-request/initiate
 
 **Validation:**
 - `amount` is required and must be greater than 0
-- `sourceAccount` must be a read-only custodial account for CASH_INSTRUCTION type
+- `sourceAccount` must be cash-request eligible for CASH_INSTRUCTION type (read-only custodial, or full-access USD bank account when `USD_CASH_REQUESTS` is on; wallets excluded)
 - Currency is automatically set from the source account
 
 **Response:**

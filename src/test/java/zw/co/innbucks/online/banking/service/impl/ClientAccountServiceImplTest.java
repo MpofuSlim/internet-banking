@@ -12,9 +12,11 @@ import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.dto.profile.BalanceInquiryResponse;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.CacheService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -38,12 +40,14 @@ class ClientAccountServiceImplTest {
 	@Mock private CacheService cacheService;
 	@Mock private ServiceConfig serviceConfig;
 	@Mock private TransactionService transactionService;
+	@Mock private ClientFeatureService clientFeatureService;
 
 	private ClientAccountServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
-		service = new ClientAccountServiceImpl(repository, cacheService, serviceConfig, transactionService);
+		service = new ClientAccountServiceImpl(repository, cacheService, serviceConfig, transactionService,
+				clientFeatureService);
 	}
 
 	@Nested
@@ -159,14 +163,109 @@ class ClientAccountServiceImplTest {
 	}
 
 	@Nested
-	@DisplayName("hasReadOnlyAccounts() / counts")
-	class Flags {
+	@DisplayName("cash request eligibility")
+	class CashRequestEligibility {
+
+		private ClientAccount fullAccessAccount(Currency currency) {
+			ClientAccount a = TestFixtures.clientAccount("1000000001", currency);
+			a.setReadOnlyAccount(false);
+			return a;
+		}
 
 		@Test
-		void hasReadOnlyAccountsDelegates() {
-			when(repository.existsByParticipantIdAndReadOnlyAccountIsTrue("c")).thenReturn(true);
-			assertThat(service.hasReadOnlyAccounts("c")).isTrue();
+		void custodialAccountIsAlwaysEligible() {
+			ClientAccount custodial = TestFixtures.clientAccount("1000000001", Currency.ZWG);
+			custodial.setReadOnlyAccount(true);
+
+			assertThat(service.isCashRequestEligible(custodial)).isTrue();
+			// the baseline must hold with the widening OFF — this is the revert guarantee
+			verify(clientFeatureService, never()).isEnabled(any(ClientFeature.class), anyString());
 		}
+
+		@Test
+		void usdFullAccessAccountEligibleOnlyWhenWideningEnabled() {
+			ClientAccount usd = fullAccessAccount(Currency.USD);
+			when(clientFeatureService.isEnabled(ClientFeature.USD_CASH_REQUESTS, usd.getParticipantId()))
+					.thenReturn(true);
+
+			assertThat(service.isCashRequestEligible(usd)).isTrue();
+		}
+
+		@Test
+		void usdFullAccessAccountRefusedWhenWideningDisabled() {
+			ClientAccount usd = fullAccessAccount(Currency.USD);
+			when(clientFeatureService.isEnabled(ClientFeature.USD_CASH_REQUESTS, usd.getParticipantId()))
+					.thenReturn(false);
+
+			assertThat(service.isCashRequestEligible(usd)).isFalse();
+		}
+
+		@Test
+		void nonUsdFullAccessAccountNeverEligible() {
+			ClientAccount zwg = fullAccessAccount(Currency.ZWG);
+
+			assertThat(service.isCashRequestEligible(zwg)).isFalse();
+			// short-circuits before the feature lookup — currency alone rules it out
+			verify(clientFeatureService, never()).isEnabled(any(ClientFeature.class), anyString());
+		}
+
+		@Test
+		void usdWalletAccountNeverEligibleEvenWithWideningOn() {
+			// the widening covers FCA BANK accounts; wallets have their own rails
+			ClientAccount wallet = fullAccessAccount(Currency.USD);
+			wallet.setAccountType("WALLET");
+
+			assertThat(service.isCashRequestEligible(wallet)).isFalse();
+			verify(clientFeatureService, never()).isEnabled(any(ClientFeature.class), anyString());
+		}
+
+		@Test
+		void readOnlyWalletAccountKeepsItsBaselineEligibility() {
+			// the wallet exclusion applies to the WIDENING only — a read-only wallet was eligible
+			// before this feature and must stay eligible (never reduce existing behaviour)
+			ClientAccount custodialWallet = fullAccessAccount(Currency.USD);
+			custodialWallet.setAccountType("WALLET");
+			custodialWallet.setReadOnlyAccount(true);
+
+			assertThat(service.isCashRequestEligible(custodialWallet)).isTrue();
+		}
+
+		@Test
+		void accountListWidensToUsdQueryWhenEnabled() {
+			ClientAccount usd = fullAccessAccount(Currency.USD);
+			when(clientFeatureService.isEnabled(ClientFeature.USD_CASH_REQUESTS, "c")).thenReturn(true);
+			when(repository.findAllCashRequestEligible("c", Currency.USD)).thenReturn(List.of(usd));
+
+			assertThat(service.getCashRequestAccounts("c")).containsExactly(usd);
+			verify(repository, never()).findAllByParticipantIdAndReadOnlyAccountIs(anyString(), eq(true));
+		}
+
+		@Test
+		void accountListStaysCustodialOnlyWhenDisabled() {
+			ClientAccount custodial = TestFixtures.clientAccount("1000000001", Currency.ZWG);
+			custodial.setReadOnlyAccount(true);
+			when(clientFeatureService.isEnabled(ClientFeature.USD_CASH_REQUESTS, "c")).thenReturn(false);
+			when(repository.findAllByParticipantIdAndReadOnlyAccountIs("c", true)).thenReturn(List.of(custodial));
+
+			assertThat(service.getCashRequestAccounts("c")).containsExactly(custodial);
+			verify(repository, never()).findAllCashRequestEligible(anyString(), any(Currency.class));
+		}
+
+		@Test
+		void hasCashRequestAccountsFollowsSameSplit() {
+			when(clientFeatureService.isEnabled(ClientFeature.USD_CASH_REQUESTS, "on")).thenReturn(true);
+			when(repository.existsCashRequestEligible("on", Currency.USD)).thenReturn(true);
+			when(clientFeatureService.isEnabled(ClientFeature.USD_CASH_REQUESTS, "off")).thenReturn(false);
+			when(repository.existsByParticipantIdAndReadOnlyAccountIsTrue("off")).thenReturn(false);
+
+			assertThat(service.hasCashRequestAccounts("on")).isTrue();
+			assertThat(service.hasCashRequestAccounts("off")).isFalse();
+		}
+	}
+
+	@Nested
+	@DisplayName("counts")
+	class Flags {
 
 		@Test
 		void getNumberOfAccountsDelegates() {

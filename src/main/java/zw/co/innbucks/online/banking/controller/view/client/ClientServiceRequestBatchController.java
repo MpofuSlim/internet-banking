@@ -43,7 +43,7 @@ public class ClientServiceRequestBatchController {
 
 		var modelView = new ModelAndView("client/service-request-batches");
 		modelView.addObject("clientId", WebUtil.getParticipantId());
-		var requestAccounts = accountService.getClientReadOnlyAccounts(WebUtil.getParticipantId());
+		var requestAccounts = accountService.getCashRequestAccounts(WebUtil.getParticipantId());
 		var feeAccounts = accountService.getClientAccounts(WebUtil.getParticipantId(), false);
 		modelView.addObject("requestAccounts", accountMapper.mapFromDomainList(requestAccounts));
 		modelView.addObject("feeAccounts", accountMapper.mapFromDomainList(feeAccounts));

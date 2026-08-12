@@ -16,7 +16,10 @@ import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.RequestType;
+import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
+import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.ServiceRequest;
 import zw.co.innbucks.online.banking.repository.ServiceRequestRepository;
@@ -35,6 +38,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -103,6 +107,72 @@ class ServiceRequestServiceImplTest {
 		QueuedAction qa = TestFixtures.queuedAction(Action.SERVICE_REQUEST, AuthType.BASIC, "user-2");
 		qa.setResourceId(sr.getId());
 		return qa;
+	}
+
+	@Nested
+	@DisplayName("initiate() — cash instruction account gate")
+	class InitiateGate {
+
+		private ServiceRequest cashInstruction() {
+			return ServiceRequest.builder()
+					.clientId(TestFixtures.PARTICIPANT_ID)
+					.type(RequestType.CASH_INSTRUCTION)
+					.sourceAccount("src")
+					.feeAccount("fee")
+					.amount(BigDecimal.TEN)
+					.build();
+		}
+
+		@Test
+		void ineligibleSourceAccountIsRefused() {
+			// eligibility itself (custodial / USD widening) is pinned in ClientAccountServiceImplTest;
+			// here we pin that the gate refuses BEFORE anything is persisted or queued
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.BASIC)));
+			ClientAccount source = TestFixtures.clientAccount("1000000001", Currency.USD);
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "src"))
+					.thenReturn(Optional.of(source));
+			when(accountService.isCashRequestEligible(source)).thenReturn(false);
+
+			ActionResponseDto response = service.initiate(cashInstruction());
+
+			assertThat(response.getResponseCode()).isEqualTo("06");
+			assertThat(response.getResponseDescription()).contains("not available for the selected account");
+			verify(repository, never()).saveAndFlush(any(ServiceRequest.class));
+			verify(authorizationService, never()).initiateAction(any(), any(), any());
+		}
+
+		@Test
+		void eligibleSourceAccountProceedsToApprovalQueue() {
+			when(participantService.get(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(Optional.of(TestFixtures.participant(AuthType.BASIC)));
+			ClientAccount source = TestFixtures.clientAccount("1000000001", Currency.USD);
+			ClientAccount fee = TestFixtures.clientAccount("1000000002", Currency.USD);
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "src"))
+					.thenReturn(Optional.of(source));
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "fee"))
+					.thenReturn(Optional.of(fee));
+			when(accountService.isCashRequestEligible(source)).thenReturn(true);
+			var saved = new AtomicReference<ServiceRequest>();
+			when(repository.saveAndFlush(any(ServiceRequest.class))).thenAnswer(i -> {
+				ServiceRequest e = i.getArgument(0);
+				if (e.getId() == null) e.setId("sr-new");
+				saved.set(e);
+				return e;
+			});
+			// put() re-reads by id before saving (AbstractJpaCrudService.put)
+			when(repository.findById("sr-new")).thenAnswer(i -> Optional.ofNullable(saved.get()));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(userService.getClientUsersByPermission(TestFixtures.PARTICIPANT_ID,
+					SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION)).thenReturn(List.of());
+
+			ActionResponseDto response = service.initiate(cashInstruction());
+
+			assertThat(response.getResponseCode()).isEqualTo("00");
+			assertThat(response.getResourceId()).isEqualTo("sr-new");
+			assertThat(saved.get().getStatus()).isEqualTo(TranStatus.INITIATED);
+		}
 	}
 
 	@Nested

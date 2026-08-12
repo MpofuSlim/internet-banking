@@ -94,13 +94,14 @@
               </a>
             </div>
             <!-- Batch Processing groups Payments and Cash Requests, each behind its own feature toggle
-                 (Cash Requests additionally needs a read-only custodial account). Two entries show the
-                 collapsible group; a single entry collapses to one top-level link; none hides it all. -->
+                 (Cash Requests additionally needs an eligible source account: read-only custodial, or
+                 full-access USD bank account when USD_CASH_REQUESTS is on). Two entries show the collapsible group;
+                 a single entry collapses to one top-level link; none hides it all. -->
             <!-- th:with MUST sit on a wrapper, not on the element that reads it: th:if has the HIGHER
                  precedence (300 vs 800), so on one element the condition is evaluated BEFORE the variables
                  exist — both read as null and "null or null" kills the whole page for every client. -->
             <th:block th:with="showBatchPayments=${clientFeatures.BATCH_PAYMENTS},
-                               showCashBatches=${hasReadOnlyAccounts and clientFeatures.CASH_REQUEST_BATCHES}">
+                               showCashBatches=${hasCashRequestAccounts and clientFeatures.CASH_REQUEST_BATCHES}">
             <div class="nav-item"
                  th:if="${showBatchPayments or showCashBatches}">
               <a class="nav-link dropdown-toggle" th:if="${showBatchPayments and showCashBatches}"
@@ -154,7 +155,7 @@
                 <span class="nav-link-title">Standing Orders</span>
               </a>
             </div>
-            <div class="nav-item" th:if="${hasReadOnlyAccounts and clientFeatures.SERVICE_REQUESTS}">
+            <div class="nav-item" th:if="${hasCashRequestAccounts and clientFeatures.SERVICE_REQUESTS}">
               <a class="nav-link" th:href="@{/service-requests}" data-placement="left"
                  th:classappend="${servletPath == '/service-requests' ? 'active':''}">
                 <i class="bi bi-clipboard-data nav-icon"></i>
