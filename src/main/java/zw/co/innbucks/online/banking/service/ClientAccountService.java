@@ -14,8 +14,6 @@ public interface ClientAccountService extends JpaCrudService<ClientAccount> {
 
 	List<ClientAccount> getClientAccounts(String clientId, boolean excludeReadOnlyAccounts);
 
-	List<ClientAccount> getClientReadOnlyAccounts(String clientId);
-
 	BalanceInquiryResponse getAccountBalance(String clientId, String accountId);
 
 	StatementDto getAccountStatement(String clientId, String accountId, Optional<LocalDate> startDateOptional,
@@ -29,6 +27,22 @@ public interface ClientAccountService extends JpaCrudService<ClientAccount> {
 
 	void unlinkAccount(String clientId, String accountId);
 
-	boolean hasReadOnlyAccounts(String clientId);
+	/**
+	 * Accounts allowed to SOURCE a cash request for this client. Baseline: read-only custodial
+	 * accounts. When {@code ClientFeature.USD_CASH_REQUESTS} is on for the client, widened to include
+	 * full-access USD (FCA) bank accounts — wallets stay excluded. Feeds the request-account pickers;
+	 * switching the feature off restores the custodial-only behaviour with no code change.
+	 */
+	List<ClientAccount> getCashRequestAccounts(String clientId);
+
+	/** Whether the client holds any account {@link #getCashRequestAccounts} would return — gates the sidebar links. */
+	boolean hasCashRequestAccounts(String clientId);
+
+	/**
+	 * Whether THIS account may source a cash request — the server-side half of the gate, checked at
+	 * initiation in the service-request flows. Same rule as {@link #getCashRequestAccounts}, so a
+	 * picked account can never be refused on submit.
+	 */
+	boolean isCashRequestEligible(ClientAccount account);
 
 }

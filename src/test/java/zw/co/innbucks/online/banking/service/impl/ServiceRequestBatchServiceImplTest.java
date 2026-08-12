@@ -95,6 +95,10 @@ class ServiceRequestBatchServiceImplTest {
 		// return false and trip the feature gate before any behaviour under test runs.
 		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.CASH_REQUEST_BATCHES), anyString()))
 				.thenReturn(true);
+		// Mirror the baseline eligibility rule (custodial only, USD widening off) — the rule's own
+		// matrix is pinned in ClientAccountServiceImplTest; here it just keeps the fixtures flowing.
+		lenient().when(accountService.isCashRequestEligible(any(ClientAccount.class)))
+				.thenAnswer(i -> ((ClientAccount) i.getArgument(0)).isReadOnlyAccount());
 	}
 
 	private ClientAccount custodialAccount(String number) {
@@ -244,16 +248,39 @@ class ServiceRequestBatchServiceImplTest {
 		}
 
 		@Test
-		void rejectsNonReadOnlySourceAccount() {
+		void rejectsIneligibleSourceAccount() {
+			// full-access account with the USD widening off (the setUp default) — refused at the gate
 			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "src"))
 					.thenReturn(Optional.of(fullAccount("2637000001")));
 
 			var response = service.processBatchUpload(csv(VALID_CSV), "ref", "src", "fee", List.of());
 
 			assertThat(response.getResponseCode()).isEqualTo("06");
-			assertThat(response.getResponseDescription()).contains("read-only custodial");
+			assertThat(response.getResponseDescription()).contains("not available for the selected account");
 			verify(serviceRequestRepository, never()).saveAll(anyList());
 			verify(authorizationService, never()).initiateAction(any(), any(), any());
+		}
+
+		@Test
+		void acceptsFullAccessUsdSourceAccountWhenWideningEnabled() {
+			// ClientFeature.USD_CASH_REQUESTS on → a full-access USD (FCA) account may source the batch
+			var usdSource = fullAccount("2637000001");
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "src"))
+					.thenReturn(Optional.of(usdSource));
+			when(accountService.isCashRequestEligible(usdSource)).thenReturn(true);
+			when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "fee"))
+					.thenReturn(Optional.of(fullAccount("1009000001")));
+			when(repository.saveAndFlush(any(ServiceRequestBatch.class)))
+					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
+			when(authorizationService.initiateAction(any(), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+			when(userService.getClientUsersByPermission(TestFixtures.PARTICIPANT_ID,
+					SystemPermission.ROLE_CLIENT_APPROVE_TRANSACTION)).thenReturn(List.of());
+
+			var response = service.processBatchUpload(csv(VALID_CSV), "Magya 25-Jun", "src", "fee", List.of());
+
+			assertThat(response.getResponseCode()).isEqualTo("00");
+			verify(serviceRequestRepository).saveAll(anyList());
 		}
 
 		@Test

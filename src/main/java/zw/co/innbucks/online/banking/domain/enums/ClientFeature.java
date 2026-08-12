@@ -33,6 +33,14 @@ public enum ClientFeature {
 			true, false, true),
 	CASH_REQUEST_BATCHES("Cash request batches", "Upload a CSV of cash instructions as one batch",
 			true, false, true),
+	// Widens cash-request eligibility from read-only custodial accounts to full-access USD (FCA)
+	// BANK accounts as well — wallets stay excluded, they have their own rails. A POLICY switch
+	// layered on SERVICE_REQUESTS / CASH_REQUEST_BATCHES, not a page of its own: with it OFF,
+	// eligibility is custodial-only, byte-for-byte the pre-feature behaviour — which is also the
+	// revert story if business withdraws the widening. Ships dark; overridable so a single corporate
+	// can trial CIT deliveries before the type-level rule is switched on.
+	USD_CASH_REQUESTS("Cash requests on USD accounts", "Allow cash requests from full-access USD bank accounts",
+			false, false, true),
 	// Telegraphic, ZIPIT and multi-profile were migrated off standalone SystemSetting rollout flags onto
 	// the matrix, so they carry the "ships dark" seed the flags used to give them: OFF for both types
 	// until back office switches them on per environment. Do NOT change these to a true default — a money

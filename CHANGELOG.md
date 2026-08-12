@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Cash requests can now be opened up to USD bank accounts — not just custodial accounts
+  - Back office switches this on per client type from the Client Features screen, or for a single corporate as a trial, under "Cash requests on USD accounts" — it ships switched off
+  - Once on, corporates see Service Requests and Batch Cash Requests in their menu and can raise cash instructions against their full-access USD bank accounts; custodial accounts work exactly as before
+  - Wallet accounts are not included, even in USD — cash requests draw on bank (FCA) accounts only
+  - Switching it off returns cash requests to custodial accounts only, immediately and without a restart
 - The STP message page now tells the payment's story at a glance
   - A summary header shows who is paying whom, the amount, the status and the key references — each reference copies with one click
   - The message's journey is shown as a step-by-step trail, the way SWIFT's own payment tracker does it: raised, handed to TrustLink, settled or failed, with the reason recorded at each step

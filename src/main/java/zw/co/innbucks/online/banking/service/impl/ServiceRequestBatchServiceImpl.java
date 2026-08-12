@@ -122,7 +122,8 @@ public class ServiceRequestBatchServiceImpl extends AbstractJpaCrudService<Servi
 			return error("File size exceeds the maximum limit (5MB), please check the file and try again!");
 		}
 
-		//validate source account — cash instructions only allowed on read-only custodial accounts
+		//validate source account — read-only custodial always qualifies; full-access USD (FCA) only
+		//while ClientFeature.USD_CASH_REQUESTS is on for the client (same rule as the account picker)
 		var sourceOptional = accountService.getClientAccount(WebUtil.getParticipantId(), sourceAccountId);
 
 		if (sourceOptional.isEmpty()) {
@@ -133,11 +134,11 @@ public class ServiceRequestBatchServiceImpl extends AbstractJpaCrudService<Servi
 
 		var sourceAccount = sourceOptional.get();
 
-		if (!sourceAccount.isReadOnlyAccount()) {
-			log.warn("Attempt to initiate cash instruction batch with full access account blocked for clientId: {} " +
+		if (!accountService.isCashRequestEligible(sourceAccount)) {
+			log.warn("Attempt to initiate cash instruction batch with ineligible account blocked for clientId: {} " +
 					"accountNumber: {}, requestedBy: {}", WebUtil.getParticipantName(),
 					sourceAccount.getAccountNumber(), WebUtil.getUserFullName());
-			return error("Cash instructions can only be initiated for read-only custodial accounts");
+			return error("Cash instructions are not available for the selected account");
 		}
 
 		//validate fee account

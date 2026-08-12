@@ -61,11 +61,14 @@ public class ClientControllerAdvice {
 		return userParticipantLinkRepository.countAllByUserIdAndActiveTrue(user.getId()) > 0;
 	}
 
-	@ModelAttribute("hasReadOnlyAccounts")
-	public boolean hasReadOnlyAccounts() {
+	// Whether any account can source a cash request — read-only custodial, or full-access USD when
+	// ClientFeature.USD_CASH_REQUESTS is on. Gates the Service Requests / Cash Batches sidebar links;
+	// the initiation gate applies the same rule server-side, so hiding here is presentation only.
+	@ModelAttribute("hasCashRequestAccounts")
+	public boolean hasCashRequestAccounts() {
 		var auth = SecurityContextHolder.getContext().getAuthentication();
 		if (auth == null || !(auth.getPrincipal() instanceof AuthenticatedUser user)) return false;
-		return clientAccountService.hasReadOnlyAccounts(user.getParticipantId());
+		return clientAccountService.hasCashRequestAccounts(user.getParticipantId());
 	}
 
 	@ModelAttribute("hasZimraAccounts")

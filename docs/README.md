@@ -47,7 +47,7 @@ Process flow documentation showing how different features work end-to-end:
 - **[Authentication Flow](flows/authentication-flow.md)** - Login, 2FA, session management, password reset, and RBAC
 - **[Transaction Flow](flows/transaction-flow.md)** - Individual transaction processing from initiation to completion
 - **[Batch Payment Flow](flows/batch-payment-flow.md)** - CSV upload, bulk debit, and batch transaction processing
-- **[Service Request Flow](flows/service-request-flow.md)** - Service requests for custodial accounts (e.g., cash instructions)
+- **[Service Request Flow](flows/service-request-flow.md)** - Service requests / cash instructions (custodial accounts; USD accounts via `USD_CASH_REQUESTS`)
 - **[Standing Order Flow](flows/standing-order-flow.md)** - Recurring payment scheduling and per-occurrence emission
 - **[Multi-Profile Access](flows/multi-profile-access-flow.md)** - One login across several companies: switching and per-company mandates
 - **[Approval Workflow](flows/approval-workflow.md)** - Multi-level approval system with SIMPLE, BASIC, EXTENDED, and TIERED authorization

@@ -121,14 +121,18 @@ public class ServiceRequestServiceImpl extends AbstractJpaCrudService<ServiceReq
 
 		var sourceAccount = accountOptional.get();
 
-		if (RequestType.CASH_INSTRUCTION == serviceRequest.getType() && !sourceAccount.isReadOnlyAccount()) {
-			log.warn("Attempt to initiate service request with full access account blocked for clientId: {} " +
+		// Read-only custodial accounts always qualify; full-access USD (FCA) accounts join them only
+		// while ClientFeature.USD_CASH_REQUESTS is on for the client — the same rule that builds the
+		// account picker, so a listed account is never refused here.
+		if (RequestType.CASH_INSTRUCTION == serviceRequest.getType()
+				&& !accountService.isCashRequestEligible(sourceAccount)) {
+			log.warn("Attempt to initiate service request with ineligible account blocked for clientId: {} " +
 							"accountNumber: {}, requestedBy: {}"
 					, WebUtil.getParticipantName(), sourceAccount.getAccountNumber(), WebUtil.getUserFullName());
 
 			return ActionResponseDto.builder()
 					.responseCode(ResponseCodes.INVALID_REQUEST)
-					.responseDescription("Cash instructions can only be initiated for read-only custodial accounts")
+					.responseDescription("Cash instructions are not available for the selected account")
 					.build();
 		}
 
