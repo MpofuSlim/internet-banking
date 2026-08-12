@@ -61,19 +61,31 @@ the wrong number and a pool shared with the rest of the JVM.
 **Purpose:**
 Processes approved batch transactions that are ready for execution.
 
+**Cluster guard:** the whole run is wrapped in a Hazelcast `FencedLock`
+(`pending-batch-transactions-poller`) — the same-account serialization below only holds cluster-wide
+if one node dispatches per cycle: the per-row claim stops a double debit of the same row, but two
+nodes claiming *different* rows of the same account would still debit it concurrently. A node that
+misses the lock skips the cycle; the per-row claims remain as the double-debit guard.
+
 **Process:**
 1. Query database for transactions with status `AUTH_APPROVED` or `BULK_DEBIT_APPROVED`
 2. Filter for transfer types: `INTERNAL`, `BANK_TO_WALLET`, `WALLET_TO_BANK`, `RTGS`, `ZIPIT`
 3. Limit results to `tranPollerLimit` (default: **200**)
 4. Fetch the RTGS and ZIPIT bank lists **once per cycle** (not per transaction)
-5. For each transaction:
+5. **Group by source account** — one worker per account, entries dispatched **sequentially within it**.
+   Core banking locks the account row per debit (debit + balance check), so concurrent debits against
+   one account deadlock its DB under load (SQL Server 1205) and fail entries that would have succeeded
+   seconds apart. Different accounts keep the pool's full parallelism.
+6. For each transaction:
    - **CLAIM it first** (see below). Lost the claim → skip, touch nothing.
    - Resolve the source account name if missing (multi-source batches)
-   - If INTERNAL/BANK_TO_WALLET/WALLET_TO_BANK: validate the beneficiary account
+   - If INTERNAL/BANK_TO_WALLET/WALLET_TO_BANK: validate the beneficiary account — **skipped for
+     `PRE_APPROVAL` batches**, whose entries were already verified (name resolved, msisdn swapped)
+     by the verification poller; re-asking doubles the core-banking traffic for the same answer
    - If RTGS/ZIPIT: validate the beneficiary bank against **that rail's** eligibility list
    - If valid: process via `processApprovedTransaction()`
    - If invalid: mark COMPLETED with the error
-6. Persist status — **only for rows we claimed and did not dispatch**
+7. Persist status — **only for rows we claimed and did not dispatch**
 
 **Atomic claim — this is what stops a double debit:**
 ```java

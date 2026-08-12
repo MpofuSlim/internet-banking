@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Messages from before this release simply show "No history recorded yet"
 
 ### Changed
+- Batch payments are gentler on the core banking system, so fewer entries fail on busy days
+  - Entries that pay out of the same account now go out one after another instead of all at once — firing them together made the core banking system trip over itself and reject entries that were perfectly good (each rejection previously needed a support ticket to confirm the account was not debited)
+  - Entries paying out of different accounts are unaffected and still process side by side
+  - Batches whose beneficiaries were verified before approval are no longer re-checked at payment time — the answer from the first check is kept, halving the questions asked of core banking for those batches
 - The intra-day RTGS reports now respect the RTGS holiday calendar
   - On a public holiday the 08:00, 10:00 and 12:15 report emails are not sent — previously they arrived looking like a normal business day even though RTGS was not running
   - The first report after a holiday covers the skipped day too, so transactions captured during the holiday still appear in a report
