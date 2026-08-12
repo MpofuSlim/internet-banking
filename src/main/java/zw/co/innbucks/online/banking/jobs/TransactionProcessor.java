@@ -54,6 +54,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -168,6 +169,26 @@ public class TransactionProcessor {
 			initialDelayString = "4500")
 	public void processPendingBatchTransactions() {
 
+		// The same-account serialization below only holds cluster-wide if ONE node dispatches per
+		// cycle: the per-row claim stops a double debit of the same row, but two nodes claiming
+		// DIFFERENT rows of the same account would still debit it concurrently — the very contention
+		// this poller now exists to avoid. Same pattern as the ZIPIT and SWIFT pollers; a node that
+		// misses the lock skips and retries next cycle, which costs nothing (the winner is already
+		// draining the queue, and the claims still guard any overlap).
+		FencedLock lock = hazelcastInstance.getCPSubsystem().getLock("pending-batch-transactions-poller");
+		if (!lock.tryLock()) {
+			log.debug("Pending batch transactions poller is running on another instance — skipping this cycle");
+			return;
+		}
+		try {
+			processPendingBatchTransactionsLocked();
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	private void processPendingBatchTransactionsLocked() {
+
 		//get batch transactions still pending processing
 		var transactions = transactionService.getPendingBatchTransactions(serviceConfig.getTranPollerLimit(),
 				Arrays.asList(AUTH_APPROVED, BULK_DEBIT_APPROVED),
@@ -184,69 +205,120 @@ public class TransactionProcessor {
 		var rtgsBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.RTGS));
 		var zipitBanks = authProfileService.getBanksByTranType(Optional.of(BankTranType.ZIPIT));
 
-		var futures = transactions.stream().map(transaction -> CompletableFuture.runAsync(() -> {
-			boolean processed = false;
-			boolean claimed = false;
-			try {
-				// Atomically claim the row before doing any dispatch work. On a multi-node cluster two
-				// pollers can select the same approved rows; the claim flips AUTH_APPROVED/
-				// BULK_DEBIT_APPROVED -> PROCESSING in one statement, so only the winning node (rowcount
-				// 1) proceeds. A loser sees 0 and skips — no double debit, and no payable row wrongly
-				// ERRORed by losing an optimistic-lock race mid-dispatch.
-				if (transactionService.claimForProcessing(transaction.getId()) == 0) {
-					log.debug("Batch transaction {} already claimed by another worker — skipping",
-							transaction.getId());
-					return;
-				}
-				claimed = true;
-				transaction.setStatus(TranStatus.PROCESSING); // keep the in-memory copy in step with the claim
+		// Batches are read once per cycle — the pre-approval short-circuit in the dispatch needs the
+		// batch's entry validation mode, and reading it per child would trade an upstream call for a
+		// DB query per child.
+		Map<String, Batch> batchCache = new ConcurrentHashMap<>();
 
-				// Resolve source account name if still missing (multi-source batches)
-				if (!StringUtils.hasText(transaction.getSourceAccountName())
-						&& StringUtils.hasText(transaction.getSourceAccount())) {
-					if (!isSourceAccountValid(transaction)) {
-						return;
-					}
-				}
+		// One worker per SOURCE ACCOUNT, entries dispatched sequentially within it. Every child of an
+		// INDIVIDUAL-debit batch debits the same account, and core banking locks that account row per
+		// debit (debit + balance check) — so concurrent debits against one account deadlock its DB
+		// under load (SQL Server 1205, deadlock victim), failing entries that would have succeeded
+		// seconds apart. Different accounts keep the full pool's parallelism, so multi-source batches
+		// and mixed workloads are unaffected. The poller orders by created ASC and grouping preserves
+		// that order within each account.
+		var transactionsBySourceAccount = transactions.stream()
+				.collect(Collectors.groupingBy(
+						transaction -> Objects.toString(transaction.getSourceAccount(), ""),
+						LinkedHashMap::new, Collectors.toList()));
 
-				//if internal, do account inquiry first, if fails do not process further
-				if (TranType.TRANSFER == transaction.getType() &&
-						(ExtendedType.INTERNAL == transaction.getExtendedType() ||
-								ExtendedType.BANK_TO_WALLET == transaction.getExtendedType() ||
-								ExtendedType.WALLET_TO_BANK == transaction.getExtendedType())) {
-
-					if (isBeneficiaryAccountValid(transaction)) {
-						transactionService.processApprovedTransaction(transaction);
-						processed = true;
-					}
-				} else {
-					//process transaction — validate the beneficiary bank against the matching eligibility list
-					var banks = ExtendedType.ZIPIT == transaction.getExtendedType() ? zipitBanks : rtgsBanks;
-					if (isBeneficiaryBankValid(transaction, banks)) {
-						transactionService.processApprovedTransaction(transaction);
-						processed = true;
-					}
-				}
-			} catch (Exception e) {
-				transaction.setStatus(TranStatus.ERROR);
-				transaction.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
-				transaction.setResponseDescription("Unexpected error occurred processing request");
-				log.error("Error processing batch transaction {}", transaction.getBatchId(), e);
-			} finally {
-				// processApprovedTransaction already saves — only persist here for validation failures
-				// and unexpected errors on a row WE claimed. Never save when the claim was lost
-				// (claimed == false): the winning node owns the row and our stale copy would clobber it.
-				if (claimed && !processed) {
-					transactionService.updateTransactionAsync(transaction);
-				}
-			}
-		}, batchExecutor)).toList();
+		var futures = transactionsBySourceAccount.values().stream()
+				.map(sameAccountGroup -> CompletableFuture.runAsync(
+						() -> sameAccountGroup.forEach(transaction ->
+								dispatchBatchTransaction(transaction, rtgsBanks, zipitBanks, batchCache)),
+						batchExecutor))
+				.toList();
 
 		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
 
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Pending batch transactions poller has completed");
 		}
+	}
+
+	/**
+	 * Dispatches ONE approved batch child to its rails. Fully self-contained per row — claim,
+	 * validate, dispatch, persist — so a failure never disturbs the other entries in its
+	 * same-account group; the group loop just moves to the next entry.
+	 */
+	private void dispatchBatchTransaction(Transaction transaction, List<BankDto> rtgsBanks,
+	                                      List<BankDto> zipitBanks, Map<String, Batch> batchCache) {
+		boolean processed = false;
+		boolean claimed = false;
+		try {
+			// Atomically claim the row before doing any dispatch work. On a multi-node cluster two
+			// pollers can select the same approved rows; the claim flips AUTH_APPROVED/
+			// BULK_DEBIT_APPROVED -> PROCESSING in one statement, so only the winning node (rowcount
+			// 1) proceeds. A loser sees 0 and skips — no double debit, and no payable row wrongly
+			// ERRORed by losing an optimistic-lock race mid-dispatch.
+			if (transactionService.claimForProcessing(transaction.getId()) == 0) {
+				log.debug("Batch transaction {} already claimed by another worker — skipping",
+						transaction.getId());
+				return;
+			}
+			claimed = true;
+			transaction.setStatus(TranStatus.PROCESSING); // keep the in-memory copy in step with the claim
+
+			// Resolve source account name if still missing (multi-source batches)
+			if (!StringUtils.hasText(transaction.getSourceAccountName())
+					&& StringUtils.hasText(transaction.getSourceAccount())) {
+				if (!isSourceAccountValid(transaction)) {
+					return;
+				}
+			}
+
+			//if internal, do account inquiry first, if fails do not process further
+			if (TranType.TRANSFER == transaction.getType() &&
+					(ExtendedType.INTERNAL == transaction.getExtendedType() ||
+							ExtendedType.BANK_TO_WALLET == transaction.getExtendedType() ||
+							ExtendedType.WALLET_TO_BANK == transaction.getExtendedType())) {
+
+				if (isBeneficiaryPreVerified(transaction, batchCache)
+						|| isBeneficiaryAccountValid(transaction)) {
+					transactionService.processApprovedTransaction(transaction);
+					processed = true;
+				}
+			} else {
+				//process transaction — validate the beneficiary bank against the matching eligibility list
+				var banks = ExtendedType.ZIPIT == transaction.getExtendedType() ? zipitBanks : rtgsBanks;
+				if (isBeneficiaryBankValid(transaction, banks)) {
+					transactionService.processApprovedTransaction(transaction);
+					processed = true;
+				}
+			}
+		} catch (Exception e) {
+			transaction.setStatus(TranStatus.ERROR);
+			transaction.setResponseCode(ResponseCodes.TRAN_PROCESSING_ERROR);
+			transaction.setResponseDescription("Unexpected error occurred processing request");
+			log.error("Error processing batch transaction {}", transaction.getBatchId(), e);
+		} finally {
+			// processApprovedTransaction already saves — only persist here for validation failures
+			// and unexpected errors on a row WE claimed. Never save when the claim was lost
+			// (claimed == false): the winning node owns the row and our stale copy would clobber it.
+			if (claimed && !processed) {
+				transactionService.updateTransactionAsync(transaction);
+			}
+		}
+	}
+
+	/**
+	 * A PRE_APPROVAL batch already verified this beneficiary in the verification poller — which also
+	 * resolved the name and swapped an msisdn for the real account number, persisted by the same
+	 * write that advanced the status — so the dispatch-time inquiry would ask core banking the same
+	 * question again for every entry. POST_APPROVAL / NO_VALIDATION children still need it: that
+	 * inquiry is what resolves their beneficiary details. The name check is a fallback for rows in
+	 * unexpected states — a verified row always carries one.
+	 */
+	private boolean isBeneficiaryPreVerified(Transaction transaction, Map<String, Batch> batchCache) {
+
+		if (!StringUtils.hasText(transaction.getBatchId())) {
+			return false;
+		}
+		var batch = batchCache.computeIfAbsent(transaction.getBatchId(),
+				id -> batchService.get(id).orElse(null));
+		return batch != null
+				&& BatchEntryValidationMode.PRE_APPROVAL == batch.getEntryValidationMode()
+				&& StringUtils.hasText(transaction.getBeneficiaryName());
 	}
 
 	@Scheduled(fixedDelayString = "${app.job.schedule.pending-beneficicary-verification:2000}",
