@@ -39,6 +39,7 @@ import java.math.BigDecimal;
 		indexes = {
 				@Index(name = "sar_swift_message_id_index", columnList = "swiftMessageId"),
 				@Index(name = "sar_status_index", columnList = "status"),
+				@Index(name = "sar_status_group_index", columnList = "status, groupId"),
 				@Index(name = "sar_created_index", columnList = "created"),
 				@Index(name = "sar_deleted_index", columnList = "deleted")
 		})
@@ -67,6 +68,19 @@ public class StpMessageActionRequest extends AbstractEntity {
 	/** The maker's user id — drives maker ≠ checker UI hints and the cancel-own-request rule. */
 	@Column(nullable = false)
 	private String createdBy;
+
+	/**
+	 * The maker's department at request time — the SAME value the linked {@code QueuedAction} carries,
+	 * captured in the same instant so the two can never disagree. Snapshotted here rather than joined
+	 * so the approval queue can be listed AND counted with one indexed predicate: a tile whose number
+	 * disagrees with the list it opens is worse than no tile.
+	 * <p>
+	 * NULLABLE on purpose, and null means "not department-scoped" — matching
+	 * {@code AuthorizationServiceImpl.validateDepartmentSegregation}, which only refuses when maker and
+	 * checker BOTH have a department and they differ. Rows written before this column existed read null
+	 * and so stay visible to every approver, which is the safe direction: work stays findable.
+	 */
+	private String groupId;
 
 	/** The maker's justification — mandatory; travels to trustlink and onto the message timeline. */
 	@Column(nullable = false, length = 500)

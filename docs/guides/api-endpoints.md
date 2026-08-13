@@ -1243,7 +1243,7 @@ All under `/api/back-office/`. Same rule: `ROLE_ADMIN` **or** the authority name
 | | `POST /api/back-office/stp/message-actions/initiate/approval`, `POST .../approve`, `POST .../reject` | `STP_MESSAGE_RESUBMIT_APPROVE`. Maker ≠ checker enforced by the standard `QueuedAction` machinery; approval instructs trustlink and a refusal marks the request `FAILED` without disturbing the recorded decision. |
 | | `POST /api/back-office/stp/message-actions/{id}/cancel` | `STP_MESSAGE_RESUBMIT_INITIATE` — service enforces maker-only (or `ROLE_ADMIN`) |
 | | `POST /api/back-office/stp/message-actions/resend-token`, `POST .../resendToken/alternateChannel` | `STP_MESSAGE_RESUBMIT_APPROVE` — a fresh 2FA code for the approval (the CODE is resent; the message is resubmitted) |
-| | `GET /api/back-office/stp/message-actions/pending[?swiftMessageId=]`, `GET .../pending/ids`, `GET .../summary` | `STP_MESSAGES_VIEW` (action panel, list row badges, work-queue tiles) |
+| | `GET /api/back-office/stp/message-actions/pending[?swiftMessageId=]`, `GET .../pending/ids`, `GET .../pending/list`, `GET .../summary` | `STP_MESSAGES_VIEW` (action panel, list row badges, the Awaiting-approval queue, work-queue tiles). `pending/list` is the whole approval queue from LOCAL rows — the upstream search cannot filter on a local pending action, so the tile opens this rather than narrowing the messages table. |
 
 ---
 

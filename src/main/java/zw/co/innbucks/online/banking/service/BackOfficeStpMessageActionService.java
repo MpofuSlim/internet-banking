@@ -37,6 +37,13 @@ public interface BackOfficeStpMessageActionService {
 	/** Pending requests for a page of messages — the list page's row badges, one batched lookup. */
 	List<StpMessageActionRequest> getPendingForMessages(Collection<String> swiftMessageIds);
 
+	/**
+	 * The whole approval queue, oldest first. Answers "what is waiting for me?" from LOCAL rows
+	 * alone: the upstream search cannot filter by a local pending action, so the queue is listed
+	 * from the request snapshots rather than by narrowing the messages table.
+	 */
+	List<StpMessageActionRequest> getPendingRequests();
+
 	long countPending();
 
 	/** Portal shape of a request — resolves the maker's display name for the approval panel. */

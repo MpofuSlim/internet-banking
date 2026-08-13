@@ -55,6 +55,7 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -531,6 +532,144 @@ class BackOfficeStpMessageActionServiceImplTest {
 
 			verify(trustlinkClient, never()).searchSwiftMessages(any(), any(), any(), any(),
 					eq("OUTBOUND"), eq("FAILED,ERROR"), any(), any(), any(), any(), any(), any());
+		}
+	}
+
+	/**
+	 * The Awaiting-approval tile's click-through. The upstream search cannot be filtered on a LOCAL
+	 * pending action, so this queue is the ONLY in-app route from "1 awaiting approval" to the
+	 * request itself — without it a checker who misses the notification email cannot find their work.
+	 */
+	@Nested
+	@DisplayName("getPendingRequests")
+	class GetPendingRequests {
+
+		@Test
+		@DisplayName("lists the pending queue oldest first and never calls trustlink")
+		void listsPendingOldestFirst() {
+
+			when(repository.findAllByStatusOrderByCreatedAsc(StpMessageActionStatus.PENDING_AUTHORIZATION))
+					.thenReturn(List.of(pendingRequest()));
+
+			var queue = service.getPendingRequests();
+
+			assertEquals(1, queue.size());
+			assertEquals(MESSAGE_ID, queue.get(0).getSwiftMessageId());
+			// A work queue read must not fan out to the upstream — it is rendered from local snapshots.
+			verifyNoInteractions(trustlinkClient);
+		}
+
+		@Test
+		@DisplayName("asks only for PENDING_AUTHORIZATION, so decided requests never linger in the queue")
+		void onlyPendingAuthorization() {
+
+			when(repository.findAllByStatusOrderByCreatedAsc(any())).thenReturn(List.of());
+
+			service.getPendingRequests();
+
+			verify(repository).findAllByStatusOrderByCreatedAsc(StpMessageActionStatus.PENDING_AUTHORIZATION);
+		}
+	}
+
+	/**
+	 * The queue must promise exactly what approval will honour. validateDepartmentSegregation
+	 * refuses a checker whose department differs from the maker's, so a queue that ignored
+	 * departments would show work the checker is then refused on — the precise failure the queue
+	 * was built to remove. These pin the mirror condition for condition; the count is asserted
+	 * alongside the list every time, because a tile that disagrees with the list it opens is worse
+	 * than no tile.
+	 */
+	@Nested
+	@DisplayName("getPendingRequests / countPending — department segregation")
+	class QueueDepartmentScoping {
+
+		@BeforeEach
+		void approverInOperations() {
+
+			lenient().when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(true);
+		}
+
+		@Test
+		@DisplayName("scopes the queue AND the count to the approver's department")
+		void scopesToApproverDepartment() {
+
+			MockSecurityContext.setUserWithIdPermissionsAndGroup(CHECKER_ID, "group-ops",
+					SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE);
+			when(repository.findQueueForGroup(StpMessageActionStatus.PENDING_AUTHORIZATION, "group-ops"))
+					.thenReturn(List.of(pendingRequest()));
+			when(repository.countQueueForGroup(StpMessageActionStatus.PENDING_AUTHORIZATION, "group-ops"))
+					.thenReturn(1L);
+
+			assertEquals(1, service.getPendingRequests().size());
+			assertEquals(1L, service.countPending());
+
+			// The unscoped reads must not be used — they are what leaked other departments' work.
+			verify(repository, never()).findAllByStatusOrderByCreatedAsc(any());
+			verify(repository, never()).countByStatus(any());
+		}
+
+		@Test
+		@DisplayName("does not scope when segregation is switched off")
+		void noScopingWhenSegregationOff() {
+
+			when(serviceConfig.isDepartmentSegregationEnabled()).thenReturn(false);
+			MockSecurityContext.setUserWithIdPermissionsAndGroup(CHECKER_ID, "group-ops",
+					SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE);
+			when(repository.findAllByStatusOrderByCreatedAsc(any())).thenReturn(List.of());
+
+			service.getPendingRequests();
+
+			verify(repository).findAllByStatusOrderByCreatedAsc(StpMessageActionStatus.PENDING_AUTHORIZATION);
+			verify(repository, never()).findQueueForGroup(any(), any());
+		}
+
+		/**
+		 * A view-only officer is never refused by segregation, so narrowing their view would hide
+		 * outstanding work from someone entitled to see the whole picture.
+		 */
+		@Test
+		@DisplayName("does not scope a viewer who cannot approve")
+		void noScopingForViewer() {
+
+			MockSecurityContext.setUserWithIdPermissionsAndGroup(MAKER_ID, "group-ops",
+					SystemPermission.STP_MESSAGES_VIEW);
+			when(repository.findAllByStatusOrderByCreatedAsc(any())).thenReturn(List.of());
+
+			service.getPendingRequests();
+
+			verify(repository).findAllByStatusOrderByCreatedAsc(StpMessageActionStatus.PENDING_AUTHORIZATION);
+			verify(repository, never()).findQueueForGroup(any(), any());
+		}
+
+		/** A cross-department approver holds no department, so segregation never refuses them. */
+		@Test
+		@DisplayName("does not scope an approver with no department")
+		void noScopingForDepartmentlessApprover() {
+
+			MockSecurityContext.setUserWithIdPermissionsAndGroup(CHECKER_ID, null,
+					SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE);
+			when(repository.findAllByStatusOrderByCreatedAsc(any())).thenReturn(List.of());
+
+			service.getPendingRequests();
+
+			// No department means segregation can never refuse them, so they see the whole queue —
+			// the same conclusion validateDepartmentSegregation reaches on a null approver group.
+			verify(repository).findAllByStatusOrderByCreatedAsc(StpMessageActionStatus.PENDING_AUTHORIZATION);
+			verify(repository, never()).findQueueForGroup(any(), any());
+		}
+
+		/** ROLE_ADMIN counts as approve authority in validateDepartmentSegregation, so it does here. */
+		@Test
+		@DisplayName("scopes a ROLE_ADMIN who sits in a department, matching the approval gate")
+		void scopesAdminWithDepartment() {
+
+			MockSecurityContext.setUserWithIdPermissionsAndGroup("admin-1", "group-ops",
+					SystemPermission.ROLE_ADMIN);
+			when(repository.findQueueForGroup(any(), any())).thenReturn(List.of());
+
+			service.getPendingRequests();
+
+			verify(repository).findQueueForGroup(StpMessageActionStatus.PENDING_AUTHORIZATION, "group-ops");
 		}
 	}
 }

@@ -291,9 +291,15 @@ class BackOfficeStpMessageActionApiControllerTest {
 			mockMvc.perform(authenticated(get("/api/back-office/stp/message-actions/summary"),
 							MAKER_ID, VIEW_ONLY))
 					.andExpect(status().isOk());
+			// The approval queue is a READ: a view-only officer may see what is outstanding even
+			// though they cannot decide it. It rides the same GET matcher as the rest.
+			mockMvc.perform(authenticated(get("/api/back-office/stp/message-actions/pending/list"),
+							MAKER_ID, VIEW_ONLY))
+					.andExpect(status().isOk());
 
 			verify(service).getPendingForMessage(MESSAGE_ID);
 			verify(service).getSummary();
+			verify(service).getPendingRequests();
 		}
 	}
 

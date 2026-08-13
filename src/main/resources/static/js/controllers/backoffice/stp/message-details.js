@@ -251,7 +251,9 @@ const actions = {
     },
     renderPending: () => {
         const rows = [
-            ['Action', helpers.humanize(currentAction.actionType)],
+            // humanizeWithAcronyms, not the local humanize: "RESUBMIT" has no underscore to swap,
+            // so plain humanising leaves the raw shouting enum on an ops-facing panel.
+            ['Action', humanizeWithAcronyms(currentAction.actionType)],
             ['Reference', currentAction.paymentReference],
             // The money is the point of the approval — an approver must see what they are
             // approving without leaving the panel. Null (not formatAmount's "- - -") when the
@@ -272,6 +274,11 @@ const actions = {
                     <span class="text-secondary d-block small">${escapeHtml(row[0])}</span>
                     <span>${escapeHtml(String(row[1]))}</span>
                 </li>`).join(''));
+
+        // The upstream timeline only learns of a resubmit once it is APPROVED, so while a request
+        // sits pending the Journey would otherwise read "No history recorded yet" beside an active
+        // request — the one moment someone is most likely to be checking what has happened.
+        helpers.appendPendingJourneyStep(currentAction);
 
         const isMaker = String(currentAction.maker) === String(actions.currentUserId());
         // Self-approval is refused server-side; hiding the buttons for the maker just saves the round trip.
@@ -689,7 +696,7 @@ const helpers = {
                             </span>
                             <div class="step-content">
                                 <div class="d-flex justify-content-between align-items-center gap-3">
-                                    <h5 class="mb-0">${escapeHtml(helpers.humanize(event.eventType))}</h5>
+                                    <h5 class="mb-0">${escapeHtml(humanizeWithAcronyms(event.eventType))}</h5>
                                     <span class="text-muted small text-nowrap">${escapeHtml(time)}</span>
                                 </div>
                                 ${helpers.hasText(event.details)
@@ -701,6 +708,38 @@ const helpers = {
                         </div>
                     </li>`;
         }).join(''));
+    },
+    // A LOCAL step for a request trustlink has not been told about yet (pending approval). Rendered
+    // in the same rail as the upstream events so the story reads as one sequence, and appended last
+    // because a pending request is always the newest thing that has happened to the message.
+    appendPendingJourneyStep: (action) => {
+        const raised = isNullOrUndefined(action.created)
+            ? '' : moment(action.created).format("DD MMM YYYY HH:mm");
+        const requestedBy = helpers.hasText(action.makerName)
+            ? `<p class="text-muted small mb-0">Requested by ${escapeHtml(action.makerName)}</p>` : '';
+
+        $('#messageJourney').append(
+            `<li class="step-item">
+                <div class="step-content-wrapper">
+                    <span class="step-icon step-icon-xs step-icon-soft-warning">
+                        <i class="bi-hourglass-split"></i>
+                    </span>
+                    <div class="step-content">
+                        <div class="d-flex justify-content-between align-items-center gap-3">
+                            <h5 class="mb-0">${escapeHtml(humanizeWithAcronyms(action.actionType))} requested
+                                — awaiting approval</h5>
+                            <span class="text-muted small text-nowrap">${escapeHtml(raised)}</span>
+                        </div>
+                        ${helpers.hasText(action.reason)
+                                ? `<p class="text-dark small mb-0">${escapeHtml(action.reason)}</p>` : ''}
+                        ${requestedBy}
+                    </div>
+                </div>
+            </li>`);
+
+        // renderJourney may have swapped in the empty note before this request was known.
+        toggleElementVisibility('messageJourneyEmpty');
+        toggleElementVisibility('messageJourney', true);
     },
     // Annotated MT103: block headers, the UETR, then each :4: tag with its meaning. Returns null
     // when the text does not parse as an MT103 - the caller then falls back to the raw view.

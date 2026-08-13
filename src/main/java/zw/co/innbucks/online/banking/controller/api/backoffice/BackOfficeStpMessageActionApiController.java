@@ -110,6 +110,17 @@ public class BackOfficeStpMessageActionApiController {
 				.orElseGet(() -> ResponseEntity.ok().build());
 	}
 
+	/**
+	 * The whole approval queue. The messages table is paged by trustlink and cannot be narrowed to
+	 * "has a local pending action", so the Awaiting-approval tile opens THIS list instead — without
+	 * it a checker who misses the notification email has no route to their own work.
+	 */
+	@GetMapping("message-actions/pending/list")
+	ResponseEntity<List<StpMessageActionDto>> pendingList() {
+
+		return ResponseEntity.ok(service.getPendingRequests().stream().map(service::toDto).toList());
+	}
+
 	/** Which of one page of messages carry a pending action — the list's row badges, one batched call. */
 	@GetMapping("message-actions/pending/ids")
 	ResponseEntity<List<String>> pendingIds(

@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Approvers are emailed with the payment details and a link straight to the message; makers are emailed if their request is rejected, with the reason
   - The maker can cancel their own pending request at any time; every step — requested, approved, rejected, completed, failed — is recorded in the audit trail, and an approved resubmit also appears on the message's journey
 - The STP messages page now opens with a work-queue summary
-  - Count tiles show failed inbound, requests awaiting approval and today's settlements — one click filters the list to that queue
+  - Count tiles show failed inbound, requests awaiting approval and today's settlements — clicking "failed inbound" or "settled today" filters the list to that queue
+  - Clicking "awaiting approval" opens the approval queue itself: every request waiting for a second person, who raised it, for how much and why, each opening straight to its message
   - On a non-business day a "queued outbound" tile appears alongside the held-messages notice, so it only counts when there is something being held
   - Messages with a pending approval carry an "action pending" marker in the list, so approvers spot their work without relying on email
   - A message that has been resubmitted says so next to its status, with the number of attempts

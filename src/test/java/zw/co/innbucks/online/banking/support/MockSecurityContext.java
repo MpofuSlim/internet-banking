@@ -50,6 +50,17 @@ public final class MockSecurityContext {
 		return user;
 	}
 
+	/**
+	 * Same again, plus the user's department. Pass a null groupId for "no department" — the case
+	 * department segregation deliberately never refuses, so it is the one most worth testing.
+	 */
+	public static AuthenticatedUser setUserWithIdPermissionsAndGroup(String userId, String groupId,
+	                                                                 SystemPermission... permissions) {
+		AuthenticatedUser user = setUserWithIdAndPermissions(userId, permissions);
+		user.setGroupId(groupId);
+		return user;
+	}
+
 	public static void clear() {
 		SecurityContextHolder.clearContext();
 	}

@@ -135,6 +135,8 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 					.amount(message.getAmount())
 					.currency(message.getCurrency() == null ? null : message.getCurrency().name())
 					.createdBy(WebUtil.getUserId())
+					// Same value the QueuedAction below is built with, read once in the same instant.
+					.groupId(WebUtil.getGroupId())
 					.reason(reason.trim())
 					.build());
 		} catch (DataIntegrityViolationException e) {
@@ -293,9 +295,49 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 
 	@Override
 	@Transactional(readOnly = true)
+	public List<StpMessageActionRequest> getPendingRequests() {
+
+		var scope = departmentScope();
+		return scope == null
+				? repository.findAllByStatusOrderByCreatedAsc(StpMessageActionStatus.PENDING_AUTHORIZATION)
+				: repository.findQueueForGroup(StpMessageActionStatus.PENDING_AUTHORIZATION, scope);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
 	public long countPending() {
 
-		return repository.countByStatus(StpMessageActionStatus.PENDING_AUTHORIZATION);
+		var scope = departmentScope();
+		return scope == null
+				? repository.countByStatus(StpMessageActionStatus.PENDING_AUTHORIZATION)
+				: repository.countQueueForGroup(StpMessageActionStatus.PENDING_AUTHORIZATION, scope);
+	}
+
+	/**
+	 * The department to narrow the approval queue to, or null for "show everything".
+	 *
+	 * <p>MIRRORS {@code AuthorizationServiceImpl.validateDepartmentSegregation} condition for
+	 * condition, because the queue must promise exactly what approval will honour — a checker
+	 * shown work they are then refused is the failure this queue exists to prevent:
+	 * <ul>
+	 *   <li>segregation off → no scoping;</li>
+	 *   <li>viewer holds no APPROVE authority → no scoping, the rule never applies to them and a
+	 *       read-only officer is entitled to see the whole outstanding picture. ROLE_ADMIN counts
+	 *       as approve authority here for the same reason it does there (the break-glass), so an
+	 *       admin who DOES sit in a department is scoped exactly as approval will scope them;</li>
+	 *   <li>viewer has no department → no scoping (they are never refused).</li>
+	 * </ul>
+	 * Requests with a null groupId stay visible in every case — the query keeps them deliberately.
+	 */
+	private String departmentScope() {
+
+		boolean mayApprove = WebUtil.hasPermission(String.valueOf(SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE))
+				|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN));
+
+		if (!serviceConfig.isDepartmentSegregationEnabled() || !mayApprove) {
+			return null;
+		}
+		return WebUtil.getGroupId();
 	}
 
 	/** Variance points for {@link ApprovalDelegator} — the flow order lives there. */

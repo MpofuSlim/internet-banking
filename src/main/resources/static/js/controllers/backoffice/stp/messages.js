@@ -76,6 +76,13 @@ const setup = {
         $(document).on('click', '.stp-tile', function () {
             helpers.applyPreset($(this).data('preset'), true);
         });
+
+        // Awaiting approval opens the queue instead of filtering — see the tile's comment in
+        // messages.html for why this one cannot be a filter preset.
+        $('#tileAwaitingApprovalLink').on('click', function () {
+            events.loadApprovalQueue();
+            $('#awaitingApprovalModal').modal('show');
+        });
     },
     initializeDataTable: () => {
         initServerSideDataTable(
@@ -125,6 +132,56 @@ const events = {
             },
             error: function () {
                 // Triage aid, not a control - the strip stays hidden on a failed read.
+            }
+        });
+    },
+    // The checker's own work list. Loaded on open (never cached) so a request another approver
+    // has just decided does not linger here as still-pending work.
+    loadApprovalQueue: () => {
+        $('#awaitingApprovalList').empty();
+        toggleElementVisibility('awaitingApprovalEmpty');
+
+        $.ajax({
+            type: 'GET',
+            url: '/api/back-office/stp/message-actions/pending/list',
+            success: function (requests) {
+                if (isNullOrUndefined(requests) || requests.length === 0) {
+                    toggleElementVisibility('awaitingApprovalEmpty', true);
+                    return;
+                }
+
+                $('#awaitingApprovalList').html(requests.map(function (request) {
+                    const amount = isNullOrUndefined(request.amount)
+                        ? '' : formatAmount(request.amount, request.currency);
+                    const raised = isNullOrUndefined(request.created)
+                        ? '' : moment(request.created).format("DD MMM YYYY HH:mm");
+                    const meta = [request.makerName, raised].filter(value => !isNullOrUndefined(value)
+                            && String(value).trim() !== '')
+                        .map(value => escapeHtml(String(value))).join(' · ');
+
+                    return `<li class="list-group-item">
+                                <div class="row align-items-center gx-2">
+                                    <div class="col">
+                                        <span class="d-block">
+                                            <code>${escapeHtml(request.paymentReference || '')}</code>
+                                            <span class="ms-2 fw-semibold">${escapeHtml(amount)}</span>
+                                        </span>
+                                        <span class="d-block small text-muted">Requested by ${meta}</span>
+                                        <span class="d-block small text-dark">${escapeHtml(request.reason || '')}</span>
+                                    </div>
+                                    <div class="col-auto">
+                                        <a class="btn btn-sm btn-soft-primary"
+                                           href="/back-office/stp/messages/${escapeHtml(request.swiftMessageId)}">
+                                            <i class="bi-eye"></i> Review</a>
+                                    </div>
+                                </div>
+                            </li>`;
+                }).join(''));
+            },
+            error: function (xhr) {
+                toggleElementVisibility('awaitingApprovalEmpty', true);
+                displayToaster('Request failed',
+                    getSafeErrorMessage(xhr, 'Could not load the approval queue'), 'error');
             }
         });
     },
