@@ -58,15 +58,29 @@
 - **Use for:** demo step 8 (BO supervisor) — opens a `PENDING_BO_APPROVAL` invoice, clicks Confirm → status moves to `BO_APPROVED`. Satisfies the dual-control "different user" check at `InvoiceDiscountingServiceImpl.boApprove` line 611-614 when paired with malcom doing step 7.
 
 
-### fari.InnBucks — Teller (BO teller)
+### fari.InnBucks — Teller **+ Operations Officer** (BO teller; STP resubmit MAKER)
 - **Username:** fari.InnBucks
 - **Password:** Alpha12%
-- **Team:** Retail
+- **Team:** **Operations** (⚠ this file said "Retail" until 2026-08-13; verified Operations in
+  Admin → Users. The team matters — see the maker/checker pairing note below.)
 - **Participant:** InnBucks Back Office
 - **Display name:** Fari Retail Teller
-- **Permissions (verified via dashboard QA 2026-06-12):** Teller (`ROLE_BACK_OFFICE_TELLER`) plus the implicit base `ROLE_BACK_OFFICE`. NOT Admin, NOT System Support, NOT Operations.
-- **Sidebar visible:** Transfers, Transactions, Batch Payments, RTGS Transactions, ZIMRA TIN Verification, Exchange Rates. No Corporates, no Admin section.
-- **Use for:** teller-level RBAC checks — back-office dashboard shows RTGS/Batch/Transactions cards + New RTGS Transfer / RTGS Review / Batch Payments / TIN Verification quick actions; no Corporates card or admin tiles.
+- **⚠ ROLE ADDED 2026-08-13:** now holds **Teller AND Operations Officer**. The Operations Officer
+  role was granted specifically so the STP resubmit **maker** half could be QA'd — the credential set
+  previously had NO Operations Officer, which is why that half had never been exercised. Remove the
+  role if you need a pure teller-only fixture again.
+- **Permissions:** Teller (`ROLE_BACK_OFFICE_TELLER`) + Operations Officer
+  (`ROLE_BACK_OFFICE_OPERATIONS_OFFICER`) plus the implicit base `ROLE_BACK_OFFICE`. NOT Admin, NOT
+  System Support. Operations Officer carries `STP_MESSAGES_VIEW` + `STP_MESSAGE_RESUBMIT_INITIATE`
+  (but **not** `STP_MESSAGE_RESUBMIT_APPROVE` — that is the supervisor's half).
+  ⚠ In dev this role is still missing `RTGS_HOLIDAYS_VIEW`: seeded roles are inserted once and never
+  updated (`AppConfig.setUpRoles()` → `postIfNotFound`), so a permission added to a role in a later
+  release never reaches an environment that already has it.
+- **Sidebar visible:** Transfers, Transactions, Batch Payments, RTGS (Review Queue + **STP
+  Messages**), ZIMRA TIN Verification, Exchange Rates, Corporates. No Admin section.
+- **Use for:** teller-level RBAC checks, and the **maker** half of STP resubmit — open a message at
+  `/back-office/stp/messages/{id}`, Resubmit message, enter a mandatory reason. Pair with
+  `prod.InnBucks` as the checker.
 
 ### prod.InnBucks — Operations Supervisor (BO supervisor)
 - **Username:** prod.InnBucks
@@ -74,9 +88,32 @@
 - - **Team:** Operations
 - **Participant:** InnBucks Back Office
 - **Display name:** Prod Ops Supervisor
-- **Permissions (verified via dashboard QA 2026-06-12):** Operations Supervisor (`ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR`) plus the implicit base `ROLE_BACK_OFFICE`. NOT Admin, NOT System Support, NOT Teller.
-- **Sidebar visible:** Transactions, Batch Payments, RTGS Transactions, Exchange Rates. No Transfers (officer-level), no ZIMRA, no Corporates, no Admin section.
-- **Use for:** supervisor-level RBAC checks — back-office dashboard shows RTGS/Batch/Transactions cards + only RTGS Review / Batch Payments quick actions (no transfer initiation).
+- **Permissions (re-verified via /user/profile 2026-08-13):** Operations Supervisor
+  (`ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR`) plus the implicit base `ROLE_BACK_OFFICE`, and holds
+  `STP_MESSAGES_VIEW` + `STP_MESSAGE_RESUBMIT_APPROVE`. ⚠ This account has accumulated far more than
+  the 2026-06-12 note claimed — it also carries Corporates, Individuals, back-office user admin,
+  roles/audit **view**, and system-settings view. It does **not** hold `ROLE_ADMIN`, and it does not
+  hold `STP_MESSAGE_RESUBMIT_INITIATE` (so it cannot raise a resubmit — only approve one).
+- **Sidebar visible (re-verified 2026-08-13):** Corporates, Individuals, Transfers, Transactions,
+  Batch Payments, RTGS (Review Queue + STP Messages), ZIMRA TIN Verification, Exchange Rates —
+  **and the full Admin section** (Users, Roles, Permissions, Client Features, System Settings, Audit
+  Trail). The older "no Corporates, no Admin section" claim is WRONG; do not use this account as a
+  least-privilege fixture without re-checking it first.
+- **Use for:** supervisor-level RBAC checks, and the **checker** half of STP resubmit — Approve
+  (2FA code required) or Reject with a reason.
+
+### ⚠ STP resubmit maker/checker pairing — both users MUST share a department
+`serviceConfig.departmentSegregationEnabled` defaults to **true**, and
+`AuthorizationServiceImpl.validateDepartmentSegregation` refuses an approver whose department
+differs from the maker's. `fari.InnBucks` and `prod.InnBucks` are **both in Operations**, which is
+what makes the pair work — move either one and the approval will be refused with *"You can only
+approve requests initiated within your department"*, and the request will not even appear in the
+checker's Awaiting-approval queue (the queue is scoped to match the approval gate).
+
+To exercise the **negative** path deliberately, move `fari.InnBucks` to Retail in Admin → Users,
+raise a request, and confirm `prod.InnBucks` sees `0 Awaiting approval`. Move them back afterwards.
+⚠ A request's department is **snapshotted at request time** — moving the maker afterwards does not
+re-tag requests already raised.
 
 
 ### tim.ABC — initiator, 2FA ENABLED
