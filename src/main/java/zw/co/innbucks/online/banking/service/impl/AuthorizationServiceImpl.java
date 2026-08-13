@@ -646,22 +646,44 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	// maker≠checker and 2FA. Team-scoped approval is a planned follow-up feature.
 	private static boolean hasBackOfficeInitiatePermission(Action action) {
 
-		return switch (action) {
-			case TRANSACTION -> WebUtil.hasPermission(String.valueOf(SystemPermission.TRANSFER_INITIATE));
-			case BATCH_PAYMENT -> WebUtil.hasPermission(String.valueOf(SystemPermission.BATCH_INITIATE));
-			case STP_MESSAGE_RESUBMIT -> WebUtil.hasPermission(String.valueOf(SystemPermission.STP_MESSAGE_RESUBMIT_INITIATE));
-			default -> false;
-		};
+		return holdsOrIsAdmin(switch (action) {
+			case TRANSACTION -> SystemPermission.TRANSFER_INITIATE;
+			case BATCH_PAYMENT -> SystemPermission.BATCH_INITIATE;
+			case STP_MESSAGE_RESUBMIT -> SystemPermission.STP_MESSAGE_RESUBMIT_INITIATE;
+			default -> null;
+		});
 	}
 
 	private static boolean hasBackOfficeApprovePermission(Action action) {
 
-		return switch (action) {
-			case TRANSACTION -> WebUtil.hasPermission(String.valueOf(SystemPermission.TRANSFER_APPROVE));
-			case BATCH_PAYMENT -> WebUtil.hasPermission(String.valueOf(SystemPermission.BATCH_APPROVE));
-			case STP_MESSAGE_RESUBMIT -> WebUtil.hasPermission(String.valueOf(SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE));
-			default -> false;
-		};
+		return holdsOrIsAdmin(switch (action) {
+			case TRANSACTION -> SystemPermission.TRANSFER_APPROVE;
+			case BATCH_PAYMENT -> SystemPermission.BATCH_APPROVE;
+			case STP_MESSAGE_RESUBMIT -> SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE;
+			default -> null;
+		});
+	}
+
+	/**
+	 * The action's own permission, or ROLE_ADMIN as the house break-glass.
+	 *
+	 * <p>ROLE_ADMIN rides EVERY back-office matcher in {@code SecurityConfig} and is honoured by
+	 * authorizeAction's own ADD_CLIENT_ACCOUNT arm, so a service gate that ignored it would admit
+	 * an admin at the URL and then refuse them a layer later with a bare "User unauthorized for
+	 * requested action" — after the form is filled in and, for a resubmit, after the reason is
+	 * typed. The two gates must say the same thing.
+	 *
+	 * <p>This widens who may act, never the maker-checker rule itself: {@code isInitiatorActing}
+	 * still refuses an admin approving their OWN request, department segregation still applies,
+	 * and a TIERED client action still needs tier eligibility.
+	 *
+	 * <p>A null permission means the action has no back-office route at all — never admin-openable.
+	 */
+	private static boolean holdsOrIsAdmin(SystemPermission permission) {
+
+		return permission != null
+				&& (WebUtil.hasPermission(String.valueOf(permission))
+					|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN)));
 	}
 
 	// Department segregation: a back office approver may only act on work initiated within their

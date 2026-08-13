@@ -123,7 +123,10 @@ public class SecurityConfig {
 						// verb has its own explicit rule, ABOVE the GET rule — VIEW never grants a
 						// mutation. Approve/reject/cancel share matchers so repair/reprocess can add
 						// their APPROVE authorities here later. Cancel is the MAKER withdrawing their
-						// own pending request, so the INITIATE authority gates it. ----
+						// own pending request, so the INITIATE authority gates it.
+						// ROLE_ADMIN rides every rule as the house break-glass; AuthorizationServiceImpl
+						// honours it too (hasBackOfficeInitiatePermission / hasBackOfficeApprovePermission),
+						// so the URL gate and the service gate agree. ----
 						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/messages/*/resubmit")
 							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_INITIATE")
 						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/message-actions/initiate/approval",
