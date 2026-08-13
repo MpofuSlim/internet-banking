@@ -149,7 +149,15 @@
        area when a form is taller than the viewport (e.g. the 6-input MFA / change
        -password pages on phones); 100vw would also add a horizontal scrollbar. */
     min-height: 100vh;
-    background: url('/img/bg/auth-bg.png');
+    /* The IMAGE alone is not enough, and min-height does not save it: <html> here renders
+       ~24px TALLER than <body> (an anonymous line box from a stray text node the parser
+       leaves as a direct child of <html>). <html> carried no background, so that strip
+       painted WHITE below the form on any viewport short enough to scroll — reported from
+       a real browser, reproduced at 1280x500 and confirmed by painting <html> red.
+       A background-COLOR on the body propagates to the canvas and fills the whole of it,
+       which the image on its own was not doing. #012244 is sampled from the PNG's own
+       edge pixels (uniform on all four corners), so the join is invisible. */
+    background: url('/img/bg/auth-bg.png') #012244;
     background-size: cover;
 }
 
