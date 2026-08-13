@@ -1,7 +1,7 @@
 /**
  * Back Office STP Message Details Controller — standalone view of one MT103.
  * A page rather than a modal on purpose: the URL is pasteable into tickets and TrustLink
- * queries, and later STP actions (resend/repair) will grow on this screen.
+ * queries, and later STP actions (resubmit/repair) will grow on this screen.
  *
  * Layout tells the payment's story in three registers:
  *   - Hero: who is paying whom, how much, where it stands (the bank-receipt read).
@@ -10,6 +10,12 @@
  * Every value on this page is upstream text — escapeHtml() everywhere, .text() for the raw lob.
  */
 let currentMessage = null;
+// The one pending maker-checker request on this message (null when none). Set by actions.load.
+let currentAction = null;
+// True only while TrustLink's calendar says today is a non-business day (set by loadHeldNotice).
+// An outbound PENDING message is then HELD until the next business day, not merely queued for the
+// next poller run - a distinction the status badge says out loud.
+let gateClosed = false;
 
 // :4: block tag meanings — the subset MT103 traffic actually carries. Unknown tags still render,
 // just without a translation line.
@@ -81,6 +87,47 @@ const setup = {
             URL.revokeObjectURL(url);
         });
 
+        // ---- maker: request a resubmit ----
+        $('#resubmitRequestForm').on('submit', function (ev) {
+            ev.preventDefault();
+            if (!this.checkValidity()) {
+                $(this).addClass('was-validated');
+                return;
+            }
+            actions.requestResubmit($('#resubmitReasonInput').val().trim());
+        });
+
+        // ---- checker: approve (2FA token first), reject, and maker: cancel ----
+        $('#approveActionBtn').on('click', function () {
+            actions.initiateApproval();
+        });
+
+        $('#stpApproveForm').on('submit', function (ev) {
+            ev.preventDefault();
+            actions.approve();
+        });
+
+        $('#rejectActionForm').on('submit', function (ev) {
+            ev.preventDefault();
+            if (!this.checkValidity()) {
+                $(this).addClass('was-validated');
+                return;
+            }
+            actions.reject($('#rejectReasonInput').val().trim());
+        });
+
+        $('#cancelActionBtn').on('click', function () {
+            actions.cancel();
+        });
+
+        // "Haven't received it?" — resend the verification CODE (same channel / alternate).
+        $('#stpResendTokenBtn').on('click', function () {
+            actions.resendToken(false);
+        });
+        $('#stpResendTokenAltBtn').on('click', function () {
+            actions.resendToken(true);
+        });
+
         // Annotated <-> Raw: one is for reading, the other for byte-exact comparison.
         $('#mt103AnnotatedTab').on('click', function () {
             $('#mt103AnnotatedTab').addClass('active');
@@ -94,6 +141,18 @@ const setup = {
             toggleElementVisibility('messageAnnotated');
             toggleElementVisibility('messageRawWrapper', true);
         });
+    },
+    // A closed modal keeps its DOM: without this, the six code boxes still hold the code a
+    // resend has already invalidated (so the retry fails for a reason nobody can see), and
+    // was-validated keeps the red state on a reason the user has since fixed. Reset on close,
+    // never on open — the modal is opened from a callback that has already populated it.
+    modalEvents: () => {
+        $('#stpApprovalModal, #resubmitRequestModal, #rejectActionModal')
+            .on('hidden.bs.modal', function () {
+                $('.code-input').val('');
+                $('#authCodeInput').val('');
+                $(this).find('form').removeClass('was-validated');
+            });
     }
 }
 
@@ -115,6 +174,12 @@ const events = {
                 $('#heldNoticeText')
                     .text(`Outbound RTGS is held${reason}. This payment is queued and releases on ${releaseDay}.`);
                 toggleElementVisibility('heldNotice', true);
+
+                // The hero badges were painted before this read returned (renderMessage calls us,
+                // not the other way round), so they still read a bare "PENDING". Set the flag and
+                // repaint that one line - cheap, and the only place the answer is known.
+                gateClosed = true;
+                helpers.renderBadges(currentMessage);
             },
             error: function () {
                 // Information, not a control - a failed read stays silent rather than toasting on page open.
@@ -132,6 +197,282 @@ const events = {
                 const message = getSafeErrorMessage(xhr, 'Something went wrong loading the STP message');
                 helpers.showError(message);
                 displayToaster('Request failed', message, 'error');
+            }
+        });
+    }
+}
+
+// Maker-checker actions on this message. Permission markers and the server-side gates always
+// agree — the markers only decide what to DRAW; SecurityConfig decides what is allowed.
+const actions = {
+    canInitiate: () => $('#canInitiateStpResubmitMarker').length > 0,
+    canApprove: () => $('#canApproveStpResubmitMarker').length > 0,
+    currentUserId: () => $('#stpActionContext').data('current-user-id'),
+    isResubmitEligible: (message) => message.direction === 'OUTBOUND'
+        && ['SUBMITTED', 'FAILED', 'ERROR'].includes(message.status),
+
+    // Decides which face the Actions card shows: pending (checker/maker/viewer), eligible
+    // (request button), or nothing at all.
+    load: (message) => {
+        $.ajax({
+            type: 'GET',
+            url: `/api/back-office/stp/message-actions/pending?swiftMessageId=${encodeURIComponent(message.id)}`,
+            success: function (action) {
+                currentAction = isNullOrUndefined(action) || isNullOrUndefined(action.id) ? null : action;
+                actions.render(message);
+            },
+            error: function () {
+                // The panel is a convenience - a failed read leaves the page readable, no toast on open.
+                currentAction = null;
+                actions.render(message);
+            }
+        });
+    },
+    render: (message) => {
+        toggleElementsVisibility(['resubmitEligiblePanel', 'pendingActionPanel', 'pendingApproveActions',
+            'pendingMakerActions', 'pendingViewerNote']);
+
+        if (!isNullOrUndefined(currentAction)) {
+            actions.renderPending();
+            toggleElementVisibility('actionPanelCard', true);
+            return;
+        }
+
+        if (actions.isResubmitEligible(message) && actions.canInitiate()) {
+            // SUBMITTED gets the loud warning: with no verdict read-back, the operator's
+            // out-of-band check with TrustLink is the double-payment control.
+            toggleElementVisibility('resubmitSubmittedWarning', message.status === 'SUBMITTED');
+            toggleElementVisibility('resubmitEligiblePanel', true);
+            toggleElementVisibility('actionPanelCard', true);
+            return;
+        }
+
+        toggleElementVisibility('actionPanelCard');
+    },
+    renderPending: () => {
+        const rows = [
+            ['Action', helpers.humanize(currentAction.actionType)],
+            ['Reference', currentAction.paymentReference],
+            // The money is the point of the approval — an approver must see what they are
+            // approving without leaving the panel. Null (not formatAmount's "- - -") when the
+            // action carries no amount, so the row is dropped rather than showing a blank.
+            ['Amount', isNullOrUndefined(currentAction.amount)
+                ? null : formatAmount(currentAction.amount, currentAction.currency)],
+            ['Requested by', currentAction.makerName],
+            ['Requested', isNullOrUndefined(currentAction.created)
+                ? null : moment(currentAction.created).format("DD MMM YYYY HH:mm")],
+            ['Reason', currentAction.reason]
+        ].filter(row => helpers.hasText(row[1]));
+
+        $('#pendingActionSummary').html(
+            `<li class="list-group-item bg-light">
+                <span class="text-cap small mb-0">Pending approval</span>
+             </li>` + rows.map(row =>
+                `<li class="list-group-item text-dark">
+                    <span class="text-secondary d-block small">${escapeHtml(row[0])}</span>
+                    <span>${escapeHtml(String(row[1]))}</span>
+                </li>`).join(''));
+
+        const isMaker = String(currentAction.maker) === String(actions.currentUserId());
+        // Self-approval is refused server-side; hiding the buttons for the maker just saves the round trip.
+        if (isMaker) {
+            toggleElementVisibility('pendingMakerActions', true);
+        } else if (actions.canApprove()) {
+            toggleElementVisibility('pendingApproveActions', true);
+        } else {
+            toggleElementVisibility('pendingViewerNote', true);
+        }
+        toggleElementVisibility('pendingActionPanel', true);
+    },
+
+    requestResubmit: (reason) => {
+        disableFormSubmit(true, $('#resubmitSubmitBtn'));
+        disableFormSubmit(true, $('#resubmitCloseBtn'));
+        $.ajax({
+            type: 'POST',
+            url: `/api/back-office/stp/messages/${encodeURIComponent(currentMessage.id)}/resubmit`,
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify({reason: reason}),
+            success: function (response) {
+                // Refusals can arrive as HTTP 200 with a non-success body (e.g. a TIERED
+                // tier-routing failure) — the request row is already REJECTED server-side.
+                // Success on this wire is "003" (pending authorization), not "00".
+                if (isSuccessfulResponse(response) || response.responseCode === '003') {
+                    displayToaster('Request raised', 'The resubmit request is now pending approval', 'success');
+                    reloadPage();
+                } else {
+                    displayToaster('Request failed', response.responseDescription, 'error');
+                }
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Something went wrong raising the resubmit request');
+                displayToaster('Request failed', message, 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, $('#resubmitSubmitBtn'));
+                disableFormSubmit(false, $('#resubmitCloseBtn'));
+            }
+        });
+    },
+
+    initiateApproval: () => {
+        // Only the button whose request is in flight is disabled. #rejectActionBtn is a pure
+        // modal opener (data-bs-toggle) that fires no AJAX of its own - relabelling it while a
+        // DIFFERENT call runs is wrong on its own terms, and the doubled disable it caused is
+        // what left the button reading "Processing..." for good.
+        disableFormSubmit(true, $('#approveActionBtn'));
+        $.ajax({
+            type: 'POST',
+            url: '/api/back-office/stp/message-actions/initiate/approval',
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify({requestId: currentAction.id}),
+            success: function (response) {
+                // Refusals (department segregation, already voted, tier ineligibility) arrive as
+                // HTTP 200 with a non-"00" code and NO actionId/reference — opening the modal
+                // would post actionId=undefined and bury the real refusal message.
+                if (!isSuccessfulResponse(response)) {
+                    displayToaster('Request failed', response.responseDescription, 'error');
+                    return;
+                }
+                $('#approvalActionIdInput').val(response.actionId);
+                $('#approvalReferenceInput').val(response.reference);
+
+                // An approver with 2FA switched off gets no code - asking for one they will
+                // never receive strands the approval. The code boxes are also DISABLED when
+                // hidden: they are required fields, and a hidden required field blocks the
+                // form's native submit (the no-2FA dead-end bug class).
+                if (response.twoFactorAuthEnabled) {
+                    $('#stpVerificationCodeSpan').text(response.reference);
+                    $('#stpAuthInputDisplayDiv input').prop('disabled', false);
+                    toggleElementsVisibility(['stpAuthReferenceDisplayDiv', 'stpAuthInputDisplayDiv'], true);
+                    toggleElementVisibility('stpNoAuthDisplayDiv');
+                } else {
+                    $('#stpAuthInputDisplayDiv input').prop('disabled', true);
+                    toggleElementsVisibility(['stpAuthReferenceDisplayDiv', 'stpAuthInputDisplayDiv']);
+                    toggleElementVisibility('stpNoAuthDisplayDiv', true);
+                }
+
+                $('#stpApprovalModal').modal('show');
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Something went wrong starting the approval');
+                displayToaster('Request failed', message, 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, $('#approveActionBtn'));
+            }
+        });
+    },
+
+    // A fresh verification code, same or alternate channel — the modal stays open, only the
+    // reference refreshes.
+    resendToken: (alternateChannel) => {
+        disableFormSubmit(true, $('#stpResendTokenBtn'));
+        disableFormSubmit(true, $('#stpResendTokenAltBtn'));
+        $.ajax({
+            type: 'POST',
+            url: alternateChannel
+                ? '/api/back-office/stp/message-actions/resendToken/alternateChannel'
+                : '/api/back-office/stp/message-actions/resend-token',
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify({
+                actionId: $('#approvalActionIdInput').val(),
+                reference: $('#approvalReferenceInput').val()
+            }),
+            success: function (response) {
+                $('#approvalActionIdInput').val(response.actionId);
+                $('#approvalReferenceInput').val(response.reference);
+                $('#stpVerificationCodeSpan').text(response.reference);
+                // The old code is dead the moment a new one is issued — leaving it in the boxes
+                // means the next digit typed lands on top of it and the approval fails again.
+                $('.code-input').val('');
+                $('#authCodeInput').val('');
+                $('#twoStepCodeInput1').focus();
+                displayToaster('Code sent', 'A new verification code is on its way', 'success');
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Something went wrong resending the code');
+                displayToaster('Request failed', message, 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, $('#stpResendTokenBtn'));
+                disableFormSubmit(false, $('#stpResendTokenAltBtn'));
+            }
+        });
+    },
+
+    approve: () => {
+        disableFormSubmit(true, $('#approveSubmitBtn'));
+        disableFormSubmit(true, $('#approveCloseBtn'));
+        $.ajax({
+            type: 'POST',
+            url: '/api/back-office/stp/message-actions/approve',
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify({
+                actionId: $('#approvalActionIdInput').val(),
+                reference: $('#approvalReferenceInput').val(),
+                token: $('#authCodeInput').val()
+            }),
+            success: function (action) {
+                // The DECISION succeeded; the upstream call decides which story to tell.
+                if (action.status === 'COMPLETED') {
+                    displayToaster('Resubmit approved', 'The message is re-queued for the next release run', 'success');
+                } else if (action.status === 'FAILED') {
+                    displayToaster('Approved, but the resubmit failed',
+                        action.failureMessage || 'trustlink refused the resubmit — raise a fresh request', 'error');
+                } else {
+                    displayToaster('Approval recorded', 'Further approval is still required', 'success');
+                }
+                reloadPage();
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Something went wrong approving the request');
+                displayToaster('Approval failed', message, 'error');
+                disableFormSubmit(false, $('#approveSubmitBtn'));
+                disableFormSubmit(false, $('#approveCloseBtn'));
+            }
+        });
+    },
+
+    reject: (reason) => {
+        disableFormSubmit(true, $('#rejectSubmitBtn'));
+        disableFormSubmit(true, $('#rejectCloseBtn'));
+        $.ajax({
+            type: 'POST',
+            url: '/api/back-office/stp/message-actions/reject',
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify({requestId: currentAction.id, message: reason}),
+            success: function () {
+                displayToaster('Request rejected', 'The maker has been notified', 'success');
+                reloadPage();
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Something went wrong rejecting the request');
+                displayToaster('Rejection failed', message, 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, $('#rejectSubmitBtn'));
+                disableFormSubmit(false, $('#rejectCloseBtn'));
+            }
+        });
+    },
+
+    cancel: () => {
+        disableFormSubmit(true, $('#cancelActionBtn'));
+        $.ajax({
+            type: 'POST',
+            url: `/api/back-office/stp/message-actions/${encodeURIComponent(currentAction.id)}/cancel`,
+            contentType: 'application/json; charset=utf-8',
+            success: function () {
+                displayToaster('Request cancelled', 'You can raise a new request at any time', 'success');
+                reloadPage();
+            },
+            error: function (xhr) {
+                const message = getSafeErrorMessage(xhr, 'Something went wrong cancelling the request');
+                displayToaster('Cancellation failed', message, 'error');
+            },
+            complete: function () {
+                disableFormSubmit(false, $('#cancelActionBtn'));
             }
         });
     }
@@ -162,13 +503,17 @@ const helpers = {
         return `<span class="badge bg-soft-${tone} text-${tone} ms-2">
                 <span class="legend-indicator bg-${tone}"></span>${escapeHtml(helpers.humanize(direction))}</span>`;
     },
-    statusBadge: (status) => {
+    // Kept deliberately identical to its twin in stp/messages.js - the list and the detail page
+    // must never describe the same message differently. (Follow-up: the pair belongs in a shared
+    // stp helper, but lifting it now would couple two files this change does not need to.)
+    statusBadge: (status, direction, resubmitCount) => {
         if (isNullOrUndefined(status)) {
             return '';
         }
 
         // SUBMITTED is the normal outbound terminal in this release - the MT file has been handed to
         // TrustLink and nothing more is expected back - so it reads as delivery, not as limbo grey.
+        // Tone is keyed off the STATUS ALONE: the suffixes below add detail, never a new colour.
         let tone = 'secondary';
         if (status === 'SETTLED' || status === 'COMPLETED') {
             tone = 'success';
@@ -180,14 +525,40 @@ const helpers = {
             tone = 'warning';
         }
 
+        let label = helpers.humanize(status);
+        // On a non-business day an outbound PENDING is not "waiting for the next poller run" - it
+        // is stopped until the calendar reopens. Saying so is the difference between an operator
+        // chasing a stuck payment and one who knows exactly when it goes.
+        if (gateClosed && direction === 'OUTBOUND' && status === 'PENDING') {
+            label += ' (held)';
+        }
+        // A resubmitted message looks identical to a first send otherwise - and "has this already
+        // been sent twice?" is the one question a double-payment check turns on.
+        if (!isNullOrUndefined(resubmitCount) && resubmitCount > 0) {
+            label += ` · resubmitted ×${resubmitCount}`;
+        }
+
         return `<span class="badge bg-soft-${tone} text-${tone}">
-                <span class="legend-indicator bg-${tone}"></span>${escapeHtml(helpers.humanize(status))}</span>`;
+                <span class="legend-indicator bg-${tone}"></span>${escapeHtml(label)}</span>`;
+    },
+    // The hero badge line, in one place so the async held-notice read can repaint it once the
+    // business-day answer arrives (see events.loadHeldNotice).
+    renderBadges: (message) => {
+        if (isNullOrUndefined(message)) {
+            return;
+        }
+        const received = isNullOrUndefined(message.created)
+            ? '' : `<span class="ms-2 text-muted small"><i class="bi-calendar-week"></i> ${moment(message.created).format("DD MMM YYYY HH:mm")}</span>`;
+        $('#messageBadges').html(
+            helpers.statusBadge(message.status, message.direction, message.resubmitCount)
+            + helpers.directionBadge(message.direction) + received);
     },
     // Hero parties in MT103 order (:50K: -> :59:) - that IS the direction the money moves,
-    // whether the message is inbound or outbound.
+    // whether the message is inbound or outbound. The BIC rides the sub-line so a SWIFT-fluent
+    // reader has it at a glance while everyone else leads with the bank's NAME.
     renderParties: (message) => {
-        const party = (tone, headline, person, account) => {
-            const sub = [person, account].filter(helpers.hasText).map(escapeHtml).join(' · ');
+        const party = (tone, headline, person, account, bic) => {
+            const sub = [person, account, bic].filter(helpers.hasText).map(escapeHtml).join(' · ');
             return `<div class="d-flex align-items-center gap-2">
                         <span class="avatar avatar-sm avatar-soft-${tone} avatar-circle">
                             <span class="avatar-initials">${escapeHtml(helpers.initials(headline))}</span>
@@ -206,11 +577,12 @@ const helpers = {
 
         $('#messageParties').html(
             party('secondary', fromName,
-                    helpers.hasText(message.senderBankName) ? message.senderName : null, message.senderAccount)
+                    helpers.hasText(message.senderBankName) ? message.senderName : null,
+                    message.senderAccount, message.senderBankSwiftCode)
             + '<i class="bi-arrow-right fs-3 text-muted"></i>'
             + party('primary', toName,
                     helpers.hasText(message.beneficiaryBankName) ? message.beneficiaryName : null,
-                    message.beneficiaryAccount));
+                    message.beneficiaryAccount, message.beneficiaryBankSwiftCode));
     },
     // The references other systems answer to, one click to copy. data-copy-value is set with
     // .attr() AFTER the HTML is parsed: escapeHtml() leaves quotes alone, so a quote inside an
@@ -218,7 +590,8 @@ const helpers = {
     renderReferenceChips: (message) => {
         const chips = [
             ['Reference', message.paymentReference],
-            ['UETR', message.systemReference],
+            // UETR spelt out for non-SWIFT readers: it is the payment's tracking id across banks.
+            ['Tracking ID (UETR)', message.systemReference],
             ['Settlement ref', message.settlementReference]
         ].filter(chip => helpers.hasText(chip[1]));
 
@@ -247,7 +620,7 @@ const helpers = {
                 return {tone: 'danger', icon: 'bi-exclamation-lg'};
             case 'SUBMITTED':
                 return {tone: 'info', icon: 'bi-send'};
-            case 'RESEND_QUEUED':
+            case 'RESUBMIT_QUEUED':
             case 'REPROCESS_QUEUED':
                 return {tone: 'warning', icon: 'bi-arrow-repeat'};
             case 'REPAIRED':
@@ -371,6 +744,16 @@ const helpers = {
             return null;
         }
     },
+    // The banks this row already knows by name, keyed on the first 8 BIC characters (a BIC8
+    // matches its BIC11 form) - so the annotated view can translate codes ops shouldn't need
+    // to memorise.
+    knownBanks: (message) => {
+        return [
+            [message.senderBankSwiftCode, message.senderBankName],
+            [message.beneficiaryBankSwiftCode, message.beneficiaryBankName]
+        ].filter(pair => helpers.hasText(pair[0]) && helpers.hasText(pair[1]))
+         .map(pair => [String(pair[0]).substring(0, 8), pair[1]]);
+    },
     renderMt103: (message) => {
         const hasRawMessage = helpers.hasText(message.rawMessage);
         toggleElementVisibility('rawMessageActions', hasRawMessage);
@@ -388,18 +771,25 @@ const helpers = {
             return;
         }
 
-        $('#messageAnnotated').html(annotated.map(row =>
-            `<li class="list-group-item py-2">
+        // A row whose value carries a BIC we know gets the bank's NAME appended - the BIC stays
+        // (it is the authoritative value) but nobody has to know CBZIZWHX by heart.
+        const banks = helpers.knownBanks(message);
+        $('#messageAnnotated').html(annotated.map(function (row) {
+            const bank = banks.find(pair => String(row.value).includes(pair[0]));
+            return `<li class="list-group-item py-2">
                 <div class="d-flex gap-3">
                     <code class="text-nowrap">${escapeHtml(row.tag)}</code>
                     <div class="flex-grow-1 min-w-0">
                         ${row.label === '' ? ''
                             : `<span class="d-block small text-muted">${escapeHtml(row.label)}</span>`}
                         <span class="d-block text-dark"
-                              style="white-space: pre-wrap; word-break: break-word;">${escapeHtml(row.value)}</span>
+                              style="white-space: pre-wrap; word-break: break-word;">${escapeHtml(row.value)}${
+                                isNullOrUndefined(bank) ? ''
+                                    : ` <span class="text-muted">(${escapeHtml(bank[1])})</span>`}</span>
                     </div>
                 </div>
-            </li>`).join(''));
+            </li>`;
+        }).join(''));
 
         toggleElementVisibility('mt103ViewToggle', true);
         toggleElementVisibility('messageAnnotated', true);
@@ -420,9 +810,7 @@ const helpers = {
         helpers.renderParties(message);
         $('#messageAmount').text(isNullOrUndefined(message.amount)
             ? '' : formatAmount(message.amount, message.currency));
-        const received = isNullOrUndefined(message.created)
-            ? '' : `<span class="ms-2 text-muted small"><i class="bi-calendar-week"></i> ${moment(message.created).format("DD MMM YYYY HH:mm")}</span>`;
-        $('#messageBadges').html(helpers.statusBadge(message.status) + helpers.directionBadge(message.direction) + received);
+        helpers.renderBadges(message);
         helpers.renderReferenceChips(message);
 
         // A held outbound payment should say so - this is the "where is this payment?" answer.
@@ -432,6 +820,7 @@ const helpers = {
 
         helpers.renderJourney(message.events);
         helpers.renderMt103(message);
+        actions.load(message);
 
         // Everything else, grouped the way a payments person reads an MT103. EMPTY FIELDS ARE
         // SKIPPED and short fields sit TWO to a row (the label-over-value idiom detail pages use
@@ -511,5 +900,10 @@ const helpers = {
 $(document).ready(function () {
     initializeCsrf();
     setup.onClickEvents();
+    setup.modalEvents();
+    // Wires the shared six-box OTP row (fragments/otp-input) into #authCodeInput.
+    if (typeof initializeOtpEvents === 'function') {
+        initializeOtpEvents();
+    }
     setup.loadData();
 });

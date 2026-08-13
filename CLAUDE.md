@@ -31,6 +31,7 @@ Beyond core transactions/batches, these live under the same layered structure (e
 - **System settings** - `SystemSettingService` holds the lone surviving runtime system flag `AUDIT_ENABLED` (the audit-pipeline kill switch — a system-wide switch, not per client type) plus config blobs (RTGS thresholds, branch codes); read via `isFeatureEnabled(...)`, toggled from admin System Settings with **no restart**. ⚠️ The client-facing feature flags (`ZIPIT_ENABLED`, `TELEGRAPHIC_TRANSFER_ENABLED`, `MULTI_PROFILE_ACCESS_ENABLED`) were **RETIRED onto the ClientFeature matrix** — a one-time boot migration (`ClientFeatureService.retireLegacyFeatureFlags`) deletes the old rows. Do NOT reintroduce a client feature as a system setting; a feature flag for a client-facing capability belongs on the matrix, and NEVER a `serviceConfig` value.
 - **Document attachments** - `AttachmentService` + `AttachmentCategory`/`ScanStatus`; category is load-bearing twice (upload policy AND back-office authorization gate) — never reuse it as free-form metadata. See [docs/guides/document-attachments.md](docs/guides/document-attachments.md).
 - **Back-office review** - `BackOfficeReviewService` + `ReviewEventType`/`ReviewResourceType`/`ReviewVisibility`; the hand-processing queue behind RTGS and telegraphic transfers.
+- **STP messages (RTGS MT103 portal)** - back-office view of the MT103 traffic exchanged with TrustLink, at `/back-office/stp/messages` (templates + JS under `backoffice/stp/`). **The messages themselves live in trustlink-integration**, reached through `TrustlinkClient` — OB stores only `StpMessageActionRequest`, the local maker-checker row. Actions run on the STANDARD approval machinery (`Action.STP_MESSAGE_RESUBMIT` → `QueuedAction` → `ApprovalDelegator`), so only an approved request reaches trustlink; `BackOfficeStpMessageActionServiceImpl` holds the reason, the display snapshot and the upstream outcome. Permissions split maker/checker: `STP_MESSAGES_VIEW`, `STP_MESSAGE_RESUBMIT_INITIATE` (Operations Officer), `STP_MESSAGE_RESUBMIT_APPROVE` (Operations Supervisor). ⚠️ **`BackOfficeStpMessageActionApiController` has NO `@PreAuthorize` — the `SecurityConfig` URL matchers ARE the entire gate**; `SecurityConfigCoverageTest` locks them, so never "tidy" a matcher without it. ⚠️ **A resubmit rotates the PAYMENT REFERENCE to `{base}R{n}`, never the UETR** (same payment = same UETR, and the channel's `upstreamReference` IS the UETR) — the network rejects a `:20:` it has already accepted. ⚠️ **trustlink-integration has NO `EnumCheckConstraintReconciler`**, so unlike this repo a new (or RENAMED) `SwiftMessageEventType` value needs one-time deploy SQL there — see its `docs/deploy/`.
 - **Individual banking** - `ParticipantType` (`CORPORATE, INDIVIDUAL, BACK_OFFICE`) drives client nav and feature gating. ⚠️ In Thymeleaf **`th:if` outranks `th:with` (precedence 300 vs 800)** — both on one element makes the `th:with` vars read as null inside the condition, which has already taken the whole client side down for every participant type.
 </file_map>
 
@@ -301,6 +302,27 @@ public ResponseEntity<?> uploadBatch(@RequestParam("file") MultipartFile file,
     return ResponseEntity.ok(batchService.processBatchUpload(file, batchReference, ...));
 }
 ```
+
+### Notification Emails — free text and deep links
+Bodies are hand-built HTML strings in `ServiceUtils`. Two rules, both load-bearing:
+
+```java
+// 1. ESCAPE every free-text / user-supplied value. Raw interpolation into an email body is an
+//    HTML-injection hole into staff and client mailboxes — a maker can plant a phishing anchor
+//    in the very email approvers are trained to trust.
+emailBuilder.append(String.format("<h4>Reason: %s</h4>", escapeEmailHtml(request.getReason())));
+
+// 2. CLICKABLE deep links MUST come off serviceConfig.getAppBaseUrl() (service-config.app-base-url),
+//    never a hardcoded host. The base URL is per-environment; a hardcoded one walks a dev or UAT
+//    recipient into PRODUCTION. Canonical example: the password-reset link in UserService.
+//    ServiceUtils is static, so pass the base URL in from the calling service (which has the bean).
+var link = appLink(appBaseUrl, "back-office/stp/messages/" + request.getSwiftMessageId());
+```
+
+⚠️ The ~40 **decorative** `https://banking.innbucks.co.zw` strings in `ServiceUtils` (the footer line
+and the logo `<img src>`) are deliberately hardcoded and stay that way — the logo must resolve from
+the recipient's mail client, which cannot reach an internal host. Only **links a human clicks**
+move to `appBaseUrl`.
 
 ### Caching Pattern
 ```java

@@ -51,6 +51,8 @@ public final class ApprovalAuditActions {
 				AuditAction.ACCOUNT_LINK_VERIFIED, AuditAction.ACCOUNT_LINK_REJECTED));
 		BY_ACTION.put(Action.REMOVE_CLIENT_ACCOUNT, new Outcomes("ClientAccount", AuditAction.ACCOUNT_UNLINK_APPROVED,
 				AuditAction.ACCOUNT_UNLINK_VERIFIED, AuditAction.ACCOUNT_UNLINK_REJECTED));
+		BY_ACTION.put(Action.STP_MESSAGE_RESUBMIT, new Outcomes("StpMessageActionRequest", AuditAction.STP_MESSAGE_RESUBMIT_APPROVED,
+				AuditAction.STP_MESSAGE_RESUBMIT_VERIFIED, AuditAction.STP_MESSAGE_RESUBMIT_REJECTED));
 		// Action.AUTH is the login step-up, not an approvable resource — TokenServiceImpl records it
 		// as MFA_REQUESTED / MFA_VALIDATED / MFA_FAILED. Deliberately absent.
 	}

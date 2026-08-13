@@ -76,14 +76,47 @@ class SecurityConfigCoverageTest {
 	void stpMessagesPortalIsGetOnlyAndReadOnly() {
 		assertRule("HttpMethod.GET, \"/back-office/stp/messages\"", "STP_MESSAGES_VIEW");
 
-		// The portal has no mutation. A non-GET matcher would hand a future resend/repair endpoint an
-		// authority written for reading — it must arrive with its own explicit rule instead.
+		// The portal rule itself stays READ-only. The message traffic does now carry mutations
+		// (resubmit and the maker-checker actions below), but each arrives with its own explicit
+		// verb-scoped rule — a verb-less matcher here would silently hand one of them an authority
+		// written for reading.
 		assertThat(source).doesNotContain(".requestMatchers(\"/api/back-office/stp/messages/**\")");
 
 		// Holiday rules stay above the messages rules; neither may sit under a /back-office/stp/** catch-all.
 		assertThat(positionOf("HttpMethod.GET, \"/back-office/stp/holidays\""))
 				.isLessThan(positionOf("HttpMethod.GET, \"/back-office/stp/messages\""));
 		assertThat(source).doesNotContain("\"/back-office/stp/**\"", "\"/api/back-office/stp/**\"");
+	}
+
+	/**
+	 * The STP resubmit path re-sends a real RTGS payment to the central bank, and
+	 * BackOfficeStpMessageActionApiController carries NO method annotations — these matchers ARE
+	 * the maker/checker gate. Delete or reorder one and nothing else in the app complains.
+	 */
+	@Test
+	void stpMessageActionsSplitTheMakerFromTheChecker() {
+		// maker: raise the request, and withdraw their own
+		assertRule("HttpMethod.POST, \"/api/back-office/stp/messages/*/resubmit\"", "STP_MESSAGE_RESUBMIT_INITIATE");
+		assertRule("HttpMethod.POST, \"/api/back-office/stp/message-actions/*/cancel\"", "STP_MESSAGE_RESUBMIT_INITIATE");
+
+		// checker: start the approval, decide it, and ask for a fresh 2FA code for that decision
+		assertRule("\"/api/back-office/stp/message-actions/initiate/approval\"", "STP_MESSAGE_RESUBMIT_APPROVE");
+		assertRule("\"/api/back-office/stp/message-actions/approve\"", "STP_MESSAGE_RESUBMIT_APPROVE");
+		assertRule("\"/api/back-office/stp/message-actions/reject\"", "STP_MESSAGE_RESUBMIT_APPROVE");
+		assertRule("\"/api/back-office/stp/message-actions/resend-token\"", "STP_MESSAGE_RESUBMIT_APPROVE");
+		assertRule("\"/api/back-office/stp/message-actions/resendToken/alternateChannel\"", "STP_MESSAGE_RESUBMIT_APPROVE");
+
+		// reads are the VIEW permission's, and its GET rule MUST stay below every mutation rule —
+		// hoisted above them it would swallow nothing (they are POSTs), but a later verb-less
+		// variant of it would hand approve/reject to anyone who can read the queue.
+		assertRule("HttpMethod.GET, \"/api/back-office/stp/message-actions/**\"", "STP_MESSAGES_VIEW");
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/stp/messages/*/resubmit\""))
+				.isLessThan(positionOf("HttpMethod.GET, \"/api/back-office/stp/message-actions/**\""));
+		assertThat(positionOf("HttpMethod.POST, \"/api/back-office/stp/message-actions/*/cancel\""))
+				.isLessThan(positionOf("HttpMethod.GET, \"/api/back-office/stp/message-actions/**\""));
+
+		// and none of them may be reduced to a verb-less catch-all over the action endpoints
+		assertThat(source).doesNotContain(".requestMatchers(\"/api/back-office/stp/message-actions/**\")");
 	}
 
 	@Test

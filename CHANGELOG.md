@@ -16,12 +16,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Once on, corporates see Service Requests and Batch Cash Requests in their menu and can raise cash instructions against their full-access USD bank accounts; custodial accounts work exactly as before
   - Wallet accounts are not included, even in USD — cash requests draw on bank (FCA) accounts only
   - Switching it off returns cash requests to custodial accounts only, immediately and without a restart
+- Back Office can now resubmit a failed outbound RTGS message to TrustLink — with two people, never one
+  - An operations officer requests the resubmit from the message's page with a mandatory reason; a supervisor reviews and approves with a verification code, and only then is TrustLink instructed
+  - The resubmit goes out under a fresh reference (the same shape as the manual resubmit procedure it replaces), so the network never mistakes it for a duplicate of the original
+  - Resubmitting a message that was already handed to TrustLink shows a clear warning to confirm the rejection with TrustLink first
+  - Approvers are emailed with the payment details and a link straight to the message; makers are emailed if their request is rejected, with the reason
+  - The maker can cancel their own pending request at any time; every step — requested, approved, rejected, completed, failed — is recorded in the audit trail, and an approved resubmit also appears on the message's journey
+- The STP messages page now opens with a work-queue summary
+  - Count tiles show failed inbound, requests awaiting approval and today's settlements — one click filters the list to that queue
+  - On a non-business day a "queued outbound" tile appears alongside the held-messages notice, so it only counts when there is something being held
+  - Messages with a pending approval carry an "action pending" marker in the list, so approvers spot their work without relying on email
+  - A message that has been resubmitted says so next to its status, with the number of attempts
 - The STP message page now tells the payment's story at a glance
   - A summary header shows who is paying whom, the amount, the status and the key references — each reference copies with one click
   - The message's journey is shown as a step-by-step trail, the way SWIFT's own payment tracker does it: raised, handed to TrustLink, settled or failed, with the reason recorded at each step
   - The MT103 can be read two ways: an annotated view that explains each SWIFT tag in plain language, or the exact raw text as exchanged with TrustLink — copy and download always give the raw text
   - Empty fields are no longer shown, so the details list only says what there is to say
-  - When Back Office actions (resend, repair) arrive in a later release, who requested and who approved will appear on the same journey trail
+  - An approved resubmit appears on the same journey trail, showing who requested it and who approved it; repairs will join it in a later release
   - Messages from before this release simply show "No history recorded yet"
 
 ### Changed

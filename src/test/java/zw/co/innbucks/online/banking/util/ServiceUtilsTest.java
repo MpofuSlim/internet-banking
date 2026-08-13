@@ -8,13 +8,16 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
+import zw.co.innbucks.online.banking.domain.enums.StpMessageActionType;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Role;
+import zw.co.innbucks.online.banking.domain.model.StpMessageActionRequest;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Set;
 
@@ -347,6 +350,75 @@ class ServiceUtilsTest {
 
 			assertThat(body).doesNotContain("<script>bad()</script>");
 			assertThat(body).contains("&lt;script&gt;bad()&lt;/script&gt;");
+		}
+	}
+
+	@Nested
+	@DisplayName("STP message action email builders")
+	class StpMessageActionEmails {
+
+		private static final String BASE_URL = "https://uat.example.co.zw/";
+
+		private StpMessageActionRequest actionRequest() {
+			return StpMessageActionRequest.builder()
+					.swiftMessageId("msg-1")
+					.actionType(StpMessageActionType.RESUBMIT)
+					.paymentReference("INB2612252Ik9r")
+					.amount(new BigDecimal("1500.00"))
+					.currency("USD")
+					.reason("Rejected at RBZ, retrying")
+					.build();
+		}
+
+		@Test
+		void approvalRequiredEmailEscapesMakerReason() {
+			// The reason is maker free text landing in approver mailboxes — a phishing anchor in
+			// the very email approvers are trained to trust must arrive inert.
+			StpMessageActionRequest request = actionRequest();
+			request.setReason("<a href='http://evil.example'>Approve here</a>");
+
+			String body = ServiceUtils.getStpMessageActionApprovalRequiredEmailNotification(
+					request, "Jane <b>Maker</b>", BASE_URL);
+
+			assertThat(body).doesNotContain("<a href='http://evil.example'>");
+			assertThat(body).contains("&lt;a href=&#39;http://evil.example&#39;&gt;");
+			assertThat(body).doesNotContain("Jane <b>Maker</b>");
+		}
+
+		@Test
+		void rejectedEmailEscapesCheckerFailureMessage() {
+			StpMessageActionRequest request = actionRequest();
+			request.setFailureMessage("<script>alert(1)</script> wrong beneficiary");
+
+			String body = ServiceUtils.getStpMessageActionRejectedEmailNotification(
+					request, "Sam <i>Checker</i>", BASE_URL);
+
+			assertThat(body).doesNotContain("<script>alert(1)</script>");
+			assertThat(body).contains("&lt;script&gt;alert(1)&lt;/script&gt;");
+			assertThat(body).doesNotContain("Sam <i>Checker</i>");
+		}
+
+		// The deep link is CLICKED, so a hardcoded host would walk a UAT approver into production.
+		@Test
+		void deepLinksUseTheConfiguredBaseUrl() {
+			String approval = ServiceUtils.getStpMessageActionApprovalRequiredEmailNotification(
+					actionRequest(), "Jane Maker", BASE_URL);
+			String rejected = ServiceUtils.getStpMessageActionRejectedEmailNotification(
+					actionRequest(), "Sam Checker", BASE_URL);
+
+			assertThat(approval).contains("https://uat.example.co.zw/back-office/stp/messages/msg-1");
+			assertThat(rejected).contains("https://uat.example.co.zw/back-office/stp/messages/msg-1");
+			assertThat(approval).doesNotContain("https://banking.innbucks.co.zw/back-office");
+			assertThat(rejected).doesNotContain("https://banking.innbucks.co.zw/back-office");
+		}
+
+		@Test
+		void deepLinkToleratesABaseUrlWithoutATrailingSlash() {
+			String body = ServiceUtils.getStpMessageActionApprovalRequiredEmailNotification(
+					actionRequest(), "Jane Maker", "https://uat.example.co.zw");
+
+			assertThat(body).contains("https://uat.example.co.zw/back-office/stp/messages/msg-1");
+			assertThat(body).doesNotContain("co.zwback-office");
 		}
 	}
 }

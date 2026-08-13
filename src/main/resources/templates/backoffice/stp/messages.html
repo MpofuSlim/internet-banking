@@ -30,6 +30,52 @@
         </div>
         <!-- End Page Header -->
 
+        <!-- Work-queue tiles: "anything for me?" answered before touching a filter. Counts load
+             after the table; a failed read hides the strip (triage aid, never a blocker). Each
+             clickable tile applies its filter preset; Awaiting approval counts the local
+             maker-checker queue (row badges below mark the exact rows).
+             There is deliberately NO "failed outbound" tile: the outbound path only ever writes
+             SUBMITTED (a generation failure leaves the row PENDING and retries), FAILED/ERROR are
+             written by the inbound settlement path alone, and TrustLink's verdict is never read
+             back — so the count could only ever be zero. Ops learns of an outbound rejection
+             out-of-band and raises the resubmit from the message's own details page. -->
+        <div id="workQueueTiles" class="row g-2 mb-3 d-none">
+            <div class="col-6 col-md">
+                <a href="javascript:;" class="card card-sm h-100 text-center stp-tile" data-preset="failed-inbound">
+                    <div class="card-body py-3">
+                        <h3 class="mb-0 text-danger" id="tileFailedInbound">0</h3>
+                        <span class="d-block small text-muted">Failed inbound</span>
+                    </div>
+                </a>
+            </div>
+            <div class="col-6 col-md">
+                <div class="card card-sm h-100 text-center">
+                    <div class="card-body py-3">
+                        <h3 class="mb-0 text-warning" id="tileAwaitingApproval">0</h3>
+                        <span class="d-block small text-muted">Awaiting approval</span>
+                    </div>
+                </div>
+            </div>
+            <!-- Only meaningful while the RTGS gate is closed (see #gateClosedStrip) - hidden by
+                 default and revealed alongside the strip so a normal business day shows no noise. -->
+            <div id="tileHeldOutboundCol" class="col-6 col-md d-none">
+                <a href="javascript:;" class="card card-sm h-100 text-center stp-tile" data-preset="held">
+                    <div class="card-body py-3">
+                        <h3 class="mb-0 text-warning" id="tileHeldOutbound">0</h3>
+                        <span class="d-block small text-muted">Queued outbound</span>
+                    </div>
+                </a>
+            </div>
+            <div class="col-6 col-md">
+                <a href="javascript:;" class="card card-sm h-100 text-center stp-tile" data-preset="settled-today">
+                    <div class="card-body py-3">
+                        <h3 class="mb-0 text-success" id="tileSettledToday">0</h3>
+                        <span class="d-block small text-muted">Settled today</span>
+                    </div>
+                </a>
+            </div>
+        </div>
+
         <!-- Card -->
         <div class="card">
             <!-- Header -->
@@ -66,6 +112,7 @@
                                     <option value="REJECTED">Rejected</option>
                                     <option value="FAILED">Failed</option>
                                     <option value="ERROR">Error</option>
+                                    <option value="FAILED,ERROR">Failed or Error</option>
                                 </select>
                             </div>
                         </div>

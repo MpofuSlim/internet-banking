@@ -128,6 +128,18 @@ public enum AuditAction {
 	ACCOUNT_UNLINK_VERIFIED(ACCOUNT),
 	ACCOUNT_UNLINK_REJECTED(ACCOUNT),
 
+	// ----- STP messages (RTGS MT103 back-office actions) -----
+	/** A maker asked for a failed/rejected outbound MT103 to be resubmitted to TrustLink. */
+	STP_MESSAGE_RESUBMIT_REQUESTED(TRANSACTION),
+	STP_MESSAGE_RESUBMIT_APPROVED(TRANSACTION),
+	STP_MESSAGE_RESUBMIT_VERIFIED(TRANSACTION),
+	STP_MESSAGE_RESUBMIT_REJECTED(TRANSACTION),
+	STP_MESSAGE_RESUBMIT_CANCELLED(TRANSACTION),
+	/** The approved resubmit was accepted by trustlink and queued for the next release window. */
+	STP_MESSAGE_RESUBMIT_COMPLETED(TRANSACTION),
+	/** The approval stood but trustlink refused the resubmit — the maker must raise a fresh request. */
+	STP_MESSAGE_RESUBMIT_FAILED(TRANSACTION),
+
 	// ----- system -----
 	/** A system setting created or changed — the runtime switches, including the audit kill switch. */
 	CONFIG_CHANGED(SYSTEM),

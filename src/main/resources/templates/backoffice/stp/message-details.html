@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="en"
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
+      xmlns:th="http://www.thymeleaf.org"
       layout:decorate="~{layouts/layout}">
 <head>
     <title>STP Message</title>
@@ -51,9 +53,9 @@
         <div id="messageError" class="d-none">
             <div class="card">
                 <div class="card-body text-center py-6">
-                    <i class="bi-exclamation-circle display-4 text-body-secondary d-block mb-3"></i>
+                    <i class="bi-exclamation-circle display-4 text-muted d-block mb-3"></i>
                     <h4 class="mb-1">Message unavailable</h4>
-                    <p class="text-body-secondary mb-3" id="messageErrorText">This STP message could not be loaded.</p>
+                    <p class="text-muted mb-3" id="messageErrorText">This STP message could not be loaded.</p>
                     <a class="btn btn-sm btn-white" th:href="@{/back-office/stp/messages}">
                         <i class="bi-arrow-left me-1"></i> Back to messages
                     </a>
@@ -84,29 +86,77 @@
             </div>
 
             <div class="row">
-                <div class="col-lg-7 mb-3 mb-lg-0 d-flex flex-column gap-3">
-                    <!-- The message's journey (SWIFT-gpi style): raised, handed to TrustLink,
-                         settled or failed - and, once maker-checker actions land, who requested
-                         and approved what. All values are upstream text: escapeHtml() everywhere. -->
-                    <div class="card">
+                <!-- The action rail is FIRST in the DOM so it stacks first on phones — ops came here
+                     to act, and below lg Bootstrap stacks in DOM order. order-lg-* restores the
+                     desktop reading order (journey/details left, rail right) with no visual change:
+                     flex order only reorders siblings, so the rail cannot be split across the two
+                     columns and its MT103 card stacks with it. -->
+                <div class="col-lg-5 order-lg-2 mb-3 mb-lg-0 d-flex flex-column gap-3">
+                    <!-- Permission markers + current user for message-details.js. Hidden markers are
+                         CONVENIENCE, never security - every POST is gated in SecurityConfig. -->
+                    <div id="stpActionContext" class="d-none"
+                         th:attr="data-current-user-id=${#authentication.principal.id}"></div>
+                    <div id="canInitiateStpResubmitMarker" class="d-none"
+                         sec:authorize="hasAnyAuthority('ROLE_ADMIN','STP_MESSAGE_RESUBMIT_INITIATE')"></div>
+                    <div id="canApproveStpResubmitMarker" class="d-none"
+                         sec:authorize="hasAnyAuthority('ROLE_ADMIN','STP_MESSAGE_RESUBMIT_APPROVE')"></div>
+
+                    <!-- The action panel sits ABOVE the MT103: it is what ops came to do. States are
+                         mutually exclusive: eligible (maker may request), pending (checker decides /
+                         maker waits or cancels), or hidden entirely. -->
+                    <div class="card d-none" id="actionPanelCard">
                         <div class="card-header">
-                            <h4 class="card-header-title">Journey</h4>
+                            <h4 class="card-header-title">Actions</h4>
                         </div>
                         <div class="card-body">
-                            <ul id="messageJourney" class="step step-icon-xs mb-0"></ul>
-                            <p id="messageJourneyEmpty" class="text-muted mb-0 d-none">No history recorded yet.</p>
+                            <div id="resubmitEligiblePanel" class="d-none">
+                                <p class="text-muted small">This outbound message can be resubmitted to
+                                    TrustLink. The resubmission goes out under a fresh reference once another user
+                                    approves it.</p>
+                                <div class="d-grid">
+                                    <button type="button" class="btn btn-soft-warning" id="requestResubmitBtn"
+                                            data-bs-toggle="modal" data-bs-target="#resubmitRequestModal">
+                                        <i class="bi-arrow-repeat me-1"></i> Resubmit message
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="pendingActionPanel" class="d-none">
+                                <ul class="list-group list-group-flush mb-3" id="pendingActionSummary"></ul>
+                                <div id="pendingApproveActions" class="d-none">
+                                    <div class="row gx-2">
+                                        <div class="col-sm mb-2 mb-sm-0">
+                                            <div class="d-grid">
+                                                <button type="button" class="btn btn-soft-success" id="approveActionBtn">
+                                                    <i class="bi-check2-circle me-1"></i> Approve
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm">
+                                            <div class="d-grid">
+                                                <button type="button" class="btn btn-soft-danger" id="rejectActionBtn"
+                                                        data-bs-toggle="modal" data-bs-target="#rejectActionModal">
+                                                    <i class="bi-x-circle me-1"></i> Reject
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div id="pendingMakerActions" class="d-none">
+                                    <p class="text-muted small">Your request is awaiting approval by
+                                        another user.</p>
+                                    <div class="d-grid">
+                                        <button type="button" class="btn btn-soft-warning" id="cancelActionBtn">
+                                            <i class="bi-arrow-counterclockwise me-1"></i> Cancel request
+                                        </button>
+                                    </div>
+                                </div>
+                                <p id="pendingViewerNote" class="text-muted small mb-0 d-none">
+                                    Awaiting approval by a holder of the STP resubmit approve permission.</p>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- Everything else, empty fields HIDDEN - completeness without the noise -->
-                    <div class="card">
-                        <div class="card-header">
-                            <h4 class="card-header-title">Details</h4>
-                        </div>
-                        <ul id="messageFields" class="list-group list-group-flush"></ul>
-                    </div>
-                </div>
-                <div class="col-lg-5">
                     <!-- The MT103 two ways: annotated (each tag with its meaning) for reading,
                          raw for byte-exact comparison with TrustLink. Copy/Download always the raw. -->
                     <div class="card">
@@ -145,6 +195,106 @@
                                  style="max-height: 34rem; overflow: auto; white-space: pre-wrap; word-break: break-word;"></pre>
                         </div>
                     </div>
+                </div>
+                <div class="col-lg-7 order-lg-1 d-flex flex-column gap-3">
+                    <!-- The message's journey (SWIFT-gpi style): raised, handed to TrustLink,
+                         settled or failed - and, once maker-checker actions land, who requested
+                         and approved what. All values are upstream text: escapeHtml() everywhere. -->
+                    <div class="card">
+                        <div class="card-header">
+                            <h4 class="card-header-title">Journey</h4>
+                        </div>
+                        <div class="card-body">
+                            <ul id="messageJourney" class="step step-icon-xs mb-0"></ul>
+                            <p id="messageJourneyEmpty" class="text-muted mb-0 d-none">No history recorded yet.</p>
+                        </div>
+                    </div>
+
+                    <!-- Everything else, empty fields HIDDEN - completeness without the noise -->
+                    <div class="card">
+                        <div class="card-header">
+                            <h4 class="card-header-title">Details</h4>
+                        </div>
+                        <ul id="messageFields" class="list-group list-group-flush"></ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Request-resubmit modal. The SUBMITTED warning shows only on that path: with no verdict
+             read-back from TrustLink, the operator's out-of-band check IS the duplicate control. -->
+        <div class="modal fade" id="resubmitRequestModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <form id="resubmitRequestForm" class="needs-validation" novalidate>
+                        <div class="modal-header">
+                            <h5 class="modal-title">Resubmit message</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div id="resubmitSubmittedWarning" class="alert alert-soft-danger d-none" role="alert">
+                                <i class="bi-exclamation-triangle me-2"></i>
+                                This message was already handed to TrustLink. Confirm with TrustLink that it was
+                                rejected before resubmitting — resubmitting an accepted payment pays it twice.
+                            </div>
+                            <p class="text-muted small">After approval by another user, the message is
+                                re-queued under a fresh reference and released on the next run.</p>
+                            <label class="form-label" for="resubmitReasonInput">Reason <span class="text-danger">*</span></label>
+                            <textarea class="form-control" id="resubmitReasonInput" rows="3" maxlength="500" required
+                                      placeholder="Why is this message being resubmitted?"></textarea>
+                            <div class="invalid-feedback">A reason is required.</div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-white" id="resubmitCloseBtn" data-bs-dismiss="modal">Close</button>
+                            <button type="submit" class="btn btn-soft-warning" id="resubmitSubmitBtn">
+                                <i class="bi-arrow-repeat me-1"></i> Resubmit message
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Approve modal — shared fragment (same anatomy as the transaction authorization modal,
+             so approvers see one screen across flows). The amount being approved is on the pending
+             panel above, not in here. -->
+        <div th:replace="~{fragments/stp-approval-modal :: stpApprovalModal}"></div>
+
+        <!-- Reject modal — same anatomy as the transaction reject modal: thinking illustration,
+             mandatory reason, centred actions. The maker is emailed the reason. -->
+        <div class="modal fade" id="rejectActionModal" tabindex="-1" role="dialog" aria-hidden="true">
+            <div class="modal-dialog" role="document">
+                <div class="modal-content">
+                    <form id="rejectActionForm" class="needs-validation" novalidate>
+                        <div class="modal-header">
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body text-center pt-0">
+                            <img class="img-fluid mb-3" th:src="@{/svg/illustrations/oc-thinking.svg}"
+                                 alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
+                            <img class="img-fluid mb-3" th:src="@{/svg/illustrations-light/oc-thinking.svg}"
+                                 alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+                            <div class="mb-4">
+                                <h2>Reject Resubmission</h2>
+                                <p class="text-muted small">The maker is emailed your reason; the message
+                                    itself is not changed.</p>
+                                <div class="mb-3 js-form-message">
+                                    <textarea id="rejectReasonInput" class="form-control" required
+                                              placeholder="Enter a reason why you are rejecting this request"
+                                              rows="3" maxlength="100"></textarea>
+                                    <span class="invalid-feedback">Please enter a rejection reason</span>
+                                </div>
+                            </div>
+                            <div class="d-flex justify-content-center gap-3">
+                                <button type="button" class="btn btn-white" id="rejectCloseBtn" data-bs-dismiss="modal">
+                                    <i class="bi-chevron-left"></i> Close
+                                </button>
+                                <button type="submit" class="btn btn-soft-danger" id="rejectSubmitBtn">
+                                    <i class="bi-x-octagon"></i> Reject
+                                </button>
+                            </div>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>

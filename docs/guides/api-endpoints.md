@@ -1237,6 +1237,13 @@ All under `/api/back-office/`. Same rule: `ROLE_ADMIN` **or** the authority name
 | `BackOfficeAttachmentApiController` | `/api/back-office/attachments` (same chunked-upload shape as the client one) | Back-office backstop: any back-office `_VIEW` |
 | `BackOfficeUtilityApiController` | `POST /api/back-office/utility/inquiry`, `POST .../register` | `ZIMRA_PROCESS` |
 | | `POST /api/back-office/utility/standing-orders/run-now` | `SYSTEM_SETTINGS_MANAGE` + the `qaStandingOrderRunNowEnabled` flag (**off** by default → 404) |
+| `BackOfficeStpMessageApiController` | `/api/back-office/stp/messages` — `GET paginated`, `GET {id}`, `GET business-day-status` (proxied to trustlink-integration) | `STP_MESSAGES_VIEW` |
+| `BackOfficeStpHolidayApiController` | `/api/back-office/stp/holidays` — `GET` (list), `GET business-day-status` / `POST` (add), `DELETE {id}` | `RTGS_HOLIDAYS_VIEW` / `RTGS_HOLIDAYS_MANAGE` |
+| `BackOfficeStpMessageActionApiController` | `POST /api/back-office/stp/messages/{id}/resubmit` (body `{reason}`) | `STP_MESSAGE_RESUBMIT_INITIATE` |
+| | `POST /api/back-office/stp/message-actions/initiate/approval`, `POST .../approve`, `POST .../reject` | `STP_MESSAGE_RESUBMIT_APPROVE`. Maker ≠ checker enforced by the standard `QueuedAction` machinery; approval instructs trustlink and a refusal marks the request `FAILED` without disturbing the recorded decision. |
+| | `POST /api/back-office/stp/message-actions/{id}/cancel` | `STP_MESSAGE_RESUBMIT_INITIATE` — service enforces maker-only (or `ROLE_ADMIN`) |
+| | `POST /api/back-office/stp/message-actions/resend-token`, `POST .../resendToken/alternateChannel` | `STP_MESSAGE_RESUBMIT_APPROVE` — a fresh 2FA code for the approval (the CODE is resent; the message is resubmitted) |
+| | `GET /api/back-office/stp/message-actions/pending[?swiftMessageId=]`, `GET .../pending/ids`, `GET .../summary` | `STP_MESSAGES_VIEW` (action panel, list row badges, work-queue tiles) |
 
 ---
 

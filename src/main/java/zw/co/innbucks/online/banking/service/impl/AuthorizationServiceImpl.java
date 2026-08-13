@@ -80,7 +80,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				&& (Action.TRANSACTION == actionRequest.getAction()
 				|| Action.BATCH_PAYMENT == actionRequest.getAction()
 				|| Action.SERVICE_REQUEST == actionRequest.getAction()
-				|| Action.SERVICE_REQUEST_BATCH == actionRequest.getAction())) {
+				|| Action.SERVICE_REQUEST_BATCH == actionRequest.getAction()
+				|| Action.STP_MESSAGE_RESUBMIT == actionRequest.getAction())) {
 
 			boolean isClientInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
 					&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));
@@ -310,7 +311,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case AUTH -> {
 				// all users should be able to process auth action
 			}
-			case TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, SERVICE_REQUEST_BATCH, ADD_BENEFICIARY, STANDING_ORDER -> {
+			case TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, SERVICE_REQUEST_BATCH, ADD_BENEFICIARY, STANDING_ORDER,
+					STP_MESSAGE_RESUBMIT -> {
 				if (!isClientApprover && !isBackOfficeApprover) {
 					return ActionResponseDto.builder()
 							.responseCode(ResponseCodes.FORBIDDEN)
@@ -647,6 +649,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		return switch (action) {
 			case TRANSACTION -> WebUtil.hasPermission(String.valueOf(SystemPermission.TRANSFER_INITIATE));
 			case BATCH_PAYMENT -> WebUtil.hasPermission(String.valueOf(SystemPermission.BATCH_INITIATE));
+			case STP_MESSAGE_RESUBMIT -> WebUtil.hasPermission(String.valueOf(SystemPermission.STP_MESSAGE_RESUBMIT_INITIATE));
 			default -> false;
 		};
 	}
@@ -656,6 +659,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 		return switch (action) {
 			case TRANSACTION -> WebUtil.hasPermission(String.valueOf(SystemPermission.TRANSFER_APPROVE));
 			case BATCH_PAYMENT -> WebUtil.hasPermission(String.valueOf(SystemPermission.BATCH_APPROVE));
+			case STP_MESSAGE_RESUBMIT -> WebUtil.hasPermission(String.valueOf(SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE));
 			default -> false;
 		};
 	}
@@ -717,9 +721,11 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 	// Actions approved by back-office staff (never client tier members) rather than client
 	// approvers. Exempt from tier-membership eligibility; their approvals count toward the
-	// tier-1 quorum (these actions are amount-less and always route to tier 1).
+	// required tier's quorum. Without STP_MESSAGE_RESUBMIT here, a BO participant ever set to TIERED
+	// would leave STP resends permanently unapprovable — BO staff hold no client tier seat.
 	private static boolean isBackOfficeApprovedAction(Action action) {
-		return action == Action.ADD_CLIENT_ACCOUNT || action == Action.REMOVE_CLIENT_ACCOUNT;
+		return action == Action.ADD_CLIENT_ACCOUNT || action == Action.REMOVE_CLIENT_ACCOUNT
+				|| action == Action.STP_MESSAGE_RESUBMIT;
 	}
 
 	// Look up the current user's prior FINALISED decision on this action. Used for the "user has
