@@ -210,19 +210,24 @@ public class TransactionProcessor {
 		// DB query per child.
 		Map<String, Batch> batchCache = new ConcurrentHashMap<>();
 
-		// One worker per SOURCE ACCOUNT, entries dispatched sequentially within it. Every child of an
-		// INDIVIDUAL-debit batch debits the same account, and core banking locks that account row per
-		// debit (debit + balance check) — so concurrent debits against one account deadlock its DB
-		// under load (SQL Server 1205, deadlock victim), failing entries that would have succeeded
-		// seconds apart. Different accounts keep the full pool's parallelism, so multi-source batches
-		// and mixed workloads are unaffected. The poller orders by created ASC and grouping preserves
-		// that order within each account.
-		var transactionsBySourceAccount = transactions.stream()
+		// Serialize by SOURCE ACCOUNT only the entries whose dispatch debits a customer bank
+		// account at core banking — it row-locks that account per debit (debit + balance check),
+		// so concurrent debits against one account deadlock its DB under load (SQL Server 1205,
+		// deadlock victim), failing entries that would have succeeded seconds apart. Two kinds of
+		// entry never touch a customer bank row at dispatch and keep the pool's full parallelism
+		// (each is its own group): BULK children — the basket was already debited in one movement,
+		// so INTERNAL pays out as BULK_DISBURSEMENT against a GL, RTGS makes no bank call at all
+		// (the credit is a later Trustlink notification), and ZIPIT goes preApproved — and
+		// wallet-sourced entries, whose debit runs at Veengu where this contention does not occur.
+		// The wallet test is the SAME predicate processRequest routes on, so grouping can never
+		// parallelize an entry whose debit actually lands on a bank row. The poller orders by
+		// created ASC and grouping preserves that order within each serialized account group.
+		var transactionsByDispatchGroup = transactions.stream()
 				.collect(Collectors.groupingBy(
-						transaction -> Objects.toString(transaction.getSourceAccount(), ""),
+						TransactionProcessor::dispatchGroupKey,
 						LinkedHashMap::new, Collectors.toList()));
 
-		var futures = transactionsBySourceAccount.values().stream()
+		var futures = transactionsByDispatchGroup.values().stream()
 				.map(sameAccountGroup -> CompletableFuture.runAsync(
 						() -> sameAccountGroup.forEach(transaction ->
 								dispatchBatchTransaction(transaction, rtgsBanks, zipitBanks, batchCache)),
@@ -234,6 +239,23 @@ public class TransactionProcessor {
 		if (!CollectionUtils.isEmpty(transactions)) {
 			log.info("Pending batch transactions poller has completed");
 		}
+	}
+
+	/**
+	 * Serialization key for one dispatch cycle: bank-sourced INDIVIDUAL debits share their
+	 * account's group (sequential); BULK children and wallet-sourced entries each get their own
+	 * group (parallel). A null debitMode counts as INDIVIDUAL — the conservative default; a blank
+	 * source keys to "" and serializes, likewise conservative (sources are normally resolved by
+	 * the verification poller before rows reach dispatch).
+	 */
+	private static String dispatchGroupKey(Transaction transaction) {
+
+		if (DebitMode.BULK == transaction.getDebitMode()
+				|| TransactionUtil.isWalletTransaction(transaction.getSourceAccount(),
+						transaction.getCurrency())) {
+			return transaction.getId();
+		}
+		return Objects.toString(transaction.getSourceAccount(), "");
 	}
 
 	/**
