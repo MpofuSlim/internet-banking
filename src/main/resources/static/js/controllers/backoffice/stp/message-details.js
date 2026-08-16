@@ -435,6 +435,11 @@ const actions = {
             error: function (xhr) {
                 const message = getSafeErrorMessage(xhr, 'Something went wrong approving the request');
                 displayToaster('Approval failed', message, 'error');
+                // A rejected code is spent — leaving it in the boxes means the retry types on top
+                // of it and fails again.
+                $('.code-input').val('');
+                $('#authCodeInput').val('');
+                $('#twoStepCodeInput1').focus();
                 disableFormSubmit(false, $('#approveSubmitBtn'));
                 disableFormSubmit(false, $('#approveCloseBtn'));
             }
