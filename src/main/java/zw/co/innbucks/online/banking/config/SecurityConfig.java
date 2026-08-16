@@ -119,11 +119,30 @@ public class SecurityConfig {
 						.requestMatchers("/api/back-office/stp/holidays/**")
 							.hasAnyAuthority("ROLE_ADMIN", "RTGS_HOLIDAYS_MANAGE")
 
-						// ---- STP messages portal (read-only view of the MT103 traffic, proxied to
-						// trustlink-integration). GET only on purpose: the page has no mutation, and the
-						// non-GET methods deliberately fall through to the back office backstop rather than
-						// being handed to a VIEW authority — a future resend/repair endpoint must arrive with
-						// its own explicit rule, not inherit one written for reading. ----
+						// ---- STP message actions (maker-checker mutations on the MT103 traffic). Each
+						// verb has its own explicit rule, ABOVE the GET rule — VIEW never grants a
+						// mutation. Approve/reject/cancel share matchers so repair/reprocess can add
+						// their APPROVE authorities here later. Cancel is the MAKER withdrawing their
+						// own pending request, so the INITIATE authority gates it.
+						// ROLE_ADMIN rides every rule as the house break-glass; AuthorizationServiceImpl
+						// honours it too (hasBackOfficeInitiatePermission / hasBackOfficeApprovePermission),
+						// so the URL gate and the service gate agree. ----
+						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/messages/*/resubmit")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_INITIATE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/message-actions/initiate/approval",
+								"/api/back-office/stp/message-actions/approve", "/api/back-office/stp/message-actions/reject",
+								"/api/back-office/stp/message-actions/resend-token",
+								"/api/back-office/stp/message-actions/resendToken/alternateChannel")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_APPROVE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/message-actions/*/cancel")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_INITIATE")
+						.requestMatchers(HttpMethod.GET, "/api/back-office/stp/message-actions/**")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGES_VIEW")
+
+						// ---- STP messages portal (read view of the MT103 traffic, proxied to
+						// trustlink-integration). GET only on purpose: the non-GET methods deliberately
+						// fall through to the back office backstop rather than being handed to a VIEW
+						// authority — every mutation above carries its own explicit rule. ----
 						.requestMatchers(HttpMethod.GET, "/back-office/stp/messages", "/back-office/stp/messages/**", "/api/back-office/stp/messages/**")
 							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGES_VIEW")
 

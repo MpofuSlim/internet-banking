@@ -21,6 +21,8 @@ import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_H
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_HOLIDAYS_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGES_VIEW;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGE_RESUBMIT_INITIATE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.SYSTEM_SETTINGS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TELEGRAPHIC_TRANSFER_APPROVE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.TELEGRAPHIC_TRANSFER_PROCESS;
@@ -66,13 +68,15 @@ public enum SeededRole {
 			SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER,
 			// Operations runs the RTGS day: seeing the STP traffic and the holiday calendar is part of
 			// that job, so both _VIEWs seed here. Managing the calendar stays with System Support Supervisor.
+			// The officer RAISES STP resubmits (maker); approving them is the supervisor's half.
 			EnumSet.of(RTGS_VIEW, TRANSFER_VIEW, TRANSFER_INITIATE, BATCH_VIEW, BATCH_INITIATE,
-					CORPORATES_VIEW, STP_MESSAGES_VIEW, RTGS_HOLIDAYS_VIEW)),
+					CORPORATES_VIEW, STP_MESSAGES_VIEW, RTGS_HOLIDAYS_VIEW, STP_MESSAGE_RESUBMIT_INITIATE)),
 
 	OPERATIONS_SUPERVISOR("Operations Supervisor",
-			"Operations Officer capabilities plus approval of transfers, RTGS and batches",
+			"Operations Officer capabilities plus approval of transfers, RTGS, batches and STP resubmits",
 			SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR,
-			plus(OPERATIONS_OFFICER.permissions, TRANSFER_APPROVE, RTGS_APPROVE, BATCH_APPROVE)),
+			plus(OPERATIONS_OFFICER.permissions, TRANSFER_APPROVE, RTGS_APPROVE, BATCH_APPROVE,
+					STP_MESSAGE_RESUBMIT_APPROVE)),
 
 	INTERNATIONAL_BANKING_OFFICER("International Banking Officer",
 			"Telegraphic transfer processing: process requests and request information from clients",

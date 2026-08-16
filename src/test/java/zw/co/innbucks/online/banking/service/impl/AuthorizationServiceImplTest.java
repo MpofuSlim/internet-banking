@@ -250,6 +250,58 @@ class AuthorizationServiceImplTest {
 			assertThat(result.getResponseCode()).isEqualTo("03");
 			assertThat(result.getResponseDescription()).contains("initiate and authorize");
 		}
+
+		/**
+		 * ROLE_ADMIN is the house break-glass and rides EVERY back-office matcher in SecurityConfig.
+		 * When this service ignored it, an admin was admitted at the URL and refused a layer later
+		 * with a bare "User unauthorized for requested action" — after filling in the form. Observed
+		 * live on the STP resubmit screen; transfers and batches had the identical divergence.
+		 */
+		@ParameterizedTest(name = "ROLE_ADMIN may approve {0} without holding its approve permission")
+		@EnumSource(value = Action.class,
+				names = {"TRANSACTION", "BATCH_PAYMENT", "STP_MESSAGE_RESUBMIT"})
+		void adminBreakGlassMayApprove(Action action) {
+			QueuedAction qa = TestFixtures.queuedAction(action, AuthType.BASIC, "initiator-user");
+			MockSecurityContext.setUserWithIdAndPermissions("admin-1", SystemPermission.ROLE_ADMIN);
+
+			when(actionService.put(any(QueuedAction.class))).thenAnswer(i -> i.getArgument(0));
+
+			ActionResponseDto result = service.authorizeAction(
+					TestFixtures.approvalRequest(qa.getId(), ApprovalStatus.APPROVED), qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("00");
+		}
+
+		/**
+		 * The break-glass widens WHO may act, never the dual-control rule. An admin approving their
+		 * own request is still the same person twice — the whole point of maker-checker on a payment.
+		 */
+		@ParameterizedTest(name = "ROLE_ADMIN still cannot approve its own {0}")
+		@EnumSource(value = Action.class,
+				names = {"TRANSACTION", "BATCH_PAYMENT", "STP_MESSAGE_RESUBMIT"})
+		void adminBreakGlassStillCannotSelfApprove(Action action) {
+			QueuedAction qa = TestFixtures.queuedAction(action, AuthType.BASIC, "admin-1");
+			MockSecurityContext.setUserWithIdAndPermissions("admin-1", SystemPermission.ROLE_ADMIN);
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+		}
+
+		/**
+		 * The break-glass is scoped to actions that HAVE a back-office route. A null permission in
+		 * holdsOrIsAdmin must stay closed, or ROLE_ADMIN would silently become a back-office
+		 * approver for client-only actions the switch never meant to open.
+		 */
+		@Test
+		void adminBreakGlassDoesNotOpenClientOnlyActions() {
+			QueuedAction qa = TestFixtures.queuedAction(Action.ADD_BENEFICIARY, AuthType.BASIC, "initiator-user");
+			MockSecurityContext.setUserWithIdAndPermissions("admin-1", SystemPermission.ROLE_ADMIN);
+
+			ActionResponseDto result = service.initiateActionApproval(qa);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");
+		}
 	}
 
 	@Nested

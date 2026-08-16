@@ -54,6 +54,18 @@ class ClientFeatureTest {
 	}
 
 	@Test
+	@DisplayName("the USD cash-request widening ships dark and is grantable per client")
+	void usdCashRequestsShipsDarkAndOverridable() {
+
+		// A policy widening, not a page: OFF means cash requests stay custodial-only (the pre-feature
+		// behaviour and the revert story). Overridable so one corporate can trial CIT deliveries before
+		// the type-level rule is switched on.
+		assertThat(ClientFeature.USD_CASH_REQUESTS.seedDefaultFor(ParticipantType.CORPORATE)).isFalse();
+		assertThat(ClientFeature.USD_CASH_REQUESTS.seedDefaultFor(ParticipantType.INDIVIDUAL)).isFalse();
+		assertThat(ClientFeature.USD_CASH_REQUESTS.isClientOverridable()).isTrue();
+	}
+
+	@Test
 	@DisplayName("back office is seeded no client-feature cell")
 	void backOfficeGetsNoCell() {
 

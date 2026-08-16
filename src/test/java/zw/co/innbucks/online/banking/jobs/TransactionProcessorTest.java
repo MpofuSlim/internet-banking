@@ -26,8 +26,11 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -51,8 +54,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -101,6 +107,31 @@ class TransactionProcessorTest {
 	@DisplayName("processPendingBatchTransactions()")
 	class PendingBatch {
 
+		@Mock private CPSubsystem cpSubsystem;
+		@Mock private FencedLock lock;
+
+		// The dispatch cycle is single-node (cluster lock): same-account serialization only holds if
+		// one node drains the queue per cycle — see the lock-skip test below.
+		@BeforeEach
+		void lockAcquired() {
+			when(hazelcastInstance.getCPSubsystem()).thenReturn(cpSubsystem);
+			when(cpSubsystem.getLock("pending-batch-transactions-poller")).thenReturn(lock);
+			when(lock.tryLock()).thenReturn(true);
+		}
+
+		@Test
+		void skipsTheCycleWhenAnotherNodeHoldsTheLock() {
+			// Two nodes claiming DIFFERENT rows of the same account would debit it concurrently —
+			// exactly the contention the grouping exists to avoid — so a node that misses the lock
+			// must do no work at all, and must not release a lock it never took.
+			when(lock.tryLock()).thenReturn(false);
+
+			processor.processPendingBatchTransactions();
+
+			verify(transactionService, never()).getPendingBatchTransactions(anyInt(), any(), any());
+			verify(lock, never()).unlock();
+		}
+
 		@Test
 		void queriesAuthApprovedAndBulkDebitApprovedAcrossAllTransferTypes() {
 			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
@@ -126,6 +157,7 @@ class TransactionProcessorTest {
 
 			verify(transactionService, never()).processApprovedTransaction(any());
 			verify(transactionService, never()).updateTransactionAsync(any());
+			verify(lock).unlock();   // the lock is always released, even on an empty cycle
 		}
 
 		@Test
@@ -171,6 +203,141 @@ class TransactionProcessorTest {
 		// is approval-workflow only). Recon tells "it failed" from "we don't know" by the code, so handing a
 		// definitively-failed row the approval-workflow code corrupts that signal. The sibling paths
 		// (syncBatchApproval, processApprovedTransaction's own catch) are pinned elsewhere; this catch was not.
+		// A PRE_APPROVAL batch's children were already verified (name resolved, msisdn swapped) by the
+		// verification poller — re-inquiring at dispatch doubles the core-banking traffic for every
+		// entry, for an answer we already persisted.
+		@Test
+		void preApprovalVerifiedChildSkipsTheDispatchTimeInquiry() {
+			Batch batch = TestFixtures.batch();
+			batch.setEntryValidationMode(BatchEntryValidationMode.PRE_APPROVAL);
+			Transaction tx = TestFixtures.transferTransaction();   // beneficiaryName resolved at verification
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			tx.setBatchId(batch.getId());
+			tx.setSourceAccountName("Acme Corp");        // skip source-name resolution
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingBatchTransactions(any(Integer.class), any(), any()))
+					.thenReturn(List.of(tx));
+			when(authProfileService.getBanksByTranType(any())).thenReturn(Collections.emptyList());
+			when(transactionService.claimForProcessing(tx.getId())).thenReturn(1);
+			when(batchService.get(batch.getId())).thenReturn(Optional.of(batch));
+
+			processor.processPendingBatchTransactions();
+
+			verify(transactionService, never()).getAccountDetails(any(), any());
+			verify(transactionService).processApprovedTransaction(tx);
+		}
+
+		// POST_APPROVAL / NO_VALIDATION children were never verified — the dispatch-time inquiry is
+		// what resolves their beneficiary details, so it must still run.
+		@Test
+		void postApprovalChildStillGetsTheDispatchTimeInquiry() {
+			Batch batch = TestFixtures.batch();
+			batch.setEntryValidationMode(BatchEntryValidationMode.POST_APPROVAL);
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			tx.setBatchId(batch.getId());
+			tx.setSourceAccountName("Acme Corp");        // skip source-name resolution
+			var inquiry = AccountInquiryResponseDto.builder().responseCode("000").build();
+			inquiry.setFirstName("Jane");
+			inquiry.setLastName("Doe");
+			inquiry.setCurrency(Currency.ZWG);
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingBatchTransactions(any(Integer.class), any(), any()))
+					.thenReturn(List.of(tx));
+			when(authProfileService.getBanksByTranType(any())).thenReturn(Collections.emptyList());
+			when(transactionService.claimForProcessing(tx.getId())).thenReturn(1);
+			when(batchService.get(batch.getId())).thenReturn(Optional.of(batch));
+			when(transactionService.getAccountDetails(eq(tx.getBeneficiaryAccount()), any()))
+					.thenReturn(inquiry);
+
+			processor.processPendingBatchTransactions();
+
+			verify(transactionService).getAccountDetails(eq(tx.getBeneficiaryAccount()), any());
+			verify(transactionService).processApprovedTransaction(tx);
+		}
+
+		// Safety net: if the batch can't be read the child falls back to the inquiry rather than
+		// dispatching unverified.
+		@Test
+		void missingBatchFallsBackToTheDispatchTimeInquiry() {
+			Transaction tx = TestFixtures.transferTransaction();
+			tx.setStatus(TranStatus.AUTH_APPROVED);
+			tx.setBatchId("gone-batch");
+			tx.setSourceAccountName("Acme Corp");
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingBatchTransactions(any(Integer.class), any(), any()))
+					.thenReturn(List.of(tx));
+			when(authProfileService.getBanksByTranType(any())).thenReturn(Collections.emptyList());
+			when(transactionService.claimForProcessing(tx.getId())).thenReturn(1);
+			when(batchService.get("gone-batch")).thenReturn(Optional.empty());
+
+			processor.processPendingBatchTransactions();
+
+			verify(transactionService).getAccountDetails(eq(tx.getBeneficiaryAccount()), any());
+		}
+
+		// The deadlock guard: two entries debiting the SAME account must never be in flight at once
+		// (core banking locks the account row per debit — concurrent debits deadlock its DB under
+		// load), while entries on a DIFFERENT account keep running in parallel.
+		@Test
+		void sameSourceAccountDispatchesSequentiallyWhileOtherAccountsRunInParallel() throws Exception {
+			ReflectionTestUtils.setField(processor, "batchExecutor", Executors.newFixedThreadPool(4));
+
+			Batch batch = TestFixtures.batch();
+			batch.setEntryValidationMode(BatchEntryValidationMode.PRE_APPROVAL);
+
+			Transaction a1 = TestFixtures.transferTransaction();
+			Transaction a2 = TestFixtures.transferTransaction();
+			Transaction b1 = TestFixtures.transferTransaction();
+			for (Transaction tx : List.of(a1, a2, b1)) {
+				tx.setStatus(TranStatus.AUTH_APPROVED);
+				tx.setBatchId(batch.getId());
+				tx.setSourceAccountName("Acme Corp");
+			}
+			a1.setSourceAccount("ACC-A");
+			a2.setSourceAccount("ACC-A");
+			b1.setSourceAccount("ACC-B");
+
+			var a1Entered = new CountDownLatch(1);
+			var release = new CountDownLatch(1);
+			var b1Done = new CountDownLatch(1);
+			var a2Started = new AtomicBoolean(false);
+
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingBatchTransactions(any(Integer.class), any(), any()))
+					.thenReturn(List.of(a1, a2, b1));
+			when(authProfileService.getBanksByTranType(any())).thenReturn(Collections.emptyList());
+			when(transactionService.claimForProcessing(any())).thenReturn(1);
+			when(batchService.get(batch.getId())).thenReturn(Optional.of(batch));
+			when(transactionService.processApprovedTransaction(any())).thenAnswer(invocation -> {
+				Transaction tx = invocation.getArgument(0);
+				if (tx == a1) {
+					a1Entered.countDown();
+					release.await(5, TimeUnit.SECONDS);   // hold account A's worker mid-debit
+				} else if (tx == a2) {
+					a2Started.set(true);
+				} else if (tx == b1) {
+					b1Done.countDown();
+				}
+				return tx;
+			});
+
+			var poller = new Thread(processor::processPendingBatchTransactions);
+			poller.start();
+			try {
+				assertThat(a1Entered.await(5, TimeUnit.SECONDS)).isTrue();
+				// a different account is NOT held up by A's in-flight debit
+				assertThat(b1Done.await(5, TimeUnit.SECONDS)).isTrue();
+				// the same account's next entry must wait for the in-flight debit
+				Thread.sleep(200);
+				assertThat(a2Started).as("second debit on the same account started concurrently").isFalse();
+			} finally {
+				release.countDown();
+				poller.join(5000);
+			}
+			assertThat(a2Started).as("second debit dispatched after the first completed").isTrue();
+		}
+
 		@Test
 		void unexpectedDispatchErrorStampsDefinitiveFailureCodeNotSystemError() {
 			Transaction tx = TestFixtures.transferTransaction();

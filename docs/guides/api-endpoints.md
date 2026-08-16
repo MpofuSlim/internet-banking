@@ -919,7 +919,7 @@ POST /api/client/service-request/initiate
 ```
 
 **Validation:**
-- For CASH_INSTRUCTION: Source account must be read-only
+- For CASH_INSTRUCTION: Source account must be cash-request eligible — read-only custodial, or full-access USD bank account (not a wallet) when `ClientFeature.USD_CASH_REQUESTS` is on for the client
 
 **Location:** `ClientServiceRequestApiController.java`
 
@@ -1237,6 +1237,13 @@ All under `/api/back-office/`. Same rule: `ROLE_ADMIN` **or** the authority name
 | `BackOfficeAttachmentApiController` | `/api/back-office/attachments` (same chunked-upload shape as the client one) | Back-office backstop: any back-office `_VIEW` |
 | `BackOfficeUtilityApiController` | `POST /api/back-office/utility/inquiry`, `POST .../register` | `ZIMRA_PROCESS` |
 | | `POST /api/back-office/utility/standing-orders/run-now` | `SYSTEM_SETTINGS_MANAGE` + the `qaStandingOrderRunNowEnabled` flag (**off** by default → 404) |
+| `BackOfficeStpMessageApiController` | `/api/back-office/stp/messages` — `GET paginated`, `GET {id}`, `GET business-day-status` (proxied to trustlink-integration) | `STP_MESSAGES_VIEW` |
+| `BackOfficeStpHolidayApiController` | `/api/back-office/stp/holidays` — `GET` (list), `GET business-day-status` / `POST` (add), `DELETE {id}` | `RTGS_HOLIDAYS_VIEW` / `RTGS_HOLIDAYS_MANAGE` |
+| `BackOfficeStpMessageActionApiController` | `POST /api/back-office/stp/messages/{id}/resubmit` (body `{reason}`) | `STP_MESSAGE_RESUBMIT_INITIATE` |
+| | `POST /api/back-office/stp/message-actions/initiate/approval`, `POST .../approve`, `POST .../reject` | `STP_MESSAGE_RESUBMIT_APPROVE`. Maker ≠ checker enforced by the standard `QueuedAction` machinery; approval instructs trustlink and a refusal marks the request `FAILED` without disturbing the recorded decision. |
+| | `POST /api/back-office/stp/message-actions/{id}/cancel` | `STP_MESSAGE_RESUBMIT_INITIATE` — service enforces maker-only (or `ROLE_ADMIN`) |
+| | `POST /api/back-office/stp/message-actions/resend-token`, `POST .../resendToken/alternateChannel` | `STP_MESSAGE_RESUBMIT_APPROVE` — a fresh 2FA code for the approval (the CODE is resent; the message is resubmitted) |
+| | `GET /api/back-office/stp/message-actions/pending[?swiftMessageId=]`, `GET .../pending/ids`, `GET .../pending/list`, `GET .../summary` | `STP_MESSAGES_VIEW` (action panel, list row badges, the Awaiting-approval queue, work-queue tiles). `pending/list` is the whole approval queue from LOCAL rows — the upstream search cannot filter on a local pending action, so the tile opens this rather than narrowing the messages table. |
 
 ---
 
@@ -1403,8 +1410,9 @@ GET /service-requests
 
 **Permission:** Authenticated. `ClientServiceRequestController` carries **no `@Secured`**, and
 `/service-requests/**` is **not** in the `hasRole("CLIENT")` matcher list — it falls through to
-`anyRequest().authenticated()`. The sidebar link is shown only to clients with read-only accounts
-(`hasReadOnlyAccounts`), which is presentation, not access control.
+`anyRequest().authenticated()`. The sidebar link is shown only to clients with a cash-request-eligible
+account (`hasCashRequestAccounts` — read-only custodial, or full-access USD bank account when
+`ClientFeature.USD_CASH_REQUESTS` is on; wallets excluded), which is presentation, not access control.
 
 **Location:** `ClientServiceRequestController.java`
 

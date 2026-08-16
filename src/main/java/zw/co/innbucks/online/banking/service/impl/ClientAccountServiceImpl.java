@@ -19,11 +19,14 @@ import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
 import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.core.util.Util;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
 import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.CacheService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
 import zw.co.innbucks.online.banking.util.ResponseCodes;
@@ -54,14 +57,17 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 	final CacheService            cacheService;
 	final ServiceConfig           serviceConfig;
 	final TransactionService      transactionService;
+	final ClientFeatureService    clientFeatureService;
 
 	public ClientAccountServiceImpl(ClientAccountRepository repository, CacheService cacheService,
-	                                ServiceConfig serviceConfig, @Lazy TransactionService transactionService) {
+	                                ServiceConfig serviceConfig, @Lazy TransactionService transactionService,
+	                                ClientFeatureService clientFeatureService) {
 
 		this.repository = repository;
 		this.cacheService = cacheService;
 		this.serviceConfig = serviceConfig;
 		this.transactionService = transactionService;
+		this.clientFeatureService = clientFeatureService;
 	}
 
 	@Override
@@ -87,12 +93,6 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 
 		return excludeReadOnlyAccounts ? repository.findAllByParticipantIdAndReadOnlyAccountIs(clientId, false)
 				: repository.findAllByParticipantId(clientId);
-	}
-
-	@Override
-	public List<ClientAccount> getClientReadOnlyAccounts(String clientId) {
-
-		return repository.findAllByParticipantIdAndReadOnlyAccountIs(clientId, true);
 	}
 
 	@Override
@@ -233,9 +233,38 @@ public class ClientAccountServiceImpl extends AbstractJpaCrudService<ClientAccou
 	}
 
 	@Override
-	public boolean hasReadOnlyAccounts(String clientId) {
+	public List<ClientAccount> getCashRequestAccounts(String clientId) {
 
-		return repository.existsByParticipantIdAndReadOnlyAccountIsTrue(clientId);
+		return usdCashRequestsEnabled(clientId)
+				? repository.findAllCashRequestEligible(clientId, Currency.USD)
+				: repository.findAllByParticipantIdAndReadOnlyAccountIs(clientId, true);
+	}
+
+	@Override
+	public boolean hasCashRequestAccounts(String clientId) {
+
+		return usdCashRequestsEnabled(clientId)
+				? repository.existsCashRequestEligible(clientId, Currency.USD)
+				: repository.existsByParticipantIdAndReadOnlyAccountIsTrue(clientId);
+	}
+
+	@Override
+	public boolean isCashRequestEligible(ClientAccount account) {
+
+		// Wallets are excluded from the USD widening — cash requests draw on FCA BANK accounts; a
+		// wallet has its own rails. Same wallet test the transfer/payment source pickers use.
+		return account.isReadOnlyAccount()
+				|| (Currency.USD == account.getCurrency()
+						&& !"WALLET".equalsIgnoreCase(account.getAccountType())
+						&& usdCashRequestsEnabled(account.getParticipantId()));
+	}
+
+	// Read-only custodial accounts are ALWAYS eligible; the feature only decides whether full-access
+	// USD (FCA) accounts join them. Resolved live per call, so a back office toggle — including the
+	// revert to custodial-only — bites without a restart.
+	private boolean usdCashRequestsEnabled(String clientId) {
+
+		return clientFeatureService.isEnabled(ClientFeature.USD_CASH_REQUESTS, clientId);
 	}
 
 	@Override

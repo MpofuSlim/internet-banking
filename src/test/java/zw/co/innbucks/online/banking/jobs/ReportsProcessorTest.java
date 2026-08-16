@@ -11,9 +11,12 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import zw.co.innbucks.core.dto.trustlink.BusinessDayStatusDto;
+import zw.co.innbucks.core.dto.trustlink.HolidayDto;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.service.BackOfficeStpHolidayService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -21,6 +24,7 @@ import zw.co.innbucks.online.banking.support.TestFixtures;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.YearMonth;
@@ -32,7 +36,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -41,20 +47,31 @@ class ReportsProcessorTest {
 	@Mock private NotificationService notificationService;
 	@Mock private TransactionService transactionService;
 	@Mock private ServiceConfig serviceConfig;
+	@Mock private BackOfficeStpHolidayService holidayService;
 
 	private ReportsProcessor processor;
 
+	private ReportsProcessor newProcessor() {
+		return new ReportsProcessor(notificationService, transactionService, serviceConfig, holidayService);
+	}
+
 	@Nested
-	@DisplayName("previousWeekdayCutoff()")
+	@DisplayName("previousBusinessDayCutoff()")
 	class Cutoff {
 
+		private LocalDateTime cutoff(LocalDateTime reference) {
+			return ReflectionTestUtils.invokeMethod(processor, "previousBusinessDayCutoff", reference);
+		}
+
 		@Test
-		void mondayRollsBackToFridayAt1210PM() {
-			processor = new ReportsProcessor(notificationService, transactionService, serviceConfig);
+		void mondayRollsBackToFridayAt1210PM() throws Exception {
+			processor = newProcessor();
+			when(holidayService.getHolidays(any(LocalDate.class), any(LocalDate.class)))
+					.thenReturn(Collections.emptyList());
 			LocalDateTime monday = LocalDateTime.of(2026, 4, 20, 8, 0); // Monday
 			assertThat(monday.getDayOfWeek()).isEqualTo(DayOfWeek.MONDAY);
 
-			LocalDateTime cutoff = ReflectionTestUtils.invokeMethod(processor, "previousWeekdayCutoff", monday);
+			LocalDateTime cutoff = cutoff(monday);
 
 			assertThat(cutoff).isEqualTo(LocalDateTime.of(2026, 4, 17, 12, 10));
 			assertThat(cutoff.getDayOfWeek()).isEqualTo(DayOfWeek.FRIDAY);
@@ -67,15 +84,107 @@ class ReportsProcessorTest {
 				"THURSDAY,  2026-04-23T08:00, 2026-04-22T12:10",
 				"FRIDAY,    2026-04-24T08:00, 2026-04-23T12:10"
 		})
-		void weekdayRollsBackOneDay(DayOfWeek weekday, String input, String expected) {
-			processor = new ReportsProcessor(notificationService, transactionService, serviceConfig);
+		void weekdayRollsBackOneDay(DayOfWeek weekday, String input, String expected) throws Exception {
+			processor = newProcessor();
+			when(holidayService.getHolidays(any(LocalDate.class), any(LocalDate.class)))
+					.thenReturn(Collections.emptyList());
 			LocalDateTime ref = LocalDateTime.parse(input);
 			assertThat(ref.getDayOfWeek()).isEqualTo(weekday);
 
-			LocalDateTime cutoff = ReflectionTestUtils.invokeMethod(processor, "previousWeekdayCutoff", ref);
+			LocalDateTime cutoff = cutoff(ref);
 
 			assertThat(cutoff).isEqualTo(LocalDateTime.parse(expected));
 			assertThat(cutoff.toLocalTime()).isEqualTo(LocalTime.of(12, 10));
+		}
+
+		// RTGS transactions still process internally on a holiday (only the SWIFT push is held)
+		// while the holiday's own report runs are suppressed — so the first run afterwards must
+		// anchor PAST the holiday or that day's traffic never appears in any sent report.
+		@Test
+		void anchorSkipsAHolidayBetweenRuns() throws Exception {
+			processor = newProcessor();
+			LocalDate holidayTuesday = LocalDate.of(2026, 4, 21);
+			when(holidayService.getHolidays(any(LocalDate.class), any(LocalDate.class)))
+					.thenReturn(List.of(HolidayDto.builder().date(holidayTuesday).name("Test Holiday").build()));
+
+			LocalDateTime wednesday = LocalDateTime.of(2026, 4, 22, 8, 0);
+			assertThat(cutoff(wednesday)).isEqualTo(LocalDateTime.of(2026, 4, 20, 12, 10)); // Monday
+		}
+
+		@Test
+		void anchorSkipsAHolidayMondayBackToFriday() throws Exception {
+			processor = newProcessor();
+			LocalDate holidayMonday = LocalDate.of(2026, 4, 20);
+			when(holidayService.getHolidays(any(LocalDate.class), any(LocalDate.class)))
+					.thenReturn(List.of(HolidayDto.builder().date(holidayMonday).name("Test Holiday").build()));
+
+			LocalDateTime tuesday = LocalDateTime.of(2026, 4, 21, 8, 0);
+			assertThat(cutoff(tuesday)).isEqualTo(LocalDateTime.of(2026, 4, 17, 12, 10)); // Friday
+		}
+
+		@Test
+		void holidayLookupFailureFallsBackToWeekdayOnlyAnchor() throws Exception {
+			processor = newProcessor();
+			when(holidayService.getHolidays(any(LocalDate.class), any(LocalDate.class)))
+					.thenThrow(new RuntimeException("trustlink unavailable"));
+
+			LocalDateTime tuesday = LocalDateTime.of(2026, 4, 21, 8, 0);
+			assertThat(cutoff(tuesday)).isEqualTo(LocalDateTime.of(2026, 4, 20, 12, 10)); // Monday, fail-open
+		}
+	}
+
+	@Nested
+	@DisplayName("intra-day RTGS report holiday gate")
+	class RtgsReportHolidayGate {
+
+		@Test
+		void holidaySuppressesTheReportEntirely() throws Exception {
+			processor = newProcessor();
+			when(holidayService.getBusinessDayStatus())
+					.thenReturn(BusinessDayStatusDto.builder().businessDay(false).holidayName("Heroes Day").build());
+
+			processor.morningRtgsReport();
+
+			verifyNoInteractions(transactionService, notificationService);
+		}
+
+		@Test
+		void businessDaySendsPerCurrencyReports() throws Exception {
+			processor = newProcessor();
+			when(holidayService.getBusinessDayStatus())
+					.thenReturn(BusinessDayStatusDto.builder().businessDay(true).build());
+			when(holidayService.getHolidays(any(LocalDate.class), any(LocalDate.class)))
+					.thenReturn(Collections.emptyList());
+			when(transactionService.getTransactions(any(), any(), any(), any()))
+					.thenReturn(Collections.emptyList());
+			when(serviceConfig.getRtgsReportRecipients()).thenReturn(List.of("ops@innbucks.co.zw"));
+			when(serviceConfig.getRtgsReportCcRecipients()).thenReturn(Collections.emptyList());
+
+			processor.morningRtgsReport();
+
+			// Empty day still emails an (empty) report per currency — USD and ZWG.
+			verify(notificationService, times(2)).sendEmail(
+					any(String[].class), any(String[].class), any(String[].class),
+					anyString(), anyString(), any(ByteArrayInputStream.class), anyString());
+		}
+
+		// FAIL-OPEN: a trustlink blip must not kill the day's reports — mirrors the swift-push gate.
+		@Test
+		void statusLookupFailureStillSendsTheReport() throws Exception {
+			processor = newProcessor();
+			when(holidayService.getBusinessDayStatus()).thenThrow(new RuntimeException("trustlink down"));
+			when(holidayService.getHolidays(any(LocalDate.class), any(LocalDate.class)))
+					.thenReturn(Collections.emptyList());
+			when(transactionService.getTransactions(any(), any(), any(), any()))
+					.thenReturn(Collections.emptyList());
+			when(serviceConfig.getRtgsReportRecipients()).thenReturn(List.of("ops@innbucks.co.zw"));
+			when(serviceConfig.getRtgsReportCcRecipients()).thenReturn(Collections.emptyList());
+
+			processor.morningRtgsReport();
+
+			verify(notificationService, times(2)).sendEmail(
+					any(String[].class), any(String[].class), any(String[].class),
+					anyString(), anyString(), any(ByteArrayInputStream.class), anyString());
 		}
 	}
 
@@ -85,7 +194,7 @@ class ReportsProcessorTest {
 
 		@BeforeEach
 		void setUp() {
-			processor = new ReportsProcessor(notificationService, transactionService, serviceConfig);
+			processor = newProcessor();
 		}
 
 		@Test
@@ -128,7 +237,7 @@ class ReportsProcessorTest {
 		// in the file one place to the left.
 		@Test
 		void everyRowCarriesItsOwnReferenceAndTheBulkDebitThatFundedIt() {
-			processor = new ReportsProcessor(notificationService, transactionService, serviceConfig);
+			processor = newProcessor();
 
 			var child = TestFixtures.transferTransaction();
 			child.setProcessed(LocalDateTime.of(2026, 7, 10, 9, 30));

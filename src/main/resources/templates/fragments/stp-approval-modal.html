@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  STP maker-checker approval modal. Include where the modal goes (at the foot of the
+  page's content fragment, alongside the other modals):
+    <div th:replace="~{fragments/stp-approval-modal :: stpApprovalModal}"></div>
+
+  The SAME anatomy as the transaction authorization modal so approvers see one screen
+  across flows: unlock illustration, code-sent reference (or the no-2FA "almost there"
+  line), the shared OTP row with resend-code options, then Authorize.
+
+  novalidate: the OTP boxes carry required, and with 2FA off they are hidden — native
+  validation would block the submit on fields the user can never fill.
+
+  Ids the including page's controller wires up (only one approval modal renders per page,
+  so fixed ids are safe):
+    form       #stpApproveForm            submit  -> approve
+    panels     #stpAuthReferenceDisplayDiv / #stpNoAuthDisplayDiv / #stpAuthInputDisplayDiv
+    code       #stpVerificationCodeSpan, #authCodeInput (fed by fragments/otp-input)
+    resend     #stpResendTokenBtn / #stpResendTokenAltBtn
+    state      #approvalActionIdInput, #approvalReferenceInput
+    actions    #approveCloseBtn / #approveSubmitBtn
+
+  Scope note: extracted for the STP message-details page. The transaction and batch pages
+  still carry their own inlined copies — migrating them onto this fragment is a follow-up.
+-->
+<div th:fragment="stpApprovalModal" class="modal fade" id="stpApprovalModal" tabindex="-1" role="dialog"
+     aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <form id="stpApproveForm" novalidate>
+                <div class="modal-header">
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center">
+                    <div class="mb-2">
+                        <img class="avatar avatar-xxl avatar-4x3"
+                             th:src="@{/svg/illustrations/oc-unlock.svg}"
+                             alt="" data-hs-theme-appearance="default">
+                        <img class="avatar avatar-xxl avatar-4x3"
+                             th:src="@{/svg/illustrations-light/oc-unlock.svg}"
+                             alt="" data-hs-theme-appearance="dark">
+                    </div>
+                    <div class="mb-2">
+                        <h3 class="display-5">Approve Resubmission</h3>
+                        <div id="stpAuthReferenceDisplayDiv" class="d-none">
+                            <p class="mb-0">We sent a verification code to your email
+                                with reference <span class="h4" id="stpVerificationCodeSpan"></span>
+                            </p>
+                            <p>Enter the code below</p>
+                        </div>
+                        <!-- Approver has 2FA switched off — there is no code to wait for. -->
+                        <div class="d-none" id="stpNoAuthDisplayDiv">
+                            <p class="mb-0">
+                                Almost there! Tap Authorize to process this resubmission
+                            </p>
+                        </div>
+                    </div>
+                    <div id="stpAuthInputDisplayDiv" class="d-none">
+                        <div th:replace="~{fragments/otp-input :: otpRow}"></div>
+                        <input type="hidden" name="authCodeInput" id="authCodeInput">
+                        <div class="text-center">
+                            <h5>Haven't received it?</h5>
+                            <div class="row gx-3">
+                                <div class="col-sm mb-2 mb-sm-0">
+                                    <div class="d-grid">
+                                        <button type="button" id="stpResendTokenBtn"
+                                                class="btn btn-sm btn-ghost-primary">
+                                            Resend a new code
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="col-sm">
+                                    <div class="d-grid">
+                                        <button type="button" id="stpResendTokenAltBtn"
+                                                class="btn btn-sm btn-ghost-primary">
+                                            Receive the code another way
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <input type="hidden" id="approvalActionIdInput">
+                    <input type="hidden" id="approvalReferenceInput">
+                    <div class="d-flex justify-content-center gap-3 mt-4">
+                        <button type="button" class="btn btn-white" id="approveCloseBtn" data-bs-dismiss="modal">
+                            <i class="bi-chevron-left"></i> Close
+                        </button>
+                        <button type="submit" class="btn btn-soft-success" id="approveSubmitBtn">
+                            <i class="bi-check2-circle me-1"></i> Authorize
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+</body>
+</html>

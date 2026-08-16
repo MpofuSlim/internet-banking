@@ -42,8 +42,8 @@ Roles are **data** — a custom role granting the same permissions gets the same
 | **SA** | *(not a role)* `ROLE_ADMIN` | Hardcoded break-glass authority listed in **every** back-office rule. Deliberately not editable data — admin access cannot be lost to a bad role edit. |
 | **T** | Teller | `CORPORATES_VIEW`, `TRANSFER_VIEW`, `TRANSFER_INITIATE`, `RTGS_VIEW`, `BATCH_VIEW`, `BATCH_INITIATE`, `ZIMRA_VIEW`, `ZIMRA_PROCESS` |
 | **TS** | Teller Supervisor | Teller **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE` |
-| **O** | Operations Officer | `CORPORATES_VIEW`, `TRANSFER_VIEW`, `TRANSFER_INITIATE`, `RTGS_VIEW`, `BATCH_VIEW`, `BATCH_INITIATE` (no ZIMRA), `STP_MESSAGES_VIEW`, `RTGS_HOLIDAYS_VIEW` |
-| **OS** | Operations Supervisor | Operations Officer **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE` |
+| **O** | Operations Officer | `CORPORATES_VIEW`, `TRANSFER_VIEW`, `TRANSFER_INITIATE`, `RTGS_VIEW`, `BATCH_VIEW`, `BATCH_INITIATE` (no ZIMRA), `STP_MESSAGES_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGE_RESUBMIT_INITIATE` (the maker half; `STP_MESSAGE_RESUBMIT_APPROVE` sits with Operations Supervisor) |
+| **OS** | Operations Supervisor | Operations Officer **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE`, `STP_MESSAGE_RESUBMIT_APPROVE` (the checker half of the STP resubmit maker-checker pair) |
 | **IB** | International Banking Officer | `TELEGRAPHIC_TRANSFER_VIEW`, `TELEGRAPHIC_TRANSFER_PROCESS` — telegraphic transfers only |
 | **IBS** | International Banking Supervisor | IB **+** `TELEGRAPHIC_TRANSFER_APPROVE` |
 | **SS** | System Support | **every** back-office `_VIEW` **+** `CORPORATE_USERS_MANAGE`, `PROFILE_ACCESS_MANAGE`, `CORPORATE_DETAILS_MANAGE`, `CORPORATE_ACCOUNTS_MANAGE`, `USERS_MANAGE`, `ZIMRA_PROCESS` |
@@ -145,7 +145,11 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 13 | any | `/api/back-office/transactions/rtgs/**` | `RTGS_APPROVE` |
 | 13a | GET | `/back-office/stp/holidays`, `/api/back-office/stp/holidays/**` | `RTGS_HOLIDAYS_VIEW` |
 | 13b | any | `/api/back-office/stp/holidays/**` | `RTGS_HOLIDAYS_MANAGE` — keep both **above** any future `/back-office/stp/**` catch-all |
-| 13c | GET | `/back-office/stp/messages`, `/back-office/stp/messages/**` (standalone message details), `/api/back-office/stp/messages/**` | `STP_MESSAGES_VIEW` — **GET only**: the portal is read-only, so non-GET falls through to the back-office backstop. A future resend/repair endpoint must arrive with its own explicit rule, never inherit this one |
+| 13c | POST | `/api/back-office/stp/messages/*/resubmit` | `STP_MESSAGE_RESUBMIT_INITIATE` — the maker half; must precede the STP GET rule |
+| 13d | POST | `/api/back-office/stp/message-actions/initiate/approval`, `.../approve`, `.../reject`, `.../resend-token`, `.../resendToken/alternateChannel` | `STP_MESSAGE_RESUBMIT_APPROVE` — the checker half. The two resend-token routes issue the checker's own 2FA code, so they share the checker's authority (repair/reprocess add their APPROVE authorities here later) |
+| 13e | POST | `/api/back-office/stp/message-actions/*/cancel` | `STP_MESSAGE_RESUBMIT_INITIATE` — a maker withdrawing their own request (service enforces maker-only) |
+| 13f | GET | `/api/back-office/stp/message-actions/**` | `STP_MESSAGES_VIEW` (pending-action panel, row badges, work-queue tiles) |
+| 13g | GET | `/back-office/stp/messages`, `/back-office/stp/messages/**` (standalone message details), `/api/back-office/stp/messages/**` | `STP_MESSAGES_VIEW` — **GET only**: every mutation above carries its own explicit rule; non-GET falls through to the back-office backstop |
 | 14 | GET | `/back-office/transactions/telegraphic-transfer/**` + API | `TELEGRAPHIC_TRANSFER_VIEW` |
 | 15 | POST | `/api/back-office/transactions/telegraphic-transfer/*/approve` | `TELEGRAPHIC_TRANSFER_APPROVE` |
 | 16 | POST | `/api/back-office/transactions/telegraphic-transfer/*/reject` | `TELEGRAPHIC_TRANSFER_PROCESS` **or** `TELEGRAPHIC_TRANSFER_APPROVE` |

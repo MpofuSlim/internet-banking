@@ -60,9 +60,13 @@ public enum SystemPermission {
 	RTGS_APPROVE("Approve or reject client-submitted RTGS transfers", BACK_OFFICE, "RTGS review"),
 
 	// ----- back office: STP messages (the MT103 traffic exchanged with TrustLink) -----
-	// Read-only for now: the portal shows the traffic, it cannot touch it. Resend/repair/return
-	// arrive as their own maker-checker permissions, never by widening this one.
+	// Each mutation arrives as its own maker-checker permission pair, never by widening VIEW.
 	STP_MESSAGES_VIEW("View STP messages (RTGS MT103 traffic)", BACK_OFFICE, "STP messages"),
+	// "failed" would read narrower than the rule: a SUBMITTED message TrustLink has since
+	// rejected out-of-band is resubmitable too (see RESUBMITABLE_STATUSES in trustlink).
+	STP_MESSAGE_RESUBMIT_INITIATE("Request that an outbound STP message be sent to TrustLink again",
+			BACK_OFFICE, "STP messages"),
+	STP_MESSAGE_RESUBMIT_APPROVE("Approve or reject STP message resubmit requests", BACK_OFFICE, "STP messages"),
 
 	// ----- back office: telegraphic transfer review (client-submitted, international) -----
 	TELEGRAPHIC_TRANSFER_VIEW("View the telegraphic transfer queue and reports", BACK_OFFICE, "Telegraphic transfers"),

@@ -374,9 +374,10 @@ public class WebUtil {
 
         String result = WordUtils.capitalizeFully(value);
 
-        // Keep known acronyms uppercase — capitalizeFully mangles them (RTGS -> Rtgs, ZIPIT -> Zipit).
-        // Mirrors TRANSACTION_TYPE_ACRONYMS in helper.js so the details page and the list agree.
-        for (String acronym : new String[]{"RTGS", "ZIPIT"}) {
+        // Keep known acronyms uppercase — capitalizeFully mangles them (RTGS -> Rtgs, ZIPIT -> Zipit,
+        // STP -> Stp). Mirrors TRANSACTION_TYPE_ACRONYMS in helper.js so the details page and the
+        // list agree.
+        for (String acronym : new String[]{"RTGS", "ZIPIT", "STP"}) {
             result = result.replaceAll("(?i)\\b" + acronym + "\\b", acronym);
         }
 

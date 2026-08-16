@@ -11,6 +11,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 
+## [1.2.3] - 2026-08-16
+
+### Added
+- Cash requests can now be opened up to USD bank accounts — not just custodial accounts
+  - Back office switches this on per client type from the Client Features screen, or for a single corporate as a trial, under "Cash requests on USD accounts" — it ships switched off
+  - Once on, corporates see Service Requests and Batch Cash Requests in their menu and can raise cash instructions against their full-access USD bank accounts; custodial accounts work exactly as before
+  - Wallet accounts are not included, even in USD — cash requests draw on bank (FCA) accounts only
+  - Switching it off returns cash requests to custodial accounts only, immediately and without a restart
+- Back Office can now resubmit a failed outbound RTGS message to TrustLink — with two people, never one
+  - An operations officer requests the resubmit from the message's page with a mandatory reason; a supervisor reviews and approves with a verification code, and only then is TrustLink instructed
+  - The resubmit goes out under a fresh reference (the same shape as the manual resubmit procedure it replaces), so the network never mistakes it for a duplicate of the original
+  - Resubmitting a message that was already handed to TrustLink shows a clear warning to confirm the rejection with TrustLink first
+  - Approvers are emailed with the payment details and a link straight to the message; makers are emailed if their request is rejected, with the reason
+  - The maker can cancel their own pending request at any time; every step — requested, approved, rejected, completed, failed — is recorded in the audit trail, and an approved resubmit also appears on the message's journey
+- The STP messages page now opens with a work-queue summary
+  - Count tiles show failed inbound, requests awaiting approval and today's settlements — clicking "failed inbound" or "settled today" filters the list to that queue
+  - Clicking "awaiting approval" opens the approval queue itself: every request waiting for a second person, who raised it, for how much and why, each opening straight to its message
+  - On a non-business day a "queued outbound" tile appears alongside the held-messages notice, so it only counts when there is something being held
+  - Messages with a pending approval carry an "action pending" marker in the list, so approvers spot their work without relying on email
+  - A message that has been resubmitted says so next to its status, with the number of attempts
+- The STP message page now tells the payment's story at a glance
+  - A summary header shows who is paying whom, the amount, the status and the key references — each reference copies with one click
+  - The message's journey is shown as a step-by-step trail, the way SWIFT's own payment tracker does it: raised, handed to TrustLink, settled or failed, with the reason recorded at each step
+  - The MT103 can be read two ways: an annotated view that explains each SWIFT tag in plain language, or the exact raw text as exchanged with TrustLink — copy and download always give the raw text
+  - Empty fields are no longer shown, so the details list only says what there is to say
+  - An approved resubmit appears on the same journey trail, showing who requested it and who approved it; repairs will join it in a later release
+  - Messages from before this release simply show "No history recorded yet"
+
+### Changed
+- Batch payments are gentler on the core banking system, so fewer entries fail on busy days
+  - Entries that pay out of the same account now go out one after another instead of all at once — firing them together made the core banking system trip over itself and reject entries that were perfectly good (each rejection previously needed a support ticket to confirm the account was not debited)
+  - Entries paying out of different accounts are unaffected and still process side by side
+  - Batches whose beneficiaries were verified before approval are no longer re-checked at payment time — the answer from the first check is kept, halving the questions asked of core banking for those batches
+- The intra-day RTGS reports now respect the RTGS holiday calendar
+  - On a public holiday the 08:00, 10:00 and 12:15 report emails are not sent — previously they arrived looking like a normal business day even though RTGS was not running
+  - The first report after a holiday covers the skipped day too, so transactions captured during the holiday still appear in a report
+  - If the holiday calendar cannot be reached the reports send as before — an outage never silences them
+- A back-office administrator can now step in on the initiate and approve screens without holding the specific permission
+  - Administrators could already reach these screens; they were then refused a layer later with a bare "unauthorized" after filling in the form — the two checks now agree
+  - Applies to transfers, batch payments and STP resubmit requests
+  - Two people are still required: an administrator approving their own request is refused, exactly as before
+
+### Fixed
+- Signing-in pages no longer paint a white strip below the form on tall screens
+
 ## [1.2.2] - 2026-08-09
 
 ### Added
@@ -901,7 +946,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.1...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.3...HEAD
+[1.2.3]: https://github.com/innbucks/online-banking/compare/1.2.2...1.2.3
+[1.2.2]: https://github.com/innbucks/online-banking/compare/1.2.1...1.2.2
 [1.2.1]: https://github.com/innbucks/online-banking/compare/1.2.0...1.2.1
 [1.2.0]: https://github.com/innbucks/online-banking/compare/1.1.9...1.2.0
 [1.1.9]: https://github.com/innbucks/online-banking/compare/1.1.8...1.1.9
