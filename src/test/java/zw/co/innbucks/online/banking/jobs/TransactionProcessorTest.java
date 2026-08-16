@@ -31,6 +31,7 @@ import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.BatchTransactionSummary;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
+import zw.co.innbucks.online.banking.domain.enums.DebitMode;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
@@ -336,6 +337,168 @@ class TransactionProcessorTest {
 				poller.join(5000);
 			}
 			assertThat(a2Started).as("second debit dispatched after the first completed").isTrue();
+		}
+
+		// BULK children never debit the source at dispatch — the basket was already debited in one
+		// movement (INTERNAL pays out as BULK_DISBURSEMENT against a GL, RTGS makes no bank call,
+		// ZIPIT goes preApproved) — so the deadlock guard must NOT serialize them: a single-source
+		// payroll batch keeps the pool's full parallelism.
+		@Test
+		void bulkDebitChildrenOnTheSameSourceAccountDispatchInParallel() throws Exception {
+			ReflectionTestUtils.setField(processor, "batchExecutor", Executors.newFixedThreadPool(4));
+
+			Batch batch = TestFixtures.batch();
+			batch.setEntryValidationMode(BatchEntryValidationMode.PRE_APPROVAL);
+
+			Transaction c1 = TestFixtures.transferTransaction();
+			Transaction c2 = TestFixtures.transferTransaction();
+			for (Transaction tx : List.of(c1, c2)) {
+				tx.setStatus(TranStatus.BULK_DEBIT_APPROVED);
+				tx.setDebitMode(DebitMode.BULK);
+				tx.setBatchId(batch.getId());
+				tx.setSourceAccount("ACC-BULK");           // SAME source for both children
+				tx.setSourceAccountName("Acme Corp");
+			}
+
+			var c1Entered = new CountDownLatch(1);
+			var release = new CountDownLatch(1);
+			var c2Done = new CountDownLatch(1);
+
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingBatchTransactions(any(Integer.class), any(), any()))
+					.thenReturn(List.of(c1, c2));
+			when(authProfileService.getBanksByTranType(any())).thenReturn(Collections.emptyList());
+			when(transactionService.claimForProcessing(any())).thenReturn(1);
+			when(batchService.get(batch.getId())).thenReturn(Optional.of(batch));
+			when(transactionService.processApprovedTransaction(any())).thenAnswer(invocation -> {
+				Transaction tx = invocation.getArgument(0);
+				if (tx == c1) {
+					c1Entered.countDown();
+					release.await(5, TimeUnit.SECONDS);   // hold the first child mid-dispatch
+				} else if (tx == c2) {
+					c2Done.countDown();
+				}
+				return tx;
+			});
+
+			var poller = new Thread(processor::processPendingBatchTransactions);
+			poller.start();
+			try {
+				assertThat(c1Entered.await(5, TimeUnit.SECONDS)).isTrue();
+				// the second child of the SAME source account is NOT held up — no bank row to fight over
+				assertThat(c2Done.await(5, TimeUnit.SECONDS))
+						.as("bulk child dispatched in parallel with its sibling").isTrue();
+			} finally {
+				release.countDown();
+				poller.join(5000);
+			}
+		}
+
+		// Wallet-sourced entries debit at Veengu, not core banking — the account-row contention the
+		// guard exists for does not occur there, so a single-wallet-source batch keeps full
+		// parallelism. The wallet test is the same predicate processRequest routes on.
+		@Test
+		void walletSourcedEntriesOnTheSameWalletDispatchInParallel() throws Exception {
+			ReflectionTestUtils.setField(processor, "batchExecutor", Executors.newFixedThreadPool(4));
+
+			Batch batch = TestFixtures.batch();
+			batch.setEntryValidationMode(BatchEntryValidationMode.PRE_APPROVAL);
+
+			Transaction w1 = TestFixtures.transferTransaction();
+			Transaction w2 = TestFixtures.transferTransaction();
+			for (Transaction tx : List.of(w1, w2)) {
+				tx.setStatus(TranStatus.AUTH_APPROVED);
+				tx.setExtendedType(ExtendedType.WALLET_TO_BANK);
+				tx.setBatchId(batch.getId());
+				tx.setSourceAccount("3000012345");         // SAME wallet source (isWalletAccount: '3' prefix)
+				tx.setSourceAccountName("Acme Corp");
+			}
+
+			var w1Entered = new CountDownLatch(1);
+			var release = new CountDownLatch(1);
+			var w2Done = new CountDownLatch(1);
+
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingBatchTransactions(any(Integer.class), any(), any()))
+					.thenReturn(List.of(w1, w2));
+			when(authProfileService.getBanksByTranType(any())).thenReturn(Collections.emptyList());
+			when(transactionService.claimForProcessing(any())).thenReturn(1);
+			when(batchService.get(batch.getId())).thenReturn(Optional.of(batch));
+			when(transactionService.processApprovedTransaction(any())).thenAnswer(invocation -> {
+				Transaction tx = invocation.getArgument(0);
+				if (tx == w1) {
+					w1Entered.countDown();
+					release.await(5, TimeUnit.SECONDS);   // hold the first entry mid-dispatch
+				} else if (tx == w2) {
+					w2Done.countDown();
+				}
+				return tx;
+			});
+
+			var poller = new Thread(processor::processPendingBatchTransactions);
+			poller.start();
+			try {
+				assertThat(w1Entered.await(5, TimeUnit.SECONDS)).isTrue();
+				assertThat(w2Done.await(5, TimeUnit.SECONDS))
+						.as("wallet-sourced entry dispatched in parallel with its sibling").isTrue();
+			} finally {
+				release.countDown();
+				poller.join(5000);
+			}
+		}
+
+		// A row predating the debit_mode column carries null — it must take the CONSERVATIVE path
+		// (treated as an INDIVIDUAL bank debit and serialized), never the parallel one.
+		@Test
+		void nullDebitModeEntriesOnTheSameBankAccountStillSerialize() throws Exception {
+			ReflectionTestUtils.setField(processor, "batchExecutor", Executors.newFixedThreadPool(4));
+
+			Batch batch = TestFixtures.batch();
+			batch.setEntryValidationMode(BatchEntryValidationMode.PRE_APPROVAL);
+
+			Transaction n1 = TestFixtures.transferTransaction();
+			Transaction n2 = TestFixtures.transferTransaction();
+			for (Transaction tx : List.of(n1, n2)) {
+				tx.setStatus(TranStatus.AUTH_APPROVED);
+				tx.setDebitMode(null);                     // legacy row — no debit mode recorded
+				tx.setBatchId(batch.getId());
+				tx.setSourceAccount("0100000001");         // SAME bank source (leading zero)
+				tx.setSourceAccountName("Acme Corp");
+			}
+
+			var n1Entered = new CountDownLatch(1);
+			var release = new CountDownLatch(1);
+			var n2Started = new AtomicBoolean(false);
+
+			when(serviceConfig.getTranPollerLimit()).thenReturn(50);
+			when(transactionService.getPendingBatchTransactions(any(Integer.class), any(), any()))
+					.thenReturn(List.of(n1, n2));
+			when(authProfileService.getBanksByTranType(any())).thenReturn(Collections.emptyList());
+			when(transactionService.claimForProcessing(any())).thenReturn(1);
+			when(batchService.get(batch.getId())).thenReturn(Optional.of(batch));
+			when(transactionService.processApprovedTransaction(any())).thenAnswer(invocation -> {
+				Transaction tx = invocation.getArgument(0);
+				if (tx == n1) {
+					n1Entered.countDown();
+					release.await(5, TimeUnit.SECONDS);   // hold the first debit
+				} else if (tx == n2) {
+					n2Started.set(true);
+				}
+				return tx;
+			});
+
+			var poller = new Thread(processor::processPendingBatchTransactions);
+			poller.start();
+			try {
+				assertThat(n1Entered.await(5, TimeUnit.SECONDS)).isTrue();
+				Thread.sleep(200);
+				assertThat(n2Started)
+						.as("null-debit-mode debit on the same account started concurrently").isFalse();
+			} finally {
+				release.countDown();
+				poller.join(5000);
+			}
+			assertThat(n2Started).as("second debit dispatched after the first completed").isTrue();
 		}
 
 		@Test
