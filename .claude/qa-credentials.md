@@ -181,6 +181,12 @@ onboarding sends is never delivered and they could otherwise never sign in.
 
 Wallet accounts (`account_type = WALLET`) excluded — standing orders don't target wallets.
 
+> ⚠ **2026-08-16 batch-credit check:** as CREDIT targets, `0053310243401`, `0131107215701` and
+> `0153321742001` are DECLINED by core banking (`002 Do not honor`) — use `0053300600701`,
+> `0199403654901`, `0153304491501` for entries that must succeed. Also: the ZWG accounts below
+> (`0100140914401`, `0100201221601`, `0100207215701`, `0100214545201`) now answer
+> `004 Invalid account` on balance enquiry — the old ZWG fixtures are dead on dev; QA in USD.
+
 ### USD
 
 | Account number | Type     | Notes                                                        |
