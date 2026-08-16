@@ -45,7 +45,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On a public holiday the 08:00, 10:00 and 12:15 report emails are not sent — previously they arrived looking like a normal business day even though RTGS was not running
   - The first report after a holiday covers the skipped day too, so transactions captured during the holiday still appear in a report
   - If the holiday calendar cannot be reached the reports send as before — an outage never silences them
+- A back-office administrator can now step in on the initiate and approve screens without holding the specific permission
+  - Administrators could already reach these screens; they were then refused a layer later with a bare "unauthorized" after filling in the form — the two checks now agree
+  - Applies to transfers, batch payments and STP resubmit requests
+  - Two people are still required: an administrator approving their own request is refused, exactly as before
 
+### Fixed
+- Signing-in pages no longer paint a white strip below the form on tall screens
 
 ## [1.2.2] - 2026-08-09
 
