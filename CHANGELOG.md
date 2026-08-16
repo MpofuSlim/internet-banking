@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.2.4] - 2026-08-16
+
 ### Changed
 - Bulk-debit and wallet-sourced batches pay out in parallel again, so large payouts finish in minutes rather than hours
   - The one-at-a-time rule added to protect a source account from simultaneous debits was also holding back entries that never touch that account at payout time — the entries of a bulk-debit batch draw on the already-debited batch total, and wallet payments are handled by a separate system where the problem does not occur
@@ -951,7 +954,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.3...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.4...HEAD
+[1.2.4]: https://github.com/innbucks/online-banking/compare/1.2.3...1.2.4
 [1.2.3]: https://github.com/innbucks/online-banking/compare/1.2.2...1.2.3
 [1.2.2]: https://github.com/innbucks/online-banking/compare/1.2.1...1.2.2
 [1.2.1]: https://github.com/innbucks/online-banking/compare/1.2.0...1.2.1
