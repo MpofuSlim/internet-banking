@@ -12,7 +12,7 @@
 
     <groupId>innbucks.co.zw</groupId>
     <artifactId>online-banking</artifactId>
-    <version>1.2.4-RELEASE</version>
+    <version>1.2.5-SNAPSHOT</version>
     <name>online-banking</name>
 
     <properties>
