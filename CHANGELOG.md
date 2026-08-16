@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.2.3] - 2026-08-16
+
 ### Added
 - Cash requests can now be opened up to USD bank accounts — not just custodial accounts
   - Back office switches this on per client type from the Client Features screen, or for a single corporate as a trial, under "Cash requests on USD accounts" — it ships switched off
@@ -943,7 +946,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.1...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.3...HEAD
+[1.2.3]: https://github.com/innbucks/online-banking/compare/1.2.2...1.2.3
+[1.2.2]: https://github.com/innbucks/online-banking/compare/1.2.1...1.2.2
 [1.2.1]: https://github.com/innbucks/online-banking/compare/1.2.0...1.2.1
 [1.2.0]: https://github.com/innbucks/online-banking/compare/1.1.9...1.2.0
 [1.1.9]: https://github.com/innbucks/online-banking/compare/1.1.8...1.1.9
