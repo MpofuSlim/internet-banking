@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Bulk-debit and wallet-sourced batches pay out in parallel again, so large payouts finish in minutes rather than hours
+  - The one-at-a-time rule added to protect a source account from simultaneous debits was also holding back entries that never touch that account at payout time — the entries of a bulk-debit batch draw on the already-debited batch total, and wallet payments are handled by a separate system where the problem does not occur
+  - Entries that each debit the same bank account still go out one after another — that protection is unchanged, and payments themselves are unaffected either way (only the speed changes)
+
 
 ## [1.2.3] - 2026-08-16
 

@@ -67,15 +67,26 @@ if one node dispatches per cycle: the per-row claim stops a double debit of the 
 nodes claiming *different* rows of the same account would still debit it concurrently. A node that
 misses the lock skips the cycle; the per-row claims remain as the double-debit guard.
 
+> ⚠ **Ops notes on the lock:** it has **no lease** — a hard-killed node (`kill -9`, OOM) mid-cycle
+> stalls ALL batch dispatch cluster-wide until Hazelcast evicts the member (~60 s, up to the CP
+> session TTL). Money-safe: claimed rows park in `PROCESSING` per the normal contract. And during a
+> **rolling deploy** a not-yet-replaced old node still dispatches with its own rules — the
+> serialization/parallelism guarantees only hold once the last old node is gone.
+
 **Process:**
 1. Query database for transactions with status `AUTH_APPROVED` or `BULK_DEBIT_APPROVED`
 2. Filter for transfer types: `INTERNAL`, `BANK_TO_WALLET`, `WALLET_TO_BANK`, `RTGS`, `ZIPIT`
 3. Limit results to `tranPollerLimit` (default: **200**)
 4. Fetch the RTGS and ZIPIT bank lists **once per cycle** (not per transaction)
-5. **Group by source account** — one worker per account, entries dispatched **sequentially within it**.
-   Core banking locks the account row per debit (debit + balance check), so concurrent debits against
-   one account deadlock its DB under load (SQL Server 1205) and fail entries that would have succeeded
-   seconds apart. Different accounts keep the pool's full parallelism.
+5. **Group for dispatch** — serialized by source account ONLY for entries whose dispatch debits a
+   customer bank account at core banking (`debitMode` INDIVIDUAL or null, bank source): it locks the
+   account row per debit (debit + balance check), so concurrent debits against one account deadlock
+   its DB under load (SQL Server 1205) and fail entries that would have succeeded seconds apart.
+   **BULK children and wallet-sourced entries each run alone** (full pool parallelism) — a bulk child
+   never debits the source at dispatch (the basket was debited in one movement; INTERNAL pays out as
+   `BULK_DISBURSEMENT` against a GL, RTGS makes no bank call, ZIPIT goes preApproved), and a
+   wallet-sourced debit runs at Veengu where this contention does not occur. The wallet test is the
+   same predicate `processRequest` routes on, so grouping cannot disagree with routing.
 6. For each transaction:
    - **CLAIM it first** (see below). Lost the claim → skip, touch nothing.
    - Resolve the source account name if missing (multi-source batches)
