@@ -83,6 +83,10 @@ public class ServiceConfig {
 
 	// Invoice discounting — BR disbursement pipeline
 	private int          invoiceDisbursementMaxAttempts     = 5;
+	// QA/ops back-door: enables POST /api/back-office/utility/invoice-disbursement/run-now, which
+	// drives disbursement of BANK_APPROVED invoices outside the scheduled job's cron window.
+	// Default OFF; never enable in production — prod disburses via the scheduled job only.
+	private boolean      qaInvoiceDisbursementRunNowEnabled = false;
 	// Currency of the BR overdraft facility (the supplier limit carries no currency locally)
 	private String       overdraftFacilityLimitCurrency    = "USD";
 

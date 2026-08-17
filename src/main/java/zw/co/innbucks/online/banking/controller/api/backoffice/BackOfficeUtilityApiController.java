@@ -115,10 +115,17 @@ public class BackOfficeUtilityApiController {
 	 * {@code InvoiceDisbursementProcessor#processPendingDisbursements} so QA / ops can drive
 	 * disbursement of BANK_APPROVED invoices outside the cron window (the job runs Mon-Fri only).
 	 * Processes every BANK_APPROVED / SUBMITTED invoice; check the invoice status + BR logs for outcome.
+	 *
+	 * <p>QA/ops back-door, OFF by default ({@code serviceConfig.qaInvoiceDisbursementRunNowEnabled})
+	 * — mirrors the standing-orders run-now gate. 404 (not 403) when disabled so prod doesn't
+	 * reveal the route exists; dev/UAT enable it per environment.
 	 */
-	// TODO remove before merge
 	@PostMapping("invoice-disbursement/run-now")
 	public ResponseEntity<Map<String, Object>> runInvoiceDisbursementNow() {
+
+		if (!serviceConfig.isQaInvoiceDisbursementRunNowEnabled()) {
+			return ResponseEntity.notFound().build();
+		}
 
 		invoiceDiscountingService.processPendingDisbursements();
 
