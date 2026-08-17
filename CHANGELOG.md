@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Back office: invoices can be approved with an adjusted amount, placed on hold, released, or rejected with a reason; dedicated Suppliers, Debtors and Invoices lists sit under one Invoice Discounting menu
   - The same invoice number can't be submitted twice against the same debtor while one is still in flight, and uploaded documents can only ever be linked to your own records
   - Every step is recorded in the audit trail — who submitted, who approved, what the bank reviewed and adjusted, and when the money went out
+  - Ships switched off — back office turns it on per client type, or for a single corporate as a trial, under "Invoice discounting" on the Client Features screen; this sits on top of the per-corporate supplier enablement the credit team manages. Switching it off stops new submissions immediately without a restart; invoices already in flight still complete
 
 
 ## [1.2.4] - 2026-08-16

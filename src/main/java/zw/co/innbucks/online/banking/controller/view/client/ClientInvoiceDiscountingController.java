@@ -9,11 +9,14 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
@@ -32,10 +35,17 @@ public class ClientInvoiceDiscountingController {
 	protected final ClientAccountService       accountService;
 	protected final InvoiceDiscountingService   invoiceService;
 	protected final ParticipantService         participantService;
+	protected final ClientFeatureService       clientFeatureService;
 
 	@GetMapping
-	public ModelAndView index() {
+	public ModelAndView index(RedirectAttributes redirectAttributes) {
 
+		// Hiding links does not stop direct navigation. Two layers, distinct meanings: the feature
+		// matrix (type-level kill switch) sends them home with a toast like every feature-off guard;
+		// the per-client supplier enablement below stays an access-denied page.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.INVOICE_DISCOUNTING)) {
+			return featureOff(redirectAttributes);
+		}
 		if (!isInvoiceDiscountingEnabled()) {
 			return new ModelAndView("error/access-denied");
 		}
@@ -46,8 +56,14 @@ public class ClientInvoiceDiscountingController {
 	}
 
 	@GetMapping("/new")
-	public ModelAndView newInvoice(@RequestParam(value = "from", required = false) String fromInvoiceId) {
+	public ModelAndView newInvoice(@RequestParam(value = "from", required = false) String fromInvoiceId,
+	                               RedirectAttributes redirectAttributes) {
 
+		// Same layering as index() — this is the FORM, so reaching it with the feature off is the
+		// "fill everything in, then get refused on submit" case the service gate alone would allow.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.INVOICE_DISCOUNTING)) {
+			return featureOff(redirectAttributes);
+		}
 		if (!isInvoiceDiscountingEnabled()) {
 			return new ModelAndView("error/access-denied");
 		}
@@ -102,8 +118,11 @@ public class ClientInvoiceDiscountingController {
 	}
 
 	@GetMapping("/{invoiceId}")
-	public ModelAndView viewInvoice(@PathVariable String invoiceId) {
+	public ModelAndView viewInvoice(@PathVariable String invoiceId, RedirectAttributes redirectAttributes) {
 
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.INVOICE_DISCOUNTING)) {
+			return featureOff(redirectAttributes);
+		}
 		if (!isInvoiceDiscountingEnabled()) {
 			return new ModelAndView("error/access-denied");
 		}
@@ -136,5 +155,13 @@ public class ClientInvoiceDiscountingController {
 		return participantService.get(WebUtil.getParticipantId())
 				.map(p -> p.isInvoiceDiscountingSupplierEnabled())
 				.orElse(false);
+	}
+
+	/** A withdrawn feature reached by direct URL: send them home with a toast rather than a silent bounce.
+	 *  Matches the other feature-off guards — "flashError" is the key the layout bridges to the toaster. */
+	private ModelAndView featureOff(RedirectAttributes redirectAttributes) {
+
+		redirectAttributes.addFlashAttribute("flashError", "Invoice discounting is not available on your profile.");
+		return new ModelAndView("redirect:/");
 	}
 }

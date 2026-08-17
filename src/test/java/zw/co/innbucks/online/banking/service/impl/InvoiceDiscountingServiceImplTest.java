@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
@@ -29,6 +30,7 @@ import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
@@ -47,6 +49,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -64,6 +67,7 @@ class InvoiceDiscountingServiceImplTest {
 	@Mock private AttachmentService    attachmentService;
 	@Mock private OverdraftFacilityService overdraftFacilityService;
 	@Mock private AuditEventPublisher auditEventPublisher;
+	@Mock private ClientFeatureService clientFeatureService;
 
 	private InvoiceDiscountingServiceImpl service;
 
@@ -75,8 +79,12 @@ class InvoiceDiscountingServiceImplTest {
 				userService, actionService, accountService, participantService, notificationService,
 				authorizationService, attachmentService, overdraftFacilityService,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
-				auditEventPublisher);
+				auditEventPublisher, clientFeatureService);
 		MockSecurityContext.setDefaultUser();
+		// The matrix defaults ON here so every existing path still reaches its own concern; the
+		// feature-gate test overrides it. Lenient — early-refusal tests never get as far as the gate.
+		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.INVOICE_DISCOUNTING), any(Participant.class)))
+				.thenReturn(true);
 	}
 
 	@AfterEach
@@ -266,6 +274,28 @@ class InvoiceDiscountingServiceImplTest {
 					anyString(), anyString(), anyString(), any())).thenReturn(false);
 			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
 			when(repository.findById(anyString())).thenAnswer(i -> Optional.of(submittableInvoice()));
+		}
+
+		@Test
+		void featureOffRefusesSubmissionBeforeTheApprovalEngine() {
+
+			// The client feature matrix is the type-level kill switch, and hiding pages is not
+			// security — with the feature off, a hand-crafted submit must be refused server-side
+			// before anything reaches the approval engine. In-flight invoices are deliberately
+			// unaffected; only NEW submissions are gated. Stubbed minimally: the refusal fires
+			// straight after the participant loads, so nothing further may be consulted.
+			var supplier = new Participant();
+			supplier.setId(TestFixtures.PARTICIPANT_ID);
+			supplier.setInvoiceDiscountingSupplierEnabled(true);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
+			when(clientFeatureService.isEnabled(eq(ClientFeature.INVOICE_DISCOUNTING), any(Participant.class)))
+					.thenReturn(false);
+
+			var response = service.initiate(submittableInvoice());
+
+			assertThat(response.getResponseCode()).isEqualTo("06");
+			assertThat(response.getResponseDescription()).contains("not available");
+			verify(authorizationService, never()).initiateAction(any(QueuedAction.class), any(), any());
 		}
 
 		@Test

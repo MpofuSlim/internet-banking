@@ -25,6 +25,7 @@ import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
@@ -38,6 +39,7 @@ import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
@@ -89,6 +91,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	protected final OverdraftFacilityService overdraftFacilityService;
 	protected final ApprovalDelegator     approvalDelegator;
 	protected final AuditEventPublisher   auditEventPublisher;
+	protected final ClientFeatureService  clientFeatureService;
 
 	@Override
 	public JpaCrudRepository<Invoice> getRepository() {
@@ -140,6 +143,19 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		}
 
 		var participant = participantOptional.get();
+
+		// Type-level kill switch from the client feature matrix — the server-side half of the gate
+		// (the view guard is not security). SCOPE, DELIBERATE: gates SUBMISSION only; withdrawing the
+		// feature does not stop approvals or disbursement of invoices already in flight — unwinding
+		// committed credit is a decision for the credit team, not a side effect of an admin toggle.
+		if (!clientFeatureService.isEnabled(ClientFeature.INVOICE_DISCOUNTING, participant)) {
+			log.warn("Invoice discounting feature is off for clientId: {}, requestedBy: {}",
+					participant.getId(), WebUtil.getUserFullName());
+			return ActionResponseDto.builder()
+					.responseCode("06")
+					.responseDescription("Invoice discounting is not available on this profile")
+					.build();
+		}
 
 		// validate invoice discounting is enabled for this client
 		if (!participant.isInvoiceDiscountingSupplierEnabled()) {
