@@ -1,0 +1,116 @@
+package zw.co.innbucks.online.banking.domain.dto;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import lombok.experimental.SuperBuilder;
+import zw.co.innbucks.core.dto.BaseDto;
+import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@SuperBuilder(toBuilder = true)
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class InvoiceDto extends BaseDto {
+
+	// --- Ownership ---
+	private String clientId;
+	private String initiatedBy;
+	private String initiatorName;
+
+	// --- Invoice Details ---
+	@NotBlank(message = "Invoice number is required")
+	@Size(max = 255, message = "Invoice number must not exceed 255 characters")
+	private String invoiceNumber;
+	@NotNull(message = "Amount is required")
+	@Positive(message = "Amount must be greater than zero")
+	@Digits(integer = 17, fraction = 2, message = "Amount must have at most 2 decimal places")
+	private BigDecimal amount;
+	@NotNull(message = "Currency is required")
+	private Currency currency;
+	@NotNull(message = "Issue date is required")
+	private LocalDate issueDate;
+	@NotNull(message = "Due date is required")
+	private LocalDate dueDate;
+
+	// --- Settlement ---
+	@NotBlank(message = "Settlement account is required")
+	private String settlementAccount;
+
+	// --- Supplier — name denormalized server-side from current participant ---
+	private String supplierName;
+
+	// --- Debtor (linked Participant) ---
+	@NotBlank(message = "Debtor is required")
+	private String debtorParticipantId;
+	private String debtorName;
+
+	// --- Status & Workflow ---
+	private InvoiceStatus status;
+	private String reference;
+
+	// --- Client Approval ---
+	private List<String> approvedBy = new ArrayList<>();
+	private List<String> rejectedBy = new ArrayList<>();
+	private String rejectedReason;
+
+	// --- Back Office Review ---
+	private String boReviewedBy;
+	private String boReviewedByName;
+	private String boApprovedBy;
+	private String boApprovedByName;
+	private String boRejectedBy;
+	private String boRejectedByName;
+	private String boRejectedReason;
+	private BigDecimal approvedAmount;
+	private String adjustmentReason;
+
+	// --- Back Office Hold ---
+	private String heldBy;
+	private String heldByName;
+	private String holdReason;
+
+	// --- External integration (loan / discounting reference returned by the integrated system) ---
+	private String externalReference;
+	private String externalStatus;
+	private BigDecimal discountRate;
+	private BigDecimal discountAmount;
+	private BigDecimal netAmount;
+	private BigDecimal feeAmount;
+	private Integer tenorDays;
+
+	// --- Disbursement audit ---
+	private java.time.LocalDateTime disbursedAt;
+	private BigDecimal disbursedAmount;
+	private String disbursementReference;
+
+	// --- Response ---
+	private String responseCode;
+	private String responseDescription;
+
+	// --- Supporting Documents ---
+	@Size(max = 1000, message = "Narration must not exceed 1000 characters")
+	private String narration;
+	private String attachmentSessionId;
+	/** Upload-first sessions for the supporting documents (1..5), bound to the invoice at initiate. */
+	private List<String> attachmentSessionIds;
+
+	// --- Recourse terms ---
+	private boolean recourseTermsAccepted;   // input: initiator's acceptance at submission
+	private String  recourseTerms;           // output: binding wording snapshotted at final approval
+}

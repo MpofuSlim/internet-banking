@@ -24,6 +24,7 @@ import zw.co.innbucks.online.banking.domain.model.SystemSetting;
 import zw.co.innbucks.online.banking.repository.SystemSettingRepository;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -38,6 +39,23 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 
 	/** Every audit record about a system setting names it the same way. */
 	private static final String AUDIT_RESOURCE_TYPE = "SystemSetting";
+
+	// Invoice discounting keys — runtime-tunable risk + pricing parameters
+	private static final String ID_MIN_TENOR_DAYS_KEY        = "INVOICE_DISCOUNTING_MIN_TENOR_DAYS";
+	private static final String ID_DEFAULT_DISCOUNT_RATE_KEY = "INVOICE_DISCOUNTING_DEFAULT_DISCOUNT_RATE";
+	private static final String ID_DEFAULT_FEE_RATE_KEY      = "INVOICE_DISCOUNTING_DEFAULT_FEE_RATE";
+	private static final String ID_MAX_INVOICE_AMOUNT_KEY    = "INVOICE_DISCOUNTING_MAX_INVOICE_AMOUNT";
+	private static final String ID_MAX_INVOICE_AGE_DAYS_KEY  = "INVOICE_DISCOUNTING_MAX_INVOICE_AGE_DAYS";
+	private static final String ID_RECOURSE_TERMS_KEY        = "INVOICE_DISCOUNTING_RECOURSE_TERMS";
+
+	private static final int ID_MIN_TENOR_DAYS_DEFAULT = 7;
+
+	// Recourse acceptance is a legal requirement — it must never silently disappear
+	// because the setting is missing or disabled, so this getter falls back to a
+	// built-in wording instead of returning null like the optional risk caps do.
+	private static final String ID_RECOURSE_TERMS_DEFAULT =
+			"We confirm that our organisation remains liable for this invoice and accept that the bank "
+					+ "may recover the discounted amount from us if the debtor has not paid by the due date.";
 
 	/** A setting's value can be a large JSON blob (branch codes); the trail wants the change, not the blob. */
 	private static final int MAX_RECORDED_VALUE = 500;
@@ -224,6 +242,74 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 		var known = getAccountBranches().stream().anyMatch(b -> branchCode.equals(b.getCode()));
 		if (!known) {
 			throw new ValidationException("Unknown source branch code: " + branchCode);
+		}
+	}
+
+	@Override
+	public int getInvoiceDiscountingMinTenorDays() {
+		return readInt(ID_MIN_TENOR_DAYS_KEY, ID_MIN_TENOR_DAYS_DEFAULT);
+	}
+
+	@Override
+	public BigDecimal getInvoiceDiscountingDefaultDiscountRate() {
+		return readBigDecimal(ID_DEFAULT_DISCOUNT_RATE_KEY);
+	}
+
+	@Override
+	public BigDecimal getInvoiceDiscountingDefaultFeeRate() {
+		return readBigDecimal(ID_DEFAULT_FEE_RATE_KEY);
+	}
+
+	@Override
+	public BigDecimal getInvoiceDiscountingMaxInvoiceAmount() {
+		return readBigDecimal(ID_MAX_INVOICE_AMOUNT_KEY);
+	}
+
+	@Override
+	public Integer getInvoiceDiscountingMaxInvoiceAgeDays() {
+		var raw = readEnabledValue(ID_MAX_INVOICE_AGE_DAYS_KEY);
+		if (raw == null) return null;
+		try {
+			return Integer.parseInt(raw.trim());
+		} catch (NumberFormatException e) {
+			log.error("Setting {} has non-integer value '{}'", ID_MAX_INVOICE_AGE_DAYS_KEY, raw);
+			return null;
+		}
+	}
+
+	@Override
+	public String getInvoiceDiscountingRecourseTerms() {
+		var raw = readEnabledValue(ID_RECOURSE_TERMS_KEY);
+		return raw != null ? raw : ID_RECOURSE_TERMS_DEFAULT;
+	}
+
+	private String readEnabledValue(String key) {
+		var settingOptional = repository.findByKey(key);
+		if (settingOptional.isEmpty()) return null;
+		var setting = settingOptional.get();
+		if (!setting.isEnabled()) return null;
+		return StringUtils.hasText(setting.getValue()) ? setting.getValue() : null;
+	}
+
+	private int readInt(String key, int defaultValue) {
+		var raw = readEnabledValue(key);
+		if (raw == null) return defaultValue;
+		try {
+			return Integer.parseInt(raw.trim());
+		} catch (NumberFormatException e) {
+			log.error("Setting {} has non-integer value '{}', falling back to default {}", key, raw, defaultValue);
+			return defaultValue;
+		}
+	}
+
+	private BigDecimal readBigDecimal(String key) {
+		var raw = readEnabledValue(key);
+		if (raw == null) return null;
+		try {
+			return new BigDecimal(raw.trim());
+		} catch (NumberFormatException e) {
+			log.error("Setting {} has non-numeric value '{}'", key, raw);
+			return null;
 		}
 	}
 

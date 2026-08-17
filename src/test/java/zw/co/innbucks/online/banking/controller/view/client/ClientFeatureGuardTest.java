@@ -14,14 +14,17 @@ import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.mapper.BeneficiaryMapper;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
+import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
 import zw.co.innbucks.online.banking.domain.mapper.StandingOrderMapper;
 import zw.co.innbucks.online.banking.repository.ClientAccountRepository;
 import zw.co.innbucks.online.banking.service.AuthProfileService;
 import zw.co.innbucks.online.banking.service.BeneficiaryService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
+import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.UserProfileAccessService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.TestFixtures;
@@ -65,6 +68,9 @@ class ClientFeatureGuardTest {
 	@Mock private UserProfileAccessService profileAccessService;
 	@Mock private ServiceConfig           serviceConfig;
 	@Mock private ClientFeatureService    clientFeatureService;
+	@Mock private SystemSettingService    systemSettingService;
+	@Mock private InvoiceMapper           invoiceMapper;
+	@Mock private InvoiceDiscountingService invoiceService;
 
 	@BeforeEach
 	void setUp() {
@@ -218,6 +224,35 @@ class ClientFeatureGuardTest {
 			// Guarding only the list let a client fill the whole form and be refused on submit.
 			assertRedirectedHomeWithToast(mockMvc, "/standing-orders/new", "Standing orders");
 			assertRedirectedHomeWithToast(mockMvc, "/standing-orders", "Standing orders");
+		}
+	}
+
+	@Nested
+	@DisplayName("invoice discounting")
+	class InvoiceDiscounting {
+
+		private MockMvc mockMvc;
+
+		@BeforeEach
+		void setUp() {
+			mockMvc = MockMvcBuilders.standaloneSetup(new ClientInvoiceDiscountingController(
+					systemSettingService, serviceConfig, invoiceMapper, accountMapper, accountService,
+					invoiceService, participantService, clientFeatureService)).build();
+			lenient().when(clientFeatureService.isEnabledForCurrentClient(ClientFeature.INVOICE_DISCOUNTING))
+					.thenReturn(false);
+		}
+
+		@Test
+		@DisplayName("the list, the wizard and the detail page are all guarded")
+		void invoiceDiscountingOffRedirectsHome() throws Exception {
+
+			assertRedirectedHomeWithToast(mockMvc, "/invoice-discounting", "Invoice discounting", "is");
+			assertRedirectedHomeWithToast(mockMvc, "/invoice-discounting/new", "Invoice discounting", "is");
+			assertRedirectedHomeWithToast(mockMvc, "/invoice-discounting/invoice-1", "Invoice discounting", "is");
+
+			// The matrix guard sits ABOVE the per-client supplier gate: with the feature off, whether this
+			// corporate is supplier-enabled is never even asked.
+			verify(participantService, never()).get(any());
 		}
 	}
 

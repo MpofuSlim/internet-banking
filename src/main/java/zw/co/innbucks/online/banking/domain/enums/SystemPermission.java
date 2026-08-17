@@ -59,6 +59,11 @@ public enum SystemPermission {
 	RTGS_VIEW("View the RTGS review queue and reports", BACK_OFFICE, "RTGS review"),
 	RTGS_APPROVE("Approve or reject client-submitted RTGS transfers", BACK_OFFICE, "RTGS review"),
 
+	// ----- back office: invoice discounting review (client-submitted) -----
+	INVOICE_DISCOUNTING_VIEW("View the invoice discounting queue, suppliers and debtors", BACK_OFFICE, "Invoice discounting"),
+	INVOICE_DISCOUNTING_PROCESS("Review, hold and release client-submitted invoices", BACK_OFFICE, "Invoice discounting"),
+	INVOICE_DISCOUNTING_APPROVE("Approve or reject reviewed invoices", BACK_OFFICE, "Invoice discounting"),
+
 	// ----- back office: STP messages (the MT103 traffic exchanged with TrustLink) -----
 	// Each mutation arrives as its own maker-checker permission pair, never by widening VIEW.
 	STP_MESSAGES_VIEW("View STP messages (RTGS MT103 traffic)", BACK_OFFICE, "STP messages"),

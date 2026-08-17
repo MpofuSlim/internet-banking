@@ -81,6 +81,13 @@ public enum ClientFeature {
 			false, false, true),
 	ZIMRA_DOMESTIC_TAX("ZIMRA domestic tax", "Pay ZIMRA domestic tax",
 			false, false, true),
+	// Not yet live, so it ships dark and ops turns it on at go-live (corporate-only — suppliers are
+	// companies). This is the TYPE-level kill switch; whether a particular corporate may actually
+	// submit stays with the per-client supplier enablement the credit team manages on the client's
+	// Invoice Discounting tab. Overridable so business can trial a single corporate before the
+	// type-level rule is switched on.
+	INVOICE_DISCOUNTING("Invoice discounting", "Turn unpaid invoices into cash before the due date",
+			false, false, true),
 	// Beneficiaries has TWO entry points and both honour this switch, or it would half-enforce: the
 	// standalone Beneficiaries page (BeneficiaryService.create — refused when off) and the mid-transfer
 	// "save beneficiary" tick (createFromTransaction — SILENTLY SKIPPED when off, so the transfer itself

@@ -81,6 +81,15 @@ public class ServiceConfig {
 	private List<String> paymentAllowedCurrencies           = List.of("USD");
 	private List<String> multiSourceBatchCurrencies         = List.of("USD", "ZWG");
 
+	// Invoice discounting — BR disbursement pipeline
+	private int          invoiceDisbursementMaxAttempts     = 5;
+	// QA/ops back-door: enables POST /api/back-office/utility/invoice-disbursement/run-now, which
+	// drives disbursement of BANK_APPROVED invoices outside the scheduled job's cron window.
+	// Default OFF; never enable in production — prod disburses via the scheduled job only.
+	private boolean      qaInvoiceDisbursementRunNowEnabled = false;
+	// Currency of the BR overdraft facility (the supplier limit carries no currency locally)
+	private String       overdraftFacilityLimitCurrency    = "USD";
+
 	// Airtime provider products — keyed by provider name (e.g., "NetOne")
 	// Providers with products require the user to select from the list instead of entering a custom amount
 	private Map<String, List<AirtimeProduct>> airtimeProducts = Map.of();
@@ -129,6 +138,11 @@ public class ServiceConfig {
 	private int standingOrderExecutionDayCap     = 28;  // cap day-of-month to dodge Feb / short months
 	private int standingOrderProcessorThreads    = 5;   // parallelism for due-order execution; lower than batchProcessorThreads since SO load is monthly
 	private int standingOrderPollerLimit         = 200; // cap on getDueOrders result per tick — defends against RETRYING backlog growth
+
+	// Invoice discounting — numeric/risk parameters live in SystemSetting (runtime-tunable);
+	// only the email recipient lists stay in config-server.
+	private List<String> invoiceReviewNotificationRecipients   = List.of();
+	private List<String> invoiceReviewNotificationCcRecipients = List.of();
 
 	// Tiered approval — whether the initiator's transaction-detail page exposes the names of
 	// pending-tier approvers. Per-participant override may follow if a large corporate requires anonymity.

@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}" xmlns:sec="http://www.w3.org/1999/xhtml">
+<head>
+    <title th:text="${#authentication?.principal?.participantName + ' - Invoice Details'}">
+        Invoice Details
+    </title>
+</head>
+<body>
+<div layout:fragment="content">
+    <!-- Page Header -->
+    <div class="page-header transactions-background mb-3">
+        <div class="row align-items-center">
+            <div class="col">
+                <h1 class="page-header-title fw-normal text-white m-lg-8">Invoice Details</h1>
+            </div>
+        </div>
+    </div>
+    <!-- End Page Header -->
+
+    <div class="row justify-content-lg-center">
+        <div class="col-lg-10">
+            <div class="row">
+                <div class="col-md-8 mb-3 mb-lg-0">
+                    <div class="card mb-lg-5">
+                        <div class="card-header card-header-content-between">
+                            <div class="d-sm-flex align-items-sm-center">
+                                <span class="badge bg-soft-secondary text-secondary ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'CANCELLED'}">
+                                    <span class="legend-indicator bg-secondary"></span>CANCELLED
+                                </span>
+                                <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'INITIATED'}">
+                                    <span class="legend-indicator bg-primary"></span>AUTH APPROVAL PENDING
+                                </span>
+                                <span class="badge bg-soft-primary text-primary ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'PARTIALLY_APPROVED'}">
+                                    <span class="legend-indicator bg-primary"></span>PARTIALLY APPROVED
+                                </span>
+                                <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'APPROVED'}">
+                                    <span class="legend-indicator bg-info"></span>APPROVED - PENDING BANK REVIEW
+                                </span>
+                                <span class="badge bg-soft-warning text-warning ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'ON_HOLD'}">
+                                    <span class="legend-indicator bg-warning"></span>ON HOLD
+                                </span>
+                                <span class="badge bg-soft-info text-info ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'PENDING_BANK_APPROVAL'}">
+                                    <span class="legend-indicator bg-info"></span>PENDING BANK APPROVAL
+                                </span>
+                                <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'BANK_APPROVED'}">
+                                    <span class="legend-indicator bg-success"></span>BANK APPROVED
+                                </span>
+                                <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'SUBMITTED'}">
+                                    <span class="legend-indicator bg-success"></span>SUBMITTED FOR DISCOUNTING
+                                </span>
+                                <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'DISBURSED'}">
+                                    <span class="legend-indicator bg-success"></span>DISBURSED
+                                </span>
+                                <span class="badge bg-soft-warning text-warning ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'MATURED'}">
+                                    <span class="legend-indicator bg-warning"></span>MATURED
+                                </span>
+                                <span class="badge bg-soft-success text-success ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'COMPLETED'}">
+                                    <span class="legend-indicator bg-success"></span>COMPLETED
+                                </span>
+                                <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'OVERDUE'}">
+                                    <span class="legend-indicator bg-danger"></span>OVERDUE
+                                </span>
+                                <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'REJECTED'}">
+                                    <span class="legend-indicator bg-danger"></span>REJECTED
+                                </span>
+                                <span class="badge bg-soft-danger text-danger ms-2 ms-sm-3"
+                                      th:if="${invoice.status.name() eq 'ERROR'}">
+                                    <span class="legend-indicator bg-danger"></span>ERROR
+                                </span>
+                                <span class="ms-2 ms-sm-3">
+                                    <i class="bi-calendar-week"></i>
+                                    <span th:text="${#temporals.format(invoice.updated, 'dd MMM yyyy HH:mm')}">
+                                        03 May 2024 17:48
+                                    </span>
+                                </span>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div class="row">
+                                <div class="col mx-auto">
+                                    <ul class="list-group mb-4">
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Invoice Number</span>
+                                                <span th:text="${invoice.invoiceNumber}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Debtor</span>
+                                                <span th:text="${invoice.debtorName}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item list-group-item-light text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <strong>Amount</strong>
+                                                <strong>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.amount, invoice.currency?.name())}"></span>
+                                                </strong>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.approvedAmount != null and invoice.approvedAmount.compareTo(invoice.amount) != 0}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Approved Amount</span>
+                                                <strong>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.approvedAmount, invoice.currency?.name())}"></span>
+                                                </strong>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.adjustmentReason != null and !invoice.adjustmentReason.isEmpty()}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Adjustment Reason</span>
+                                                <span th:text="${invoice.adjustmentReason}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Issue Date</span>
+                                                <span th:text="${#temporals.format(invoice.issueDate, 'dd MMM yyyy')}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Due Date</span>
+                                                <span th:text="${#temporals.format(invoice.dueDate, 'dd MMM yyyy')}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.tenorDays != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Tenor</span>
+                                                <span th:text="${invoice.tenorDays + ' days'}"></span>
+                                            </div>
+                                        </li>
+                                        <!-- Pricing block (shown only when populated) -->
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.discountRate != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Discount Rate</span>
+                                                <span th:text="${invoice.discountRate + '%'}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.discountAmount != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Discount Amount</span>
+                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.discountAmount, invoice.currency?.name())}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.feeAmount != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Fee Amount</span>
+                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.feeAmount, invoice.currency?.name())}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item list-group-item-light text-dark"
+                                            th:if="${invoice.netAmount != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <strong>Net Amount (Disbursed)</strong>
+                                                <strong>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.netAmount, invoice.currency?.name())}"></span>
+                                                </strong>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Settlement Account</span>
+                                                <span th:text="${invoice.settlementAccount}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.narration != null and !invoice.narration.isEmpty()}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Narration</span>
+                                                <span th:text="${invoice.narration}"></span>
+                                            </div>
+                                        </li>
+
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Initiated On</span>
+                                                <span th:text="${#temporals.format(invoice.created,'dd MMM yyyy HH:mm')}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Initiated By</span>
+                                                <span th:text="${invoice.initiatorName}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.approvedBy != null and !invoice.approvedBy.isEmpty()}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Approved By</span>
+                                                <span>
+                                                    <div class="flex-grow-1 ms-3" th:each="user : ${invoice.approvedBy}">
+                                                        <span class="card-title text-inherit">
+                                                            <span th:text="${user}"></span>
+                                                            <i class="bi-patch-check-fill text-success"
+                                                               data-bs-toggle="tooltip" data-bs-placement="top"
+                                                               aria-label="Approved" data-bs-original-title="Approved"></i>
+                                                        </span>
+                                                    </div>
+                                                </span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.recourseTerms != null and !invoice.recourseTerms.isEmpty()}">
+                                            <span class="d-block mb-1">Recourse Terms Accepted</span>
+                                            <small class="text-body" th:text="${invoice.recourseTerms}"></small>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.rejectedBy != null and !invoice.rejectedBy.isEmpty()}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Rejected By</span>
+                                                <span>
+                                                    <div class="flex-grow-1 ms-3" th:each="user : ${invoice.rejectedBy}">
+                                                        <span class="card-title text-inherit">
+                                                            <span th:text="${user}"></span>
+                                                            <i class="bi-patch-check-fill text-danger"
+                                                               data-bs-toggle="tooltip" data-bs-placement="top"
+                                                               aria-label="Rejected" data-bs-original-title="Rejected"></i>
+                                                        </span>
+                                                    </div>
+                                                </span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.rejectedReason != null and !invoice.rejectedReason.isEmpty()}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Rejection Reason</span>
+                                                <span th:text="${invoice.rejectedReason}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.boApprovedByName != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Bank Approved By</span>
+                                                <span>
+                                                    <span th:text="${invoice.boApprovedByName}"></span>
+                                                    <i class="bi-patch-check-fill text-success"></i>
+                                                </span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.boRejectedByName != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Bank Rejected By</span>
+                                                <span>
+                                                    <span th:text="${invoice.boRejectedByName}"></span>
+                                                    <i class="bi-patch-check-fill text-danger"></i>
+                                                </span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.boRejectedReason != null and !invoice.boRejectedReason.isEmpty()}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Bank Rejection Reason</span>
+                                                <span th:text="${invoice.boRejectedReason}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.holdReason != null and !invoice.holdReason.isEmpty()}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Hold Reason</span>
+                                                <span class="text-warning" th:text="${invoice.holdReason}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.reference != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Reference</span>
+                                                <span th:text="${invoice.reference}"></span>
+                                            </div>
+                                        </li>
+                                        <li class="list-group-item text-dark"
+                                            th:if="${invoice.responseDescription != null}">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span>Response Description</span>
+                                                <span th:text="${invoice.responseDescription}"></span>
+                                            </div>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <div class="col-md-4">
+                    <div id="stickyBlockStartPoint">
+                        <div class="js-sticky-block" data-hs-sticky-block-options='{
+                               "parentSelector": "#stickyBlockStartPoint",
+                               "breakpoint": "lg",
+                               "startPoint": "#stickyBlockStartPoint",
+                               "endPoint": "#stickyBlockEndPoint",
+                               "stickyOffsetTop": 20
+                             }'>
+                            <div id="requestOptionsDiv">
+                                <!-- Resubmit (rejected/cancelled invoices) -->
+                                <div id="resubmitDiv"
+                                     th:if="${invoice.status.name() eq 'REJECTED' or invoice.status.name() eq 'CANCELLED'}"
+                                     sec:authorize="hasRole('ROLE_CLIENT_INITIATE_TRANSACTION')">
+                                    <hr class="my-4">
+                                    <div class="d-grid">
+                                        <a class="btn btn-soft-success"
+                                           th:href="@{/invoice-discounting/new(from=${invoice.id})}">
+                                            <i class="bi-arrow-clockwise"></i> Resubmit as new invoice
+                                        </a>
+                                    </div>
+                                    <hr class="my-4">
+                                </div>
+                                <div id="approvalDiv"
+                                     th:if="${invoice.status.name() eq 'INITIATED' or invoice.status.name() eq 'PARTIALLY_APPROVED'}">
+                                    <hr class="my-4">
+                                    <div class="row gx-3">
+                                        <div class="col-sm mb-2 mb-sm-0"
+                                             sec:authorize="hasRole('ROLE_CLIENT_APPROVE_TRANSACTION')">
+                                            <div class="d-grid">
+                                                <button class="btn btn-soft-success initiateAuthorizationBtn"
+                                                        type="button" id="initiateAuthorizationBtn">
+                                                    <i class="bi-check2-circle"></i> Approve
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm"
+                                             th:if="${invoice.initiatedBy ne #authentication.getPrincipal().getId()}"
+                                             sec:authorize="hasRole('ROLE_CLIENT_APPROVE_TRANSACTION')">
+                                            <div class="d-grid">
+                                                <button class="btn btn-soft-danger" type="button" id="rejectBtn"
+                                                        data-bs-toggle="modal" data-bs-target="#rejectRequestModal">
+                                                    <i class="bi-x-octagon"></i> Reject
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm"
+                                             th:if="${invoice.initiatedBy eq #authentication.getPrincipal().getId()}">
+                                            <div class="d-grid">
+                                                <button class="btn btn-soft-danger cancelBtn" type="button"
+                                                        id="cancelBtn">
+                                                    <i class="bi-x-octagon"></i> Cancel
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <hr class="my-4">
+                                </div>
+                            </div>
+                            <div id="requestProcessingDiv" class="text-center d-none">
+                                <div class="spinner-border text-primary" role="status"
+                                     style="width: 5rem; height: 5rem;">
+                                    <span class="visually-hidden">Loading...</span>
+                                </div>
+                                <h3 class="mt-2 text-primary">
+                                    Processing request . . .
+                                </h3>
+                            </div>
+
+                            <!-- Supporting Documents — sidebar card, matching the back-office layout -->
+                            <div class="card">
+                                <div class="card-header card-header-content-between">
+                                    <h4 class="card-header-title">Supporting Documents</h4>
+                                </div>
+                                <div class="card-body">
+                                    <div id="attachmentsEmpty" class="text-muted small d-none">
+                                        No supporting documents have been uploaded for this invoice yet.
+                                    </div>
+                                    <div id="attachmentsList"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div id="stickyBlockEndPoint"></div>
+        </div>
+    </div>
+
+    <!-- Shared yes/no confirmation modal (driven by confirmationPrompt) -->
+    <div th:replace="~{fragments/confirmation-modal :: confirmationModal}"></div>
+
+    <!-- Reject Request Modal -->
+    <div class="modal fade" id="rejectRequestModal" tabindex="-1" role="dialog"
+         aria-labelledby="rejectRequestModalLabel" aria-hidden="true"
+         th:if="${(invoice.status.name() eq 'INITIATED' or invoice.status.name() eq 'PARTIALLY_APPROVED') and
+         invoice.initiatedBy ne #authentication.getPrincipal().getId()}">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="rejectRequestForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body text-center pt-0">
+                        <img class="img-fluid mb-3" th:src="@{/svg/illustrations/oc-thinking.svg}"
+                             alt="Looking for answers" data-hs-theme-appearance="default" style="max-width: 15rem;">
+                        <img class="img-fluid mb-3" th:src="@{/svg/illustrations-light/oc-thinking.svg}"
+                             alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
+                        <div class="mb-4">
+                            <h2>Reject Invoice</h2>
+                            <div class="mb-3 js-form-message">
+                                <textarea id="rejectionMessageInput" class="form-control" required
+                                          placeholder="Enter a reason why you are rejecting this invoice" rows="3"
+                                          maxlength="200"></textarea>
+                                <span class="invalid-feedback">Please enter a rejection reason</span>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-center gap-3">
+                            <button type="button" class="btn btn-white" data-bs-dismiss="modal">
+                                <i class="bi-chevron-left"></i> Close
+                            </button>
+                            <button type="submit" class="btn btn-soft-danger" id="rejectSubmitBtn">
+                                <i class="bi-x-octagon"></i> Reject
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- End Reject Request Modal -->
+
+    <!-- Authorization Modal -->
+    <div class="modal fade" data-bs-backdrop="static" id="authorizationModal" tabindex="-1" role="dialog"
+         aria-hidden="true">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <form id="approveRequestForm" class="js-validate needs-validation" novalidate>
+                    <div class="modal-header">
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body text-center">
+                        <div id="processingDisplayDiv">
+                            <div class="mb-2">
+                                <img class="avatar avatar-xxl avatar-4x3"
+                                     th:src="@{/svg/illustrations/oc-unlock.svg}"
+                                     alt=""
+                                     data-hs-theme-appearance="default">
+                                <img class="avatar avatar-xxl avatar-4x3"
+                                     th:src="@{/svg/illustrations-light/oc-unlock.svg}"
+                                     alt="" data-hs-theme-appearance="dark">
+                            </div>
+                            <div class="mb-2">
+                                <h3 class="display-5" id="authHeader">Processing Request</h3>
+                                <div id="authProcessingDisplayDiv">
+                                    <div id="authSpinnerDiv" class="d-flex justify-content-center">
+                                        <div class="spinner-border text-primary" role="status"
+                                             style="width: 3rem; height: 3rem;">
+                                            <span class="visually-hidden">Loading...</span>
+                                        </div>
+                                    </div>
+                                    <h3 id="authSpinnerText" class="mt-2 text-primary"></h3>
+                                </div>
+                                <div id="authReferenceDisplayDiv" class="d-none">
+                                    <p class="mb-0">We sent a verification code to your
+                                        <span id="deliveryChannelSpan">email</span>
+                                        with reference <span class="h4" id="verificationCodeSpan"></span>
+                                    </p>
+                                    <p>Enter the code below</p>
+                                </div>
+                                <div class="d-none" id="noAuthDisplayDiv">
+                                    <p class="mb-0">
+                                        Almost there! Tap Authorize to approve this invoice
+                                    </p>
+                                </div>
+                            </div>
+                            <div class="alert alert-soft-info text-start" id="recourseTermsDisplayDiv">
+                                <p class="mb-2 small" th:text="${recourseTerms}">
+                                    We confirm that our organisation remains liable for this invoice and
+                                    accept that the bank may recover the discounted amount from us if the
+                                    debtor has not paid by the due date.
+                                </p>
+                                <div class="form-check">
+                                    <input class="form-check-input" id="approverRecourseTermsCheck"
+                                           type="checkbox">
+                                    <label class="form-check-label small fw-semibold"
+                                           for="approverRecourseTermsCheck">
+                                        I accept these recourse terms and conditions on behalf of our
+                                        organisation
+                                    </label>
+                                </div>
+                            </div>
+                            <div id="authInputDisplayDiv" class="d-none">
+                                <div class="row col text-center d-none" id="authInputTextDiv">
+                                    <h4 id="authInputText" class="text-danger"></h4>
+                                </div>
+                                <div th:replace="~{fragments/otp-input :: otpRow}"></div>
+                                <input type="hidden" name="authCodeInput" id="authCodeInput">
+                                <div class="text-center">
+                                    <h5>Haven't received it?</h5>
+                                    <div class="row gx-3">
+                                        <div class="col-sm mb-2 mb-sm-0">
+                                            <div class="d-grid">
+                                                <button type="button"
+                                                        class="btn btn-sm btn-ghost-primary resendTokenBtn">
+                                                    Resend a new code
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm">
+                                            <div class="d-grid">
+                                                <button type="button"
+                                                        class="btn btn-sm btn-ghost-primary resendTokenAlternateChannelBtn">
+                                                    Receive the code another way
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <input type="hidden" id="actionIdHiddenInput">
+                            <input type="hidden" id="tokenReferenceHiddenInput">
+                        </div>
+                        <div id="responseDisplayDiv" class="mb-4 d-none">
+                            <div id="successImageDiv" class="d-none">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     th:src="@{/svg/illustrations/oc-hi-five.svg}"
+                                     alt=""
+                                     data-hs-theme-appearance="default">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     th:src="@{/svg/illustrations-light/oc-hi-five.svg}"
+                                     alt="" data-hs-theme-appearance="dark">
+                            </div>
+                            <div id="errorImageDiv">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     th:src="@{/svg/illustrations/oc-error.svg}"
+                                     alt=""
+                                     data-hs-theme-appearance="default">
+                                <img class="img-fluid mb-3 svg-illustrator"
+                                     th:src="@{/svg/illustrations-light/oc-error.svg}"
+                                     alt="" data-hs-theme-appearance="dark">
+                            </div>
+                            <h4 id="responseMessageHeader"></h4>
+                        </div>
+                    </div>
+                    <div class="modal-footer" id="authFooter">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">Close</button>
+                        <button id="authorizeBtn" type="submit" class="btn btn-primary" disabled>
+                            <i class="bi-cursor-fill me-1"></i>Authorize
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- End Authorization Modal -->
+</div>
+
+<section layout:fragment="optional">
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        var invoiceId = /*[[${invoice.id}]]*/ 'default';
+        /*]]>*/
+    </script>
+    <script th:src="@{/vendor/hs-sticky-block/dist/hs-sticky-block.min.js}"></script>
+    <script th:src="@{/js/controllers/client/invoice-details.js}"></script>
+</section>
+</body>
+</html>

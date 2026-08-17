@@ -15,6 +15,9 @@ import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPOR
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATE_USERS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INDIVIDUALS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.DEPARTMENTS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_PROCESS;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLES_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_APPROVE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_HOLIDAYS_MANAGE;
@@ -77,6 +80,16 @@ public enum SeededRole {
 			SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR,
 			plus(OPERATIONS_OFFICER.permissions, TRANSFER_APPROVE, RTGS_APPROVE, BATCH_APPROVE,
 					STP_MESSAGE_RESUBMIT_APPROVE)),
+
+	CREDIT_OFFICER("Credit Officer",
+			"Invoice discounting processing: review, hold and release client-submitted invoices",
+			null,
+			EnumSet.of(INVOICE_DISCOUNTING_VIEW, INVOICE_DISCOUNTING_PROCESS, CORPORATES_VIEW)),
+
+	CREDIT_SUPERVISOR("Credit Supervisor",
+			"Credit Officer capabilities plus approval of reviewed invoices",
+			null,
+			plus(CREDIT_OFFICER.permissions, INVOICE_DISCOUNTING_APPROVE)),
 
 	INTERNATIONAL_BANKING_OFFICER("International Banking Officer",
 			"Telegraphic transfer processing: process requests and request information from clients",

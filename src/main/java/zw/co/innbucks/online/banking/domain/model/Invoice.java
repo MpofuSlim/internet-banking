@@ -1,0 +1,162 @@
+package zw.co.innbucks.online.banking.domain.model;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Index;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.Where;
+import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.core.jpa.AbstractEntity;
+import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
+import zw.co.innbucks.online.banking.util.StringListConverter;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+@Data
+@Entity
+@SuperBuilder(toBuilder = true)
+@NoArgsConstructor
+@AllArgsConstructor
+@Table(name = "invoices",
+		indexes = {
+				@Index(name = "invoices_client_id_index", columnList = "clientId"),
+				@Index(name = "invoices_debtor_participant_id_index", columnList = "debtorParticipantId"),
+				@Index(name = "invoices_status_index", columnList = "status"),
+				@Index(name = "invoices_created_index", columnList = "created"),
+				@Index(name = "invoices_deleted_index", columnList = "deleted"),
+				@Index(name = "invoices_invoice_number_index", columnList = "invoiceNumber")
+		})
+@Where(clause = "deleted is null")
+public class Invoice extends AbstractEntity {
+
+	// --- Ownership ---
+	private String clientId;
+	private String initiatedBy;
+	private String initiatorName;
+
+	// --- Invoice Details ---
+	@Column(nullable = false)
+	private String invoiceNumber;
+	@Column(nullable = false)
+	private BigDecimal amount;
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false)
+	private Currency currency;
+	@Column(nullable = false)
+	private LocalDate issueDate;
+	@Column(nullable = false)
+	private LocalDate dueDate;
+
+	// --- Settlement ---
+	@Column(nullable = false)
+	private String settlementAccount;
+
+	// --- Supplier — name denormalized from Participant at initiation time for emails / spoofing prevention.
+	//     Other supplier details (address, contact, reg number) live on Participant — fetch on demand. ---
+	@Column(nullable = false)
+	private String supplierName;
+
+	// --- Debtor (linked Participant) — id + name denormalized at initiation time.
+	//     Other debtor details live on the Participant — fetch on demand. ---
+	@Column(nullable = false)
+	private String debtorParticipantId;
+	@Column(nullable = false)
+	private String debtorName;
+
+	// --- Status & Workflow ---
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false)
+	private InvoiceStatus status;
+	private String reference;
+
+	// --- Client Approval ---
+	@Convert(converter = StringListConverter.class)
+	private List<String> approvedBy = new ArrayList<>();
+	@Convert(converter = StringListConverter.class)
+	private List<String> rejectedBy = new ArrayList<>();
+	private String rejectedReason;
+
+	// --- Back Office Review ---
+	private String boReviewedBy;
+	private String boReviewedByName;
+	private String boApprovedBy;
+	private String boApprovedByName;
+	private String boRejectedBy;
+	private String boRejectedByName;
+	private String boRejectedReason;
+	private BigDecimal approvedAmount;
+	@Column(columnDefinition = "TEXT")
+	private String adjustmentReason;
+
+	// --- Back Office Hold ---
+	private String heldBy;
+	private String heldByName;
+	@Column(columnDefinition = "TEXT")
+	private String holdReason;
+
+	// --- External integration (loan / discounting reference returned by the integrated system) ---
+	private String externalReference;
+	private String externalStatus;
+	// BR overdraft/loan account opened by the application stage — disbursement transfer source.
+	// Together with externalReference (applicationId) + externalStatus (stage), this is the
+	// resume state that lets a failed disbursement retry skip already-completed BR stages.
+	private String loanAccount;
+	@Column(nullable = false)
+	@ColumnDefault("0")
+	private int disbursementAttempts;
+	private BigDecimal discountRate;
+	private BigDecimal discountAmount;
+	private BigDecimal netAmount;
+	private BigDecimal feeAmount;
+	private Integer tenorDays;
+
+	// --- Disbursement audit (set when funds are credited to the supplier's settlement account) ---
+	private LocalDateTime disbursedAt;
+	private BigDecimal disbursedAmount;
+	private String disbursementReference;
+
+	// --- Recourse terms ---
+	// Snapshot of the recourse wording taken ONCE, when client authorization completes
+	// (final approver). The final approver's accepted text is the binding version — the
+	// INVOICE_DISCOUNTING_RECOURSE_TERMS setting can change later without rewriting history.
+	@Column(columnDefinition = "TEXT")
+	private String recourseTerms;
+
+	// --- Response ---
+	private String responseCode;
+	private String responseDescription;
+
+	@Column(columnDefinition = "TEXT")
+	private String narration;
+
+	@jakarta.persistence.Transient
+	private String attachmentSessionId;
+
+	// Upload-first sessions for the supporting documents (1..5); bound to the invoice at initiate, never persisted.
+	@jakarta.persistence.Transient
+	private List<String> attachmentSessionIds;
+
+	// Acceptance flag carried from the submission request; enforced at initiate, never persisted.
+	@jakarta.persistence.Transient
+	private boolean recourseTermsAccepted;
+
+	/** Amount actually advanced: BO's approved figure when lower, otherwise the invoice amount. */
+	public BigDecimal resolveDisbursementAmount() {
+		if (approvedAmount != null && approvedAmount.compareTo(amount) < 0) {
+			return approvedAmount;
+		}
+		return amount;
+	}
+}

@@ -10,6 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Invoice Discounting — corporate suppliers can turn unpaid invoices into cash before the due date
+  - Submit an invoice against an approved debtor through a guided 4-step wizard; a supporting document (PDF or image, up to 50 MB) is required on every submission and large files upload in resumable chunks
+  - Accept the bank's recourse terms when you submit — every approver confirms the same terms during authorization, and the exact wording the final approver accepted is kept on the invoice for the record
+  - An available-facility panel shows your headroom before you submit, turning amber as you near your limit and red when you've exceeded it
+  - Estimated pricing (discount, fees, and what you'll receive) shows on the summary step before you commit
+  - Approvals follow your organisation's usual flow — a single approver, two approvers, or your amount-based approval levels — then the bank reviews and confirms with two different staff members
+  - Once the bank confirms, funds are credited to your settlement account automatically and you're notified by email when the money lands
+  - You can cancel an in-flight invoice you initiated, and resubmit a rejected or cancelled invoice with the form pre-filled — only the settlement account and document need re-selecting
+  - Back office: the credit team manages each corporate's supplier and debtor limits (and their BankersRealm client ID) on a dedicated Invoice Discounting tab; saving a supplier limit updates the overdraft facility at the bank first, so the two can never disagree
+  - Back office: invoices can be approved with an adjusted amount, placed on hold, released, or rejected with a reason; dedicated Suppliers, Debtors and Invoices lists sit under one Invoice Discounting menu
+  - The same invoice number can't be submitted twice against the same debtor while one is still in flight, and uploaded documents can only ever be linked to your own records
+  - Every step is recorded in the audit trail — who submitted, who approved, what the bank reviewed and adjusted, and when the money went out
+  - Ships switched off — back office turns it on per client type, or for a single corporate as a trial, under "Invoice discounting" on the Client Features screen; this sits on top of the per-corporate supplier enablement the credit team manages. Switching it off stops new submissions immediately without a restart; invoices already in flight still complete
+
 
 ## [1.2.4] - 2026-08-16
 

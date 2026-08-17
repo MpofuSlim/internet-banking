@@ -8,14 +8,20 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import zw.co.innbucks.core.exception.ValidationException;
+import zw.co.innbucks.online.banking.domain.dto.OverdraftFacilityDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateClientDetailsDto;
+import zw.co.innbucks.online.banking.domain.dto.UpdateInvoiceDiscountingDto;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
+import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,10 +36,19 @@ import static org.mockito.Mockito.when;
 class ParticipantServiceImplTest {
 
 	@Mock private ParticipantRepository repository;
+	@Mock private OverdraftFacilityService overdraftFacilityService;
 	@Mock private ApprovalTierRepository approvalTierRepository;
 
 	@InjectMocks
 	private ParticipantServiceImpl service;
+
+	private Participant supplier() {
+		var participant = new Participant();
+		participant.setId("client-1");
+		participant.setName("ABC Holdings");
+		participant.setActive(true);
+		return participant;
+	}
 
 	private static UpdateClientDetailsDto detailsRequest(Participant current, AuthType authType) {
 		UpdateClientDetailsDto request = new UpdateClientDetailsDto();
@@ -42,6 +57,168 @@ class ParticipantServiceImplTest {
 		request.setAuthType(authType);
 		request.setTwoFactorAuthEnabled(current.isTwoFactorAuthEnabled());
 		return request;
+	}
+
+	// ─── BR-first supplier limit sync ────────────────────────────────────
+
+	@Nested
+	class UpdateInvoiceDiscountingConfig {
+
+		@Test
+		void limitRequiresBankClientId() {
+
+			var participant = supplier();
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+
+			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("BR client ID is required");
+
+			// BR-first: nothing persists when the sync precondition fails
+			verify(repository, never()).saveAndFlush(any(Participant.class));
+		}
+
+		@Test
+		void brFailureBlocksTheEntireSave() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
+					.thenThrow(new RuntimeException("BR unreachable"));
+
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+
+			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
+					.hasMessageContaining("BR unreachable");
+
+			verify(repository, never()).saveAndFlush(any(Participant.class));
+		}
+
+		@Test
+		void successfulSyncPersistsLimitAndBrIds() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
+					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("123").limitRefNo("9").build());
+
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+
+			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
+
+			assertThat(saved.getBankLimitId()).isEqualTo("123");
+			assertThat(saved.getBankLimitRefNo()).isEqualTo("9");
+			assertThat(saved.getDiscountingSupplierLimit()).isEqualByComparingTo("100000");
+		}
+
+		@Test
+		void debtorOnlyChangeDoesNotTouchBr() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			participant.setInvoiceDiscountingSupplierEnabled(true);
+			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			participant.setBankLimitId("123"); // facility already registered
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000")); // unchanged
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31)); // unchanged
+			request.setBankClientId("012216");                               // unchanged
+			request.setInvoiceDiscountingDebtorEnabled(true);              // the only change
+
+			service.updateInvoiceDiscountingConfig("client-1", request);
+
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
+		}
+
+		@Test
+		void capturedBankClientIdTriggersResyncOfExistingLimit() {
+
+			var participant = supplier();
+			participant.setInvoiceDiscountingSupplierEnabled(true);
+			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			when(repository.findById(anyString())).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
+					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("55").limitRefNo("1").build());
+
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			request.setBankClientId("012216"); // newly captured — facility must now register in BR
+
+			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
+
+			assertThat(saved.getBankClientId()).isEqualTo("012216");
+			assertThat(saved.getBankLimitId()).isEqualTo("55");
+		}
+
+		@Test
+		void expiryChangeTriggersResyncOfExistingLimit() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			participant.setInvoiceDiscountingSupplierEnabled(true);
+			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			participant.setBankLimitId("123"); // facility already registered
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
+					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("123").build());
+
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000")); // unchanged
+			request.setBankClientId("012216");                             // unchanged
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2026, 12, 31)); // the only change
+
+			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
+
+			// a facility expiry change must re-sync the limit to the bank
+			verify(overdraftFacilityService).syncSupplierLimit(any(Participant.class));
+			assertThat(saved.getDiscountingSupplierLimitExpiry()).isEqualTo(LocalDate.of(2026, 12, 31));
+		}
+
+		@Test
+		void enablingSupplierWithoutExpiryIsRejected() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			// no expiry supplied
+
+			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("expiry is required");
+
+			// validation precedes the bank sync — nothing reaches BR and nothing persists
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
+			verify(repository, never()).saveAndFlush(any(Participant.class));
+		}
 	}
 
 	@Nested
@@ -110,6 +287,150 @@ class ParticipantServiceImplTest {
 
 			assertThat(result.getAuthType()).isEqualTo(AuthType.EXTENDED);
 			verify(approvalTierRepository, never()).existsByParticipantId(anyString());
+		}
+	}
+
+	@Nested
+	@DisplayName("Read-only and status queries")
+	class ReadOnlyQueries {
+
+		@Test
+		void changeActiveStatusPersistsFlag() {
+			Participant participant = supplier();
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			Participant result = service.changeActiveStatus("client-1", false);
+
+			assertThat(result.isActive()).isFalse();
+			verify(repository).saveAndFlush(participant);
+		}
+
+		@Test
+		void countParticipantsByTypeDelegatesToRepository() {
+			when(repository.countAllByParticipantType(ParticipantType.CORPORATE)).thenReturn(7L);
+			assertThat(service.countParticipantsByType(ParticipantType.CORPORATE)).isEqualTo(7L);
+		}
+
+		@Test
+		void getParticipantsReturnsAll() {
+			var all = java.util.List.of(supplier());
+			when(repository.findAll()).thenReturn(all);
+			assertThat(service.getParticipants()).isEqualTo(all);
+		}
+
+		@Test
+		void getParticipantsByTypeDelegates() {
+			var corporates = java.util.List.of(supplier());
+			when(repository.findAllByParticipantType(ParticipantType.CORPORATE)).thenReturn(corporates);
+			assertThat(service.getParticipantsByType(ParticipantType.CORPORATE)).isEqualTo(corporates);
+		}
+
+		@Test
+		void getEnabledDebtorsAndSuppliersDelegate() {
+			var debtors = java.util.List.of(supplier());
+			var suppliers = java.util.List.of(supplier());
+			when(repository.findAllByInvoiceDiscountingDebtorEnabledTrueOrderByNameAsc()).thenReturn(debtors);
+			when(repository.findAllByInvoiceDiscountingSupplierEnabledTrueOrderByNameAsc()).thenReturn(suppliers);
+
+			assertThat(service.getEnabledDebtors()).isEqualTo(debtors);
+			assertThat(service.getEnabledSuppliers()).isEqualTo(suppliers);
+		}
+
+		@Test
+		void getEnabledDebtorsForClientExcludesSelf() {
+			var debtors = java.util.List.of(supplier());
+			when(repository.findAllByInvoiceDiscountingDebtorEnabledTrueAndIdNotOrderByNameAsc("client-1"))
+					.thenReturn(debtors);
+			assertThat(service.getEnabledDebtorsForClient("client-1")).isEqualTo(debtors);
+		}
+
+		@Test
+		void enabledSuppliersPageUsesSearchWhenTextPresent() {
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			org.springframework.data.domain.Page<Participant> page =
+					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
+			when(repository.searchSuppliers(anyString(), any())).thenReturn(page);
+
+			assertThat(service.getEnabledSuppliers("abc", pageable)).isEqualTo(page);
+			verify(repository).searchSuppliers(anyString(), any());
+		}
+
+		@Test
+		void enabledSuppliersPageListsAllWhenSearchBlank() {
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			org.springframework.data.domain.Page<Participant> page =
+					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
+			when(repository.findAllByInvoiceDiscountingSupplierEnabledTrue(any())).thenReturn(page);
+
+			assertThat(service.getEnabledSuppliers("  ", pageable)).isEqualTo(page);
+			verify(repository).findAllByInvoiceDiscountingSupplierEnabledTrue(any());
+		}
+
+		@Test
+		void enabledDebtorsPageUsesSearchWhenTextPresent() {
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			org.springframework.data.domain.Page<Participant> page =
+					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
+			when(repository.searchDebtors(anyString(), any())).thenReturn(page);
+
+			assertThat(service.getEnabledDebtors("xyz", pageable)).isEqualTo(page);
+			verify(repository).searchDebtors(anyString(), any());
+		}
+
+		@Test
+		void enabledDebtorsPageListsAllWhenSearchBlank() {
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			org.springframework.data.domain.Page<Participant> page =
+					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
+			when(repository.findAllByInvoiceDiscountingDebtorEnabledTrue(any())).thenReturn(page);
+
+			assertThat(service.getEnabledDebtors("", pageable)).isEqualTo(page);
+			verify(repository).findAllByInvoiceDiscountingDebtorEnabledTrue(any());
+		}
+
+		@Test
+		void getParticipantsByTypePagedDelegates() {
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			org.springframework.data.domain.Page<Participant> page =
+					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
+			when(repository.findAllByParticipantType(ParticipantType.CORPORATE, pageable)).thenReturn(page);
+			assertThat(service.getParticipantsByType(ParticipantType.CORPORATE, pageable)).isEqualTo(page);
+		}
+
+		@Test
+		void getParticipantsByTypeAndNameDelegates() {
+			var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+			org.springframework.data.domain.Page<Participant> page =
+					new org.springframework.data.domain.PageImpl<>(java.util.List.of(supplier()));
+			when(repository.findAllByParticipantTypeAndNameContainingIgnoreCase(ParticipantType.CORPORATE, "abc", pageable))
+					.thenReturn(page);
+			assertThat(service.getParticipantsByTypeAndName(ParticipantType.CORPORATE, "abc", pageable)).isEqualTo(page);
+		}
+
+		@Test
+		void findByIdAndValidateReturnsActiveParticipant() throws ValidationException {
+			Participant participant = supplier();
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			assertThat(service.findByIdAndValidate("client-1")).isSameAs(participant);
+		}
+
+		@Test
+		void findByIdAndValidateUnknownIdThrows() {
+			when(repository.findById("nope")).thenReturn(Optional.empty());
+			assertThatThrownBy(() -> service.findByIdAndValidate("nope"))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Unknown participant id");
+		}
+
+		@Test
+		void findByIdAndValidateInactiveParticipantThrows() {
+			Participant participant = supplier();
+			participant.setActive(false);
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			assertThatThrownBy(() -> service.findByIdAndValidate("client-1"))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("not active");
 		}
 	}
 }

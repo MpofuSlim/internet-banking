@@ -47,6 +47,9 @@ public final class ApprovalAuditActions {
 		BY_ACTION.put(Action.SERVICE_REQUEST_BATCH, new Outcomes("ServiceRequestBatch",
 				AuditAction.SERVICE_REQUEST_APPROVED, AuditAction.SERVICE_REQUEST_VERIFIED,
 				AuditAction.SERVICE_REQUEST_REJECTED));
+		BY_ACTION.put(Action.INVOICE_DISCOUNTING, new Outcomes("Invoice",
+				AuditAction.INVOICE_DISCOUNTING_APPROVED, AuditAction.INVOICE_DISCOUNTING_VERIFIED,
+				AuditAction.INVOICE_DISCOUNTING_REJECTED));
 		BY_ACTION.put(Action.ADD_CLIENT_ACCOUNT, new Outcomes("ClientAccount", AuditAction.ACCOUNT_LINK_APPROVED,
 				AuditAction.ACCOUNT_LINK_VERIFIED, AuditAction.ACCOUNT_LINK_REJECTED));
 		BY_ACTION.put(Action.REMOVE_CLIENT_ACCOUNT, new Outcomes("ClientAccount", AuditAction.ACCOUNT_UNLINK_APPROVED,

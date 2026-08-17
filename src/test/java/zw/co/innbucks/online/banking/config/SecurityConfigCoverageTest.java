@@ -64,6 +64,13 @@ class SecurityConfigCoverageTest {
 	}
 
 	@Test
+	void invoiceDiscountingReviewSplitsViewProcessApprove() {
+		assertRule("\"/back-office/invoice-discounting/**\"", "INVOICE_DISCOUNTING_VIEW");
+		assertRule("\"/api/back-office/invoice-discounting/*/approve\"", "INVOICE_DISCOUNTING_APPROVE");
+		assertRule(".requestMatchers(\"/api/back-office/invoice-discounting/**\")", "INVOICE_DISCOUNTING_PROCESS");
+	}
+
+	@Test
 	void rtgsHolidayCalendarSplitsViewFromManage() {
 		assertRule("HttpMethod.GET, \"/back-office/stp/holidays\"", "RTGS_HOLIDAYS_VIEW");
 		assertRule(".requestMatchers(\"/api/back-office/stp/holidays/**\")", "RTGS_HOLIDAYS_MANAGE");
@@ -117,6 +124,7 @@ class SecurityConfigCoverageTest {
 
 		// and none of them may be reduced to a verb-less catch-all over the action endpoints
 		assertThat(source).doesNotContain(".requestMatchers(\"/api/back-office/stp/message-actions/**\")");
+
 	}
 
 	@Test
@@ -148,6 +156,7 @@ class SecurityConfigCoverageTest {
 		assertRule("corporates/*/standing-orders/**\"", "CORPORATE_STANDING_ORDERS_VIEW");
 		assertRule("corporates/*/details\"", "CORPORATE_DETAILS_VIEW");
 		assertRule("corporates/*/zimra\"", "CORPORATE_ZIMRA_VIEW");
+		assertRule("corporates/*/invoice-discounting\"", "INVOICE_DISCOUNTING_VIEW");
 	}
 
 	@Test
@@ -173,6 +182,9 @@ class SecurityConfigCoverageTest {
 				.isLessThan(positionOf(".requestMatchers(\"/api/back-office/utility/**\")"));
 		// per-resource client APIs before the generic client API catch-alls
 		assertThat(positionOf("\"/api/back-office/client/*/user/**\""))
+				.isLessThan(positionOf("HttpMethod.GET, \"/api/back-office/client/**\""));
+		// the corporate invoice-discounting config API before the generic client API catch-alls
+		assertThat(positionOf("\"/api/back-office/client/*/invoice-discounting\""))
 				.isLessThan(positionOf("HttpMethod.GET, \"/api/back-office/client/**\""));
 		// backstop comes last among back office rules
 		assertThat(positionOf("backOfficeViewAuthorities()"))

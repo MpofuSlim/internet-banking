@@ -30,4 +30,8 @@ public class ActionApprovalRequest {
 	private String         resourceId;
 	private String         resourceEntryId;
 
+	// Optional — only enforced by flows whose approval carries terms acceptance
+	// (invoice discounting recourse). Other action types ignore it.
+	private Boolean        recourseTermsAccepted;
+
 }
