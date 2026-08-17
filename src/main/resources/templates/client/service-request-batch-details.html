@@ -112,8 +112,7 @@
                      alt="" data-hs-theme-appearance="dark" style="min-height: 6rem;">
                 <span class="text-cap text-body">Instructions Summary</span>
                 <span class="d-block display-4 text-dark mb-2"
-                      th:text="${batch.currency + ' ' +
-                      T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.totalAmount, '')
+                      th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.totalAmount, batch.currency)
                       + ' (' + batch.instructionCount + ')'}">
                     $0.00 (0)</span>
                 <!-- Only split the total when there's actually a rejection — a clean, fully-approved
@@ -121,16 +120,14 @@
                 <div class="row col-divider mb-2" th:if="${batch.rejectedCount > 0}">
                     <div class="col text-center">
                         <span class="d-block fw-semibold text-dark"
-                              th:text="${batch.currency + ' ' +
-                              T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.submittedAmount, '')}">
+                              th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.submittedAmount, batch.currency)}">
                             $0.00</span>
                         <span class="d-block text-success"
                               th:text="${'Submitted (' + batch.submittedCount + ')'}">Submitted (0)</span>
                     </div>
                     <div class="col text-center">
                         <span class="d-block fw-semibold text-dark"
-                              th:text="${batch.currency + ' ' +
-                              T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.rejectedAmount, '')}">
+                              th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(batch.rejectedAmount, batch.currency)}">
                             $0.00</span>
                         <span class="d-block text-danger"
                               th:text="${'Rejected (' + batch.rejectedCount + ')'}">Rejected (0)</span>

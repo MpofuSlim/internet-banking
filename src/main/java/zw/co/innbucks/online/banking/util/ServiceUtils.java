@@ -20,6 +20,7 @@ import zw.co.innbucks.online.banking.domain.enums.NotificationReviewReasonCode;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranType;
+import zw.co.innbucks.online.banking.domain.model.StpMessageActionRequest;
 import zw.co.innbucks.online.banking.domain.model.Batch;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Role;
@@ -209,6 +210,14 @@ public class ServiceUtils {
 	 *  into staff and client mailboxes. */
 	private static String escapeEmailHtml(String value) {
 		return value == null ? "" : HtmlUtils.htmlEscape(value);
+	}
+
+	/** Deep link into the app for a notification email. The base URL is per-environment
+	 *  ({@code service-config.app-base-url}) — a hardcoded host sends a dev or UAT recipient
+	 *  clicking through to PRODUCTION. Tolerates a base URL with or without a trailing slash. */
+	private static String appLink(String appBaseUrl, String relativePath) {
+		var base = appBaseUrl == null ? "" : appBaseUrl.trim();
+		return (base.endsWith("/") ? base : base + "/") + relativePath;
 	}
 
 	/** TT Email #1 — International Banking is told a new request awaits processing. */
@@ -562,15 +571,22 @@ public class ServiceUtils {
 	public static void mapTransferType(Transaction transaction, String sourceAccountType) {
 
 		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
+			// A wallet source is signalled either by the linked-account type (individual flow, which
+			// resolves a real "WALLET" string) or by the account number itself (batch flow, where
+			// back-office and multi-source uploads carry no account type and pass "" here). Consulting
+			// isWalletAccount keeps promotion in step with the dispatcher — processRequest already routes
+			// on isWalletAccount(source) — otherwise a wallet-sourced batch child stays INTERNAL and is
+			// dispatched as P2P (PAYMENT/NONE) instead of WALLET_TO_BANK.
+			boolean walletSource = "WALLET".equalsIgnoreCase(sourceAccountType)
+					|| isWalletAccount(transaction.getSourceAccount());
+
 			//map wallet to bank
-			if ("WALLET".equalsIgnoreCase(sourceAccountType) &&
-					!isWalletAccount(transaction.getBeneficiaryAccount())) {
+			if (walletSource && !isWalletAccount(transaction.getBeneficiaryAccount())) {
 				transaction.setExtendedType(ExtendedType.WALLET_TO_BANK);
 			}
 
 			//map bank to wallet
-			if (!"WALLET".equalsIgnoreCase(sourceAccountType) &&
-					isWalletAccount(transaction.getBeneficiaryAccount())) {
+			if (!walletSource && isWalletAccount(transaction.getBeneficiaryAccount())) {
 				transaction.setExtendedType(ExtendedType.BANK_TO_WALLET);
 			}
 		}
@@ -620,6 +636,70 @@ public class ServiceUtils {
 		} else if (serviceConfig.getReversalFinalResponseCodes().contains(reversalResponse.getResponseCode())) {
 			safTransaction.setStatus(TranStatus.COMPLETED);
 		}
+	}
+
+	public static String getStpMessageActionApprovalRequiredEmailNotification(
+			StpMessageActionRequest request, String initiatorName, String appBaseUrl) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				"Good day,<br/><br/>" +
+				"An STP message action has been requested and requires your approval. " +
+				"Please review the details below:");
+
+		emailBuilder.append(String.format("<h4>Action: %s</h4>",
+				getDisplayText(String.valueOf(request.getActionType()))));
+		emailBuilder.append(String.format("<h4>Payment Reference: %s</h4>", request.getPaymentReference()));
+
+		if (request.getAmount() != null && StringUtils.isNotBlank(request.getCurrency())) {
+			emailBuilder.append(String.format("<h4>Amount: %s %s</h4>", request.getCurrency(), request.getAmount()));
+		}
+
+		// Maker free text — escape or a maker can plant markup in the very email approvers trust.
+		emailBuilder.append(String.format("<h4>Reason: %s</h4>", escapeEmailHtml(request.getReason())));
+		emailBuilder.append(String.format("<h4>Requested By: %s</h4>", escapeEmailHtml(initiatorName)));
+
+		// Deep link straight to the message page — the approval panel lives on it.
+		var messageLink = appLink(appBaseUrl, "back-office/stp/messages/" + request.getSwiftMessageId());
+		emailBuilder.append(String.format("<p>To review and approve this request, open the message in your " +
+				"Online Banking back office:<br/>" +
+				"<a href='%s'>%s</a><br/><br/>", messageLink, messageLink));
+		emailBuilder.append("For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>");
+
+		return emailBuilder.toString();
+	}
+
+	public static String getStpMessageActionRejectedEmailNotification(
+			StpMessageActionRequest request, String rejectedBy, String appBaseUrl) {
+
+		var emailBuilder = new StringBuilder("<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
+				"width:75%;padding-top:20px;font-family:Verdana'>" +
+				"Good day,<br/><br/>" +
+				"Your STP message action request has been rejected:");
+
+		emailBuilder.append(String.format("<h4>Action: %s</h4>",
+				getDisplayText(String.valueOf(request.getActionType()))));
+		emailBuilder.append(String.format("<h4>Payment Reference: %s</h4>", request.getPaymentReference()));
+		emailBuilder.append(String.format("<h4>Rejected By: %s</h4>", escapeEmailHtml(rejectedBy)));
+		// Checker free text — same injection hole as the maker's reason above.
+		emailBuilder.append(String.format("<h4>Reason for Rejection: %s</h4>",
+				StringUtils.isNotBlank(request.getFailureMessage())
+						? escapeEmailHtml(request.getFailureMessage()) : "No reason provided"));
+
+		var messageLink = appLink(appBaseUrl, "back-office/stp/messages/" + request.getSwiftMessageId());
+		emailBuilder.append(String.format("<p>The message still needs attention — review it here:<br/>" +
+				"<a href='%s'>%s</a></p>", messageLink, messageLink));
+		emailBuilder.append("<p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>");
+
+		return emailBuilder.toString();
 	}
 
 	public static String getBeneficiaryApprovalRequiredEmailNotification(Beneficiary beneficiary, String clientName) {

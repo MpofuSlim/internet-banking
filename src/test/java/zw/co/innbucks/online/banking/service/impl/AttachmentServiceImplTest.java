@@ -24,7 +24,9 @@ import zw.co.innbucks.online.banking.domain.enums.UploadedRole;
 import zw.co.innbucks.online.banking.domain.model.Attachment;
 import zw.co.innbucks.online.banking.domain.model.AttachmentUploadSession;
 import zw.co.innbucks.online.banking.domain.model.Participant;
+import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.repository.AttachmentRepository;
+import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.repository.AttachmentUploadSessionRepository;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.attachment.AttachmentAccessLogger;
@@ -59,6 +61,7 @@ class AttachmentServiceImplTest {
 	Path uploadRoot;
 
 	AttachmentRepository              attachmentRepo;
+	TransactionRepository             transactionRepo;
 	AttachmentUploadSessionRepository sessionRepo;
 	ParticipantService                participantService;
 	StorageBackend                    storageBackend;
@@ -70,6 +73,7 @@ class AttachmentServiceImplTest {
 	@BeforeEach
 	void setUp() {
 		attachmentRepo     = mock(AttachmentRepository.class);
+		transactionRepo    = mock(TransactionRepository.class);
 		sessionRepo        = mock(AttachmentUploadSessionRepository.class);
 		participantService = mock(ParticipantService.class);
 		storageBackend     = mock(StorageBackend.class);
@@ -78,7 +82,7 @@ class AttachmentServiceImplTest {
 		zw.co.innbucks.online.banking.config.AttachmentsConfig cfg =
 				new zw.co.innbucks.online.banking.config.AttachmentsConfig();
 		cfg.getUpload().setRoot(uploadRoot.toString());
-		service = new AttachmentServiceImpl(attachmentRepo, sessionRepo, participantService,
+		service = new AttachmentServiceImpl(attachmentRepo, transactionRepo, sessionRepo, participantService,
 				storageBackend, accessLogger, cfg);
 
 		MockSecurityContext.setDefaultUser();
@@ -88,6 +92,10 @@ class AttachmentServiceImplTest {
 		// saveAndFlush — assign id if missing.
 		when(sessionRepo.saveAndFlush(any(AttachmentUploadSession.class)))
 				.thenAnswer(TestFixtures.assignIdOnSave("session-id"));
+		// Default: the client owns the transaction they are attaching to, which is the case in every flow
+		// except the one the ownership guard exists to refuse — that test overrides this for its own id.
+		when(transactionRepo.findFirstByIdAndClientId(anyString(), anyString()))
+				.thenReturn(Optional.of(new Transaction()));
 		when(attachmentRepo.saveAndFlush(any(Attachment.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 	}
@@ -117,6 +125,49 @@ class AttachmentServiceImplTest {
 			assertThat(response.getChunkSize()).isEqualTo(AttachmentConstants.CHUNK_SIZE_BYTES);
 			assertThat(response.getTotalChunks()).isEqualTo(1);
 			assertThat(Files.isDirectory(uploadRoot.resolve("session-id"))).isTrue();
+		}
+
+		@Test
+		void clientCannotBindAnUploadToAnotherClientsTransaction() {
+
+			// A planted owner id would surface the file in back office's UNFILTERED attachment list for
+			// someone else's transfer, and could fill the per-owner count cap to block the real upload.
+			// Client sessions are refused ANY owner binding at upload time — binding happens server-side
+			// inside the owning feature's transaction, which verifies ownership (requireOwnedBy remains a
+			// second layer should that blanket rule ever narrow). Every live client flow uploads ownerless.
+			AttachmentSessionRequest req = sessionRequest("doc.pdf", "application/pdf",
+					100L, OwnerType.TRANSACTION, AttachmentCategory.TELEGRAPHIC_TRANSFER_SUPPORTING);
+			req.setOwnerId("someone-elses-tx");
+
+			assertThatThrownBy(() -> service.createSession(req, UploadedRole.CLIENT))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Owner binding is not permitted at upload time");
+		}
+
+		@Test
+		void clientCannotUploadTheBankOnlySwiftProof() {
+
+			// The category is chosen in the REQUEST BODY, so hitting a client endpoint does not stop a
+			// client naming a back-office category. Without the role check on the policy, a client could
+			// post their own "SWIFT settlement proof" and it would render back as a bank document.
+			AttachmentSessionRequest req = sessionRequest("fake-swift.pdf", "application/pdf",
+					100L, OwnerType.TRANSACTION, AttachmentCategory.TELEGRAPHIC_TRANSFER_SWIFT);
+
+			assertThatThrownBy(() -> service.createSession(req, UploadedRole.CLIENT))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("cannot be uploaded here");
+		}
+
+		@Test
+		void backOfficeCanUploadTheSwiftProof() throws Exception {
+
+			when(participantService.findByIdAndValidate(anyString()))
+					.thenReturn(corporateParticipant());
+
+			AttachmentSessionRequest req = sessionRequest("mt103.pdf", "application/pdf",
+					100L, OwnerType.TRANSACTION, AttachmentCategory.TELEGRAPHIC_TRANSFER_SWIFT);
+
+			assertThat(service.createSession(req, UploadedRole.BACK_OFFICE)).isNotNull();
 		}
 
 		@Test
@@ -409,11 +460,43 @@ class AttachmentServiceImplTest {
 			Attachment a = newAttachment(ScanStatus.CLEAN);
 			when(attachmentRepo.findById(a.getId())).thenReturn(Optional.of(a));
 
-			service.softDelete(a.getId());
+			service.softDelete(a.getId(), UploadedRole.CLIENT);
 
 			ArgumentCaptor<Attachment> captor = ArgumentCaptor.forClass(Attachment.class);
 			verify(attachmentRepo).saveAndFlush(captor.capture());
 			assertThat(captor.getValue().getDeleted()).isNotNull();
+		}
+
+		@Test
+		void clientCannotDeleteADocumentTheBankProvided() {
+
+			// A back-office upload is stamped with the CLIENT's participant so the client can download it —
+			// the SWIFT settlement proof is exactly that — so the participant check ALONE passes for them.
+			// Without the uploadedRole check they could delete the bank's own evidence of the wire, and
+			// @Where(deleted is null) would then hide it from back office too.
+			Attachment a = newAttachment(ScanStatus.CLEAN);
+			a.setUploadedRole(UploadedRole.BACK_OFFICE);
+			when(attachmentRepo.findById(a.getId())).thenReturn(Optional.of(a));
+
+			assertThatThrownBy(() -> service.softDelete(a.getId(), UploadedRole.CLIENT))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("provided by the bank");
+
+			verify(attachmentRepo, never()).saveAndFlush(any(Attachment.class));
+		}
+
+		@Test
+		void backOfficeCanDeleteItsOwnUpload() {
+
+			// The participant check is skipped for BACK_OFFICE deliberately: a back-office user's own
+			// participant never matches the client's, so applying it refused every back-office delete.
+			Attachment a = newAttachment(ScanStatus.CLEAN);
+			a.setUploadedRole(UploadedRole.BACK_OFFICE);
+			when(attachmentRepo.findById(a.getId())).thenReturn(Optional.of(a));
+
+			service.softDelete(a.getId(), UploadedRole.BACK_OFFICE);
+
+			verify(attachmentRepo).saveAndFlush(any(Attachment.class));
 		}
 	}
 

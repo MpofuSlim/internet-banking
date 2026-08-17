@@ -33,10 +33,14 @@ public class IndividualOnboardingDto {
 	@Pattern(regexp = "^[0-9]{9,15}$", message = "Mobile number must be 9 to 15 digits")
 	private String msisdn;
 
+	// Mirrors CredentialServiceImpl, which is what actually runs. These bounds used to be wider (4-50,
+	// hyphens allowed), so a username this DTO accepted was rejected DEEPER IN, after the participant had
+	// already been flushed — rolling the whole onboarding back with a message that contradicted the form.
 	@NotBlank(message = "Username is required")
-	@Size(min = 4, max = 50, message = "Username must be between 4 and 50 characters")
-	@Pattern(regexp = "^[a-zA-Z0-9._-]+$",
-			message = "Username may only contain letters, numbers, dots, underscores and hyphens")
+	@Size(min = 5, max = 25, message = "Username must be between 5 and 25 characters")
+	@Pattern(regexp = "^[a-zA-Z0-9][a-zA-Z0-9_.]*[a-zA-Z0-9]$",
+			message = "Username must start and end with a letter or number, and can only contain letters, "
+					+ "numbers, underscores and dots")
 	private String username;
 
 	/**

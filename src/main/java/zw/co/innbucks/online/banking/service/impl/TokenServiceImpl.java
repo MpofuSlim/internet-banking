@@ -102,7 +102,8 @@ public class TokenServiceImpl implements TokenService {
 				// class previously fixed for SERVICE_REQUEST_BATCH). getDisplayText humanises the Action
 				// for the subject/body.
 				case TRANSACTION, BATCH_PAYMENT, ADD_BENEFICIARY, SERVICE_REQUEST, SERVICE_REQUEST_BATCH,
-						STANDING_ORDER, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, INVOICE_DISCOUNTING -> {
+						STANDING_ORDER, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, STP_MESSAGE_RESUBMIT,
+						INVOICE_DISCOUNTING -> {
 					switch (deliveryChannel) {
 						case EMAIL -> {
 							var notificationContent = getOtpEmailNotification(queuedAction.getAction(), clearToken,

@@ -80,7 +80,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				&& (Action.TRANSACTION == actionRequest.getAction()
 				|| Action.BATCH_PAYMENT == actionRequest.getAction()
 				|| Action.SERVICE_REQUEST == actionRequest.getAction()
-				|| Action.SERVICE_REQUEST_BATCH == actionRequest.getAction())) {
+				|| Action.SERVICE_REQUEST_BATCH == actionRequest.getAction()
+				|| Action.STP_MESSAGE_RESUBMIT == actionRequest.getAction())) {
 
 			boolean isClientInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
 					&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));
@@ -310,7 +311,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 			case AUTH -> {
 				// all users should be able to process auth action
 			}
-			case TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, SERVICE_REQUEST_BATCH, ADD_BENEFICIARY, STANDING_ORDER, INVOICE_DISCOUNTING -> {
+			case TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, SERVICE_REQUEST_BATCH, ADD_BENEFICIARY, STANDING_ORDER,
+					STP_MESSAGE_RESUBMIT, INVOICE_DISCOUNTING -> {
 				if (!isClientApprover && !isBackOfficeApprover) {
 					return ActionResponseDto.builder()
 							.responseCode(ResponseCodes.FORBIDDEN)
@@ -644,20 +646,44 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	// maker≠checker and 2FA. Team-scoped approval is a planned follow-up feature.
 	private static boolean hasBackOfficeInitiatePermission(Action action) {
 
-		return switch (action) {
-			case TRANSACTION -> WebUtil.hasPermission(String.valueOf(SystemPermission.TRANSFER_INITIATE));
-			case BATCH_PAYMENT -> WebUtil.hasPermission(String.valueOf(SystemPermission.BATCH_INITIATE));
-			default -> false;
-		};
+		return holdsOrIsAdmin(switch (action) {
+			case TRANSACTION -> SystemPermission.TRANSFER_INITIATE;
+			case BATCH_PAYMENT -> SystemPermission.BATCH_INITIATE;
+			case STP_MESSAGE_RESUBMIT -> SystemPermission.STP_MESSAGE_RESUBMIT_INITIATE;
+			default -> null;
+		});
 	}
 
 	private static boolean hasBackOfficeApprovePermission(Action action) {
 
-		return switch (action) {
-			case TRANSACTION -> WebUtil.hasPermission(String.valueOf(SystemPermission.TRANSFER_APPROVE));
-			case BATCH_PAYMENT -> WebUtil.hasPermission(String.valueOf(SystemPermission.BATCH_APPROVE));
-			default -> false;
-		};
+		return holdsOrIsAdmin(switch (action) {
+			case TRANSACTION -> SystemPermission.TRANSFER_APPROVE;
+			case BATCH_PAYMENT -> SystemPermission.BATCH_APPROVE;
+			case STP_MESSAGE_RESUBMIT -> SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE;
+			default -> null;
+		});
+	}
+
+	/**
+	 * The action's own permission, or ROLE_ADMIN as the house break-glass.
+	 *
+	 * <p>ROLE_ADMIN rides EVERY back-office matcher in {@code SecurityConfig} and is honoured by
+	 * authorizeAction's own ADD_CLIENT_ACCOUNT arm, so a service gate that ignored it would admit
+	 * an admin at the URL and then refuse them a layer later with a bare "User unauthorized for
+	 * requested action" — after the form is filled in and, for a resubmit, after the reason is
+	 * typed. The two gates must say the same thing.
+	 *
+	 * <p>This widens who may act, never the maker-checker rule itself: {@code isInitiatorActing}
+	 * still refuses an admin approving their OWN request, department segregation still applies,
+	 * and a TIERED client action still needs tier eligibility.
+	 *
+	 * <p>A null permission means the action has no back-office route at all — never admin-openable.
+	 */
+	private static boolean holdsOrIsAdmin(SystemPermission permission) {
+
+		return permission != null
+				&& (WebUtil.hasPermission(String.valueOf(permission))
+					|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN)));
 	}
 
 	// Department segregation: a back office approver may only act on work initiated within their
@@ -717,9 +743,11 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 
 	// Actions approved by back-office staff (never client tier members) rather than client
 	// approvers. Exempt from tier-membership eligibility; their approvals count toward the
-	// tier-1 quorum (these actions are amount-less and always route to tier 1).
+	// required tier's quorum. Without STP_MESSAGE_RESUBMIT here, a BO participant ever set to TIERED
+	// would leave STP resends permanently unapprovable — BO staff hold no client tier seat.
 	private static boolean isBackOfficeApprovedAction(Action action) {
-		return action == Action.ADD_CLIENT_ACCOUNT || action == Action.REMOVE_CLIENT_ACCOUNT;
+		return action == Action.ADD_CLIENT_ACCOUNT || action == Action.REMOVE_CLIENT_ACCOUNT
+				|| action == Action.STP_MESSAGE_RESUBMIT;
 	}
 
 	// Look up the current user's prior FINALISED decision on this action. Used for the "user has

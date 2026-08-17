@@ -32,12 +32,12 @@ public class ClientStandingOrderController {
 	protected final ClientFeatureService clientFeatureService;
 
 	@GetMapping
-	public ModelAndView index() {
+	public ModelAndView index(RedirectAttributes redirectAttributes) {
 
 		// Hiding the nav link does not stop direct navigation. Without this the client could fill in the
 		// whole form and only be refused on submit, losing the work. Mirrors the ZIPIT flag guard.
 		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.STANDING_ORDERS)) {
-			return new ModelAndView("redirect:/");
+			return featureOff(redirectAttributes);
 		}
 
 		var modelView = new ModelAndView("client/standing-orders");
@@ -46,7 +46,15 @@ public class ClientStandingOrderController {
 	}
 
 	@GetMapping(value = "/new")
-	public ModelAndView newOrder() {
+	public ModelAndView newOrder(RedirectAttributes redirectAttributes) {
+
+		// Same guard as index(): this is the FORM, so reaching it with the feature off is precisely the
+		// "fill everything in, then get refused on submit" case. The service refuses the save either way —
+		// this just stops the wasted work.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.STANDING_ORDERS)) {
+			return featureOff(redirectAttributes);
+		}
+
 		var modelView = new ModelAndView("client/standing-order-form");
 		modelView.addObject("clientId", WebUtil.getParticipantId());
 
@@ -80,5 +88,13 @@ public class ClientStandingOrderController {
 		var modelView = new ModelAndView("client/standing-order-details");
 		modelView.addObject("standingOrder", dto);
 		return modelView;
+	}
+
+	/** A withdrawn feature reached by direct URL: send them home with a toast rather than a silent bounce.
+	 *  Matches the other feature-off guards — "flashError" is the key the layout bridges to the toaster. */
+	private ModelAndView featureOff(RedirectAttributes redirectAttributes) {
+
+		redirectAttributes.addFlashAttribute("flashError", "Standing orders are not available on your profile.");
+		return new ModelAndView("redirect:/");
 	}
 }

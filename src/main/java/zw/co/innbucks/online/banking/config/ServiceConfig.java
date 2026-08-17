@@ -62,8 +62,8 @@ public class ServiceConfig {
 	private int          maxReversalAttempts                = 25;
 	private int          reversalWindowHours                = 1;
 	private boolean      rtgsNotificationsEnabled           = true;
-	// ZIPIT rollout flag is a runtime system setting (SystemSettingService.ZIPIT_ENABLED_KEY), NOT a
-	// serviceConfig value — so it can be toggled from the admin System Settings screen without a restart.
+	// Whether ZIPIT is available to a client is the ClientFeature.ZIPIT matrix cell, NOT a serviceConfig
+	// value — so back office can withdraw it per client type (or per client) without a restart.
 	// ZIPIT reconciliation poller: only re-check sends that have been PROCESSING longer than the grace
 	// window (gives the synchronous two-leg call time to land), and escalate (loud log for back office)
 	// once a send stays unresolved past the escalation window.

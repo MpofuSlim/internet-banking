@@ -7,12 +7,16 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.dto.IndividualOnboardingDto;
 import zw.co.innbucks.online.banking.domain.dto.ParticipantDto;
@@ -54,6 +58,19 @@ public class BackOfficeIndividualApiController {
 		var participant = onboardingService.onboardIndividual(request);
 
 		return ResponseEntity.ok(mapper.mapFromDomain(participant));
+	}
+
+	/**
+	 * Username availability for the onboarding form's inline check.
+	 * <p>
+	 * The corporate equivalent hangs off {@code /client/{clientId}/user/}, which an individual being created
+	 * does not have yet — there is no participant until the form is submitted. Usernames are globally
+	 * unique, so nothing is lost by not scoping it. Read-only; no state change, nothing to audit.
+	 */
+	@GetMapping("/username-available")
+	ResponseEntity<Map<String, Boolean>> isUsernameAvailable(@RequestParam String username) {
+
+		return ResponseEntity.ok(Map.of("available", userService.isUsernameAvailable(username)));
 	}
 
 	/**

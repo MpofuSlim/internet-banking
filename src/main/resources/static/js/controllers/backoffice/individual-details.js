@@ -43,13 +43,28 @@ const setup = {
 
         blockClientBtn.on('click', function () {
             confirmationPrompt(() => events.updateClientStatus('INACTIVE'),
-                'Block profile',
-                'The client will be signed out and every new instruction refused. Their accounts and history are kept. Continue?');
+                'Deactivate Client',
+                'The profile will be marked inactive. Their accounts and history are kept, and you can activate it again. Continue?');
         });
 
         unblockClientBtn.on('click', function () {
+            // Mirrors the honest wording on the Options card: Participant.active is not read on login,
+            // on session revalidation or on the money path, so activating the CLIENT does not by itself
+            // restore a sign-in — the login user does. Do not promise what the flag does not do.
             confirmationPrompt(() => events.updateClientStatus('ACTIVE'),
-                'Unblock profile', 'The client will be able to sign in and transact again. Continue?');
+                'Activate Client',
+                'The profile will be marked active again. If their login user is deactivated, activate it above to let them sign in. Continue?');
+        });
+
+        // Keep the switch labels reading the CURRENT state, as on the corporate detail page — the
+        // explanation lives in the form-text beneath and does not change.
+        clientTwoFactorToggle.on('change', function () {
+            $(this).siblings('.toggle-label').text(this.checked ? 'Enabled' : 'Disabled');
+        });
+
+        clientRtgsStpToggle.on('change', function () {
+            $(this).siblings('.toggle-label')
+                .text(this.checked ? 'Automatic processing enabled' : 'Manual review required');
         });
 
         deleteProfileBtn.on('click', function () {

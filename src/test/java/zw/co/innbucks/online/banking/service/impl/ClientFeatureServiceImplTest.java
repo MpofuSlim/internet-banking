@@ -18,8 +18,10 @@ import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.ClientFeatureSetting;
 import zw.co.innbucks.online.banking.domain.model.Participant;
+import zw.co.innbucks.online.banking.domain.model.SystemSetting;
 import zw.co.innbucks.online.banking.repository.ClientFeatureSettingRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.repository.SystemSettingRepository;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 
 import java.util.List;
@@ -32,6 +34,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -48,13 +51,15 @@ class ClientFeatureServiceImplTest {
 
 	@Mock private ClientFeatureSettingRepository repository;
 	@Mock private ParticipantRepository          participantRepository;
+	@Mock private SystemSettingRepository        systemSettingRepository;
 	@Mock private AuditEventPublisher            auditEventPublisher;
 
 	private ClientFeatureServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
-		service = new ClientFeatureServiceImpl(repository, participantRepository, auditEventPublisher);
+		service = new ClientFeatureServiceImpl(repository, participantRepository, systemSettingRepository,
+				auditEventPublisher);
 	}
 
 	private Participant individual() {
@@ -149,7 +154,7 @@ class ClientFeatureServiceImplTest {
 			backOffice.setId("back-office-1");
 
 			assertThat(service.isEnabled(ClientFeature.BATCH_PAYMENTS, backOffice)).isTrue();
-			assertThat(service.isEnabled(ClientFeature.UTILITY_PAYMENTS, backOffice)).isTrue();
+			assertThat(service.isEnabled(ClientFeature.AIRTIME, backOffice)).isTrue();
 
 			// and it never even consults the matrix
 			verify(repository, never()).findFirstByFeatureAndParticipantId(any(), anyString());
@@ -402,6 +407,117 @@ class ClientFeatureServiceImplTest {
 					.isInstanceOf(ValidationException.class);
 
 			verify(auditEventPublisher, never()).publish(any(AuditEvent.class));
+		}
+	}
+
+	@Nested
+	@DisplayName("retireLegacyFeatureFlags()")
+	class LegacyMigration {
+
+		@Test
+		void deletesTheRetiredSettingRowsAndOrphanedUtilityRows() {
+			var zipit = legacySetting("ZIPIT_ENABLED");
+			var multi = legacySetting("MULTI_PROFILE_ACCESS_ENABLED");
+			when(repository.deleteByFeatureName("UTILITY_PAYMENTS")).thenReturn(2);
+			when(systemSettingRepository.findByKey("ZIPIT_ENABLED")).thenReturn(Optional.of(zipit));
+			// One flag already gone — the migration must tolerate a partially-migrated database.
+			when(systemSettingRepository.findByKey("TELEGRAPHIC_TRANSFER_ENABLED")).thenReturn(Optional.empty());
+			when(systemSettingRepository.findByKey("MULTI_PROFILE_ACCESS_ENABLED")).thenReturn(Optional.of(multi));
+
+			service.retireLegacyFeatureFlags();
+
+			verify(systemSettingRepository).delete(zipit);
+			verify(systemSettingRepository).delete(multi);
+			// The rows that no longer map to any enum constant are cleared natively by their stored name.
+			verify(repository).deleteByFeatureName("UTILITY_PAYMENTS");
+		}
+
+		@Test
+		void forcesExistingTelegraphicCellsOffSoItDoesNotGoLiveOnDeploy() {
+			// The flag row still present marks the migrating boot; telegraphic's corporate cell is live
+			// (its old default) and must be dialled back or dropping the flag turns it on for corporates.
+			when(systemSettingRepository.findByKey("TELEGRAPHIC_TRANSFER_ENABLED"))
+					.thenReturn(Optional.of(legacySetting("TELEGRAPHIC_TRANSFER_ENABLED")));
+			lenient().when(systemSettingRepository.findByKey("ZIPIT_ENABLED")).thenReturn(Optional.empty());
+			lenient().when(systemSettingRepository.findByKey("MULTI_PROFILE_ACCESS_ENABLED"))
+					.thenReturn(Optional.empty());
+			var corp = typeRule(ClientFeature.TELEGRAPHIC_TRANSFER, ParticipantType.CORPORATE, true);
+			when(repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(
+					ClientFeature.TELEGRAPHIC_TRANSFER, ParticipantType.CORPORATE)).thenReturn(Optional.of(corp));
+
+			service.retireLegacyFeatureFlags();
+
+			assertThat(corp.isEnabled()).isFalse();
+			verify(repository).saveAndFlush(corp);
+		}
+
+		@Test
+		void carriesAnEnabledFlagOntoTheMatrixSoALiveCapabilityIsNotWithdrawnOnDeploy() {
+			// Multi-profile is ON in production but its new constant seeds OFF. If the migration trusted the
+			// seed, every user who signs in once and switches between companies would lose the profile
+			// switcher on deploy. Both type cells must come up ON to match the flag.
+			when(systemSettingRepository.findByKey("MULTI_PROFILE_ACCESS_ENABLED"))
+					.thenReturn(Optional.of(legacySetting("MULTI_PROFILE_ACCESS_ENABLED", true)));
+			lenient().when(systemSettingRepository.findByKey("TELEGRAPHIC_TRANSFER_ENABLED"))
+					.thenReturn(Optional.empty());
+			lenient().when(systemSettingRepository.findByKey("ZIPIT_ENABLED")).thenReturn(Optional.empty());
+
+			var corp = typeRule(ClientFeature.MULTI_PROFILE_ACCESS, ParticipantType.CORPORATE, false);
+			var indiv = typeRule(ClientFeature.MULTI_PROFILE_ACCESS, ParticipantType.INDIVIDUAL, false);
+			when(repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(
+					ClientFeature.MULTI_PROFILE_ACCESS, ParticipantType.CORPORATE)).thenReturn(Optional.of(corp));
+			when(repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(
+					ClientFeature.MULTI_PROFILE_ACCESS, ParticipantType.INDIVIDUAL)).thenReturn(Optional.of(indiv));
+
+			service.retireLegacyFeatureFlags();
+
+			assertThat(corp.isEnabled()).isTrue();
+			assertThat(indiv.isEnabled()).isTrue();
+			// Counted, not matched per cell: both are unsaved entities with a null id, so they are equal to
+			// Mockito and a per-object verify cannot tell them apart.
+			verify(repository, times(2)).saveAndFlush(any(ClientFeatureSetting.class));
+		}
+
+		@Test
+		void leavesTheSeedAloneWhenTheRetiredFlagWasOff() {
+			// ZIPIT is off in production. A disabled flag must agree with the OFF seed and write nothing —
+			// so the migration cannot be the thing that turns a money rail on.
+			when(systemSettingRepository.findByKey("ZIPIT_ENABLED"))
+					.thenReturn(Optional.of(legacySetting("ZIPIT_ENABLED", false)));
+			lenient().when(systemSettingRepository.findByKey("TELEGRAPHIC_TRANSFER_ENABLED"))
+					.thenReturn(Optional.empty());
+			lenient().when(systemSettingRepository.findByKey("MULTI_PROFILE_ACCESS_ENABLED"))
+					.thenReturn(Optional.empty());
+
+			var corp = typeRule(ClientFeature.ZIPIT, ParticipantType.CORPORATE, false);
+			lenient().when(repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(
+					ClientFeature.ZIPIT, ParticipantType.CORPORATE)).thenReturn(Optional.of(corp));
+
+			service.retireLegacyFeatureFlags();
+
+			assertThat(corp.isEnabled()).isFalse();
+			verify(repository, never()).saveAndFlush(corp);
+		}
+
+		@Test
+		void isANoOpOnceThereIsNothingLeftToRetire() {
+			when(systemSettingRepository.findByKey(anyString())).thenReturn(Optional.empty());
+			when(repository.deleteByFeatureName("UTILITY_PAYMENTS")).thenReturn(0);
+
+			service.retireLegacyFeatureFlags();
+
+			verify(systemSettingRepository, never()).delete(any(SystemSetting.class));
+		}
+
+		private SystemSetting legacySetting(String key) {
+			return legacySetting(key, true);
+		}
+
+		private SystemSetting legacySetting(String key, boolean enabled) {
+			SystemSetting setting = SystemSetting.builder()
+					.key(key).value(String.valueOf(enabled)).enabled(enabled).build();
+			setting.setId(key);
+			return setting;
 		}
 	}
 }

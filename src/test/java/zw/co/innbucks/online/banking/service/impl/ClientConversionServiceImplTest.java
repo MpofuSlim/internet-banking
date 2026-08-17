@@ -12,21 +12,25 @@ import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
+import zw.co.innbucks.online.banking.domain.enums.StandingOrderStatus;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.BatchRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.repository.StandingOrderRepository;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -49,6 +53,7 @@ class ClientConversionServiceImplTest {
 	@Mock private UserRepository        userRepository;
 	@Mock private TransactionRepository transactionRepository;
 	@Mock private BatchRepository       batchRepository;
+	@Mock private StandingOrderRepository standingOrderRepository;
 	@Mock private AuditEventPublisher   auditEventPublisher;
 
 	private ClientConversionServiceImpl service;
@@ -56,7 +61,8 @@ class ClientConversionServiceImplTest {
 	@BeforeEach
 	void setUp() {
 		service = new ClientConversionServiceImpl(participantService, participantRepository, userService,
-				userRepository, transactionRepository, batchRepository, auditEventPublisher);
+				userRepository, transactionRepository, batchRepository, standingOrderRepository,
+				auditEventPublisher);
 	}
 
 	private Participant corporate() {
@@ -84,11 +90,48 @@ class ClientConversionServiceImplTest {
 	private void noMoneyInFlight() {
 		when(transactionRepository.existsByClientIdAndStatusNotIn(eq("corp-1"), anyCollection())).thenReturn(false);
 		when(batchRepository.existsByClientIdAndStatusNotIn(eq("corp-1"), anyCollection())).thenReturn(false);
+		when(standingOrderRepository.existsByClientIdAndStatusNotIn(eq("corp-1"), anyList())).thenReturn(false);
+	}
+
+	@Test
+	void refusesWhileAStandingOrderCouldStillFire() throws Exception {
+		when(participantService.get("corp-1")).thenReturn(Optional.of(corporate()));
+		when(userRepository.findAllByParticipantId("corp-1")).thenReturn(List.of(activeLogin()));
+		when(transactionRepository.existsByClientIdAndStatusNotIn(eq("corp-1"), anyCollection())).thenReturn(false);
+		when(batchRepository.existsByClientIdAndStatusNotIn(eq("corp-1"), anyCollection())).thenReturn(false);
+		// A standing order carries its OWN status enum, so the transaction/batch checks above cannot see
+		// it. Without a dedicated guard it survives the conversion and keeps emitting payments under a
+		// mandate the client no longer has.
+		when(standingOrderRepository.existsByClientIdAndStatusNotIn(eq("corp-1"), anyList())).thenReturn(true);
+
+		assertThatThrownBy(() -> service.convertToIndividual("corp-1"))
+				.isInstanceOf(ValidationException.class)
+				.hasMessageContaining("standing orders");
+
+		verify(participantRepository, never()).saveAndFlush(any(Participant.class));
+	}
+
+	@Test
+	void theStandingOrderGuardExcludesOnlyTheTerminalStates() throws Exception {
+		when(participantService.get("corp-1")).thenReturn(Optional.of(corporate()));
+		when(userRepository.findAllByParticipantId("corp-1")).thenReturn(List.of(activeLogin()));
+		noMoneyInFlight();
+		when(participantRepository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+		service.convertToIndividual("corp-1");
+
+		// PAUSED is deliberately absent from the excluded set: a paused order is resumable, so the profile
+		// is not quiet. Pin the exact list so a future status cannot be silently treated as terminal.
+		var statuses = ArgumentCaptor.forClass(List.class);
+		verify(standingOrderRepository).existsByClientIdAndStatusNotIn(eq("corp-1"), statuses.capture());
+		assertThat(statuses.getValue())
+				.containsExactlyInAnyOrder(StandingOrderStatus.COMPLETED, StandingOrderStatus.CANCELLED,
+						StandingOrderStatus.REJECTED, StandingOrderStatus.ERROR);
 	}
 
 	@Test
 	void convertsACorporateWithOneLoginToAnIndividualLockedToSimpleAuth() throws Exception {
-		when(participantService.findByIdAndValidate("corp-1")).thenReturn(corporate());
+		when(participantService.get("corp-1")).thenReturn(Optional.of(corporate()));
 		when(userRepository.findAllByParticipantId("corp-1")).thenReturn(List.of(activeLogin()));
 		noMoneyInFlight();
 		when(participantRepository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
@@ -105,7 +148,7 @@ class ClientConversionServiceImplTest {
 	@Test
 	void realignsTheSurvivingLoginToTheFixedIndividualMandate() throws Exception {
 		var login = activeLogin();
-		when(participantService.findByIdAndValidate("corp-1")).thenReturn(corporate());
+		when(participantService.get("corp-1")).thenReturn(Optional.of(corporate()));
 		when(userRepository.findAllByParticipantId("corp-1")).thenReturn(List.of(login));
 		noMoneyInFlight();
 		when(participantRepository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
@@ -119,7 +162,7 @@ class ClientConversionServiceImplTest {
 
 	@Test
 	void refusesToConvertAProfileThatIsNotACorporate() throws Exception {
-		when(participantService.findByIdAndValidate("corp-1")).thenReturn(individual());
+		when(participantService.get("corp-1")).thenReturn(Optional.of(individual()));
 
 		assertThatThrownBy(() -> service.convertToIndividual("corp-1"))
 				.isInstanceOf(ValidationException.class)
@@ -131,7 +174,7 @@ class ClientConversionServiceImplTest {
 
 	@Test
 	void refusesWhenTheCorporateHasMoreThanOneUser() throws Exception {
-		when(participantService.findByIdAndValidate("corp-1")).thenReturn(corporate());
+		when(participantService.get("corp-1")).thenReturn(Optional.of(corporate()));
 		when(userRepository.findAllByParticipantId("corp-1"))
 				.thenReturn(List.of(activeLogin(), User.builder().active(true).build()));
 
@@ -144,7 +187,7 @@ class ClientConversionServiceImplTest {
 
 	@Test
 	void refusesWhenTheSingleUserIsNotActive() throws Exception {
-		when(participantService.findByIdAndValidate("corp-1")).thenReturn(corporate());
+		when(participantService.get("corp-1")).thenReturn(Optional.of(corporate()));
 		when(userRepository.findAllByParticipantId("corp-1"))
 				.thenReturn(List.of(User.builder().active(false).build()));
 
@@ -156,7 +199,7 @@ class ClientConversionServiceImplTest {
 
 	@Test
 	void refusesWhileATransactionIsStillInFlight() throws Exception {
-		when(participantService.findByIdAndValidate("corp-1")).thenReturn(corporate());
+		when(participantService.get("corp-1")).thenReturn(Optional.of(corporate()));
 		when(userRepository.findAllByParticipantId("corp-1")).thenReturn(List.of(activeLogin()));
 		when(transactionRepository.existsByClientIdAndStatusNotIn(eq("corp-1"), anyCollection())).thenReturn(true);
 
@@ -169,7 +212,7 @@ class ClientConversionServiceImplTest {
 
 	@Test
 	void refusesWhileABatchIsStillInFlight() throws Exception {
-		when(participantService.findByIdAndValidate("corp-1")).thenReturn(corporate());
+		when(participantService.get("corp-1")).thenReturn(Optional.of(corporate()));
 		when(userRepository.findAllByParticipantId("corp-1")).thenReturn(List.of(activeLogin()));
 		when(transactionRepository.existsByClientIdAndStatusNotIn(eq("corp-1"), anyCollection())).thenReturn(false);
 		when(batchRepository.existsByClientIdAndStatusNotIn(eq("corp-1"), anyCollection())).thenReturn(true);
@@ -183,7 +226,7 @@ class ClientConversionServiceImplTest {
 
 	@Test
 	void aSuccessfulConversionIsRecordedInTheAuditTrail() throws Exception {
-		when(participantService.findByIdAndValidate("corp-1")).thenReturn(corporate());
+		when(participantService.get("corp-1")).thenReturn(Optional.of(corporate()));
 		when(userRepository.findAllByParticipantId("corp-1")).thenReturn(List.of(activeLogin()));
 		noMoneyInFlight();
 		when(participantRepository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
@@ -208,7 +251,7 @@ class ClientConversionServiceImplTest {
 	 */
 	@Test
 	void aRefusedConversionIsRecordedAsAFailure() throws Exception {
-		when(participantService.findByIdAndValidate("corp-1")).thenReturn(individual());
+		when(participantService.get("corp-1")).thenReturn(Optional.of(individual()));
 
 		assertThatThrownBy(() -> service.convertToIndividual("corp-1"))
 				.isInstanceOf(ValidationException.class);

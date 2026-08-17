@@ -414,14 +414,60 @@ from config-server and need a restart; feature flags do not.
 
 | Key | Controls |
 |-----|----------|
-| `ZIPIT_ENABLED` | ZIPIT instant interbank sends. Off → sidebar link hidden, `/transfer/zipit` redirects, initiation rejected. |
-| `TELEGRAPHIC_TRANSFER_ENABLED` | Outbound international (telegraphic) transfers. Ships dark; switched on per environment once the international bank directory is loaded and roles assigned. |
 | `AUDIT_ENABLED` | The audit trail kill switch. Off → nothing is recorded (except `CONFIG_CHANGED` — see [audit-trail.md](audit-trail.md)). |
-| `MULTI_PROFILE_ACCESS_ENABLED` | One login reaching several companies. Off → the profile switcher and My Profiles are hidden and the switch/link endpoints 403; existing links lie dormant, never deleted. |
 
 ⚠️ **A MISSING ROW READS AS OFF.** `isFeatureEnabled` is true only when the setting **exists AND is
 enabled** — so a feature can be invisible not because someone turned it off, but because its row was
 never seeded. Before debugging "the feature isn't there", **check the row exists**, not just its value.
+
+## Client Feature Matrix
+
+**`AUDIT_ENABLED` above is the only system feature flag left.** It is a system-wide pipeline switch, not
+a per-client capability. Every **client-facing** gate lives on the **client feature matrix** instead —
+`ClientFeature` (`domain/enums/`) + `ClientFeatureService`, edited at **Admin → Client Features**
+(`/admin/client-features`), effective immediately with no restart.
+
+Each feature is a cell per **client type** (Corporate / Individual). Features marked *client-overridable*
+can additionally be granted or withdrawn for **one client**, from that client's Details tab. Resolution
+order is **client override → type rule → OFF**; as with system settings, a **missing row reads as OFF**.
+
+| Feature | Corporate | Individual | Per-client override |
+|---------|-----------|------------|---------------------|
+| Batch payments | on | off | no |
+| Service requests | on | off | yes |
+| Cash request batches | on | off | yes |
+| Telegraphic transfers | **off** | **off** | yes |
+| ZIPIT transfers | **off** | **off** | yes |
+| RTGS transfers | on | on | yes |
+| Internal transfers | on | on | yes |
+| Own account transfers | on | on | yes |
+| Wallet transfers | on | on | yes |
+| Standing orders | on | on | no |
+| Airtime | on | on | no |
+| ZIMRA customs duty | on | on | yes |
+| ZIMRA domestic tax | on | **off** | yes |
+| Beneficiaries | on | on | yes |
+| Multi-profile access | **off** | **off** | no |
+
+Values above are the **seed** defaults written on first boot, not what a given environment resolves to —
+back office's stored toggle wins from then on.
+
+**Two seed conventions.** A genuinely new or dark-launched feature seeds **OFF** for both types: it ships
+dark and ops enables it per environment. A feature that is already **live** and merely being brought under
+the matrix as a kill switch seeds **ON**, or the deploy would withdraw a working capability. Telegraphic,
+ZIPIT and multi-profile seed OFF because they were dark behind the retired flags; the transfer rails seed
+ON because they are live.
+
+**Both halves of a gate read this one service** — the nav hides what it says is off *and* the service
+entry point refuses it. Hiding is never the control: every client user holds the same `ROLE_CLIENT`
+authorities regardless of type, so a withdrawn feature must be refused server-side too.
+
+⚠️ **NEVER add a new client feature as a system setting.** The old `ZIPIT_ENABLED`,
+`TELEGRAPHIC_TRANSFER_ENABLED` and `MULTI_PROFILE_ACCESS_ENABLED` rows were retired onto this matrix and
+are **deleted on boot** by a one-time migration. Because that migration removes them, **rolling the
+application back does not restore them** — the old code would read the now-missing keys as OFF and all
+three features would go dark. A rollback has to re-seed those rows (see
+`docs/deploy/client-feature-toggle-migration-runbook.md`).
 
 **Location:** `SystemSettingService` (key constants), `SystemSettingServiceImpl.isFeatureEnabled`
 

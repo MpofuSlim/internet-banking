@@ -523,39 +523,9 @@
                                                     <h3 class="mt-2 text-primary" id="authSpinnerText">
                                                     </h3>
                                                 </div>
-
-                                                <div class="d-none" id="authReferenceDisplayDiv">
-                                                    <p class="mb-0">We sent a verification code to your email
-                                                        with reference
-                                                        <span class="h4" id="verificationCodeSpan"></span>
-                                                    </p>
-                                                    <p>Enter the code from the email below</p>
-                                                </div>
-                                            </div>
-                                            <div class="d-none" id="authInputDisplayDiv">
-                                                <div th:replace="~{fragments/otp-input :: otpRow}"></div>
-                                                <input id="authCodeInput" name="authCodeInput" type="hidden">
-                                                <div class="text-center">
-                                                    <h5>Haven't received it?</h5>
-                                                    <div class="row gx-3">
-                                                        <div class="col-sm mb-2 mb-sm-0">
-                                                            <div class="d-grid">
-                                                                <button class="btn btn-sm btn-ghost-primary resentTokenBtn"
-                                                                        type="button">
-                                                                    Resend a new code
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                        <div class="col-sm">
-                                                            <div class="d-grid">
-                                                                <button class="btn btn-sm btn-ghost-primary alternativeTokenChannelBtn"
-                                                                        type="button">
-                                                                    Receive the code another way
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </div>
+                                                <!-- No OTP panel here on purpose: this wizard only INITIATES the
+                                                     transfer, then hands over to the transaction-details page to
+                                                     authorize. There is no token issued on this screen. -->
                                             </div>
                                         </div>
                                         <!-- End Card -->

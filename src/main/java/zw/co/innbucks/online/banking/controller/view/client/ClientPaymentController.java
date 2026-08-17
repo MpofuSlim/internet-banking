@@ -9,6 +9,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
@@ -35,27 +36,24 @@ public class ClientPaymentController {
 	protected final ClientFeatureService clientFeatureService;
 
 	@GetMapping(value = "airtime")
-	public ModelAndView getAirtime() {
+	public ModelAndView getAirtime(RedirectAttributes redirectAttributes) {
 
 		// Hiding the nav link does not stop direct navigation. Without this the client could fill in the
-		// whole form and only be refused on submit, losing the work. Mirrors the ZIPIT flag guard.
-		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.UTILITY_PAYMENTS)) {
-			return new ModelAndView("redirect:/");
+		// whole form and only be refused on submit, losing the work. Same server-side half of the matrix.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.AIRTIME)) {
+			return featureOff(redirectAttributes, "Airtime");
 		}
-
-
 		return getModelView("Airtime");
 	}
 
 	@GetMapping(value = "zimra/domestic")
-	public ModelAndView getZimraDomestic() {
+	public ModelAndView getZimraDomestic(RedirectAttributes redirectAttributes) {
 
 		// Hiding the nav link does not stop direct navigation. Without this the client could fill in the
-		// whole form and only be refused on submit, losing the work. Mirrors the ZIPIT flag guard.
-		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.UTILITY_PAYMENTS)) {
-			return new ModelAndView("redirect:/");
+		// whole form and only be refused on submit, losing the work. Domestic tax is corporate-only.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.ZIMRA_DOMESTIC_TAX)) {
+			return featureOff(redirectAttributes, "ZIMRA domestic tax");
 		}
-
 
 		var modelView = getUtilityPaymentModelView();
 		modelView.addObject("paymentTitle", "ZIMRA Domestic Tax");
@@ -83,14 +81,13 @@ public class ClientPaymentController {
 	}
 
 	@GetMapping(value = "zimra/customs")
-	public ModelAndView getZimraCustoms() {
+	public ModelAndView getZimraCustoms(RedirectAttributes redirectAttributes) {
 
 		// Hiding the nav link does not stop direct navigation. Without this the client could fill in the
-		// whole form and only be refused on submit, losing the work. Mirrors the ZIPIT flag guard.
-		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.UTILITY_PAYMENTS)) {
-			return new ModelAndView("redirect:/");
+		// whole form and only be refused on submit, losing the work. Customs duty is open to individuals.
+		if (!clientFeatureService.isEnabledForCurrentClient(ClientFeature.ZIMRA_CUSTOMS_DUTY)) {
+			return featureOff(redirectAttributes, "ZIMRA customs duty");
 		}
-
 
 		var modelView = getUtilityPaymentModelView();
 		modelView.addObject("paymentTitle", "ZIMRA Customs Duty");
@@ -116,6 +113,13 @@ public class ClientPaymentController {
 		modelView.addObject("accounts", accountMapper.mapFromDomainList(accounts));
 
 		return modelView;
+	}
+
+	/** A withdrawn feature reached by direct URL: send them home with a toast rather than a silent bounce. */
+	private ModelAndView featureOff(RedirectAttributes redirectAttributes, String featureLabel) {
+
+		redirectAttributes.addFlashAttribute("flashError", featureLabel + " is not available on your profile.");
+		return new ModelAndView("redirect:/");
 	}
 
 	private ModelAndView getUtilityPaymentModelView() {

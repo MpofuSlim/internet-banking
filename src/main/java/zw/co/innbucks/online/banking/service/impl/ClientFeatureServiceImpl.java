@@ -18,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.model.ClientFeatureSetting;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ClientFeatureSettingRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.repository.SystemSettingRepository;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -43,6 +44,8 @@ public class ClientFeatureServiceImpl implements ClientFeatureService {
 	// and going through the service here would risk closing another constructor cycle. A type lookup is
 	// all this needs.
 	private final ParticipantRepository          participantRepository;
+	// Only the one-time legacy-flag migration touches this — the matrix itself never reads SystemSetting.
+	private final SystemSettingRepository        systemSettingRepository;
 	private final AuditEventPublisher            auditEventPublisher;
 
 	@Override
@@ -280,6 +283,101 @@ public class ClientFeatureServiceImpl implements ClientFeatureService {
 		}
 
 		log.info("Client features: seeded {} missing cell(s) from their declared defaults", seeded);
+	}
+
+	@Override
+	public void retireLegacyFeatureFlags() {
+
+		// Once the flag is gone the matrix is the only gate, so the migrating boot must leave the cells
+		// saying what the environment actually ran with. Every branch below is guarded on the flag row
+		// still being present, so it runs on that boot only and a later operator toggle is never clobbered
+		// on a subsequent restart. The old flags were system-wide, so they apply to BOTH client types; ops
+		// narrows a feature to one type afterwards on the Client Features screen.
+
+		// Telegraphic is NOT value-preserving, deliberately: it is unfinished and ships dark everywhere in
+		// this release, whatever its flag said. It is also the one migrated feature that already had matrix
+		// cells (seeded corporate-ON) as well as a flag, so without this it would go LIVE for corporates the
+		// moment the flag is dropped. Forced OFF once; ops turns it on when International Banking are ready.
+		if (systemSettingRepository.findByKey("TELEGRAPHIC_TRANSFER_ENABLED").isPresent()) {
+			forceTypeRuleOff(ClientFeature.TELEGRAPHIC_TRANSFER);
+		}
+
+		// ZIPIT and multi-profile ARE value-preserving. Both are new constants whose cells seed OFF, so
+		// without this a capability that is live TODAY goes dark on deploy and stays dark until somebody
+		// notices. Multi-profile is ON in production: users who sign in once and switch between companies
+		// would silently lose the profile switcher for as long as it took to spot it.
+		migrateFlagOntoMatrix("ZIPIT_ENABLED", ClientFeature.ZIPIT);
+		migrateFlagOntoMatrix("MULTI_PROFILE_ACCESS_ENABLED", ClientFeature.MULTI_PROFILE_ACCESS);
+
+		// The three flags whose gating moved onto this matrix. Left behind they are dead config a future
+		// reader would mistake for a live switch, and the System Settings screen would keep listing them.
+		List<String> legacyKeys = List.of(
+				"ZIPIT_ENABLED", "TELEGRAPHIC_TRANSFER_ENABLED", "MULTI_PROFILE_ACCESS_ENABLED");
+		int settingsRemoved = 0;
+		for (String key : legacyKeys) {
+			var existing = systemSettingRepository.findByKey(key);
+			if (existing.isPresent()) {
+				systemSettingRepository.delete(existing.get());
+				settingsRemoved++;
+			}
+		}
+
+		// UTILITY_PAYMENTS was split into AIRTIME + ZIMRA_CUSTOMS_DUTY + ZIMRA_DOMESTIC_TAX. Its rows can no
+		// longer bind to a ClientFeature constant, so any query that loads all rows (the matrix screen,
+		// per-request resolution) would throw on them — they MUST go, hence a native delete by the stored
+		// string. The replacement cells were already seeded from their declared defaults by
+		// seedMissingCells (which runs first), so no client's effective access changes.
+		int matrixRowsRemoved = repository.deleteByFeatureName("UTILITY_PAYMENTS");
+
+		if (settingsRemoved > 0 || matrixRowsRemoved > 0) {
+			log.info("Retired legacy feature flags: removed {} SystemSetting row(s) and {} orphaned "
+					+ "UTILITY_PAYMENTS matrix row(s)", settingsRemoved, matrixRowsRemoved);
+		}
+	}
+
+	/** Forces both type-rule cells of a feature to OFF. Used once when a feature that had live cells is
+	 *  migrated to "ships dark"; per-client exceptions are left untouched. */
+	private void forceTypeRuleOff(ClientFeature feature) {
+
+		for (ParticipantType type : ClientFeature.clientTypes()) {
+			repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(feature, type)
+					.filter(ClientFeatureSetting::isEnabled)
+					.ifPresent(cell -> {
+						cell.setEnabled(false);
+						repository.saveAndFlush(cell);
+						log.info("Migration: forced {}/{} OFF (ships dark; enable per environment)", feature, type);
+					});
+		}
+	}
+
+	/**
+	 * Carries a retired system flag's value onto its feature's two type-rule cells, so the environment keeps
+	 * the behaviour it had before the flag was removed.
+	 *
+	 * <p>No-ops when the flag row is absent — which is both "already migrated" (the row was deleted on the
+	 * migrating boot) and "never existed here". Either way the seeded defaults stand and a later operator
+	 * toggle survives every restart. Per-client exceptions are deliberately left untouched: they are a
+	 * decision about one client, not something a global flag ever expressed.
+	 */
+	private void migrateFlagOntoMatrix(String legacyKey, ClientFeature feature) {
+
+		var flag = systemSettingRepository.findByKey(legacyKey);
+		if (flag.isEmpty()) {
+			return;
+		}
+		boolean flagEnabled = flag.get().isEnabled();
+
+		for (ParticipantType type : ClientFeature.clientTypes()) {
+			repository.findFirstByFeatureAndParticipantTypeAndParticipantIdIsNull(feature, type)
+					// Only write a cell that actually disagrees with the flag, so the log names real changes.
+					.filter(cell -> cell.isEnabled() != flagEnabled)
+					.ifPresent(cell -> {
+						cell.setEnabled(flagEnabled);
+						repository.saveAndFlush(cell);
+						log.info("Migration: forced {}/{} {} to match the retired {} flag",
+								feature, type, flagEnabled ? "ON" : "OFF", legacyKey);
+					});
+		}
 	}
 
 	/** A type's rule for a feature. Missing row = off, per the matrix's contract. */

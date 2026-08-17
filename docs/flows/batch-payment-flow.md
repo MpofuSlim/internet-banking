@@ -92,8 +92,9 @@ differs, which is what routes it to the right rails at dispatch.
 > **Interbank batches (RTGS, ZIPIT) are refused from a wallet source in BOTH debit modes**, not quietly
 > forced to INDIVIDUAL. A wallet has no bulk path and no way to mark a child already-funded, so the basket
 > debit *and* every child would each hit the wallet — charging the customer twice. (A single, non-batch
-> RTGS from a wallet is unaffected: it still routes through the wallet-to-RTGS suspense.) ZIPIT batches are
-> additionally gated by the runtime `ZIPIT_ENABLED` setting.
+> RTGS from a wallet is unaffected: it still routes through the wallet-to-RTGS suspense.) Each batch rail is
+> additionally gated by its client feature matrix cell — `ClientFeature.ZIPIT`, `RTGS` or
+> `INTERNAL_TRANSFER` — so back office can withdraw one rail from a client without touching the others.
 
 
 
@@ -836,17 +837,27 @@ Processes individual transactions within approved batches:
 **Schedule:** `fixedDelay = 3000ms` (initialDelay 4500ms)
 
 **What it does:**
-1. Retrieves transactions with:
+1. Takes a cluster-wide Hazelcast `FencedLock` (`pending-batch-transactions-poller`) — one node
+   dispatches per cycle, or the same-account serialization below would not hold across nodes; a node
+   that misses the lock skips the cycle. Then retrieves transactions with:
    - `batchId` is not null
    - Status in **[AUTH_APPROVED, BULK_DEBIT_APPROVED]**
    - Extended type in **[INTERNAL, BANK_TO_WALLET, WALLET_TO_BANK, RTGS, ZIPIT]**
-2. For each transaction, on a bounded worker pool:
+2. **Groups by source account** — one worker per account, its entries dispatched **sequentially**;
+   different accounts run in parallel on the bounded pool. Core banking locks the account row per
+   debit (debit + balance check), so concurrent debits against the same account deadlock its DB under
+   load (SQL Server 1205) and fail entries that would have succeeded seconds apart — the classic case
+   is an INDIVIDUAL-debit batch, where every child debits the batch's one source account
+3. For each transaction, in its account's queue:
    - **Atomically claims** it (`claimForProcessing`: AUTH_APPROVED/BULK_DEBIT_APPROVED → `PROCESSING`).
      A node that sees rowcount **0 skips** — so two cluster nodes can't both debit the same payment, and a
      payable row is never wrongly ERRORed by losing an optimistic-lock race mid-dispatch
    - Resolves the source account name if still missing (multi-source), validates the beneficiary account
      (internal/wallet) or the beneficiary **bank** against the matching eligibility list (**ZIPIT children
-     validate against the ZIPIT-eligible bank list, RTGS against the RTGS list**)
+     validate against the ZIPIT-eligible bank list, RTGS against the RTGS list**).
+     The beneficiary-account inquiry is **skipped for `PRE_APPROVAL` batches** — their entries were
+     already verified (name resolved, msisdn swapped) by the verification poller, and re-asking
+     doubles the core-banking traffic for the same answer
    - Calls `transactionService.processApprovedTransaction()`
 
 **Limit:** `tranPollerLimit` — default **200** rows per run.

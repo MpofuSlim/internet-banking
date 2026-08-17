@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>STP Messages</title>
+    <link rel="stylesheet" th:href="@{/vendor/daterangepicker/daterangepicker.css}">
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+        <!-- Page Header -->
+        <div class="page-header">
+            <div class="row align-items-end">
+                <div class="col-sm mb-2 mb-sm-0">
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb breadcrumb-no-gutter">
+                            <li class="breadcrumb-item"><a class="breadcrumb-link" th:href="@{/}">Home</a></li>
+                            <li class="breadcrumb-item">
+                                <a class="breadcrumb-link" href="#">Back Office</a>
+                            </li>
+                            <li class="breadcrumb-item active" aria-current="page">STP Messages</li>
+                        </ol>
+                    </nav>
+                    <h1 class="page-header-title">STP Messages</h1>
+                    <p class="page-header-text">Every RTGS MT103 exchanged with TrustLink, inbound and outbound.
+                        Open a message to see its full detail, or to request a resubmit.</p>
+                </div>
+            </div>
+        </div>
+        <!-- End Page Header -->
+
+        <!-- Work-queue tiles: "anything for me?" answered before touching a filter. Counts load
+             after the table; a failed read hides the strip (triage aid, never a blocker). Each
+             clickable tile applies its filter preset; Awaiting approval counts the local
+             maker-checker queue (row badges below mark the exact rows).
+             There is deliberately NO "failed outbound" tile: the outbound path only ever writes
+             SUBMITTED (a generation failure leaves the row PENDING and retries), FAILED/ERROR are
+             written by the inbound settlement path alone, and TrustLink's verdict is never read
+             back — so the count could only ever be zero. Ops learns of an outbound rejection
+             out-of-band and raises the resubmit from the message's own details page. -->
+        <div id="workQueueTiles" class="row g-2 mb-3 d-none">
+            <div class="col-6 col-md">
+                <a href="javascript:;" class="card card-sm h-100 text-center stp-tile" data-preset="failed-inbound">
+                    <div class="card-body py-3">
+                        <h3 class="mb-0 text-danger" id="tileFailedInbound">0</h3>
+                        <span class="d-block small text-muted">Failed inbound</span>
+                    </div>
+                </a>
+            </div>
+            <!-- Opens the queue rather than filtering the table: the messages list is paged by
+                 trustlink and cannot be narrowed to "has a local pending action", so a filter preset
+                 here would be a promise the upstream cannot keep. The row badges below still mark
+                 the rows in place. -->
+            <div class="col-6 col-md">
+                <a href="javascript:;" class="card card-sm h-100 text-center"
+                   id="tileAwaitingApprovalLink" aria-label="Open the approval queue">
+                    <div class="card-body py-3">
+                        <h3 class="mb-0 text-warning" id="tileAwaitingApproval">0</h3>
+                        <span class="d-block small text-muted">Awaiting approval</span>
+                    </div>
+                </a>
+            </div>
+            <!-- Only meaningful while the RTGS gate is closed (see #gateClosedStrip) - hidden by
+                 default and revealed alongside the strip so a normal business day shows no noise. -->
+            <div id="tileHeldOutboundCol" class="col-6 col-md d-none">
+                <a href="javascript:;" class="card card-sm h-100 text-center stp-tile" data-preset="held">
+                    <div class="card-body py-3">
+                        <h3 class="mb-0 text-warning" id="tileHeldOutbound">0</h3>
+                        <span class="d-block small text-muted">Queued outbound</span>
+                    </div>
+                </a>
+            </div>
+            <div class="col-6 col-md">
+                <a href="javascript:;" class="card card-sm h-100 text-center stp-tile" data-preset="settled-today">
+                    <div class="card-body py-3">
+                        <h3 class="mb-0 text-success" id="tileSettledToday">0</h3>
+                        <span class="d-block small text-muted">Settled today</span>
+                    </div>
+                </a>
+            </div>
+        </div>
+
+        <!-- Card -->
+        <div class="card">
+            <!-- Header -->
+            <div class="card-header card-header-content-md-between">
+                <div class="mb-2 mb-md-0">
+                    <div class="row g-2">
+                        <div class="col-auto">
+                            <input type="text" id="referenceFilter" class="form-control form-control-sm"
+                                   placeholder="Reference" maxlength="50" aria-label="Filter by reference"
+                                   style="min-width: 150px;">
+                        </div>
+                        <div class="col-auto">
+                            <div class="tom-select-custom">
+                                <select id="directionFilter" class="js-select form-select form-select-sm"
+                                        autocomplete="off" aria-label="Filter by direction"
+                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                                    <option value="ALL">All Directions</option>
+                                    <option value="INBOUND">Inbound</option>
+                                    <option value="OUTBOUND">Outbound</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-auto">
+                            <div class="tom-select-custom">
+                                <select id="statusFilter" class="js-select form-select form-select-sm"
+                                        autocomplete="off" aria-label="Filter by status"
+                                        data-hs-tom-select-options='{"searchInDropdown": false, "hideSearch": true}'>
+                                    <option value="ALL">All Statuses</option>
+                                    <option value="PENDING">Pending</option>
+                                    <option value="PROCESSING">Processing</option>
+                                    <option value="SUBMITTED">Submitted</option>
+                                    <option value="SETTLED">Settled</option>
+                                    <option value="COMPLETED">Completed</option>
+                                    <option value="REJECTED">Rejected</option>
+                                    <option value="FAILED">Failed</option>
+                                    <option value="ERROR">Error</option>
+                                    <option value="FAILED,ERROR">Failed or Error</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-auto">
+                            <input type="text" id="dateRangeFilter" class="form-control form-control-sm"
+                                   placeholder="Select date range" aria-label="Filter by date range"
+                                   style="min-width: 200px;">
+                        </div>
+                        <div class="col-auto">
+                            <input type="text" id="accountFilter" class="form-control form-control-sm"
+                                   placeholder="Sender or beneficiary account" maxlength="50"
+                                   aria-label="Filter by account" style="min-width: 170px;">
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-primary" id="filterBtn">
+                                <i class="bi-funnel me-1"></i> Filter
+                            </button>
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-white" id="clearFilterBtn">
+                                <i class="bi-x-circle me-1"></i> Clear
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- End Header -->
+
+            <!-- Shown only while the RTGS gate is closed - on a business day the list needs no banner,
+                 and a failed status read stays silent (the strip is information, not a control). -->
+            <div id="gateClosedStrip" class="card-body py-3 d-none">
+                <div class="alert alert-soft-warning text-dark mb-0" role="alert">
+                    <i class="bi-calendar-x me-2"></i><span id="gateClosedStripText"></span>
+                </div>
+            </div>
+
+            <!-- Table -->
+            <div class="table-responsive datatable-custom">
+                <table id="stpMessagesDataTable"
+                       class="table table-hover table-borderless table-thead-bordered table-text-center card-table w-100">
+                    <thead class="thead-light">
+                    <tr>
+                        <th>Date</th>
+                        <th>Direction</th>
+                        <th>Reference</th>
+                        <th>Amount</th>
+                        <th>Beneficiary</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+            <!-- End Table -->
+
+            <!-- Footer -->
+            <div class="card-footer">
+                <div class="row justify-content-center justify-content-sm-between align-items-sm-center">
+                    <div class="col-sm mb-2 mb-sm-0">
+                        <div class="d-flex justify-content-center justify-content-sm-start align-items-center">
+                            <span class="me-2">Showing:</span>
+
+                            <!-- Select -->
+                            <div class="tom-select-custom">
+                                <select id="datatableEntries"
+                                        class="js-select form-select form-select-borderless w-auto" autocomplete="off"
+                                        data-hs-tom-select-options='{
+                                            "searchInDropdown": false,
+                                            "hideSearch": true
+                                          }'>
+                                    <option value="10" selected>10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                            <!-- End Select -->
+
+                            <span class="text-secondary me-2">of</span>
+
+                            <!-- Pagination Quantity -->
+                            <span id="datatableWithPaginationInfoTotalQty"></span>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+
+                    <div class="col-sm-auto">
+                        <div class="d-flex justify-content-center justify-content-sm-end">
+                            <!-- Pagination -->
+                            <nav id="datatablePagination" aria-label="STP messages pagination"></nav>
+                        </div>
+                    </div>
+                    <!-- End Col -->
+                </div>
+                <!-- End Row -->
+            </div>
+            <!-- End Footer -->
+        </div>
+        <!-- End Card -->
+
+        <!-- The approval queue. Opened by the Awaiting-approval tile: the messages table is paged
+             upstream and cannot be filtered on a LOCAL pending action, so the queue is listed from
+             the request rows themselves. Each entry links to its message, where the approve panel
+             lives. Read-only — nobody approves from here, so no permission gate is needed beyond
+             the STP_MESSAGES_VIEW that already guards the page. -->
+        <div class="modal fade" id="awaitingApprovalModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Awaiting approval</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="text-muted small">Resubmit requests raised by an operations officer and
+                            waiting for a second person to approve. Open one to approve or reject it.</p>
+                        <ul class="list-group list-group-flush" id="awaitingApprovalList"></ul>
+                        <p id="awaitingApprovalEmpty" class="text-muted mb-0 d-none">
+                            Nothing is waiting for approval right now.</p>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">Close</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<section layout:fragment="optional">
+    <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/daterangepicker.js}"></script>
+    <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
+    <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
+    <script>
+        (function () {
+            HSCore.components.HSTomSelect.init('.js-select')
+        })();
+    </script>
+    <script th:src="@{/js/controllers/backoffice/stp/messages.js}"></script>
+</section>
+</body>
+</html>

@@ -76,7 +76,7 @@ const setup = {
                 helper.resetSourceAccountState();
                 tranConfirmationSwitch.prop('checked', false);
                 imttWaiverSwitch.prop('checked', false);
-                toggleElementsVisibility(['authReferenceDisplayDiv', 'authInputDisplayDiv', 'tranFinishFooter', 'imttWaiverReasonDiv', 'imttWaiverReasonSpanDiv']);
+                toggleElementsVisibility(['tranFinishFooter', 'imttWaiverReasonDiv', 'imttWaiverReasonSpanDiv']);
                 toggleElementsVisibility(['transferFinishBtn', 'tranDeferAuthBtn', 'transferAuthorizeBtn', 'transferAuthorizeDiv']);
                 toggleElementVisibility('authProcessingDisplayDiv', true);
                 toggleElementsVisibility(['tranAlertDiv', 'tranSummaryContinueBtn', 'tranConfirmationSwitchDiv']);
@@ -313,6 +313,5 @@ const helper = {
 $(document).ready(function () {
     setup.bindUI();
     initializeCsrf();
-    initializeOtpEvents();
     setup.initializeComponents();
 });

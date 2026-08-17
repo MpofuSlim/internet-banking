@@ -40,7 +40,6 @@ import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
-import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
@@ -86,8 +85,6 @@ class StandingOrderServiceImplTest {
 
 	private final ServiceConfig serviceConfig = new ServiceConfig();
 
-	@Mock private SystemSettingService systemSettingService;
-
 	@Mock private AuditEventPublisher auditEventPublisher;
 
 	private StandingOrderServiceImpl service;
@@ -103,7 +100,7 @@ class StandingOrderServiceImplTest {
 		service = new StandingOrderServiceImpl(
 				repository, transactionRepository, userService, actionService, participantService,
 				clientFeatureService, clientAccountService, notificationService, authorizationService,
-				transactionService, hazelcastInstance, serviceConfig, systemSettingService, transactionTemplate,
+				transactionService, hazelcastInstance, serviceConfig, transactionTemplate,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
 				auditEventPublisher);
 		// Standing orders are on for this client unless a test says otherwise — a bare mock would

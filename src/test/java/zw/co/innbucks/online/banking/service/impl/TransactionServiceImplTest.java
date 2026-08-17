@@ -1383,30 +1383,28 @@ class TransactionServiceImplTest {
 			lenient().when(participantService.get("participant-1"))
 					.thenReturn(Optional.of(simpleAuthParticipant()));
 			lenient().when(serviceConfig.getTelegraphicTransferSupportedCurrencies()).thenReturn(List.of("USD", "GBP"));
-			// TT ships dark behind a rollout flag; the validation tests below are about the OTHER rules, so
-			// they run with the feature switched on. telegraphicTransferIsRejectedWhenTheFlagIsOff covers off.
-			lenient().when(systemSettingService.isFeatureEnabled(
-					SystemSettingService.TELEGRAPHIC_TRANSFER_ENABLED_KEY)).thenReturn(true);
+			// TT is gated by the client-feature matrix; the validation tests below are about the OTHER rules,
+			// so they run with it on (the @BeforeEach lenient default). telegraphicRejectedWhenFeatureOff covers off.
 		}
 
 		@Nested
 		@DisplayName("initiate() validation")
 		class InitiateValidation {
 
-			// Outbound international payments ship dark: with the rollout flag off, a forged API request must
-			// not be able to initiate one even though the UI hides the nav link and blocks the view.
+			// Outbound international payments are gated per client type: with the feature off, a forged API
+			// request must be refused even though the UI hides the nav link and blocks the view.
 			@Test
-			void telegraphicTransferIsRejectedWhenTheFlagIsOff() {
+			void telegraphicRejectedWhenFeatureOff() {
 				MockSecurityContext.setUserWithPermissions();
 				lenient().when(participantService.get("participant-1"))
 						.thenReturn(Optional.of(simpleAuthParticipant()));
-				when(systemSettingService.isFeatureEnabled(
-						SystemSettingService.TELEGRAPHIC_TRANSFER_ENABLED_KEY)).thenReturn(false);
+				when(clientFeatureService.isEnabled(eq(ClientFeature.TELEGRAPHIC_TRANSFER), any(Participant.class)))
+						.thenReturn(false);
 
-				assertThatThrownBy(() -> service.initiate(newTelegraphicTransaction()))
-						.isInstanceOf(ValidationException.class)
-						.hasMessageContaining("not available at the moment");
+				var response = service.initiate(newTelegraphicTransaction());
 
+				assertThat(response.getResponseCode()).isEqualTo(ResponseCodes.INVALID_REQUEST);
+				assertThat(response.getResponseDescription()).contains("not available on this profile");
 				verify(repository, never()).saveAndFlush(any(Transaction.class));
 			}
 

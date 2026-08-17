@@ -81,9 +81,10 @@ class BatchServiceImplTest {
 				authorizationService, systemSettingService,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
 				userService, notificationService, serviceConfig, clientFeatureService, auditEventPublisher);
-		// Batch payments are on for this client unless a test says otherwise — a bare mock would
-		// return false and trip the feature gate before any behaviour under test runs.
-		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.BATCH_PAYMENTS), anyString()))
+		// Batch payments AND every batch rail (RTGS/ZIPIT/internal) are on for this client unless a test
+		// says otherwise — a bare mock returns false and trips a feature gate before the behaviour under
+		// test runs. A specific test can still override one feature to false.
+		lenient().when(clientFeatureService.isEnabled(any(ClientFeature.class), anyString()))
 				.thenReturn(true);
 	}
 
@@ -405,7 +406,7 @@ class BatchServiceImplTest {
 					.thenAnswer(TestFixtures.assignIdOnSave("batch-1"));
 			when(authorizationService.initiateAction(any(), any(), any()))
 					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
-			when(systemSettingService.isFeatureEnabled(SystemSettingService.ZIPIT_ENABLED_KEY)).thenReturn(true);
+			when(clientFeatureService.isEnabled(eq(ClientFeature.ZIPIT), anyString())).thenReturn(true);
 
 			service.processBatchUpload(csv, "REF", "1000000001", "Main", null,
 					BatchType.ZIPIT_TRANSFER, "BANK", DebitMode.BULK,

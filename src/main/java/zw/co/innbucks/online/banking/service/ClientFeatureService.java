@@ -53,4 +53,12 @@ public interface ClientFeatureService {
 	 * from silently switching live corporate features off.
 	 */
 	void seedMissingCells();
+
+	/**
+	 * One-time migration bridging the retired SystemSetting feature flags onto the matrix. Deletes the dead
+	 * SystemSetting rows (ZIPIT_ENABLED, TELEGRAPHIC_TRANSFER_ENABLED, MULTI_PROFILE_ACCESS_ENABLED) and the
+	 * orphaned UTILITY_PAYMENTS matrix rows left when that feature was split into airtime + ZIMRA. Idempotent
+	 * — a no-op once the rows are gone. Runs on boot AFTER seedMissingCells so the new cells already exist.
+	 */
+	void retireLegacyFeatureFlags();
 }

@@ -11,16 +11,17 @@ import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.dto.ProfileAccessDto;
 import zw.co.innbucks.online.banking.domain.enums.AuditAction;
+import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.Permission;
 import zw.co.innbucks.online.banking.domain.model.Role;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.domain.model.UserProfileAccess;
 import zw.co.innbucks.online.banking.repository.UserRepository;
+import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ProfileSwitchService;
 import zw.co.innbucks.online.banking.service.SessionStatus;
-import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.UserProfileAccessService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -42,21 +43,21 @@ public class ProfileSwitchServiceImpl implements ProfileSwitchService {
 	private final ParticipantService         participantService;
 	private final UserProfileAccessService profileAccessService;
 	private final UserService                userService;
-	private final SystemSettingService       systemSettingService;
+	private final ClientFeatureService       clientFeatureService;
 	private final AuditEventPublisher        auditEventPublisher;
 
 	public ProfileSwitchServiceImpl(UserRepository userRepository,
 	                                ParticipantService participantService,
 	                                UserProfileAccessService profileAccessService,
 	                                UserService userService,
-	                                SystemSettingService systemSettingService,
+	                                ClientFeatureService clientFeatureService,
 	                                AuditEventPublisher auditEventPublisher) {
 
 		this.userRepository = userRepository;
 		this.participantService = participantService;
 		this.profileAccessService = profileAccessService;
 		this.userService = userService;
-		this.systemSettingService = systemSettingService;
+		this.clientFeatureService = clientFeatureService;
 		this.auditEventPublisher = auditEventPublisher;
 	}
 
@@ -74,7 +75,8 @@ public class ProfileSwitchServiceImpl implements ProfileSwitchService {
 		String fromId = current.getParticipantId();
 		String fromName = current.getParticipantName();
 
-		if (!systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY)) {
+		// Governed by the user's HOME company type, not the profile they are currently acting as.
+		if (!clientFeatureService.isEnabled(ClientFeature.MULTI_PROFILE_ACCESS, current.getHomeParticipantId())) {
 			throw denied("Multi-profile access is not enabled", userId, fromId, targetParticipantId);
 		}
 
@@ -230,7 +232,9 @@ public class ProfileSwitchServiceImpl implements ProfileSwitchService {
 			return true;
 		}
 
-		if (!systemSettingService.isFeatureEnabled(SystemSettingService.MULTI_PROFILE_ACCESS_ENABLED_KEY)) {
+		// Governed by the user's HOME company type — withdrawing it for that type returns a mid-switch
+		// session to the user's own profile on the next request, same as revoking the specific link.
+		if (!clientFeatureService.isEnabled(ClientFeature.MULTI_PROFILE_ACCESS, current.getHomeParticipantId())) {
 			return false;
 		}
 

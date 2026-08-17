@@ -9,54 +9,12 @@ Enterprise Spring Boot 3.2.4 banking application providing online banking servic
 <file_map>
 ## FILE MAP
 
-### Source Code Structure
-```
-src/main/java/zw/co/innbucks/online/banking/
-├── config/                    # Spring configuration classes
-│   ├── SecurityConfig.java    # Spring Security 6, session management, RBAC
-│   ├── AppConfig.java         # Component scanning, Feign clients, async
-│   ├── CacheConfig.java       # Hazelcast distributed caching
-│   └── WebConfig.java         # MVC config, interceptors
-├── controller/
-│   ├── api/                   # REST API controllers
-│   │   ├── admin/             # Admin user/role management APIs
-│   │   ├── backoffice/        # Back office operations APIs
-│   │   └── client/            # Client transaction/batch APIs
-│   └── view/                  # Thymeleaf MVC controllers
-│       ├── admin/             # Admin views (users, roles, audit)
-│       ├── backoffice/        # Back office views
-│       └── client/            # Client views (transactions, batches)
-├── domain/
-│   ├── model/                 # JPA entities (User, Transaction, Batch, etc.)
-│   ├── dto/                   # Data transfer objects
-│   ├── enums/                 # Status enums (TranStatus, AuthType, etc.)
-│   ├── mapper/                # Entity-DTO mappers
-│   └── exception/             # Custom exceptions
-├── repository/                # Spring Data JPA repositories
-├── service/                   # Business logic interfaces
-│   └── impl/                  # Service implementations
-├── security/
-│   ├── handlers/              # Auth success/failure handlers
-│   ├── interceptor/           # 2FA, terms acceptance, SessionValidity (live revocation), login redirect
-│   └── listener/              # Authentication event listener
-├── audit/                     # Audit trail: AuditEventPublisher (the ONLY write path), listener,
-│                              #   ApprovalAuditActions, AuditSanitizer, partition catalog
-├── jobs/                      # Scheduled job processors
-└── util/                      # Utility classes (FileUtils, WebUtil, ResponseCodes)
-```
-
-### Configuration Files
-- `src/main/resources/application.yaml` - Spring Cloud Config client setup
-- `pom.xml` - Maven dependencies and build configuration
-
 ### Templates
-- `src/main/resources/templates/` - Thymeleaf templates by role (client/, admin/, backoffice/). Each role
-  folder is **FLAT** — `client/transfer.html`, `client/transaction-details.html`, … There is no
-  per-feature subfolder; do not create one.
-
-### Documentation
-- `docs/guides/` - Architecture, security, integrations, configuration
-- `docs/flows/` - Authentication, transaction, batch, approval workflows
+- `src/main/resources/templates/` - Thymeleaf templates by role (client/, admin/, backoffice/).
+  `client/` and `admin/` are **FLAT** — `client/transfer.html`, `admin/departments.html`, … do not
+  add a per-feature subfolder there. `backoffice/` **IS** subfoldered by feature: `client/`,
+  `retail/`, `transactions/`, `telegraphic-transfer/`, `zimra/`, `stp/` (RTGS holiday calendar and
+  the rest of the STP V2 suite). `static/js/controllers/backoffice/` mirrors those subfolders.
 
 ### Feature Subsystems
 Beyond core transactions/batches, these live under the same layered structure (entity in `domain/model`, logic in `service/impl`, endpoints in `controller/{api,view}/{role}`):
@@ -66,12 +24,14 @@ Beyond core transactions/batches, these live under the same layered structure (e
 - **Back-office departments** - `AdminDepartmentApiController` + `Group`/`GroupService`; scopes approval + list visibility by team when `serviceConfig.departmentSegregationEnabled`.
 - **Standing orders** - recurring payments; `StandingOrder` + `StandingOrderStatus` (its OWN enum), emitted per occurrence as a normal `INITIATED` transaction. ⚠️ Despite its name, **`TranStatus.SCHEDULED` is NOT used by standing orders** — it has zero references in `src/main`. Limits are `serviceConfig.standingOrder*` (max retries 2, auto-pause after 3 consecutive failures, execution-day cap 28), not hardcoded constants.
 - **File exports** - `FileExportService` for PDF/CSV report downloads.
-- **Multi-profile access** - `UserProfileAccess` + `UserProfileAccessService` + `ProfileSwitchService`; one login reaching several companies (topbar profile switcher + My Profiles). The home company stays on `users.participant_id`; extra companies are links carrying their **own client `Permission` set** (`Role` is back-office-only — never put roles on a link). A switch re-issues the `AuthenticatedUser` principal for the target company, so all downstream scoping/approval/mandate code is unchanged. Gated by `MULTI_PROFILE_ACCESS_ENABLED`. ⚠️ **Any read that answers "who can act at this participant" MUST union active profile access** (`UserRepository.findProfileMembers` / `searchProfileMembers` / `countProfileMembers` / `findProfileMember`, plus the two participant+permission approver queries). Miss the approver queries and linked approvers are never told there is anything to approve; miss the user LIST and they cannot be added to an approval tier, so at a `TIERED` client they are **notified and then refused**. A read that answers "whose record names this participant" (e.g. duplicate detection) must NOT union — `findAllByParticipantId` stays native-only. ⚠️ **Revocation must bite a LIVE session:** `SessionValidityInterceptor` re-validates EVERY authenticated request against the database (one indexed read; permissions/roles are EAGER so the mandate is free). A deactivated or deleted user's session **ends**; a changed mandate **re-issues the principal** so a revoked permission bites on the next request, not at next sign-in; withdrawn profile access **returns the session to the user's own profile**. Session auth builds the principal once at login and never looks again — without this, every revocation is a promise that only comes true when the person happens to log out. See [docs/flows/multi-profile-access-flow.md](docs/flows/multi-profile-access-flow.md).
+- **Multi-profile access** - `UserProfileAccess` + `UserProfileAccessService` + `ProfileSwitchService`; one login reaching several companies (topbar profile switcher + My Profiles). The home company stays on `users.participant_id`; extra companies are links carrying their **own client `Permission` set** (`Role` is back-office-only — never put roles on a link). A switch re-issues the `AuthenticatedUser` principal for the target company, so all downstream scoping/approval/mandate code is unchanged. Gated by `ClientFeature.MULTI_PROFILE_ACCESS` (per client TYPE, resolved on the user's **HOME** company — back-office and client gates alike), migrated off the old `MULTI_PROFILE_ACCESS_ENABLED` system flag. ⚠️ **Any read that answers "who can act at this participant" MUST union active profile access** (`UserRepository.findProfileMembers` / `searchProfileMembers` / `countProfileMembers` / `findProfileMember`, plus the two participant+permission approver queries). Miss the approver queries and linked approvers are never told there is anything to approve; miss the user LIST and they cannot be added to an approval tier, so at a `TIERED` client they are **notified and then refused**. A read that answers "whose record names this participant" (e.g. duplicate detection) must NOT union — `findAllByParticipantId` stays native-only. ⚠️ **Revocation must bite a LIVE session:** `SessionValidityInterceptor` re-validates EVERY authenticated request against the database (one indexed read; permissions/roles are EAGER so the mandate is free). A deactivated or deleted user's session **ends**; a changed mandate **re-issues the principal** so a revoked permission bites on the next request, not at next sign-in; withdrawn profile access **returns the session to the user's own profile**. Session auth builds the principal once at login and never looks again — without this, every revocation is a promise that only comes true when the person happens to log out. See [docs/flows/multi-profile-access-flow.md](docs/flows/multi-profile-access-flow.md).
 - **Audit trail** - `AuditLog` (append-only, monthly-partitioned) + the `audit/` package. Publish through `AuditEventPublisher`; NEVER touch the entity or repository directly. Approvals are audited CENTRALLY in `ApprovalDelegator` — do not publish approve/reject from a service. Back office reads it at `/admin/audit`, gated on `AUDIT_VIEW` (export needs `AUDIT_EXPORT`). See [docs/guides/audit-trail.md](docs/guides/audit-trail.md).
-- **Telegraphic transfer (SWIFT)** - `ExtendedType.TELEGRAPHIC` + `BackOfficeTelegraphicTransferService`; an international wire raised by the client, then processed BY HAND by International Banking — so it rests at `ResponseCodes.TRAN_PENDING_BACK_OFFICE_PROCESSING` ("003" = approved, awaiting back office), NOT "pending authorization". Carries exchange-control metadata off the paper form: `PaymentBasis` (`ADVANCE_PAYMENT` also needs a `PaymentType` `FULL`/`PART`; `CREDIT_TERMS` needs a Bill of Entry and no payment type), beneficiary building name, and a per-document `TelegraphicTransferDocumentType`. ⚠️ Document type is deliberately NOT `AttachmentCategory`: category keys the upload policy AND the back-office authorization gate (an `INVOICE` category resolves to `INVOICE_DISCOUNTING_VIEW`, which an IB officer does not hold), so the category stays `TELEGRAPHIC_TRANSFER_SUPPORTING`. Gated by the runtime `TELEGRAPHIC_TRANSFER_ENABLED` system setting — ⛔ **the row can be MISSING, not merely off, and a missing key reads as false**; confirm the row exists before debugging an invisible TT.
-- **System settings** - `SystemSettingService` holds the runtime feature flags (`ZIPIT_ENABLED`, `TELEGRAPHIC_TRANSFER_ENABLED`, `MULTI_PROFILE_ACCESS_ENABLED`, `AUDIT_ENABLED`); read via `isFeatureEnabled(...)`, toggled from admin System Settings with **no restart**. A feature flag is a system setting, NEVER a `serviceConfig` value.
+- **Telegraphic transfer (SWIFT)** - `ExtendedType.TELEGRAPHIC` + `BackOfficeTelegraphicTransferService`; an international wire raised by the client, then processed BY HAND by International Banking — so it rests at `ResponseCodes.TRAN_PENDING_BACK_OFFICE_PROCESSING` ("003" = approved, awaiting back office), NOT "pending authorization". Carries exchange-control metadata off the paper form: `PaymentBasis` (`ADVANCE_PAYMENT` also needs a `PaymentType` `FULL`/`PART`; `CREDIT_TERMS` needs a Bill of Entry and no payment type), beneficiary building name, and a per-document `TelegraphicTransferDocumentType`. ⚠️ Document type is deliberately NOT `AttachmentCategory`: category keys the upload policy AND the back-office authorization gate (an `INVOICE` category resolves to `INVOICE_DISCOUNTING_VIEW`, which an IB officer does not hold), so the category stays `TELEGRAPHIC_TRANSFER_SUPPORTING`. Gated by `ClientFeature.TELEGRAPHIC_TRANSFER` (per client TYPE; ships **OFF/OFF**, its intended live state is corporate-only which ops sets on the Client Features screen), migrated off the old `TELEGRAPHIC_TRANSFER_ENABLED` system flag.
+- **Client feature matrix** - `ClientFeature` + `ClientFeatureService` + admin **Client Features** screen (`/admin/client-features`), plus per-client exceptions on a client's Details tab. **THE canonical way to gate any client-facing feature, and the per-client-type KILL SWITCH** for a misbehaving one — per client TYPE (Corporate/Individual) with optional per-client overrides. Resolution: client override → type rule → OFF; reads live (no restart). Both halves of every gate read this one service: the nav hides what it says is off AND the service entry point refuses it (hiding is never security — every client user holds the same `ROLE_CLIENT` authorities). New client features hook in here, NEVER via a new `SystemSetting` flag. **Two seed conventions:** a genuinely NEW/dark-launched feature seeds **OFF** (ships dark, ops enables); a feature that is already LIVE and being brought under the matrix as a kill switch seeds **ON** (or it withdraws a live capability on deploy). Current features (16): batch payments, service requests, cash-request batches, USD cash requests (dark — a POLICY switch widening cash-request source eligibility from read-only custodial accounts to full-access USD/FCA BANK accounts, wallets excluded; OFF = custodial-only, which is also the revert), telegraphic transfers (dark), ZIPIT (dark), RTGS, internal transfers, own-account transfers, wallet transfers, standing orders, airtime, ZIMRA customs duty (dark), ZIMRA domestic tax (dark), beneficiaries, multi-profile access (dark). ⚠️ **ZIMRA seeds dark on BOTH types** — the client flows are unreleased and the only thing keeping them out of reach otherwise is that no client has ZIMRA-registered tax accounts, which is an incidental gate a single back-office registration would remove; ops enables ZIMRA (and narrows domestic tax to corporates) at go-live. `featureGate()` in `TransactionServiceImpl` maps EVERY transfer/payment `ExtendedType` to its feature — a PAYMENT splits airtime vs ZIMRA by **provider**, ZIMRA splits domestic-vs-customs by **product**, and wallet-resolved transfers answer to `WALLET_TRANSFER` (no own view page). ⚠️ **Beneficiaries has TWO entry points**: the standalone page (`create` — refused when off) and mid-transfer "save beneficiary" (`createFromTransaction` — **silently skipped** when off so the transfer is never aborted). ⚠️ Multi-profile resolves on the user's **HOME** company type, not the active profile (or a corporate who switches into an individual profile loses the switcher). A feature-off view guard redirects home with a `flashError` toast (the layout bridges `flashError`/`flashSuccess` → `displayToaster`; a bare `error` flash is dropped). New enum value needs NO deploy SQL (`EnumCheckConstraintReconciler`) and NO `@ColumnDefault` change (the entity already has one).
+- **System settings** - `SystemSettingService` holds the lone surviving runtime system flag `AUDIT_ENABLED` (the audit-pipeline kill switch — a system-wide switch, not per client type) plus config blobs (RTGS thresholds, branch codes); read via `isFeatureEnabled(...)`, toggled from admin System Settings with **no restart**. ⚠️ The client-facing feature flags (`ZIPIT_ENABLED`, `TELEGRAPHIC_TRANSFER_ENABLED`, `MULTI_PROFILE_ACCESS_ENABLED`) were **RETIRED onto the ClientFeature matrix** — a one-time boot migration (`ClientFeatureService.retireLegacyFeatureFlags`) deletes the old rows. Do NOT reintroduce a client feature as a system setting; a feature flag for a client-facing capability belongs on the matrix, and NEVER a `serviceConfig` value.
 - **Document attachments** - `AttachmentService` + `AttachmentCategory`/`ScanStatus`; category is load-bearing twice (upload policy AND back-office authorization gate) — never reuse it as free-form metadata. See [docs/guides/document-attachments.md](docs/guides/document-attachments.md).
 - **Back-office review** - `BackOfficeReviewService` + `ReviewEventType`/`ReviewResourceType`/`ReviewVisibility`; the hand-processing queue behind RTGS and telegraphic transfers.
+- **STP messages (RTGS MT103 portal)** - back-office view of the MT103 traffic exchanged with TrustLink, at `/back-office/stp/messages` (templates + JS under `backoffice/stp/`). **The messages themselves live in trustlink-integration**, reached through `TrustlinkClient` — OB stores only `StpMessageActionRequest`, the local maker-checker row. Actions run on the STANDARD approval machinery (`Action.STP_MESSAGE_RESUBMIT` → `QueuedAction` → `ApprovalDelegator`), so only an approved request reaches trustlink; `BackOfficeStpMessageActionServiceImpl` holds the reason, the display snapshot and the upstream outcome. Permissions split maker/checker: `STP_MESSAGES_VIEW`, `STP_MESSAGE_RESUBMIT_INITIATE` (Operations Officer), `STP_MESSAGE_RESUBMIT_APPROVE` (Operations Supervisor). ⚠️ **`BackOfficeStpMessageActionApiController` has NO `@PreAuthorize` — the `SecurityConfig` URL matchers ARE the entire gate**; `SecurityConfigCoverageTest` locks them, so never "tidy" a matcher without it. ⚠️ **A resubmit rotates the PAYMENT REFERENCE to `{base}R{n}`, never the UETR** (same payment = same UETR, and the channel's `upstreamReference` IS the UETR) — the network rejects a `:20:` it has already accepted. ⚠️ **trustlink-integration has NO `EnumCheckConstraintReconciler`**, so unlike this repo a new (or RENAMED) `SwiftMessageEventType` value needs one-time deploy SQL there — see its `docs/deploy/`.
 - **Individual banking** - `ParticipantType` (`CORPORATE, INDIVIDUAL, BACK_OFFICE`) drives client nav and feature gating. ⚠️ In Thymeleaf **`th:if` outranks `th:with` (precedence 300 vs 800)** — both on one element makes the `th:with` vars read as null inside the condition, which has already taken the whole client side down for every participant type.
 </file_map>
 
@@ -343,6 +303,27 @@ public ResponseEntity<?> uploadBatch(@RequestParam("file") MultipartFile file,
 }
 ```
 
+### Notification Emails — free text and deep links
+Bodies are hand-built HTML strings in `ServiceUtils`. Two rules, both load-bearing:
+
+```java
+// 1. ESCAPE every free-text / user-supplied value. Raw interpolation into an email body is an
+//    HTML-injection hole into staff and client mailboxes — a maker can plant a phishing anchor
+//    in the very email approvers are trained to trust.
+emailBuilder.append(String.format("<h4>Reason: %s</h4>", escapeEmailHtml(request.getReason())));
+
+// 2. CLICKABLE deep links MUST come off serviceConfig.getAppBaseUrl() (service-config.app-base-url),
+//    never a hardcoded host. The base URL is per-environment; a hardcoded one walks a dev or UAT
+//    recipient into PRODUCTION. Canonical example: the password-reset link in UserService.
+//    ServiceUtils is static, so pass the base URL in from the calling service (which has the bean).
+var link = appLink(appBaseUrl, "back-office/stp/messages/" + request.getSwiftMessageId());
+```
+
+⚠️ The ~40 **decorative** `https://banking.innbucks.co.zw` strings in `ServiceUtils` (the footer line
+and the logo `<img src>`) are deliberately hardcoded and stay that way — the logo must resolve from
+the recipient's mail client, which cannot reach an internal host. Only **links a human clicks**
+move to `appBaseUrl`.
+
 ### Caching Pattern
 ```java
 @Cacheable(value = "exchange-rates", key = "#currency")
@@ -426,7 +407,7 @@ if (transaction == null) {
 - **ZimSwitch (zimswitch-integration)** - ZIPIT instant interbank sends. Online-banking stays thin (like RTGS): `TransactionServiceImpl.processRequest` routes `ExtendedTypeDto.ZIPIT` to `ZimSwitchClient.postTransaction` (never `bankClient`); zimswitch-integration orchestrates BOTH legs and owns all reversals. ZIPIT responses are code-driven (`resolveZipitStatus`): `000`→COMPLETED; **only the genuinely AMBIGUOUS outcomes stay PROCESSING** (`009` still processing, `096` system error, `094` duplicate reference, or a missing code) for the poller to settle; **every other code is ERROR** — including `006` (definitive failure, zimswitch owns the reversal) and pass-through debit declines like `051`. ⚠️ Do NOT read this as "else stay PROCESSING": leaving a definitively-failed send in PROCESSING makes it permanently, badge-lessly "in flight" in the UI. Settled by the reconciliation poller (`TransactionProcessor.reconcileProcessingZipitTransactions` → ENQUIRY, never a resend — a resend duplicates to `094`).
   - ⚠️ **The poller gives up.** Each ENQUIRY bumps `Transaction.reconciliationAttempts` and the poller query filters on it. Past `zipitReconciliationEscalationHours` (24h) back office is warned by a loud, throttled log; at `zipitReconciliationMaxAttempts` (1440 ≈ 48h) the row is **parked** — one final once-only ERROR log, never polled again, status stays `PROCESSING` because that IS the truth (only back office can settle it against the switch). Without the cap, a row zimswitch answers `009` for forever (a `DEBIT_FAILED` row) sits at the head of the oldest-first, page-limited queue and starves newer sends.
   - 📏 **A failed TRANSACTION takes `006` (`TRAN_PROCESSING_ERROR`), NEVER two-char `96`** (`SYSTEM_ERROR` is approval-workflow only) and **NEVER `096`** — that is zimswitch's code for an outcome it does not yet know. One string meaning both "it failed" and "we don't know" is how a stranded payment ends up looking settled.
-  - Gated by the runtime `ZIPIT_ENABLED` system setting (`SystemSettingService.isFeatureEnabled` — toggle from admin System Settings, no restart); bank-account sources only.
+  - Gated by `ClientFeature.ZIPIT` (per client TYPE + per-client override, on the admin Client Features screen; ships OFF/OFF, no restart), migrated off the old `ZIPIT_ENABLED` system flag; bank-account sources only.
 - **AuthProfileInterface** - Banks list (incl. ZIPIT eligibility via `BankTranType.ZIPIT`), exchange rates
 - **Config Server** - Centralized configuration
 
@@ -447,47 +428,9 @@ if (transaction == null) {
 <workflow>
 ## COMMON WORKFLOWS
 
-### Adding a New Transaction Type
-1. Add enum value to `ExtendedType` in `domain/enums/ExtendedType.java` (current: `RTGS, ZIPIT, INTERNAL, OWN_ACCOUNT, WALLET_TO_BANK, BANK_TO_WALLET, PAYMENT, TELEGRAPHIC`). **No deploy SQL** — `EnumCheckConstraintReconciler` rebuilds the column's CHECK on boot (see Database Conventions).
-2. Add processing logic in `TransactionServiceImpl.processTransaction()`
-3. Add Feign client method if new external service needed
-4. Add scheduled job if batch processing required
-5. Create view templates in `templates/client/transactions/`
-6. Add controller endpoints (view + API)
-7. **Audit it** — the new type moves money; its initiation, cancellation and outcome must be recorded (see Auditing Any New Feature)
-8. **UI compliance check** — verify against Frontend Conventions (paved path)
-
-### Adding a New Approval Action
-0. **Map it in `audit/ApprovalAuditActions.java`** (resource type + approved/verified/rejected audit actions), or its approvals are NEVER recorded — a silent hole in the audit trail. `ApprovalAuditActionsTest` fails the build if you forget. The rest of its lifecycle (initiated / cancelled / completed / failed) is the service's own job — see Auditing Any New Feature.
-1. Add enum value to `Action` in `domain/enums/Action.java` (current: `AUTH, TRANSACTION, BATCH_PAYMENT, SERVICE_REQUEST, ADD_CLIENT_ACCOUNT, REMOVE_CLIENT_ACCOUNT, ADD_BENEFICIARY, STANDING_ORDER, SERVICE_REQUEST_BATCH`)
-2. Create entity class with approval-required fields
-3. Build a `QueuedAction` and call `AuthorizationService.initiateAction(...)` (amount-aware overload if the action carries a value) — see Approval Workflow Integration. Wire the new `Action` into `AuthorizationServiceImpl.authorizeAction()` and `TokenServiceImpl` switch statements (both must handle every `Action`, or approval/2FA silently drops the new type).
-4. Add callback method for approval completion
-5. Create approval view in appropriate role folder
-6. **UI compliance check** — verify against Frontend Conventions (paved path)
-
-### Adding a New Scheduled Job
-1. Create method in `jobs/TransactionProcessor.java` or new job class
-2. Add `@Scheduled` annotation with cron expression
-3. Prefer `fixedDelayString = "${app.job.schedule.<name>:<ms>}"` for money-path pollers (config-server tunable); use a cron only for windowed/report jobs. **Guard any job that mutates shared rows** with a Hazelcast `FencedLock` or an atomic status claim — the app runs multi-node, and an unguarded poller will double-debit.
-4. Document in `docs/guides/scheduled-jobs.md`
-
-### Adding a New API Endpoint
-1. Create DTO in `domain/dto/` for request/response
-2. Add service method with business logic
-3. Create API controller in `controller/api/{role}/`
-4. Add security configuration in `SecurityConfig.java` if needed
-5. **Audit it if it changes state** — see Auditing Any New Feature (a read-only endpoint needs no record; anything that writes does)
-6. Document in `docs/guides/api-endpoints.md`
-
-### Adding a New Service Request Type
-1. Add enum value to `RequestType` in `domain/enums/RequestType.java`
-2. Add type-specific validation in `ServiceRequestServiceImpl.initiate()` if needed
-3. Update email templates in `ServiceUtils.java` if type-specific content required
-4. Update UI form in `templates/client/service-requests.html` if additional fields needed
-5. Configure notification recipients in config server
-6. **Audit it** — see Auditing Any New Feature
-7. Document in `docs/flows/service-request-flow.md`
+### Adding a New … (Transaction Type / Approval Action / Scheduled Job / API Endpoint / Service Request Type)
+Step-by-step recipes → **the `add-feature-recipes` skill**. The two Definition-of-Done checklists below
+always apply on top of whichever recipe you follow.
 
 ### Auditing Any New Feature (Checklist)
 
@@ -558,23 +501,8 @@ Every feature that touches templates or JS MUST pass this — it is **part of th
 - **[CHANGELOG.md](CHANGELOG.md)** - Version history and release notes
 
 ### Changelog Writing Style
-CHANGELOG.md is read by non-technical users (bank staff, support teams). Write entries that:
-- **Focus on user impact** - "Your theme choice is remembered" not "Fixed localStorage persistence"
-- **Use friendly language** - "Error messages now display clearly" not "Refactored error handler logic"
-- **Avoid jargon** - No "dead code", "refactor", "localStorage", "DOM", "API endpoints"
-- **Describe what users see** - "Password requirements now visible before typing" not "Added helper text div"
-- **Group related changes** - Use sub-bullets for details under a main change
-
-```markdown
-# Good examples
-- Dark mode now stays on when you navigate between pages
-  - Your theme choice is remembered as you use the app
-  - Error pages now also respect your dark mode preference
-
-# Bad examples (too technical)
-- Fixed localStorage.removeItem() call in scripts.html that was clearing theme
-- Added data-hs-appearance preload links to error templates
-```
+CHANGELOG.md is read by non-technical users (bank staff, support teams). Format, voice and worked
+examples → `~/.claude/CLAUDE.md` `## CHANGELOGS` (already loaded in every session).
 
 Comprehensive documentation available in `docs/`:
 
@@ -599,116 +527,12 @@ Comprehensive documentation available in `docs/`:
 
 ## TESTING
 
-Every new feature MUST ship with tests. See the phased test plan under `docs/plans/` for the full strategy and aspirational targets (70% on `service/impl/`, 50% on `controller/`).
+Every new feature MUST ship with tests. Stack, layout, per-layer paved paths, the coverage table and the
+`mvn` commands → **the `testing` skill**.
 
-### Test stack
-
-- **JUnit 5** runner, **AssertJ** assertions, **Mockito** (with `mockito-inline` for static mocking), **H2** for repository tests.
-- **MockMvc** (standalone setup) for controller tests — avoids full Spring context boot.
-- **@DataJpaTest** for repository tests — uses `src/test/resources/application.yaml` + `application-test.yaml` to disable config-server and eureka.
-- **JaCoCo** enforces coverage floors on `mvn verify` (see `pom.xml` `<rules>`).
-
-### Layout
-
-```
-src/test/java/zw/co/innbucks/online/banking/
-├── support/
-│   ├── TestFixtures.java         # builders for Transaction, Batch, Beneficiary, User, AuthenticatedUser
-│   └── MockSecurityContext.java  # setCurrentUser / setDefaultUser / clear
-├── util/                         # *UtilTest
-├── domain/enums/                 # invariant tests (terminal vs intermediate partitioning)
-├── service/impl/                 # @ExtendWith(MockitoExtension.class)
-├── repository/                   # @DataJpaTest
-├── controller/api/{client|backoffice|admin}/  # MockMvc standalone
-├── controller/view/{client|admin|backoffice}/ # MockMvc standalone
-└── jobs/                         # Mockito + ReflectionTestUtils for private methods
-```
-
-### Paved paths
-
-**Service tests** — `@ExtendWith(MockitoExtension.class)` + `@Mock` dependencies + `new ServiceImpl(...)`. When the service uses `AbstractJpaCrudService.put()`, remember `repository.findById()` must return the entity first:
-```java
-when(repository.saveAndFlush(any(Entity.class))).thenAnswer(i -> {
-    Entity e = i.getArgument(0);
-    if (e.getId() == null) e.setId("generated-id");  // simulate UUIDGenerator
-    return e;
-});
-when(repository.findById(anyString())).thenAnswer(i -> Optional.of(entity));
-```
-
-**Controller tests** — `MockMvcBuilders.standaloneSetup(controller).build()`. Validation 400s work out of the box (`@Valid` + bean-validation annotations on DTOs). For `ResourceNotFoundException` or other business exceptions, there is no global advice wired in standalone mode — assert on service invocation instead of HTTP status, or register the advice via `.setControllerAdvice(...)`.
-
-**Repository tests** — `@DataJpaTest` + `@ActiveProfiles("test")`. No further properties needed — the test `application.yaml` disables cloud config. Use `TestEntityManager#persistFlushFind` for setup and clear between tests if needed.
-
-**Auth context** — any code path that reads `WebUtil.getCurrentUser()` needs `MockSecurityContext.setDefaultUser()` in `@BeforeEach` and `MockSecurityContext.clear()` in `@AfterEach`. Override authorities per test for permission guards.
-
-**Enum invariants** — when TranStatus gains a new value, the TRANSITION/TERMINAL partitioning test in `TranStatusTest` will fail on purpose, forcing the author to decide which bucket the new state belongs to.
-
-### Coverage expectations
-
-Floors are a **ratchet, not a target**: each sits a couple of points BELOW actual so an unrelated refactor
-cannot redden the build, and is raised as coverage grows. **NEVER lower one.** Actuals below are LINE
-coverage at the 2026-07-14 review.
-
-| Area | Aspirational | Current floor (build fails below) |
-|------|-------------|----------------------------------|
-| Overall (`BUNDLE`) | — | **53%** (actual 55.7%) |
-| `service/impl/` (PACKAGE) | 70% | **60%** (actual 62.3%) |
-| `controller/api/client/` (PACKAGE) | 50% | **38%** (actual 40.5%) |
-| `controller/api/admin/` (PACKAGE) | 50% | **60%** (actual 65.0% — past the aspiration) |
-| `controller/api/backoffice/` (PACKAGE) | 50% | **42%** (actual 46.0% — floored so it cannot slide while it climbs) |
-| `security/interceptor/` (PACKAGE) | 100% | **95%** (actual 100%) |
-
-The `security/interceptor/` floor is deliberately high. The package is small and holds
-`SessionValidityInterceptor` — the gate that makes deactivation and permission revocation bite on the NEXT
-REQUEST instead of at next sign-in. It is the enforcement point for every revocation in the app, and it sat
-at **0% coverage** until 2026-07-14. Its tests pin the graduated response (account invalid → END the
-session; mandate changed → re-issue the principal, do NOT log them out; profile access withdrawn → return
-them to their own profile) and that re-validation happens on **every** authenticated request — the moment
-someone "optimises" that into a cache, a revocation goes back to being a promise.
-
-Raise floors in `pom.xml` (never lower) as coverage grows. Each new test-covered controller package should gain its own rule.
-
-### Commands
-
-```bash
-# Test only (no coverage check)
-mvn test
-
-# Test + coverage check (fails if below floor)
-mvn verify
-
-# Single test class
-mvn test -Dtest=TransactionServiceImplTest
-
-# Single nested test
-mvn test -Dtest='TransactionServiceImplTest$Cancel#pendingTransactionCanBeCancelled'
-
-# HTML coverage report
-open target/site/jacoco/index.html
-```
+⚠️ Coverage floors in `pom.xml` are a **ratchet: NEVER lower one** to make a build pass — add tests instead.
 
 ## QA COMMANDS
 
-```bash
-# Build without tests
-mvn clean package -DskipTests
-
-# Run tests
-mvn test
-
-# Run specific test class
-mvn test -Dtest=TransactionServiceTest
-
-# Start application (requires config-server)
-mvn spring-boot:run -Dspring-boot.run.profiles=dev
-```
-
-### Manual QA / smoke testing (paved path)
-
-When validating a change against the running app (feature sign-off, bug-fix confirmation, release smoke):
-
-- **Drive every smoke/QA scenario through the UI** with the Playwright browser tools — real login, real clicks, real forms — not raw API/fetch calls. The point is to prove the user-facing flow, including the JS layer, templates, and server gate together. Reach for a direct API call only when a scenario genuinely can't be produced through the UI (e.g. forcing a negative-auth POST a hidden button won't emit), and say so.
-- **Review the UI/UX of every touched page with the `frontend-design` skill** — as the quality/legibility lens (hierarchy, spacing, contrast, button legibility, humanised labels, dates `DD MMM YYYY HH:mm`, focus/aria, empty/error states), NOT a licence to introduce a new aesthetic. House style wins; model from the closest canonical page.
-- The user starts the local stack (config-server / discovery / online-banking) from the IDE — do NOT drive `mvn spring-boot:run` in the background. App runs on `http://localhost:7095`; QA credentials live in `.claude/qa-credentials.md` (gitignored).
-- OTP for 2FA users is emitted to `C:\var\log\apps\online-banking-human.log` as `[QA] Token generated … clearToken` when `serviceConfig.logClearToken=true` (dev only).
+Build/run commands and the manual QA / smoke-testing paved path (drive scenarios through the UI, local
+stack, app URL, QA credentials, dev-log OTP) → **the `manual-qa` skill**.

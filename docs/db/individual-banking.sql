@@ -96,9 +96,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS client_feature_settings_client_override_uniq
 --   SELECT feature, participant_type, count(*) FROM client_feature_settings
 --   WHERE participant_id IS NULL AND deleted IS NULL GROUP BY 1,2 HAVING count(*) > 1;
 
--- STEP 6 — verify the feature matrix seeded itself on boot. Expect one row per feature per client type
--- (participant_id IS NULL = the type-level rule), with corporates enabled and individuals only on the
--- retail-appropriate ones.
+-- STEP 6 — verify the feature matrix seeded itself on boot. Expect **30 rows**: 15 features x 2 client
+-- types (participant_id IS NULL = the type-level rule).
+--
+-- Corporates are enabled on everything they use today; individuals only on the retail-appropriate ones.
+-- FIVE features are legitimately OFF for CORPORATES TOO and that is not a fault to be corrected here:
+-- TELEGRAPHIC_TRANSFER, ZIPIT, MULTI_PROFILE_ACCESS, ZIMRA_CUSTOMS_DUTY and ZIMRA_DOMESTIC_TAX all ship
+-- dark and are turned on from Admin > Client Features when each is ready. Switching one on with SQL here
+-- skips that decision.
 SELECT feature, participant_type, enabled
 FROM client_feature_settings
 WHERE participant_id IS NULL

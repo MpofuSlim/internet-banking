@@ -356,10 +356,11 @@ function toTitleCase(text) {
 }
 
 // Acronyms that toTitleCase would wrongly render as words (e.g. "RTGS" -> "Rtgs").
-const TRANSACTION_TYPE_ACRONYMS = ['RTGS', 'ZIPIT'];
+// Mirrors the list in WebUtil.getDisplayText — change BOTH or emails and screens disagree.
+const TRANSACTION_TYPE_ACRONYMS = ['RTGS', 'ZIPIT', 'STP'];
 
 // Humanise an enum-ish value ("ZIPIT_TRANSFER" -> "ZIPIT Transfer"): underscores to spaces,
-// title-cased, with known acronyms (RTGS, ZIPIT) kept uppercase.
+// title-cased, with known acronyms (RTGS, ZIPIT, STP) kept uppercase.
 function humanizeWithAcronyms(value) {
     let label = toTitleCase(`${value || ''}`.replaceAll('_', ' ').trim());
     TRANSACTION_TYPE_ACRONYMS.forEach(acronym => {
@@ -455,7 +456,12 @@ function disableFormSubmit(shouldDisable, buttonElement) {
             buttonElement.addClass('disabled');
             // Store html() not text(): action buttons carry icon markup (<i class="bi-...">)
             // that a text-only restore would silently strip on re-enable.
-            buttonElement.attr('data-original-text', buttonElement.html());
+            // Capture the label ONCE. A second disable before the matching re-enable would
+            // otherwise record "Processing..." as the original and bake it in permanently — the
+            // button keeps that label for the rest of the page's life, with nothing to restore.
+            if (isNullOrUndefined(buttonElement.attr('data-original-text'))) {
+                buttonElement.attr('data-original-text', buttonElement.html());
+            }
             buttonElement.html('Processing...');
         } else {
             let text = buttonElement.attr('data-original-text');

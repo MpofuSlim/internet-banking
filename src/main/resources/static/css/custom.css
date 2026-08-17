@@ -149,7 +149,15 @@
        area when a form is taller than the viewport (e.g. the 6-input MFA / change
        -password pages on phones); 100vw would also add a horizontal scrollbar. */
     min-height: 100vh;
-    background: url('/img/bg/auth-bg.png');
+    /* The IMAGE alone is not enough, and min-height does not save it: <html> here renders
+       ~24px TALLER than <body> (an anonymous line box from a stray text node the parser
+       leaves as a direct child of <html>). <html> carried no background, so that strip
+       painted WHITE below the form on any viewport short enough to scroll — reported from
+       a real browser, reproduced at 1280x500 and confirmed by painting <html> red.
+       A background-COLOR on the body propagates to the canvas and fills the whole of it,
+       which the image on its own was not doing. #012244 is sampled from the PNG's own
+       edge pixels (uniform on all four corners), so the join is invisible. */
+    background: url('/img/bg/auth-bg.png') #012244;
     background-size: cover;
 }
 
@@ -1015,7 +1023,8 @@ html.dash-theme-dark .dash-num-attention {
    Rather than keep patching opacity, adopt the theme's OWN orange (--bs-orange #fd7e14) as the
    warning tone wherever it renders "soft" — a legible burnt-orange on a clearly visible
    soft-orange fill, exactly the weight the teal/pink softs carry. This is the house convention:
-   any `text-warning` / `bg-soft-warning` / `btn-soft-warning` now reads as orange, light + dark.
+   any `text-warning` / `bg-soft-warning` / `btn-soft-warning` / `alert-soft-warning` now reads as
+   orange, light + dark.
    `theme-dark` is mirrored onto <html> by helper.js.
      Light: text #b5480a on rgba(253,126,20,.12)   Dark: text #fdba74 on rgba(253,126,20,.20)  */
 
@@ -1057,6 +1066,108 @@ html.theme-dark .btn-soft-warning {
 }
 html.theme-dark .text-warning {
     color: #fdba74 !important;
+}
+
+/* --- Soft ALERT text colours (WCAG AA).
+   The theme builds every `.alert-soft-*` by setting the text colour to the SAME hex as its own
+   background tint — e.g. `.alert-soft-warning { color:#f5ca99; background:rgba(245,202,153,.15) }`.
+   On a light page that is pale sand on off-white: measured 1.43:1 where AA body text needs 4.5:1.
+   It is why International Banking reported they "could not see" the request-for-information message
+   during UAT — the panel was rendering correctly all along, the words just were not readable.
+   Whole family measured on the live page (light / dark):
+     light 1.04/1.19 · warning 1.43/7.42 · success 1.87/5.89 · info 2.51/4.47 · danger 2.96/3.86
+     · primary 3.17/3.60 · secondary 3.19/2.93 · dark 11.71/9.51 (the only one that already passed)
+   Fix the TEXT only — the tints are the house look and stay untouched, so nothing shifts visually
+   except legibility. Backgrounds differ per theme (dark mode swaps the whole stylesheet, so the
+   same tint composites over #1e2022 instead of white); every variant therefore needs BOTH rules —
+   a light-only override would leak its dark ink onto the dark tint and fail the other way.
+   `!important` is required for the same reason as the warning block above: the theme stylesheet
+   loads AFTER custom.css, so a plain override at equal specificity loses.
+   `-dark` is deliberately left alone: it already passes in both themes. */
+.alert-soft-primary   { color: #0b47c4 !important; }   /* 6.89:1 on #ebf2ff */
+.alert-soft-secondary { color: #4a5763 !important; }   /* 6.66:1 on #f1f3f5 */
+.alert-soft-success   { color: #05705f !important; }   /* 5.52:1 on #e6f9f6 */
+.alert-soft-info      { color: #0b6879 !important; }   /* 5.78:1 on #e6f6f9 */
+.alert-soft-danger    { color: #c1274c !important; }   /* 5.07:1 on #fdedf1 */
+.alert-soft-light     { color: #4a5568 !important; }   /* 7.47:1 on #fefeff */
+
+html.theme-dark .alert-soft-primary   { color: #8ab4ff !important; }  /* 6.53:1 on #222e43 */
+html.theme-dark .alert-soft-secondary { color: #aab4be !important; }  /* 6.59:1 on #2a2d2f */
+html.theme-dark .alert-soft-success   { color: #00c9a7 !important; }  /* 5.89:1 on #1a3936 — theme's own, already legible */
+html.theme-dark .alert-soft-info      { color: #3fc9e0 !important; }  /* 6.66:1 on #1b3439 */
+html.theme-dark .alert-soft-danger    { color: #ff85a3 !important; }  /* 5.97:1 on #3d272f */
+html.theme-dark .alert-soft-light     { color: #d5d8dc !important; }  /* 11.16:1 on #202224 */
+
+/* Warning follows the house orange convention set above (badge / button / text-warning) rather
+   than the theme's peach, so an alert matches the pill beside it. */
+.alert-soft-warning {
+    color: #b5480a !important;                              /* 4.83:1 on #fff0e3 */
+    background-color: rgba(253, 126, 20, 0.12) !important;
+}
+html.theme-dark .alert-soft-warning {
+    color: #fdba74 !important;                              /* 6.95:1 on #4b331f */
+    background-color: rgba(253, 126, 20, 0.20) !important;
+}
+
+/* Links inside a soft alert inherit the corrected ink (the theme hard-codes them to the same
+   unreadable tint); the underline carries the affordance instead of colour. */
+[class*="alert-soft-"] .alert-link {
+    color: inherit !important;
+    text-decoration: underline;
+}
+
+/* --- Soft BADGE text colours (WCAG AA) — the same accessible ink set as the alerts above.
+   Status pills are the app's most-read status signal and the theme tints them the same way it
+   tints alerts, so they fail the same way. Measured before (light / dark):
+     light 1.04/1.11 · success 1.95/6.49 · info 2.65/4.85 · danger 3.14/4.14 · primary 3.37/3.85
+     · secondary 3.37/3.05 · warning 4.83/6.95 (already fixed above) · dark 13.44/12.10
+   Badges are 10.5px BOLD — under 18.66px bold is still "normal" text to WCAG, so the bar is 4.5,
+   not 3.0. Deliberately reusing the alert inks: one ink per hue across both components, so a
+   status pill and the alert beside it agree. Fills untouched. `.badge.bg-soft-*` (0,2,0) outranks
+   the `.text-*` utility (0,1,0) it sits next to, and both carry !important. */
+.badge.bg-soft-primary   { color: #0b47c4 !important; }   /* 6.89:1 */
+.badge.bg-soft-secondary { color: #4a5763 !important; }   /* 6.66:1 */
+.badge.bg-soft-success   { color: #05705f !important; }   /* 5.55:1 */
+.badge.bg-soft-info      { color: #0b6879 !important; }   /* 5.78:1 */
+.badge.bg-soft-danger    { color: #c1274c !important; }   /* 5.07:1 */
+.badge.bg-soft-light     { color: #4a5568 !important; }   /* 7.51:1 */
+
+html.theme-dark .badge.bg-soft-primary   { color: #8ab4ff !important; }  /* 6.99:1 */
+html.theme-dark .badge.bg-soft-secondary { color: #aab4be !important; }  /* 6.87:1 */
+html.theme-dark .badge.bg-soft-success   { color: #00c9a7 !important; }  /* 6.49:1 — theme's own, already legible */
+html.theme-dark .badge.bg-soft-info      { color: #3fc9e0 !important; }  /* 7.24:1 */
+html.theme-dark .badge.bg-soft-danger    { color: #ff85a3 !important; }  /* 6.40:1 */
+html.theme-dark .badge.bg-soft-light     { color: #d5d8dc !important; }  /* 8.48:1 */
+
+/* --- Muted body copy (WCAG AA).
+   `.text-muted` / `.form-text` carry most of the app's explanatory prose — helper text under
+   fields, timestamps, the "what happens next" paragraphs in review modals. At the theme's #8c98a4
+   on white that is **2.94:1**, so the copy written to explain the hard parts is the least readable
+   text on the page. `.text-secondary` (#71869d) is 3.75:1 and fails too.
+   ⚠️ LIGHT MODE ONLY for muted/form-text: on the dark page (#1e2022) the theme's #91989e already
+   measures 5.59:1, so the dark rules below deliberately RESTORE it rather than change it — without
+   them the darkened light ink would follow into dark mode and fail there instead.
+   Kept a clear step below body text (#1e2022, ~15:1) so the muted/primary hierarchy still reads,
+   and kept muted one step lighter than secondary, as the theme intends.
+   🪤 These need the `html` prefix, not just `!important`. The theme declares `.text-muted` as an
+   `!important` utility at the SAME specificity (0,1,0) and its stylesheet loads AFTER ours, so a
+   bare `.text-muted` override loses the tie on source order — measured still rendering at 2.94:1
+   until the prefix was added. `html .text-muted` (0,1,1) wins on specificity regardless of order,
+   and `html.theme-dark .text-muted` (0,2,1) still outranks that for the dark case. */
+html .text-muted,
+html .form-text {
+    color: #5c6b7a !important;    /* 5.47:1 on white (was #8c98a4, 2.94:1) */
+}
+html.theme-dark .text-muted,
+html.theme-dark .form-text {
+    color: #91989e !important;    /* 5.59:1 on #1e2022 — the theme's own value, preserved */
+}
+
+html .text-secondary {
+    color: #4f5d6b !important;    /* 6.75:1 on white (was #71869d, 3.75:1) */
+}
+html.theme-dark .text-secondary {
+    color: #aab4be !important;    /* 7.77:1 on #1e2022 (was #6d747b, 3.45:1) */
 }
 
 /* --- App toast (#appToast) — icon-forward soft style. Replaces the old solid colour slab:
@@ -1312,4 +1423,39 @@ html.theme-dark .text-warning {
    the default dropdown row is well under a comfortable target. */
 .profile-switch-item {
     min-height: 44px;
+}
+
+/* Copy-to-clipboard icon buttons (.copy-id-btn — references, account numbers, SWIFT codes).
+   The bare icon is a ~14x17 hit area, far under a usable touch target, and it is the ONLY way to
+   lift a reference off a detail page on a phone. Padding rather than min-height: the button sits
+   inline beside the value it copies, so growing its box vertically would push the row apart.
+   Phones only — the desktop cursor does not need the extra area and the rows stay tight. */
+@media (max-width: 575.98px) {
+    .copy-id-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 44px;
+        min-height: 44px;
+        margin: -0.75rem -0.5rem -0.75rem 0.25rem;   /* grow the hit area, not the layout */
+        vertical-align: middle;
+    }
+}
+
+/* STP message reference chips (#messageReferenceChips — Reference, Tracking ID (UETR), Settlement ref).
+   A UETR is 36 characters inside a Bootstrap .badge, which is white-space:nowrap and therefore refuses
+   to shrink: the chip runs off the right edge and takes the whole page into horizontal scroll (437px
+   of content in a 375px viewport). The flex-wrap on the container cannot help — it wraps between
+   chips, never inside one. Let the chip wrap its own contents instead.
+   Phones only — the desktop row fits on one line and stays exactly as it was. */
+@media (max-width: 575.98px) {
+    #messageReferenceChips .badge {
+        max-width: 100%;
+        white-space: normal;
+        text-align: left;
+    }
+
+    #messageReferenceChips code {
+        overflow-wrap: anywhere;
+    }
 }

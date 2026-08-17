@@ -60,7 +60,12 @@ import static zw.co.innbucks.online.banking.util.ServiceUtils.getTelegraphicTran
 
 @Slf4j
 @Service
-@Transactional
+// rollbackOn = Exception: core's ValidationException is CHECKED, and jakarta rolls back only on
+// RuntimeException/Error by default — @SneakyThrows rethrows it unwrapped, so without this a failure
+// AFTER the review is advanced (binding the SWIFT file, sending the client mail) would COMMIT a transfer
+// marked settled with no SWIFT message attached. confirmSettlement's own requireState(APPROVED) then
+// refuses every retry, leaving the row correctable only by hand.
+@Transactional(rollbackOn = Exception.class)
 @RequiredArgsConstructor
 public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTelegraphicTransferService {
 
@@ -191,7 +196,8 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 		transaction.setStatus(TranStatus.COMPLETED);
 		transaction.setProcessed(LocalDateTime.now());
 		// responseCode stays "003" deliberately — "000" means core-banking success, and the
-		// client badge reads COMPLETED + non-000 TELEGRAPHIC as "BANK APPROVED".
+		// client badge reads COMPLETED + non-000 TELEGRAPHIC as "PROCESSED" (not "completed":
+		// the wire is on SWIFT, the beneficiary credit is still downstream).
 		transaction.setResponseDescription("Telegraphic transfer settled by International Banking");
 		transactionService.put(transaction);
 

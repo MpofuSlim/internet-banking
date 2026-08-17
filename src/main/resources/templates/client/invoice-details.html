@@ -110,7 +110,7 @@
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <strong>Amount</strong>
                                                 <strong>
-                                                    <span th:text="${invoice.currency?.name() + ' ' + T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.amount, '')}"></span>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.amount, invoice.currency?.name())}"></span>
                                                 </strong>
                                             </div>
                                         </li>
@@ -119,7 +119,7 @@
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <span>Approved Amount</span>
                                                 <strong>
-                                                    <span th:text="${invoice.currency?.name() + ' ' + T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.approvedAmount, '')}"></span>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.approvedAmount, invoice.currency?.name())}"></span>
                                                 </strong>
                                             </div>
                                         </li>
@@ -161,14 +161,14 @@
                                             th:if="${invoice.discountAmount != null}">
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <span>Discount Amount</span>
-                                                <span th:text="${invoice.currency?.name() + ' ' + T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.discountAmount, '')}"></span>
+                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.discountAmount, invoice.currency?.name())}"></span>
                                             </div>
                                         </li>
                                         <li class="list-group-item text-dark"
                                             th:if="${invoice.feeAmount != null}">
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <span>Fee Amount</span>
-                                                <span th:text="${invoice.currency?.name() + ' ' + T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.feeAmount, '')}"></span>
+                                                <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.feeAmount, invoice.currency?.name())}"></span>
                                             </div>
                                         </li>
                                         <li class="list-group-item list-group-item-light text-dark"
@@ -176,7 +176,7 @@
                                             <div class="d-flex justify-content-between align-items-center">
                                                 <strong>Net Amount (Disbursed)</strong>
                                                 <strong>
-                                                    <span th:text="${invoice.currency?.name() + ' ' + T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.netAmount, '')}"></span>
+                                                    <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).formatAmount(invoice.netAmount, invoice.currency?.name())}"></span>
                                                 </strong>
                                             </div>
                                         </li>
