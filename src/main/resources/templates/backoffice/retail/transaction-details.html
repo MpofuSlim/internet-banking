@@ -263,21 +263,6 @@
                                                     </span>
                                                 </div>
                                             </li>
-                                            <!-- Back office traces a ZIPIT with the beneficiary's bank by the RRN, not
-                                                 by our reference — without it on screen a "where is my money" query
-                                                 cannot be answered from this page. -->
-                                            <li class="list-group-item text-dark"
-                                                th:if="${transaction.extendedType != null and transaction.extendedType.name() == 'ZIPIT' and transaction.upstreamReference != null}">
-                                                <div class="d-flex justify-content-between align-items-center">
-                                                    <span>ZimSwitch Reference (RRN)</span>
-                                                    <span class="text-end">
-                                                        <span th:text="${transaction.upstreamReference}"></span>
-                                                        <a href="javascript:;" class="copy-id-btn link-secondary ms-2"
-                                                           th:attr="data-copy-value=${transaction.upstreamReference}" title="Copy RRN"
-                                                           aria-label="Copy RRN"><i class="bi-clipboard"></i></a>
-                                                    </span>
-                                                </div>
-                                            </li>
                                             <!-- Hidden while PROCESSING: the timestamp is stamped on dispatch, so showing
                                                  it beside an in-flight payment reads as "already settled". -->
                                             <li class="list-group-item text-dark"

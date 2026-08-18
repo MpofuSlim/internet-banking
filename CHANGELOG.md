@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 
+## [1.2.6] - 2026-08-18
+
+### Fixed
+- ZIPIT transfer details no longer show the same reference twice
+  - A ZIPIT payment now travels under one reference end to end, so the separate "ZimSwitch Reference (RRN)" row had become a duplicate of the Reference row — it is removed on both the client and back-office transaction pages
+  - The reference shown is the one the beneficiary's bank also knows the payment by, so it remains the number to quote when chasing a payment
+- Back office now sees the payment's own reference after approving a transaction, instead of the processing system's reference (which could show as "undefined" for payments that complete later)
+- The Cash Instruction option on the New Service Request form now describes cash instructions — it previously carried the Internal Transfer description by mistake
+
+
 ## [1.2.5] - 2026-08-18
 
 ### Added
@@ -979,7 +989,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.5...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.6...HEAD
+[1.2.6]: https://github.com/innbucks/online-banking/compare/1.2.5...1.2.6
 [1.2.5]: https://github.com/innbucks/online-banking/compare/1.2.4...1.2.5
 [1.2.4]: https://github.com/innbucks/online-banking/compare/1.2.3...1.2.4
 [1.2.3]: https://github.com/innbucks/online-banking/compare/1.2.2...1.2.3
