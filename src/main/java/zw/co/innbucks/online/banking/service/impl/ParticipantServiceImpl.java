@@ -1,9 +1,9 @@
 package zw.co.innbucks.online.banking.service.impl;
 
 import jakarta.transaction.Transactional;
-import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -33,7 +33,6 @@ import java.util.Optional;
 @Slf4j
 @Service
 @Transactional
-@RequiredArgsConstructor
 public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> implements ParticipantService {
 
 	final ParticipantRepository repository;
@@ -41,6 +40,19 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	// Repository (not ApprovalTierService) on purpose: the service would close a constructor
 	// cycle — ApprovalTierServiceImpl -> UserService -> ParticipantService.
 	final ApprovalTierRepository approvalTierRepository;
+
+	// @Lazy on the overdraft service: it drags in the BankersRealm Feign client, whose creation
+	// initialises WebMvc -> WebConfig -> ProfileSwitchService -> back to this service — a cycle
+	// that fails the boot. The service is only called inside business methods, never at startup,
+	// so a lazy proxy is safe.
+	public ParticipantServiceImpl(ParticipantRepository repository,
+	                              @Lazy OverdraftFacilityService overdraftFacilityService,
+	                              ApprovalTierRepository approvalTierRepository) {
+
+		this.repository = repository;
+		this.overdraftFacilityService = overdraftFacilityService;
+		this.approvalTierRepository = approvalTierRepository;
+	}
 
 	@Override
 	public Participant findByIdAndValidate(String participantId) throws ValidationException {
