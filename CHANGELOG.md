@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.2.6] - 2026-08-18
+
 ### Fixed
 - ZIPIT transfer details no longer show the same reference twice
   - A ZIPIT payment now travels under one reference end to end, so the separate "ZimSwitch Reference (RRN)" row had become a duplicate of the Reference row — it is removed on both the client and back-office transaction pages
@@ -986,7 +989,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.5...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.6...HEAD
+[1.2.6]: https://github.com/innbucks/online-banking/compare/1.2.5...1.2.6
 [1.2.5]: https://github.com/innbucks/online-banking/compare/1.2.4...1.2.5
 [1.2.4]: https://github.com/innbucks/online-banking/compare/1.2.3...1.2.4
 [1.2.3]: https://github.com/innbucks/online-banking/compare/1.2.2...1.2.3
