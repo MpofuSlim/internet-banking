@@ -126,6 +126,22 @@ class AuthorizationServiceImplTest {
 			verify(actionService, never()).post(any());
 		}
 
+		// An invoice submission ends in the bank lending money — the highest-stakes client action in
+		// the app — so it answers to the same initiator gate as a transfer: a view-only or
+		// approver-only client user must be refused on a direct POST.
+		@Test
+		void invoiceDiscountingWithoutInitiatorPermissionIsForbidden() {
+			MockSecurityContext.clear();   // no initiator permission on the thread
+
+			QueuedAction input = TestFixtures.queuedAction(
+					Action.INVOICE_DISCOUNTING, AuthType.BASIC, TestFixtures.USER_ID);
+
+			ActionResponseDto result = service.initiateAction(input);
+
+			assertThat(result.getResponseCode()).isEqualTo("03");   // ResponseCodes.FORBIDDEN
+			verify(actionService, never()).post(any());
+		}
+
 		@Test
 		void unknownParticipantReturnsError() {
 			when(serviceConfig.getMaxUserPendingActions()).thenReturn(5);

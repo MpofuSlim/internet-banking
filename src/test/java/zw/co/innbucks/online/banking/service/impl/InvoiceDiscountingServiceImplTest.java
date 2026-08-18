@@ -68,6 +68,9 @@ class InvoiceDiscountingServiceImplTest {
 	@Mock private OverdraftFacilityService overdraftFacilityService;
 	@Mock private AuditEventPublisher auditEventPublisher;
 	@Mock private ClientFeatureService clientFeatureService;
+	@Mock private com.hazelcast.core.HazelcastInstance hazelcastInstance;
+	@Mock private com.hazelcast.cp.CPSubsystem cpSubsystem;
+	@Mock private com.hazelcast.cp.lock.FencedLock fencedLock;
 
 	private InvoiceDiscountingServiceImpl service;
 
@@ -79,12 +82,16 @@ class InvoiceDiscountingServiceImplTest {
 				userService, actionService, accountService, participantService, notificationService,
 				authorizationService, attachmentService, overdraftFacilityService,
 				new ApprovalDelegator(actionService, authorizationService, auditEventPublisher),
-				auditEventPublisher, clientFeatureService);
+				auditEventPublisher, clientFeatureService, hazelcastInstance);
 		MockSecurityContext.setDefaultUser();
 		// The matrix defaults ON here so every existing path still reaches its own concern; the
 		// feature-gate test overrides it. Lenient — early-refusal tests never get as far as the gate.
 		lenient().when(clientFeatureService.isEnabled(eq(ClientFeature.INVOICE_DISCOUNTING), any(Participant.class)))
 				.thenReturn(true);
+		// This node wins the cluster-wide disbursement lock by default; the lock test overrides it.
+		lenient().when(hazelcastInstance.getCPSubsystem()).thenReturn(cpSubsystem);
+		lenient().when(cpSubsystem.getLock(anyString())).thenReturn(fencedLock);
+		lenient().when(fencedLock.tryLock()).thenReturn(true);
 	}
 
 	@AfterEach
@@ -272,7 +279,15 @@ class InvoiceDiscountingServiceImplTest {
 			when(systemSettingService.getInvoiceDiscountingMaxInvoiceAgeDays()).thenReturn(null);
 			when(repository.existsActiveByInvoiceNumberAndDebtorParticipantIdAndClientId(
 					anyString(), anyString(), anyString(), any())).thenReturn(false);
-			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			// initiate() persists a FRESH entity (client-supplied ids are discarded), so the save
+			// stub assigns the id the way the real repository would generate one
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> {
+				Invoice saved = i.getArgument(0);
+				if (saved.getId() == null) {
+					saved.setId("invoice-1");
+				}
+				return saved;
+			});
 			when(repository.findById(anyString())).thenAnswer(i -> Optional.of(submittableInvoice()));
 		}
 
@@ -296,6 +311,38 @@ class InvoiceDiscountingServiceImplTest {
 			assertThat(response.getResponseCode()).isEqualTo("06");
 			assertThat(response.getResponseDescription()).contains("not available");
 			verify(authorizationService, never()).initiateAction(any(QueuedAction.class), any(), any());
+		}
+
+		@Test
+		void forgedPrivilegedFieldsAreDiscardedOnInitiate() {
+
+			stubSubmissionPath();
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(BigDecimal.class), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			// A hand-crafted POST carrying privileged fields: a non-blank id (which used to bypass
+			// the mapper's stamping entirely), a forged BANK_APPROVED status that would reach the
+			// disbursement job with every approval skipped, another client's id, and a self-set
+			// approved amount. None of it may survive to persistence.
+			var forged = submittableInvoice();
+			forged.setId("attacker-chosen-id");
+			forged.setStatus(InvoiceStatus.BANK_APPROVED);
+			forged.setClientId("some-other-client");
+			forged.setInitiatedBy("someone-else");
+			forged.setApprovedAmount(new BigDecimal("999999.00"));
+			forged.setDisbursedAmount(new BigDecimal("999999.00"));
+
+			service.initiate(forged);
+
+			var captor = ArgumentCaptor.forClass(Invoice.class);
+			verify(repository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(captor.capture());
+			var persisted = captor.getAllValues().get(0);
+
+			assertThat(persisted.getStatus()).isEqualTo(InvoiceStatus.INITIATED);
+			assertThat(persisted.getClientId()).isEqualTo(TestFixtures.PARTICIPANT_ID);
+			assertThat(persisted.getApprovedAmount()).isNull();
+			assertThat(persisted.getDisbursedAmount()).isNull();
+			assertThat(persisted.getId()).isNotEqualTo("attacker-chosen-id");
 		}
 
 		@Test
@@ -452,6 +499,66 @@ class InvoiceDiscountingServiceImplTest {
 		}
 	}
 
+	// ─── Debtor dropdown options (client wire) ───────────────────────────
+
+	@Nested
+	class DebtorOptions {
+
+		private Participant supplier(boolean supplierEnabled) {
+			var supplier = new Participant();
+			supplier.setId(TestFixtures.PARTICIPANT_ID);
+			supplier.setInvoiceDiscountingSupplierEnabled(supplierEnabled);
+			return supplier;
+		}
+
+		@Test
+		void featureOffRefusesDebtorEnumeration() {
+
+			var supplier = supplier(true);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier));
+			when(clientFeatureService.isEnabled(eq(ClientFeature.INVOICE_DISCOUNTING), any(Participant.class)))
+					.thenReturn(false);
+
+			// the debtor list answers "which corporates does the bank lend against" — a client
+			// outside the feature must not be able to enumerate it by direct GET
+			org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.getDebtorOptions())
+					.hasMessageContaining("not available");
+			verify(participantService, never()).getEnabledDebtorsForClient(anyString());
+		}
+
+		@Test
+		void nonSupplierIsRefusedDebtorEnumeration() {
+
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier(false)));
+
+			org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.getDebtorOptions())
+					.hasMessageContaining("not enabled for your organisation");
+			verify(participantService, never()).getEnabledDebtorsForClient(anyString());
+		}
+
+		@Test
+		void returnsOnlyIdAndNamePerDebtor() {
+
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(supplier(true)));
+
+			var debtor = new Participant();
+			debtor.setId("debtor-1");
+			debtor.setName("Debtor Ltd");
+			debtor.setInvoiceDiscountingDebtorEnabled(true);
+			debtor.setDiscountingDebtorLimit(new BigDecimal("500000")); // must NOT reach the wire
+			debtor.setBankClientId("012216");                           // must NOT reach the wire
+			when(participantService.getEnabledDebtorsForClient(TestFixtures.PARTICIPANT_ID))
+					.thenReturn(java.util.List.of(debtor));
+
+			var options = service.getDebtorOptions();
+
+			assertThat(options).hasSize(1);
+			assertThat(options.get(0).getId()).isEqualTo("debtor-1");
+			assertThat(options.get(0).getName()).isEqualTo("Debtor Ltd");
+			// the DTO TYPE is the guarantee — it has no limit/BR/contact fields to leak
+		}
+	}
+
 	// ─── BR disbursement pipeline ────────────────────────────────────────
 
 	@Nested
@@ -485,7 +592,17 @@ class InvoiceDiscountingServiceImplTest {
 
 		private void stubQueue(Invoice invoice) {
 			when(repository.findAllByStatusInOrderByCreatedAsc(any())).thenReturn(java.util.List.of(invoice));
-			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			lenient().when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+			// mirror what the committed claim UPDATE does on disk: SUBMITTED, attempts+1, outcome cleared
+			lenient().when(repository.claimForDisbursement(eq(invoice.getId()),
+							eq(InvoiceStatus.SUBMITTED), any()))
+					.thenAnswer(i -> {
+						invoice.setStatus(InvoiceStatus.SUBMITTED);
+						invoice.setDisbursementAttempts(invoice.getDisbursementAttempts() + 1);
+						invoice.setResponseDescription(null);
+						return 1;
+					});
+			lenient().when(repository.findById(invoice.getId())).thenReturn(Optional.of(invoice));
 		}
 
 		@Test
@@ -635,10 +752,82 @@ class InvoiceDiscountingServiceImplTest {
 
 			service.processPendingDisbursements();
 
-			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.BANK_APPROVED);
+			// counts as an attempt (claimed before the supplier check), so a supplier that never
+			// gets a BR client ID lands in terminal ERROR at the cap instead of retrying forever
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.SUBMITTED);
+			assertThat(invoice.getDisbursementAttempts()).isEqualTo(1);
 			assertThat(invoice.getResponseDescription()).contains("BR client ID");
 			org.mockito.Mockito.verify(overdraftFacilityService,
 					org.mockito.Mockito.never()).disburse(any(), any());
+		}
+
+		@Test
+		void secondNodeSkipsTheCycleWhenTheLockIsHeld() {
+
+			when(fencedLock.tryLock()).thenReturn(false);
+
+			service.processPendingDisbursements();
+
+			// this job moves money — a node that loses the cluster lock must not even read the queue
+			verify(repository, never()).findAllByStatusInOrderByCreatedAsc(any());
+			verify(overdraftFacilityService, never()).disburse(any(), any());
+		}
+
+		@Test
+		void lostClaimSkipsTheInvoice() {
+
+			var invoice = boApprovedInvoice();
+			when(repository.findAllByStatusInOrderByCreatedAsc(any())).thenReturn(java.util.List.of(invoice));
+			when(repository.claimForDisbursement(eq(invoice.getId()), eq(InvoiceStatus.SUBMITTED), any()))
+					.thenReturn(0);
+
+			service.processPendingDisbursements();
+
+			verify(overdraftFacilityService, never()).disburse(any(), any());
+			verify(auditEventPublisher, never()).publish(any());
+		}
+
+		@Test
+		void noResponseParksTheInvoiceInsteadOfRetrying() {
+
+			var invoice = boApprovedInvoice();
+			stubQueue(invoice);
+			when(participantService.get(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(brSupplier()));
+			when(overdraftFacilityService.disburse(any(Invoice.class), any(Participant.class)))
+					.thenThrow(new RuntimeException("read timeout"));
+
+			service.processPendingDisbursements();
+
+			// The one-call BR chain may have run to completion (including the settlement transfer)
+			// with the answer lost — a retry risks paying the supplier twice. Terminal, even though
+			// the attempt cap is not spent: the cap governs definitive failures, not ambiguity.
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.ERROR);
+			assertThat(invoice.getResponseDescription()).contains("verify at BankersRealm");
+
+			var captor = ArgumentCaptor.forClass(AuditEvent.class);
+			verify(auditEventPublisher).publish(captor.capture());
+			assertThat(captor.getValue().getAction())
+					.isEqualTo(AuditAction.INVOICE_DISCOUNTING_DISBURSEMENT_FAILED);
+		}
+
+		@Test
+		void interruptedPreviousAttemptParksWithoutANewBrCall() {
+
+			// SUBMITTED with a blank responseDescription is the fingerprint of an attempt that died
+			// between its claim and recording an outcome — the transfer may already have executed.
+			var invoice = boApprovedInvoice();
+			invoice.setStatus(InvoiceStatus.SUBMITTED);
+			invoice.setDisbursementAttempts(1);
+			invoice.setResponseDescription(null);
+			when(repository.findAllByStatusInOrderByCreatedAsc(any())).thenReturn(java.util.List.of(invoice));
+			when(repository.saveAndFlush(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+
+			service.processPendingDisbursements();
+
+			assertThat(invoice.getStatus()).isEqualTo(InvoiceStatus.ERROR);
+			assertThat(invoice.getResponseDescription()).contains("verify at BankersRealm");
+			verify(repository, never()).claimForDisbursement(anyString(), any(), any());
+			verify(overdraftFacilityService, never()).disburse(any(), any());
 		}
 	}
 }

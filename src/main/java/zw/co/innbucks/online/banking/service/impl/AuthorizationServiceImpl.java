@@ -83,7 +83,8 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 				|| Action.SERVICE_REQUEST_BATCH == actionRequest.getAction()
 				|| Action.STP_MESSAGE_RESUBMIT == actionRequest.getAction()
 				|| Action.STP_MESSAGE_REPAIR == actionRequest.getAction()
-				|| Action.STP_MESSAGE_REPROCESS == actionRequest.getAction())) {
+				|| Action.STP_MESSAGE_REPROCESS == actionRequest.getAction()
+				|| Action.INVOICE_DISCOUNTING == actionRequest.getAction())) {
 
 			boolean isClientInitiator = WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT))
 					&& WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_CLIENT_INITIATE_TRANSACTION));

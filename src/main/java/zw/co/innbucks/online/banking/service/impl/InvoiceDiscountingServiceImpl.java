@@ -1,13 +1,17 @@
 package zw.co.innbucks.online.banking.service.impl;
 
+import com.hazelcast.core.HazelcastInstance;
+import com.hazelcast.cp.lock.FencedLock;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import zw.co.innbucks.core.dto.TransactionDto;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
@@ -17,6 +21,7 @@ import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.DebtorOptionDto;
 import zw.co.innbucks.online.banking.domain.dto.FacilityHeadroomDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.enums.Action;
@@ -48,6 +53,7 @@ import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import static zw.co.innbucks.core.util.Util.maskAccountNumber;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.escapeEmailHtml;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -92,6 +98,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	protected final ApprovalDelegator     approvalDelegator;
 	protected final AuditEventPublisher   auditEventPublisher;
 	protected final ClientFeatureService  clientFeatureService;
+	protected final HazelcastInstance     hazelcastInstance;
 
 	@Override
 	public JpaCrudRepository<Invoice> getRepository() {
@@ -100,6 +107,32 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 	@Override
 	public ActionResponseDto initiate(Invoice invoice) {
+
+		// Whitelist-copy onto a FRESH entity: the inbound DTO binds privileged fields too (id,
+		// status, clientId, approvedAmount, disbursement results, ...) and a forged value on any
+		// of them must never survive to persistence — a client-supplied BANK_APPROVED would reach
+		// the disbursement job with every approval skipped. The server owns everything else.
+		var submitted = invoice;
+		invoice = new Invoice();
+		invoice.setInvoiceNumber(submitted.getInvoiceNumber());
+		invoice.setAmount(submitted.getAmount());
+		invoice.setCurrency(submitted.getCurrency());
+		invoice.setIssueDate(submitted.getIssueDate());
+		invoice.setDueDate(submitted.getDueDate());
+		invoice.setSettlementAccount(submitted.getSettlementAccount());
+		invoice.setDebtorParticipantId(submitted.getDebtorParticipantId());
+		invoice.setNarration(StringUtils.hasText(submitted.getNarration())
+				? submitted.getNarration().trim() : null);
+		invoice.setAttachmentSessionId(submitted.getAttachmentSessionId());
+		invoice.setAttachmentSessionIds(submitted.getAttachmentSessionIds());
+		invoice.setRecourseTermsAccepted(submitted.isRecourseTermsAccepted());
+
+		// server-owned identity — stamped here, not in the mapper, so no request shape can skip it
+		invoice.setStatus(InvoiceStatus.INITIATED);
+		invoice.setInitiatedBy(WebUtil.getUserId());
+		invoice.setInitiatorName(WebUtil.getUserFullName());
+		invoice.setClientId(WebUtil.getParticipantId());
+		invoice.setReference(TransactionUtil.getStan());
 
 		// collect the supporting-document upload sessions; tolerate the legacy single-id field
 		var sessionIds = invoice.getAttachmentSessionIds();
@@ -635,6 +668,31 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	}
 
 	@Override
+	@SneakyThrows
+	@Transactional(readOnly = true)
+	public List<DebtorOptionDto> getDebtorOptions() {
+
+		var participant = participantService.get(WebUtil.getParticipantId())
+				.orElseThrow(() -> new ValidationException("Failed to locate linked client"));
+
+		// Same two gates as initiate(): the view guard is not security, and this endpoint answers
+		// "which corporates does the bank lend against, and by name" — nothing a client outside the
+		// feature (or not enabled as a supplier) has any business enumerating.
+		if (!clientFeatureService.isEnabled(ClientFeature.INVOICE_DISCOUNTING, participant)) {
+			throw new ValidationException("Invoice discounting is not available on this profile");
+		}
+		if (!participant.isInvoiceDiscountingSupplierEnabled()) {
+			throw new ValidationException("Invoice discounting is not enabled for your organisation");
+		}
+
+		// Slim projection ON PURPOSE — the dropdown needs id + name, and the full participant
+		// carries the bank's per-debtor exposure limits, contact email and BR identifiers.
+		return participantService.getEnabledDebtorsForClient(participant.getId()).stream()
+				.map(debtor -> new DebtorOptionDto(debtor.getId(), debtor.getName()))
+				.toList();
+	}
+
+	@Override
 	public BigDecimal getSupplierOutstanding(String clientId) {
 		return repository.sumOutstandingAmountByClientId(clientId, TERMINAL_STATUSES);
 	}
@@ -957,39 +1015,91 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 	// --- Disbursement pipeline (job-driven, no authenticated user) ---
 
+	// NOT_SUPPORTED is load-bearing: the loop wraps remote BR money calls, and under the class-level
+	// @Transactional every claim and DISBURSED write would be one uncommitted flush until the WHOLE
+	// run commits — invisible to another node, and a poisoned transaction late in the run would roll
+	// back (and therefore re-disburse) invoices whose BR transfer already executed. Outside a
+	// transaction each repository write commits on its own, the claim/call/record shape the
+	// transaction and STP-action processors use for the same reason.
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public void processPendingDisbursements() {
 
-		var pending = repository.findAllByStatusInOrderByCreatedAsc(
-				List.of(InvoiceStatus.BANK_APPROVED, InvoiceStatus.SUBMITTED));
+		// One runner cluster-wide: the claim below fences per-row double processing, but this job
+		// moves money, so two nodes must never even race the queue (same pattern as the transaction
+		// pollers). Covers BOTH entry points — the cron and the QA run-now endpoint — because the
+		// lock lives here, not in the scheduler. A node that misses the lock skips; next tick retries.
+		FencedLock lock = hazelcastInstance.getCPSubsystem().getLock("invoice-disbursement-poller");
+		if (!lock.tryLock()) {
+			log.debug("Invoice disbursement poller is running on another instance — skipping this cycle");
+			return;
+		}
+		try {
+			var pending = repository.findAllByStatusInOrderByCreatedAsc(
+					List.of(InvoiceStatus.BANK_APPROVED, InvoiceStatus.SUBMITTED));
 
-		for (var invoice : pending) {
-			try {
-				processDisbursement(invoice);
-			} catch (Exception exception) {
-				// one bad invoice must not halt the rest of the queue
-				log.error("Disbursement processing failed for invoice: {}", invoice.getReference(), exception);
+			for (var invoice : pending) {
+				try {
+					processDisbursement(invoice);
+				} catch (Exception exception) {
+					// one bad invoice must not halt the rest of the queue
+					log.error("Disbursement processing failed for invoice: {}", invoice.getReference(), exception);
+				}
 			}
+		} finally {
+			lock.unlock();
 		}
 	}
 
 	private void processDisbursement(Invoice invoice) {
 
+		// A SUBMITTED row whose last claim cleared responseDescription and nothing wrote one back
+		// means the previous attempt got NO answer — the node died between the claim and recording
+		// an outcome. The BR chain runs inside ONE call (apply → sanction → settlement transfer),
+		// so the transfer may have paid the supplier with the response lost; retrying risks paying
+		// twice. Park it for the credit team to reconcile against BR instead.
+		if (InvoiceStatus.SUBMITTED == invoice.getStatus()
+				&& !StringUtils.hasText(invoice.getResponseDescription())) {
+			parkOutcomeUnknown(invoice,
+					"Previous disbursement attempt got no answer from BankersRealm (interrupted mid-call)");
+			return;
+		}
+
+		// Committed, atomic claim: bumps the attempt counter and clears the last outcome before the
+		// remote call goes out, so a crash mid-call still counts (and is detected above next tick).
+		var claimed = repository.claimForDisbursement(invoice.getId(), InvoiceStatus.SUBMITTED,
+				List.of(InvoiceStatus.BANK_APPROVED, InvoiceStatus.SUBMITTED));
+		if (claimed == 0) {
+			return; // the row moved out of a claimable status under us — nothing to do
+		}
+		invoice = repository.findById(invoice.getId()).orElse(null);
+		if (invoice == null) {
+			return;
+		}
+
 		var supplierOptional = participantService.get(invoice.getClientId())
 				.filter(p -> StringUtils.hasText(p.getBankClientId()));
 
 		if (supplierOptional.isEmpty()) {
+			// counts as an attempt (the claim already bumped the counter), so a never-configured
+			// supplier lands in terminal ERROR at the cap instead of retrying forever
 			recordDisbursementFailure(invoice,
 					"Supplier has no BR client ID configured — set it on the Invoice Discounting tab");
 			return;
 		}
 
-		// claim + audit the attempt BEFORE the remote call so a crash mid-call still counts
-		invoice.setStatus(InvoiceStatus.SUBMITTED);
-		invoice.setDisbursementAttempts(invoice.getDisbursementAttempts() + 1);
-		invoice = repository.saveAndFlush(invoice);
-
-		var response = overdraftFacilityService.disburse(invoice, supplierOptional.get());
+		TransactionDto response;
+		try {
+			response = overdraftFacilityService.disburse(invoice, supplierOptional.get());
+		} catch (Exception exception) {
+			// No response at all — the one-call BR chain may have run to completion (including the
+			// settlement transfer) with the answer lost in transit. Only a definitive BR failure
+			// response is safe to retry; an unknown outcome is not.
+			log.error("BR gave no answer for invoice {} disbursement attempt {}",
+					invoice.getReference(), invoice.getDisbursementAttempts(), exception);
+			parkOutcomeUnknown(invoice, "No response from BankersRealm — the disbursement may have executed");
+			return;
+		}
 
 		// persist resume ids regardless of outcome — a retry must skip completed BR stages
 		var invoiceRef = invoice;
@@ -1018,9 +1128,30 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			recordDisbursementOutcome(invoice, true, null);
 			notifyClientOfDisbursement(invoice);
 		} else {
+			// BR answered and said no: it is the authority that the transfer did NOT complete, and
+			// its resume markers skip whatever did — this is the one failure shape a retry is safe on.
 			recordDisbursementFailure(invoice, StringUtils.hasText(response.getResponseDescription())
 					? response.getResponseDescription() : "BankersRealm disbursement failed");
 		}
+	}
+
+	/**
+	 * Terminal parking for an attempt whose outcome is UNKNOWN — BR may or may not have moved the
+	 * money. Deliberately NOT a retry (retrying an executed transfer pays the supplier twice) and
+	 * deliberately terminal even below the attempt cap: the cap governs definitive failures, not
+	 * ambiguity. The credit team reconciles against BR; if no money moved, the client resubmits
+	 * (terminal ERROR frees the invoice number).
+	 */
+	private void parkOutcomeUnknown(Invoice invoice, String reason) {
+
+		invoice.setStatus(InvoiceStatus.ERROR);
+		invoice.setResponseDescription(reason + " — verify at BankersRealm before re-driving");
+		repository.saveAndFlush(invoice);
+
+		log.error("Invoice {} parked after disbursement attempt {} with UNKNOWN outcome: {}",
+				invoice.getReference(), invoice.getDisbursementAttempts(), reason);
+
+		recordDisbursementOutcome(invoice, false, invoice.getResponseDescription());
 	}
 
 	private void recordDisbursementFailure(Invoice invoice, String reason) {
@@ -1195,12 +1326,12 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
 				"font-family:Verdana'>Good day,<br/><br/>" +
 				"An invoice discounting request requires your approval. Please review the details below:" +
-				String.format("<h4>Customer: %s</h4>", customerName) +
+				String.format("<h4>Customer: %s</h4>", escapeEmailHtml(customerName)) +
 				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
-				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
-				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
+				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
 				String.format("<h4>Due Date: %s</h4>", invoice.getDueDate()) +
 				"<br/><p>Please login to the online banking portal to approve or reject this request.</p>" +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
@@ -1216,13 +1347,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
 				"font-family:Verdana'>Good day,<br/><br/>" +
 				"An invoice discounting request has been approved by the client and requires back office review:" +
-				String.format("<h4>Corporate: %s</h4>", invoice.getSupplierName()) +
+				String.format("<h4>Corporate: %s</h4>", escapeEmailHtml(invoice.getSupplierName())) +
 				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
-				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
 				String.format("<h4>Currency: %s</h4>", invoice.getCurrency()) +
-				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
+				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
 				String.format("<h4>Due Date: %s</h4>", invoice.getDueDate()) +
 				"<br/><p>Please login to the back office portal to review this invoice.</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
@@ -1236,12 +1367,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				"font-family:Verdana'>Good day,<br/><br/>" +
 				"Your invoice discounting request has been rejected. See details below:" +
 				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
-				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
-				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
+				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
 				String.format("<h4>Reason for Rejection: %s</h4>",
-						StringUtils.hasText(invoice.getRejectedReason()) ? invoice.getRejectedReason() : "No reason provided") +
+						StringUtils.hasText(invoice.getRejectedReason())
+								? escapeEmailHtml(invoice.getRejectedReason()) : "No reason provided") +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
@@ -1256,12 +1388,12 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				"font-family:Verdana'>Good day,<br/><br/>" +
 				"Your invoice discounting request has been approved by back office. See details below:" +
 				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
-				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
 				String.format("<h4>Original Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
 				String.format("<h4>Approved Amount: %s</h4>", WebUtil.formatAmount(invoice.getApprovedAmount(),
 						String.valueOf(invoice.getCurrency()))) +
-				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
+				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
 				"<br/><p>The invoice will now proceed to the next stage of processing.</p>" +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
@@ -1277,12 +1409,12 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				"font-family:Verdana'>Good day,<br/><br/>" +
 				"Funds for your discounted invoice have been credited to your settlement account. See details below:" +
 				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
-				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
 				String.format("<h4>Disbursed Amount: %s</h4>", WebUtil.formatAmount(invoice.getDisbursedAmount(),
 						String.valueOf(invoice.getCurrency()))) +
 				String.format("<h4>Settlement Account: %s</h4>",
 						maskAccountNumber(invoice.getSettlementAccount(), '*')) +
-				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
+				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
 				"<br/><p>Per the accepted recourse terms, your organisation remains liable for repayment " +
 				"if the debtor has not paid by the invoice due date.</p>" +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
@@ -1299,12 +1431,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				"font-family:Verdana'>Good day,<br/><br/>" +
 				"Your invoice discounting request has been rejected by the back office. See details below:" +
 				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
-				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
-				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
+				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
 				String.format("<h4>Reason for Rejection: %s</h4>",
-						StringUtils.hasText(invoice.getBoRejectedReason()) ? invoice.getBoRejectedReason() : "No reason provided") +
+						StringUtils.hasText(invoice.getBoRejectedReason())
+								? escapeEmailHtml(invoice.getBoRejectedReason()) : "No reason provided") +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
@@ -1320,13 +1453,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				"Your invoice discounting request has been placed on hold by the back office. " +
 				"Additional documentation or clarification may be required before the review can proceed:" +
 				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
-				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
-				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
+				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
 				String.format("<h4>Reason for Hold: %s</h4>",
-						StringUtils.hasText(invoice.getHoldReason()) ? invoice.getHoldReason() : "No reason " +
-								"provided") +
+						StringUtils.hasText(invoice.getHoldReason())
+								? escapeEmailHtml(invoice.getHoldReason()) : "No reason provided") +
 				"<br/><p>Please contact your relationship manager for the next steps. " +
 				"You will receive a follow-up notification once the review resumes.</p>" +
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
@@ -1343,10 +1476,10 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				"font-family:Verdana'>Good day,<br/><br/>" +
 				"Your invoice discounting request has been released from hold and is now back in review:" +
 				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
-				String.format("<h4>Invoice Number: %s</h4>", invoice.getInvoiceNumber()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
 				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.getAmount(),
 						String.valueOf(invoice.getCurrency()))) +
-				String.format("<h4>Debtor: %s</h4>", invoice.getDebtorName()) +
+				String.format("<h4>Debtor: %s</h4>", escapeEmailHtml(invoice.getDebtorName())) +
 				"<br/><p>You will be notified once the review is complete.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +

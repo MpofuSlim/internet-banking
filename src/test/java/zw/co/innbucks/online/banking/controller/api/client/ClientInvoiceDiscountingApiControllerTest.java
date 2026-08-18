@@ -16,14 +16,10 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceDto;
-import zw.co.innbucks.online.banking.domain.dto.ParticipantDto;
 import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
-import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
-import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
-import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 
 import java.util.List;
@@ -42,9 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ClientInvoiceDiscountingApiControllerTest {
 
 	@Mock private InvoiceMapper invoiceMapper;
-	@Mock private ParticipantMapper participantMapper;
 	@Mock private InvoiceDiscountingService service;
-	@Mock private ParticipantService participantService;
 	@Mock private AuthorizationService authorizationService;
 
 	private MockMvc mockMvc;
@@ -55,7 +49,7 @@ class ClientInvoiceDiscountingApiControllerTest {
 	@BeforeEach
 	void setUp() {
 		ClientInvoiceDiscountingApiController controller = new ClientInvoiceDiscountingApiController(
-				invoiceMapper, participantMapper, service, participantService, authorizationService);
+				invoiceMapper, service, authorizationService);
 		mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 		MockSecurityContext.setDefaultUser();
 	}
@@ -89,14 +83,21 @@ class ClientInvoiceDiscountingApiControllerTest {
 	class Debtors {
 
 		@Test
-		void returnsEnabledDebtorsForClient() throws Exception {
-			Participant debtor = new Participant();
-			when(participantService.getEnabledDebtorsForClient(anyString())).thenReturn(List.of(debtor));
-			when(participantMapper.mapFromDomainList(List.of(debtor))).thenReturn(List.of(new ParticipantDto()));
+		void returnsSlimDebtorOptionsFromTheGatedServiceMethod() throws Exception {
+			// the endpoint must return the id+name projection from the gated service method — the
+			// full ParticipantDto leaks bank limits, contact details and BR identifiers
+			when(service.getDebtorOptions()).thenReturn(List.of(
+					new zw.co.innbucks.online.banking.domain.dto.DebtorOptionDto("debtor-1", "Debtor Ltd")));
 
-			mockMvc.perform(get(BASE + "/debtors")).andExpect(status().isOk());
+			mockMvc.perform(get(BASE + "/debtors"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$[0].id").value("debtor-1"))
+					.andExpect(jsonPath("$[0].name").value("Debtor Ltd"))
+					.andExpect(jsonPath("$[0].discountingDebtorLimit").doesNotExist())
+					.andExpect(jsonPath("$[0].bankClientId").doesNotExist())
+					.andExpect(jsonPath("$[0].email").doesNotExist());
 
-			verify(participantService).getEnabledDebtorsForClient(anyString());
+			verify(service).getDebtorOptions();
 		}
 	}
 

@@ -13,8 +13,10 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
+import zw.co.innbucks.online.banking.audit.AuditEventPublisher;
 import zw.co.innbucks.online.banking.domain.dto.UpdateClientDetailsDto;
 import zw.co.innbucks.online.banking.domain.dto.UpdateInvoiceDiscountingDto;
+import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
@@ -26,7 +28,9 @@ import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -40,6 +44,7 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	// Repository (not ApprovalTierService) on purpose: the service would close a constructor
 	// cycle — ApprovalTierServiceImpl -> UserService -> ParticipantService.
 	final ApprovalTierRepository approvalTierRepository;
+	final AuditEventPublisher auditEventPublisher;
 
 	// @Lazy on the overdraft service: it drags in the BankersRealm Feign client, whose creation
 	// initialises WebMvc -> WebConfig -> ProfileSwitchService -> back to this service — a cycle
@@ -47,11 +52,13 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	// so a lazy proxy is safe.
 	public ParticipantServiceImpl(ParticipantRepository repository,
 	                              @Lazy OverdraftFacilityService overdraftFacilityService,
-	                              ApprovalTierRepository approvalTierRepository) {
+	                              ApprovalTierRepository approvalTierRepository,
+	                              AuditEventPublisher auditEventPublisher) {
 
 		this.repository = repository;
 		this.overdraftFacilityService = overdraftFacilityService;
 		this.approvalTierRepository = approvalTierRepository;
+		this.auditEventPublisher = auditEventPublisher;
 	}
 
 	@Override
@@ -317,16 +324,38 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 				throw new ValidationException("BR client ID is required before a supplier limit can be set");
 			}
 
-			var brLimit = overdraftFacilityService.syncSupplierLimit(participant);
-			participant.setBankLimitId(brLimit.getLimitId());
-			participant.setBankLimitRefNo(brLimit.getLimitRefNo());
-			changes.add(String.format("bankLimitId: '%s' (synced to BR)", brLimit.getLimitId()));
+			try {
+				var brLimit = overdraftFacilityService.syncSupplierLimit(participant);
+				participant.setBankLimitId(brLimit.getLimitId());
+				participant.setBankLimitRefNo(brLimit.getLimitRefNo());
+				changes.add(String.format("bankLimitId: '%s' (synced to BR)", brLimit.getLimitId()));
+			} catch (Exception exception) {
+				// FAILURE is written immediately, BEFORE the throw rolls this transaction back —
+				// a refused credit-limit change is precisely what the trail must hold.
+				auditEventPublisher.publishFailure(AuditAction.INVOICE_DISCOUNTING_CONFIG_CHANGED,
+						exception.getMessage(), configChangeDetails(participant, changes));
+				throw exception;
+			}
 		}
 
 		log.info("User [{}] updating invoice discounting config for participant [{}] with changes: {}",
 				WebUtil.getUserFullName(), clientId, String.join(", ", changes));
 
-		return repository.saveAndFlush(participant);
+		var saved = repository.saveAndFlush(participant);
+
+		// This screen decides who may borrow and how much — every applied change leaves a record.
+		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_CONFIG_CHANGED,
+				"Participant", saved.getId(), configChangeDetails(saved, changes));
+
+		return saved;
+	}
+
+	private Map<String, Object> configChangeDetails(Participant participant, List<String> changes) {
+
+		Map<String, Object> details = new LinkedHashMap<>();
+		details.put("participant", participant.getName());
+		details.put("changes", String.join(", ", changes));
+		return details;
 	}
 
 	@Override

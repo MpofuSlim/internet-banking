@@ -9,11 +9,16 @@ const setup = {
 const events = {
     loadTableData: () => {
         const columns = [
-            { data: "name" },
+            {
+                data: "name",
+                render: function (data) {
+                    return escapeHtml(data);
+                }
+            },
             {
                 data: "email",
                 render: function (data) {
-                    return data || '<span class="text-muted">-</span>';
+                    return data ? escapeHtml(data) : '<span class="text-muted">-</span>';
                 }
             },
             {

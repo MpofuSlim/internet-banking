@@ -207,8 +207,9 @@ public class ServiceUtils {
 
 	/** Null-safe HTML escape for client-entered free text (names, messages, reasons)
 	 *  interpolated into HTML email bodies — raw interpolation is an HTML-injection hole
-	 *  into staff and client mailboxes. */
-	private static String escapeEmailHtml(String value) {
+	 *  into staff and client mailboxes. Public so services that build their own bodies
+	 *  (e.g. invoice discounting) share it instead of re-rolling escaping. */
+	public static String escapeEmailHtml(String value) {
 		return value == null ? "" : HtmlUtils.htmlEscape(value);
 	}
 

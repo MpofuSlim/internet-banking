@@ -5,12 +5,14 @@ import org.springframework.data.domain.Pageable;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.DebtorOptionDto;
 import zw.co.innbucks.online.banking.domain.dto.FacilityHeadroomDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceBoReviewRequest;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 
@@ -23,6 +25,14 @@ public interface InvoiceDiscountingService extends JpaCrudService<Invoice> {
 	Invoice cancel(String invoiceId);
 
 	Page<Invoice> getClientInvoices(String clientId, String search, Pageable pageable);
+
+	/**
+	 * The debtor-dropdown options for the CURRENT client — id + name only, and gated the same
+	 * way as {@link #initiate}: feature matrix + supplier enablement. Returns the slim DTO
+	 * (not Participant) on purpose — the projection is the security boundary; the full
+	 * participant carries bank limits and BR identifiers that must not reach a client wire.
+	 */
+	List<DebtorOptionDto> getDebtorOptions();
 
 	FacilityHeadroomDto getFacilityHeadroom(String clientId);
 

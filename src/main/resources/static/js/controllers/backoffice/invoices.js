@@ -27,17 +27,23 @@ const events = {
                     return moment(data).format("DD MMM YYYY HH:mm");
                 }
             },
-            { data: "invoiceNumber" },
+            {
+                data: "invoiceNumber",
+                // client-entered free text — escape before DataTables injects it as HTML
+                render: function (data) {
+                    return escapeHtml(data);
+                }
+            },
             {
                 data: "supplierName",
                 render: function (data) {
-                    return data || '<span class="text-muted">-</span>';
+                    return data ? escapeHtml(data) : '<span class="text-muted">-</span>';
                 }
             },
             {
                 data: "debtorName",
                 render: function (data) {
-                    return data || '<span class="text-muted">-</span>';
+                    return data ? escapeHtml(data) : '<span class="text-muted">-</span>';
                 }
             },
             {

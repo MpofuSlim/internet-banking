@@ -38,6 +38,7 @@ class ParticipantServiceImplTest {
 	@Mock private ParticipantRepository repository;
 	@Mock private OverdraftFacilityService overdraftFacilityService;
 	@Mock private ApprovalTierRepository approvalTierRepository;
+	@Mock private zw.co.innbucks.online.banking.audit.AuditEventPublisher auditEventPublisher;
 
 	@InjectMocks
 	private ParticipantServiceImpl service;
@@ -101,6 +102,12 @@ class ParticipantServiceImplTest {
 					.hasMessageContaining("BR unreachable");
 
 			verify(repository, never()).saveAndFlush(any(Participant.class));
+			// the refused credit-limit change is recorded BEFORE the throw rolls the tx back
+			verify(auditEventPublisher).publishFailure(
+					org.mockito.ArgumentMatchers.eq(
+							zw.co.innbucks.online.banking.domain.enums.AuditAction.INVOICE_DISCOUNTING_CONFIG_CHANGED),
+					org.mockito.ArgumentMatchers.contains("BR unreachable"),
+					org.mockito.ArgumentMatchers.any());
 		}
 
 		@Test
@@ -123,6 +130,14 @@ class ParticipantServiceImplTest {
 			assertThat(saved.getBankLimitId()).isEqualTo("123");
 			assertThat(saved.getBankLimitRefNo()).isEqualTo("9");
 			assertThat(saved.getDiscountingSupplierLimit()).isEqualByComparingTo("100000");
+
+			// who may borrow and how much changed — the applied change must leave an audit record
+			verify(auditEventPublisher).publishSuccess(
+					org.mockito.ArgumentMatchers.eq(
+							zw.co.innbucks.online.banking.domain.enums.AuditAction.INVOICE_DISCOUNTING_CONFIG_CHANGED),
+					org.mockito.ArgumentMatchers.eq("Participant"),
+					org.mockito.ArgumentMatchers.eq("client-1"),
+					org.mockito.ArgumentMatchers.any());
 		}
 
 		@Test

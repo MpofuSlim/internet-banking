@@ -19,14 +19,12 @@ import zw.co.innbucks.online.banking.domain.dto.ActionApprovalRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRejectionRequest;
 import zw.co.innbucks.online.banking.domain.dto.ActionRequestDto;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.DebtorOptionDto;
 import zw.co.innbucks.online.banking.domain.dto.InvoiceDto;
-import zw.co.innbucks.online.banking.domain.dto.ParticipantDto;
 import zw.co.innbucks.online.banking.domain.enums.ApprovalStatus;
 import zw.co.innbucks.online.banking.domain.mapper.InvoiceMapper;
-import zw.co.innbucks.online.banking.domain.mapper.ParticipantMapper;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
-import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.util.List;
@@ -41,9 +39,7 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 public class ClientInvoiceDiscountingApiController {
 
 	protected final InvoiceMapper              invoiceMapper;
-	protected final ParticipantMapper          participantMapper;
 	protected final InvoiceDiscountingService  service;
-	protected final ParticipantService         participantService;
 	protected final AuthorizationService       authorizationService;
 
 	@PostMapping(value = "initiate")
@@ -127,10 +123,11 @@ public class ClientInvoiceDiscountingApiController {
 	}
 
 	@GetMapping("debtors")
-	ResponseEntity<List<ParticipantDto>> getActiveDebtors() {
+	ResponseEntity<List<DebtorOptionDto>> getActiveDebtors() {
 
-		var debtors = participantService.getEnabledDebtorsForClient(WebUtil.getParticipantId());
-		return ResponseEntity.ok(participantMapper.mapFromDomainList(debtors));
+		// id + name only, gated in the service (feature matrix + supplier enablement) — the full
+		// ParticipantDto leaks bank limits, contact details and BR identifiers to any client user.
+		return ResponseEntity.ok(service.getDebtorOptions());
 	}
 
 }
