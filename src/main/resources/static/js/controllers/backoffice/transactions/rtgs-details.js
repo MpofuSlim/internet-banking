@@ -19,7 +19,8 @@ const events = {
 
     bindEvents: () => {
         $('#approveStpBtn').on('click', function() {
-            events.approveTransaction();
+            confirmationPrompt(events.approveTransaction, 'Approve RTGS Transaction',
+                'Approve and send this RTGS transaction for submission?');
         });
 
         $('#rejectModal').on('show.bs.modal', function() {

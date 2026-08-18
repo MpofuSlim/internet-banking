@@ -8,6 +8,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
+import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.StandingOrderService;
 import zw.co.innbucks.online.banking.service.UtilityService;
 
@@ -27,6 +28,7 @@ class BackOfficeUtilityApiControllerTest {
 
 	@Mock private UtilityService utilityService;
 	@Mock private StandingOrderService standingOrderService;
+	@Mock private InvoiceDiscountingService invoiceDiscountingService;
 	@Mock private ServiceConfig serviceConfig;
 
 	private MockMvc mockMvc;
@@ -34,7 +36,7 @@ class BackOfficeUtilityApiControllerTest {
 	@BeforeEach
 	void setUp() {
 		mockMvc = MockMvcBuilders.standaloneSetup(
-				new BackOfficeUtilityApiController(utilityService, standingOrderService, serviceConfig)).build();
+				new BackOfficeUtilityApiController(utilityService, standingOrderService, invoiceDiscountingService, serviceConfig)).build();
 	}
 
 	@Test
@@ -58,5 +60,26 @@ class BackOfficeUtilityApiControllerTest {
 				.andExpect(status().isOk());
 
 		verify(standingOrderService).getDueOrders(any(), eq(50));
+	}
+
+	@Test
+	void invoiceDisbursementRunNowIsHiddenWhenTheQaFlagIsOff() throws Exception {
+		when(serviceConfig.isQaInvoiceDisbursementRunNowEnabled()).thenReturn(false);
+
+		mockMvc.perform(post("/api/back-office/utility/invoice-disbursement/run-now"))
+				.andExpect(status().isNotFound());
+
+		// gated before any processing — the back-door cannot disburse in prod (flag default off)
+		verify(invoiceDiscountingService, never()).processPendingDisbursements();
+	}
+
+	@Test
+	void invoiceDisbursementRunNowTriggersTheProcessorWhenTheQaFlagIsOn() throws Exception {
+		when(serviceConfig.isQaInvoiceDisbursementRunNowEnabled()).thenReturn(true);
+
+		mockMvc.perform(post("/api/back-office/utility/invoice-disbursement/run-now"))
+				.andExpect(status().isOk());
+
+		verify(invoiceDiscountingService).processPendingDisbursements();
 	}
 }

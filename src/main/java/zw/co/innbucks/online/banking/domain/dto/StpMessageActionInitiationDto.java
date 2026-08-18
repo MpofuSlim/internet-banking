@@ -8,9 +8,12 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.Map;
+
 /**
- * A maker raising an STP message action. Resubmit needs only the reason; repair will add its
- * proposed-changes map here later.
+ * A maker raising an STP message action. Resubmit and reprocess need only the reason; repair
+ * also carries the proposed field changes (validated against the repair whitelist in the
+ * service, and again by trustlink as the authority).
  */
 @Getter
 @Setter
@@ -22,5 +25,8 @@ public class StpMessageActionInitiationDto {
 	@NotBlank(message = "A reason is required")
 	@Size(max = 500, message = "The reason must be 500 characters or fewer")
 	private String reason;
+
+	/** Proposed field changes, keyed by trustlink field name — REPAIR only; ignored elsewhere. */
+	private Map<String, String> changes;
 
 }

@@ -593,6 +593,37 @@ Executes due monthly standing orders. The 07:00 start gives ~2h cushion before T
 - `markCompletedIfTerminal` is invoked from success, exhausted-retries, and resume paths to consistently transition to COMPLETED.
 - 12-month / 12-occurrence cap (inclusive) enforced at validation, not at runtime.
 
+### 10. Invoice Disbursement Processor
+
+**Class:** `InvoiceDisbursementProcessor.java`
+**Method:** `processPendingDisbursements()`
+**Schedule:** `0 */5 8-17 ? * MON-FRI` (every 5 min, Mon–Fri 08:00–17:59)
+**Override:** `app.job.schedule.invoice-disbursement` config property
+
+**Purpose:**
+Drives BankersRealm disbursement for BO-approved invoices. The BO confirm click only marks
+`BANK_APPROVED` — this job moves the money, so a BR outage never blocks or hangs back-office
+approvals.
+
+**Process:**
+1. Fetch invoices in `BANK_APPROVED` (fresh) or `SUBMITTED` (retry), oldest first.
+2. Skip + record a failure when the supplier has no `brClientId` (set on the BO Invoice
+   Discounting tab) — retried once configured.
+3. Claim the attempt BEFORE the remote call: status → `SUBMITTED`, `disbursementAttempts++`,
+   save. A crash mid-call still counts as an attempt.
+4. One `BankersRealmClient.postTransaction` request (`LOAN`/`DISBURSEMENT` +
+   `INVOICE_DISCOUNTING_DETAILS` payload) runs the whole BR chain server-side:
+   overdraft application → sanction → transfer from the loan account to the settlement
+   account. Amount = `min(approvedAmount, amount)`; OD expiry = invoice due date.
+5. Resume ids returned by BR persist after EVERY attempt (`externalReference` =
+   applicationId, `loanAccount`, `externalStatus` = APPLIED|SANCTIONED) — a retry resumes
+   at the first incomplete BR stage instead of duplicating applications.
+6. On success: `DISBURSED` + `disbursedAt`/`disbursedAmount`/`disbursementReference`
+   (BR batch:serial), initiator notified by email.
+7. On failure: stays `SUBMITTED` for the next tick; after
+   `serviceConfig.invoiceDisbursementMaxAttempts` (default 5) → `ERROR` with the last
+   reason on the invoice. Per-invoice try/catch — one bad invoice never halts the queue.
+
 
 
 

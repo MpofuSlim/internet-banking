@@ -111,6 +111,27 @@ public enum AuditAction {
 	STANDING_ORDER_REJECTED(TRANSACTION),
 	STANDING_ORDER_CANCELLED(TRANSACTION),
 
+	// ----- invoice discounting -----
+	// The client's own approval leg (INITIATED → APPROVED/VERIFIED/REJECTED/CANCELLED) mirrors every
+	// other approvable resource. What follows it is unique to this feature: the BANK_* leg is the
+	// bank's own review of an invoice its client has already approved, and DISBURSED is the only
+	// point at which money actually leaves — so each is recorded on its own.
+	INVOICE_DISCOUNTING_INITIATED(TRANSACTION),
+	INVOICE_DISCOUNTING_APPROVED(TRANSACTION),
+	INVOICE_DISCOUNTING_VERIFIED(TRANSACTION),
+	INVOICE_DISCOUNTING_REJECTED(TRANSACTION),
+	INVOICE_DISCOUNTING_CANCELLED(TRANSACTION),
+	INVOICE_DISCOUNTING_BANK_REVIEWED(TRANSACTION),
+	INVOICE_DISCOUNTING_BANK_APPROVED(TRANSACTION),
+	INVOICE_DISCOUNTING_BANK_REJECTED(TRANSACTION),
+	INVOICE_DISCOUNTING_HELD(TRANSACTION),
+	INVOICE_DISCOUNTING_HOLD_RELEASED(TRANSACTION),
+	INVOICE_DISCOUNTING_DISBURSED(TRANSACTION),
+	INVOICE_DISCOUNTING_DISBURSEMENT_FAILED(TRANSACTION),
+	/** The bank's supplier/debtor enablement or credit-limit configuration for a client changed —
+	 *  it changes who may borrow and how much, so the change itself must leave a record. */
+	INVOICE_DISCOUNTING_CONFIG_CHANGED(SYSTEM),
+
 	// ----- service requests -----
 	SERVICE_REQUEST_INITIATED(AuditCategory.SERVICE_REQUEST),
 	SERVICE_REQUEST_APPROVED(AuditCategory.SERVICE_REQUEST),
@@ -139,6 +160,26 @@ public enum AuditAction {
 	STP_MESSAGE_RESUBMIT_COMPLETED(TRANSACTION),
 	/** The approval stood but trustlink refused the resubmit — the maker must raise a fresh request. */
 	STP_MESSAGE_RESUBMIT_FAILED(TRANSACTION),
+	/** A maker proposed beneficiary-field corrections on a failed inbound credit. */
+	STP_MESSAGE_REPAIR_REQUESTED(TRANSACTION),
+	STP_MESSAGE_REPAIR_APPROVED(TRANSACTION),
+	STP_MESSAGE_REPAIR_VERIFIED(TRANSACTION),
+	STP_MESSAGE_REPAIR_REJECTED(TRANSACTION),
+	STP_MESSAGE_REPAIR_CANCELLED(TRANSACTION),
+	/** The approved repair was applied by trustlink and the settlement retry queued. */
+	STP_MESSAGE_REPAIR_COMPLETED(TRANSACTION),
+	/** The approval stood but trustlink refused the repair — the maker must raise a fresh request. */
+	STP_MESSAGE_REPAIR_FAILED(TRANSACTION),
+	/** A maker asked for a failed inbound credit to be re-settled unchanged (transient failure). */
+	STP_MESSAGE_REPROCESS_REQUESTED(TRANSACTION),
+	STP_MESSAGE_REPROCESS_APPROVED(TRANSACTION),
+	STP_MESSAGE_REPROCESS_VERIFIED(TRANSACTION),
+	STP_MESSAGE_REPROCESS_REJECTED(TRANSACTION),
+	STP_MESSAGE_REPROCESS_CANCELLED(TRANSACTION),
+	/** The approved reprocess was queued by trustlink for a fresh settlement attempt. */
+	STP_MESSAGE_REPROCESS_COMPLETED(TRANSACTION),
+	/** The approval stood but trustlink refused the reprocess — the maker must raise a fresh request. */
+	STP_MESSAGE_REPROCESS_FAILED(TRANSACTION),
 
 	// ----- system -----
 	/** A system setting created or changed — the runtime switches, including the audit kill switch. */

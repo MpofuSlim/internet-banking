@@ -5,6 +5,7 @@ import org.springframework.data.domain.Pageable;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.online.banking.domain.dto.UpdateClientDetailsDto;
+import zw.co.innbucks.online.banking.domain.dto.UpdateInvoiceDiscountingDto;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 
@@ -28,6 +29,18 @@ public interface ParticipantService extends JpaCrudService<Participant> {
 	Page<Participant> getParticipantsByTypeAndName(ParticipantType type, String name, Pageable pageable);
 
 	Participant updateClientDetails(String clientId, UpdateClientDetailsDto request);
+
+	Participant updateInvoiceDiscountingConfig(String clientId, UpdateInvoiceDiscountingDto request);
+
+	List<Participant> getEnabledDebtors();
+
+	List<Participant> getEnabledDebtorsForClient(String currentClientId);
+
+	List<Participant> getEnabledSuppliers();
+
+	Page<Participant> getEnabledSuppliers(String search, Pageable pageable);
+
+	Page<Participant> getEnabledDebtors(String search, Pageable pageable);
 
 	/**
 	 * True when the participant is an individual (retail) profile. Corporate-only features

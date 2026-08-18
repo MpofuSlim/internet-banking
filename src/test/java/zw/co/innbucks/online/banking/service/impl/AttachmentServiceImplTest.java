@@ -130,21 +130,18 @@ class AttachmentServiceImplTest {
 		@Test
 		void clientCannotBindAnUploadToAnotherClientsTransaction() {
 
-			// The owner id is named in the request and was never checked. The row carries the UPLOADER's
-			// participant so nothing leaks to them — but back office lists a transaction's attachments
-			// UNFILTERED, so a planted file shows up in their review of someone else's transfer, and the
-			// per-owner count cap could be filled to block the real upload (including back office's own
-			// SWIFT proof, leaving a wire unable to be confirmed).
-			when(transactionRepo.findFirstByIdAndClientId(eq("someone-elses-tx"), anyString()))
-					.thenReturn(Optional.empty());
-
+			// A planted owner id would surface the file in back office's UNFILTERED attachment list for
+			// someone else's transfer, and could fill the per-owner count cap to block the real upload.
+			// Client sessions are refused ANY owner binding at upload time — binding happens server-side
+			// inside the owning feature's transaction, which verifies ownership (requireOwnedBy remains a
+			// second layer should that blanket rule ever narrow). Every live client flow uploads ownerless.
 			AttachmentSessionRequest req = sessionRequest("doc.pdf", "application/pdf",
 					100L, OwnerType.TRANSACTION, AttachmentCategory.TELEGRAPHIC_TRANSFER_SUPPORTING);
 			req.setOwnerId("someone-elses-tx");
 
 			assertThatThrownBy(() -> service.createSession(req, UploadedRole.CLIENT))
 					.isInstanceOf(ValidationException.class)
-					.hasMessageContaining("do not have access to this transaction");
+					.hasMessageContaining("Owner binding is not permitted at upload time");
 		}
 
 		@Test
@@ -208,14 +205,28 @@ class AttachmentServiceImplTest {
 					.thenReturn(corporateParticipant());
 			when(attachmentRepo.countByOwnerTypeAndOwnerIdAndCategory(
 					eq(OwnerType.INVOICE), eq(OWNER_ID), eq(AttachmentCategory.INVOICE)))
-					.thenReturn(1L); // INVOICE policy maxCount = 1
+					.thenReturn(5L); // at INVOICE policy maxCount (5) — next upload must be rejected
 
+			// owner-bound creation is a back-office path; client sessions open ownerless
 			AttachmentSessionRequest req = sessionRequest("dup.pdf", "application/pdf",
 					100L, OwnerType.INVOICE, AttachmentCategory.INVOICE);
+			req.setOwnerId(OWNER_ID);
+
+			assertThatThrownBy(() -> service.createSession(req, UploadedRole.BACK_OFFICE))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Maximum attachments");
+		}
+
+		@Test
+		void rejectsClientSuppliedOwnerId() throws Exception {
+
+			AttachmentSessionRequest req = sessionRequest("invoice.pdf", "application/pdf",
+					100L, OwnerType.INVOICE, AttachmentCategory.INVOICE);
+			req.setOwnerId("someone-elses-invoice-id");
 
 			assertThatThrownBy(() -> service.createSession(req, UploadedRole.CLIENT))
 					.isInstanceOf(ValidationException.class)
-					.hasMessageContaining("Maximum attachments");
+					.hasMessageContaining("Owner binding is not permitted");
 		}
 
 		@Test
@@ -528,11 +539,12 @@ class AttachmentServiceImplTest {
 
 	// ─── helpers ─────────────────────────────────────────────────────────
 
+	// Client sessions open ownerless (the F1 flow binds server-side at completion),
+	// so the canonical request carries no ownerId.
 	private AttachmentSessionRequest sessionRequest(String name, String type, long size,
 	                                                OwnerType ownerType, AttachmentCategory category) {
 		return AttachmentSessionRequest.builder()
 				.ownerType(ownerType)
-				.ownerId(OWNER_ID)
 				.category(category)
 				.originalFileName(name)
 				.declaredContentType(type)

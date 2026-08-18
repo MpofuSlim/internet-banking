@@ -9,18 +9,31 @@ import zw.co.innbucks.online.banking.domain.model.StpMessageActionRequest;
 import zw.co.innbucks.online.banking.domain.dto.StpMessagesSummaryDto;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
- * Maker-checker actions on STP messages (resubmit now; repair/reprocess join later). The message
- * lives upstream in trustlink-integration; this service owns the LOCAL approval half — the
- * pending request, the queued action, approver notification — and instructs trustlink only
- * after a checker approves.
+ * Maker-checker actions on STP messages — resubmit (outbound), repair and reprocess (inbound).
+ * The message lives upstream in trustlink-integration; this service owns the LOCAL approval
+ * half — the pending request, the queued action, approver notification — and instructs
+ * trustlink only after a checker approves.
  */
 public interface BackOfficeStpMessageActionService {
 
 	/** Maker raises a resubmit request for an eligible outbound message. */
 	ActionResponseDto requestResubmit(String swiftMessageId, String reason) throws ValidationException;
+
+	/**
+	 * Maker proposes beneficiary corrections on an eligible failed inbound credit. {@code changes}
+	 * is keyed by trustlink field name; only the repair whitelist is accepted, and values equal to
+	 * the message's current ones are dropped (a repair must change something — reprocess is the
+	 * no-edit verb).
+	 */
+	ActionResponseDto requestRepair(String swiftMessageId, String reason, Map<String, String> changes)
+			throws ValidationException;
+
+	/** Maker asks for an eligible failed inbound credit to be re-settled unchanged. */
+	ActionResponseDto requestReprocess(String swiftMessageId, String reason) throws ValidationException;
 
 	/** Checker asks to decide — issues the 2FA token when the participant requires one. */
 	ActionResponseDto initiateApproval(String requestId) throws ValidationException;

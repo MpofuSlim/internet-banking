@@ -54,6 +54,17 @@ class ClientFeatureTest {
 	}
 
 	@Test
+	@DisplayName("invoice discounting ships dark and is grantable per client")
+	void invoiceDiscountingShipsDarkAndOverridable() {
+
+		// Not yet live: the matrix is the type-level kill switch layered above the per-client supplier
+		// enablement the credit team manages. Dark until go-live; overridable so one corporate can trial it.
+		assertThat(ClientFeature.INVOICE_DISCOUNTING.seedDefaultFor(ParticipantType.CORPORATE)).isFalse();
+		assertThat(ClientFeature.INVOICE_DISCOUNTING.seedDefaultFor(ParticipantType.INDIVIDUAL)).isFalse();
+		assertThat(ClientFeature.INVOICE_DISCOUNTING.isClientOverridable()).isTrue();
+	}
+
+	@Test
 	@DisplayName("the USD cash-request widening ships dark and is grantable per client")
 	void usdCashRequestsShipsDarkAndOverridable() {
 

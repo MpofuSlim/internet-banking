@@ -33,8 +33,9 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
  * Maker-checker actions on STP messages. Endpoint shapes mirror
  * {@link BackOfficeTransactionApiController} (initiate / initiate/approval / approve / reject /
  * cancel) so the front-end 2FA flow ports one-to-one. Authorities are enforced in SecurityConfig:
- * resubmit+cancel behind STP_MESSAGE_RESUBMIT_INITIATE, approve/reject behind
- * STP_MESSAGE_RESUBMIT_APPROVE, reads behind STP_MESSAGES_VIEW.
+ * each verb's request endpoint behind its own {@code STP_MESSAGE_*_INITIATE}, the shared
+ * approve/reject endpoints behind any {@code STP_MESSAGE_*_APPROVE}, cancel behind any INITIATE,
+ * reads behind STP_MESSAGES_VIEW.
  */
 @Slf4j
 @Validated
@@ -52,6 +53,23 @@ public class BackOfficeStpMessageActionApiController {
 			throws ValidationException {
 
 		return ResponseEntity.ok(service.requestResubmit(swiftMessageId, request.getReason()));
+	}
+
+	@PostMapping("messages/{swiftMessageId}/repair")
+	ResponseEntity<ActionResponseDto> requestRepair(@PathVariable String swiftMessageId,
+	                                                @RequestBody @Valid StpMessageActionInitiationDto request)
+			throws ValidationException {
+
+		return ResponseEntity.ok(service.requestRepair(swiftMessageId, request.getReason(),
+				request.getChanges()));
+	}
+
+	@PostMapping("messages/{swiftMessageId}/reprocess")
+	ResponseEntity<ActionResponseDto> requestReprocess(@PathVariable String swiftMessageId,
+	                                                   @RequestBody @Valid StpMessageActionInitiationDto request)
+			throws ValidationException {
+
+		return ResponseEntity.ok(service.requestReprocess(swiftMessageId, request.getReason()));
 	}
 
 	@PostMapping("message-actions/initiate/approval")

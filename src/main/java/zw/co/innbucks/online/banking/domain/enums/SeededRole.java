@@ -15,12 +15,19 @@ import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPOR
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.CORPORATE_USERS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INDIVIDUALS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.DEPARTMENTS_MANAGE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_PROCESS;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.INVOICE_DISCOUNTING_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.ROLES_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_APPROVE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_HOLIDAYS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_HOLIDAYS_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGES_VIEW;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGE_REPAIR_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGE_REPAIR_INITIATE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGE_REPROCESS_APPROVE;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGE_REPROCESS_INITIATE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGE_RESUBMIT_INITIATE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.SYSTEM_SETTINGS_MANAGE;
@@ -68,15 +75,32 @@ public enum SeededRole {
 			SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_OFFICER,
 			// Operations runs the RTGS day: seeing the STP traffic and the holiday calendar is part of
 			// that job, so both _VIEWs seed here. Managing the calendar stays with System Support Supervisor.
-			// The officer RAISES STP resubmits (maker); approving them is the supervisor's half.
+			// The officer RAISES STP resubmits and reprocesses (maker); approving them is the
+			// supervisor's half. REPAIR is deliberately absent — it edits beneficiary data on a
+			// payment, so both halves of it sit supervisor-and-up.
 			EnumSet.of(RTGS_VIEW, TRANSFER_VIEW, TRANSFER_INITIATE, BATCH_VIEW, BATCH_INITIATE,
-					CORPORATES_VIEW, STP_MESSAGES_VIEW, RTGS_HOLIDAYS_VIEW, STP_MESSAGE_RESUBMIT_INITIATE)),
+					CORPORATES_VIEW, STP_MESSAGES_VIEW, RTGS_HOLIDAYS_VIEW, STP_MESSAGE_RESUBMIT_INITIATE,
+					STP_MESSAGE_REPROCESS_INITIATE)),
 
 	OPERATIONS_SUPERVISOR("Operations Supervisor",
-			"Operations Officer capabilities plus approval of transfers, RTGS, batches and STP resubmits",
+			"Operations Officer capabilities plus approval of transfers, RTGS, batches and STP message actions",
 			SystemPermission.ROLE_BACK_OFFICE_OPERATIONS_SUPERVISOR,
+			// Repair's INITIATE seeds here too, not with the officer: editing beneficiary data is the
+			// most powerful STP verb, so raising one is itself supervisor work. Maker ≠ checker still
+			// holds — one supervisor cannot approve their own repair; a second supervisor must.
 			plus(OPERATIONS_OFFICER.permissions, TRANSFER_APPROVE, RTGS_APPROVE, BATCH_APPROVE,
-					STP_MESSAGE_RESUBMIT_APPROVE)),
+					STP_MESSAGE_RESUBMIT_APPROVE, STP_MESSAGE_REPROCESS_APPROVE,
+					STP_MESSAGE_REPAIR_INITIATE, STP_MESSAGE_REPAIR_APPROVE)),
+
+	CREDIT_OFFICER("Credit Officer",
+			"Invoice discounting processing: review, hold and release client-submitted invoices",
+			null,
+			EnumSet.of(INVOICE_DISCOUNTING_VIEW, INVOICE_DISCOUNTING_PROCESS, CORPORATES_VIEW)),
+
+	CREDIT_SUPERVISOR("Credit Supervisor",
+			"Credit Officer capabilities plus approval of reviewed invoices",
+			null,
+			plus(CREDIT_OFFICER.permissions, INVOICE_DISCOUNTING_APPROVE)),
 
 	INTERNATIONAL_BANKING_OFFICER("International Banking Officer",
 			"Telegraphic transfer processing: process requests and request information from clients",

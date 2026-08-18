@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice Discounting — End-to-End Journey</title>
+<style>
+  :root{
+    --navy:#0f2a4a; --blue:#1f5fbf; --ink:#1c2733; --muted:#5b6b7b;
+    --line:#e2e8f0; --bg:#f7f9fc;
+    --green-bg:#e7f6ee; --green-tx:#1a7f47;
+    --blue-bg:#e8f0fd; --blue-tx:#1f5fbf;
+    --amber-bg:#fdf3e2; --amber-tx:#9a6700;
+    --red-bg:#fdecec; --red-tx:#c0392b;
+    --grey-bg:#eef1f5; --grey-tx:#5b6b7b;
+  }
+  *{box-sizing:border-box;}
+  html{-webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--ink); line-height:1.5; margin:0; background:#fff; font-size:14px;
+  }
+  .page{max-width:900px; margin:0 auto; padding:32px 40px;}
+  h1{font-size:30px; color:var(--navy); margin:0 0 4px;}
+  h2{font-size:21px; color:var(--navy); margin:0 0 14px; padding-bottom:8px; border-bottom:2px solid var(--blue);}
+  h3{font-size:16px; color:var(--navy); margin:18px 0 6px;}
+  p{margin:0 0 10px;}
+  .sub{color:var(--muted); font-size:14px;}
+  .lede{font-size:15px; color:var(--ink);}
+  .tag{display:inline-block; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase;
+       background:var(--blue-bg); color:var(--blue-tx); padding:3px 9px; border-radius:20px;}
+  .cover{border-bottom:3px solid var(--navy); padding-bottom:20px; margin-bottom:8px;}
+  .meta{margin-top:14px; font-size:13px; color:var(--muted);}
+  .meta b{color:var(--ink);}
+  section{margin:30px 0;}
+  table{width:100%; border-collapse:collapse; margin:10px 0 16px; font-size:13px;}
+  th,td{text-align:left; padding:9px 11px; border-bottom:1px solid var(--line); vertical-align:top;}
+  th{background:var(--navy); color:#fff; font-weight:600; font-size:12px; letter-spacing:.02em;}
+  tr:nth-child(even) td{background:var(--bg);}
+  .badge{display:inline-block; font-size:11px; font-weight:700; padding:3px 9px; border-radius:5px; white-space:nowrap;}
+  .b-green{background:var(--green-bg); color:var(--green-tx);}
+  .b-blue{background:var(--blue-bg); color:var(--blue-tx);}
+  .b-amber{background:var(--amber-bg); color:var(--amber-tx);}
+  .b-red{background:var(--red-bg); color:var(--red-tx);}
+  .b-grey{background:var(--grey-bg); color:var(--grey-tx);}
+  .stage{display:flex; gap:16px; margin:0 0 14px; padding:16px 18px; border:1px solid var(--line);
+         border-left:5px solid var(--blue); border-radius:8px; background:#fff;}
+  .stage .n{flex:0 0 38px; height:38px; width:38px; border-radius:50%; background:var(--navy); color:#fff;
+            font-weight:700; font-size:17px; display:flex; align-items:center; justify-content:center;}
+  .stage .body{flex:1;}
+  .stage h3{margin:2px 0 6px;}
+  .who{font-size:12px; color:var(--muted); margin-bottom:6px;}
+  .who b{color:var(--ink);}
+  .arrow{color:var(--muted); font-weight:700; padding:0 4px;}
+  .flow{background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:16px 18px; margin:10px 0;
+        line-height:2.2;}
+  .note{background:var(--amber-bg); border:1px solid #f0dcae; border-radius:8px; padding:12px 16px; margin:12px 0;
+        font-size:13px;}
+  .ok{background:var(--green-bg); border:1px solid #bfe6cf;}
+  ul.clean{margin:6px 0 12px; padding-left:20px;} ul.clean li{margin:4px 0;}
+  .two{display:flex; gap:20px; flex-wrap:wrap;}
+  .two > div{flex:1; min-width:240px;}
+  .legend{font-size:12px; color:var(--muted); margin-top:6px;}
+  footer{margin-top:40px; padding-top:14px; border-top:1px solid var(--line); font-size:12px; color:var(--muted);}
+  @media print{
+    .page{max-width:none; padding:0 14mm;}
+    h2{page-break-after:avoid;} .stage,table,.flow,.note{page-break-inside:avoid;}
+    .page-break{page-break-before:always;}
+    a{color:inherit; text-decoration:none;}
+  }
+  @page{ size:A4; margin:16mm 0; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="cover">
+    <span class="tag">For review &amp; business sign-off</span>
+    <h1>Invoice Discounting</h1>
+    <p class="lede sub">The customer journey, end to end — and every status an invoice can pass through.</p>
+    <div class="meta">
+      <b>Product:</b> InnBucks Online Banking &nbsp;•&nbsp;
+      <b>Audience:</b> Business / Operations / Credit &nbsp;•&nbsp;
+      <b>Status:</b> Draft for review &nbsp;•&nbsp;
+      <b>Date:</b> 17 June 2026
+    </div>
+  </div>
+
+  <!-- 1. OVERVIEW -->
+  <section>
+    <h2>1. What it is, in one paragraph</h2>
+    <p class="lede">A corporate <b>supplier</b> has issued an invoice to a customer (the <b>debtor</b>) and is
+      waiting to be paid. Instead of waiting, the supplier sells that unpaid invoice to the bank and receives
+      most of the cash now. The bank advances the funds as an overdraft against the supplier's facility, charges
+      a discount and a small fee, and is repaid when the debtor settles the invoice at its due date.</p>
+    <div class="note ok">
+      <b>Key principle — the supplier is the borrower.</b> The advance sits on the supplier's facility, the
+      supplier accepts <b>recourse</b> (they remain liable if the debtor never pays), and the debtor's payment at
+      maturity is what ultimately clears the advance. The debtor never receives any money in this flow.
+    </div>
+  </section>
+
+  <!-- 2. ROLES -->
+  <section>
+    <h2>2. Who is involved</h2>
+    <table>
+      <tr><th style="width:26%">Role</th><th>What they do</th></tr>
+      <tr><td><b>Supplier</b><br><span class="sub">corporate client</span></td>
+          <td>Submits invoices for discounting, accepts the recourse terms, and receives the funds.</td></tr>
+      <tr><td><b>Debtor</b><br><span class="sub">corporate customer</span></td>
+          <td>Owes the invoice and pays it at maturity. Never receives credit in this process.</td></tr>
+      <tr><td><b>Client approver(s)</b></td>
+          <td>Authorise the supplier's submission, according to the company's approval setup
+              (single or dual approver). Each approver re-accepts the recourse terms.</td></tr>
+      <tr><td><b>Back-office credit team</b></td>
+          <td>The same team handles both setup and review. They set up each corporate's supplier &amp; debtor
+              limits and core-banking client ID, and they review each submitted invoice — two <b>different</b>
+              credit officers review and then confirm it (maker-checker), and the reviewer may approve a
+              reduced amount.</td></tr>
+    </table>
+  </section>
+
+  <!-- 3. JOURNEY -->
+  <section class="page-break">
+    <h2>3. The journey, step by step</h2>
+
+    <div class="stage">
+      <div class="n">0</div>
+      <div class="body">
+        <h3>One-time setup &nbsp;<span class="sub">(back office)</span></h3>
+        <div class="who"><b>Who:</b> Back-office credit team</div>
+        <p>On the corporate's <b>Invoice Discounting</b> tab, the credit team switches the company on as a
+          <b>Supplier</b> and sets its <b>supplier limit</b> and core-banking <b>Client ID</b>. Saving the limit
+          registers the overdraft facility in the core banking system first — so the bank's record and our record
+          can never disagree. Debtor limits (how much the bank will lend against one customer) are set the same way.</p>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="n">1</div>
+      <div class="body">
+        <h3>Submit an invoice &nbsp;<span class="sub">(4-step guided form)</span></h3>
+        <div class="who"><b>Who:</b> Supplier &nbsp;→&nbsp; results in status <span class="badge b-blue">INITIATED</span></div>
+        <ul class="clean">
+          <li><b>Details</b> — invoice number, the debtor, the amount, and which account to receive the funds in.</li>
+          <li><b>Dates &amp; Document</b> — issue and due dates, plus <b>1 to 5 supporting documents</b> (PDF or image, up to 50&nbsp;MB each).</li>
+          <li><b>Summary</b> — a live <b>available-facility</b> check, an <b>indicative price</b> (discount, fee, and what you'll receive), and acceptance of the <b>recourse terms</b>.</li>
+          <li><b>Authorization</b> — a one-time security code (2-step verification) confirms the submission.</li>
+        </ul>
+        <p class="sub">The invoice and its documents are saved together — an invoice can never exist without its supporting document.</p>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="n">2</div>
+      <div class="body">
+        <h3>Company approval</h3>
+        <div class="who"><b>Who:</b> Client approver(s) &nbsp;→&nbsp;
+          <span class="badge b-blue">PARTIALLY_APPROVED</span> <span class="arrow">→</span> <span class="badge b-green">APPROVED</span></div>
+        <p>The submission is authorised according to the company's approval rules — the person who submitted it can
+          never be the only approver where dual control applies, and every approver re-confirms the recourse terms.
+          Once fully approved by the company, the invoice is ready for the bank to review.</p>
+        <p class="sub">Single-approver companies move straight to <b>APPROVED</b>; dual-approver companies pass through <b>PARTIALLY_APPROVED</b> first.</p>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="n">3</div>
+      <div class="body">
+        <h3>Bank review &nbsp;<span class="sub">(two officers)</span></h3>
+        <div class="who"><b>Who:</b> Back-office credit team — a reviewer, then a different confirmer &nbsp;→&nbsp;
+          <span class="badge b-blue">PENDING_BANK_APPROVAL</span> <span class="arrow">→</span> <span class="badge b-green">BANK_APPROVED</span></div>
+        <p>A reviewer checks the invoice and <b>approves</b> it (optionally approving a <b>lower</b> amount, with a
+          reason), <b>holds</b> it for a query, or <b>rejects</b> it. A <b>second, different</b> officer then
+          <b>confirms</b> — re-checking the limits — which clears the invoice for funding.</p>
+        <p class="sub">An invoice can be placed <b>ON&nbsp;HOLD</b> at this stage and released back into review later.</p>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="n">4</div>
+      <div class="body">
+        <h3>Funds disbursed &nbsp;<span class="sub">(automatic)</span></h3>
+        <div class="who"><b>Who:</b> Automated process (business hours) &nbsp;→&nbsp;
+          <span class="badge b-blue">SUBMITTED</span> <span class="arrow">→</span> <span class="badge b-green">DISBURSED</span></div>
+        <p>Once confirmed, a scheduled process registers the advance against the supplier's facility in the core
+          banking system and transfers the <b>net amount</b> (amount, less discount and fee) into the supplier's
+          chosen settlement account. The supplier is emailed when the money lands. If the bank is temporarily
+          unreachable it retries automatically and resumes where it left off.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. STATUS LIFECYCLE -->
+  <section class="page-break">
+    <h2>4. Status lifecycle</h2>
+    <div class="flow">
+      <span class="badge b-blue">INITIATED</span> <span class="arrow">→</span>
+      <span class="badge b-blue">PARTIALLY_APPROVED</span> <span class="arrow">→</span>
+      <span class="badge b-green">APPROVED</span> <span class="arrow">→</span>
+      <span class="badge b-blue">PENDING_BANK_APPROVAL</span> <span class="arrow">→</span>
+      <span class="badge b-green">BANK_APPROVED</span> <span class="arrow">→</span>
+      <span class="badge b-blue">SUBMITTED</span> <span class="arrow">→</span>
+      <span class="badge b-green">DISBURSED</span>
+      <br>
+      <span class="legend">Side paths:</span>
+      &nbsp;<span class="badge b-amber">ON_HOLD</span> <span class="legend">(during bank review, can be released)</span>
+      &nbsp;•&nbsp; <span class="badge b-red">REJECTED</span> / <span class="badge b-grey">CANCELLED</span> / <span class="badge b-red">ERROR</span>
+      <span class="legend">(end states)</span>
+    </div>
+
+    <h3>Full status reference</h3>
+    <table>
+      <tr><th style="width:20%">Status</th><th>What it means</th><th style="width:24%">Who acts next</th></tr>
+      <tr><td><span class="badge b-blue">INITIATED</span></td>
+          <td>Submitted by the supplier; awaiting the company's approval.</td><td>Client approver</td></tr>
+      <tr><td><span class="badge b-blue">PARTIALLY_APPROVED</span></td>
+          <td>One approver has signed off (dual-control companies); awaiting the second.</td><td>Second client approver</td></tr>
+      <tr><td><span class="badge b-green">APPROVED</span></td>
+          <td>Fully approved by the company; awaiting bank review.</td><td>Back-office reviewer</td></tr>
+      <tr><td><span class="badge b-amber">ON_HOLD</span></td>
+          <td>Bank has paused the review (e.g. a query); can be released back into review.</td><td>Back office</td></tr>
+      <tr><td><span class="badge b-blue">PENDING_BANK_APPROVAL</span></td>
+          <td>Reviewer approved; awaiting a second, different officer's confirmation.</td><td>Back-office confirmer</td></tr>
+      <tr><td><span class="badge b-green">BANK_APPROVED</span></td>
+          <td>Bank has confirmed; queued for automatic funding.</td><td>System (disbursement)</td></tr>
+      <tr><td><span class="badge b-blue">SUBMITTED</span></td>
+          <td>Funding in progress with the core banking system.</td><td>System</td></tr>
+      <tr><td><span class="badge b-green">DISBURSED</span></td>
+          <td>Net funds paid into the supplier's settlement account; supplier notified.</td><td>—</td></tr>
+      <tr><td><span class="badge b-red">REJECTED</span></td>
+          <td>Declined by the company or the bank (with a reason). <b>End state.</b></td><td>—</td></tr>
+      <tr><td><span class="badge b-grey">CANCELLED</span></td>
+          <td>Withdrawn by the person who submitted it. <b>End state.</b></td><td>—</td></tr>
+      <tr><td><span class="badge b-red">ERROR</span></td>
+          <td>Funding could not be completed after automatic retries; needs ops attention. <b>End state.</b></td><td>Back office / support</td></tr>
+    </table>
+    <p class="legend">End states (REJECTED, CANCELLED, ERROR) free up the invoice number, so a supplier can
+      re-submit a corrected invoice with the same number.</p>
+  </section>
+
+  <!-- 5. RULES -->
+  <section class="page-break">
+    <h2>5. Key rules &amp; safeguards</h2>
+    <div class="two">
+      <div>
+        <h3>Two kinds of limit</h3>
+        <ul class="clean">
+          <li><b>Supplier limit</b> — the real overdraft facility for the supplier; checked at submission and again at bank confirmation.</li>
+          <li><b>Debtor limit</b> — an internal cap on the bank's total exposure to one customer across all suppliers.</li>
+        </ul>
+        <h3>Recourse terms</h3>
+        <p>The supplier remains liable if the debtor never pays. The terms are accepted at submission and re-accepted
+          by every approver; the exact wording the final approver accepted is stored on the invoice for the record.</p>
+      </div>
+      <div>
+        <h3>Supporting documents</h3>
+        <ul class="clean">
+          <li>At least one required on every submission (1–5 files, 50&nbsp;MB each).</li>
+          <li>Saved together with the invoice; viewable on both the customer and back-office screens.</li>
+        </ul>
+        <h3>Pricing shown up front</h3>
+        <p>Before submitting, the supplier sees an <b>indicative</b> discount, fee, and net amount. Final figures are
+          confirmed by the bank during review and can reflect an adjusted amount.</p>
+        <h3>Security &amp; control</h3>
+        <ul class="clean">
+          <li>2-step verification on submission.</li>
+          <li>Maker-checker on both sides — the submitter can't be the sole approver; the bank reviewer can't also confirm.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. SCOPE -->
+  <section>
+    <h2>6. What this delivers</h2>
+    <ul class="clean">
+      <li>Supplier &amp; debtor setup with limits</li>
+      <li>4-step submission with multiple supporting documents</li>
+      <li>Company approval (single / dual)</li>
+      <li>Bank review — approve, adjust the amount, hold/release, or reject</li>
+      <li>Automatic funding to the supplier's settlement account</li>
+    </ul>
+    <div class="note">
+      <b>Before go-live, two items are owned outside this team:</b> the core-banking stored procedures for the
+      facility and disbursement must be deployed to the target environment, and the agreed mapping codes
+      (purpose / business line / credit officer) must be provided by the core-banking team.
+    </div>
+  </section>
+
+  <footer>
+    Invoice Discounting — customer journey &amp; status reference. Draft for review, 17 June 2026.
+    Prepared for business, operations and credit review.
+  </footer>
+
+</div>
+</body>
+</html>

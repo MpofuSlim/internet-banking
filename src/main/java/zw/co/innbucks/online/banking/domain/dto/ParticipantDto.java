@@ -13,6 +13,9 @@ import zw.co.innbucks.core.dto.BaseDto;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
 @Getter
 @Setter
 @NoArgsConstructor
@@ -33,6 +36,15 @@ public class ParticipantDto extends BaseDto {
 	private AuthType        authType;
 	private boolean         twoFactorAuthEnabled;
 	private boolean         rtgsStpEnabled;
+	private boolean         invoiceDiscountingSupplierEnabled;
+	private boolean         invoiceDiscountingDebtorEnabled;
+	private BigDecimal      discountingSupplierLimit;
+	private LocalDate       discountingSupplierLimitExpiry;
+	private BigDecimal      discountingDebtorLimit;
+	private String          bankClientId;
+	private String          bankLimitId;
+	private String          bankLimitRefNo;
+	private BigDecimal      outstandingAmount;
 	private String          tin;
 	private String          taxpayerName;
 }

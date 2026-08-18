@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title th:text="${client.name + ' - Invoice Discounting'}">Corporate Invoice Discounting</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="content container-fluid pt-1">
+
+        <div th:replace="~{fragments/corporate-client :: corporateClient (activeClientPage='invoice-discounting')}"></div>
+
+        <div class="row justify-content-center">
+            <div class="col-lg-6">
+                <div class="card">
+                    <div class="card-header">
+                        <h4 class="card-title">Invoice Discounting Configuration</h4>
+                        <p class="text-muted mb-0 small">
+                            Controls whether this corporate can submit invoices for discounting (as a supplier) or have
+                            invoices submitted against them (as a debtor), and the bank's exposure caps for each role.
+                        </p>
+                    </div>
+                    <div class="card-body">
+                        <form id="invoiceDiscountingForm" class="needs-validation" novalidate>
+
+                            <!-- Supplier toggle -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="invoiceDiscountingSupplierEnabled">
+                                    Enabled as Supplier
+                                </label>
+                                <div class="col-sm-8">
+                                    <div class="form-check form-switch mt-2">
+                                        <input class="form-check-input" type="checkbox"
+                                               id="invoiceDiscountingSupplierEnabled"
+                                               th:checked="${client.invoiceDiscountingSupplierEnabled}">
+                                        <label class="form-check-label toggle-label"
+                                               for="invoiceDiscountingSupplierEnabled"
+                                               th:text="${client.invoiceDiscountingSupplierEnabled ? 'Enabled' : 'Disabled'}">
+                                            Disabled
+                                        </label>
+                                    </div>
+                                    <small class="form-text text-muted">
+                                        Lets this corporate submit invoices for discounting against approved debtors.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <!-- Supplier limit -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="discountingSupplierLimit">
+                                    Supplier Limit (USD)
+                                </label>
+                                <div class="col-sm-8">
+                                    <div class="input-group">
+                                        <span class="input-group-text">USD</span>
+                                        <input class="form-control" type="number" min="0" step="0.01"
+                                               id="discountingSupplierLimit" placeholder="Leave blank for no limit"
+                                               th:value="${client.discountingSupplierLimit}">
+                                    </div>
+                                    <small class="form-text text-muted">
+                                        Maximum outstanding the bank will fund for this supplier (USD only). Leave blank for
+                                        no limit. Saving updates the overdraft with the bank first; the save is rejected if that fails.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <!-- Supplier limit expiry -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="discountingSupplierLimitExpiry">
+                                    Supplier Limit Expiry <span class="text-danger">*</span>
+                                </label>
+                                <div class="col-sm-8">
+                                    <input class="form-control" type="date"
+                                           id="discountingSupplierLimitExpiry"
+                                           th:min="${T(java.time.LocalDate).now().plusDays(1)}"
+                                           th:value="${client.discountingSupplierLimitExpiry}">
+                                    <div class="invalid-feedback" id="discountingSupplierLimitExpiryError"></div>
+                                    <small class="form-text text-muted">
+                                        When the overdraft facility expires. Required when this corporate is enabled as a supplier.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <!-- Bank client ID -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="bankClientId">
+                                    Bank Client ID
+                                </label>
+                                <div class="col-sm-8">
+                                    <input class="form-control" type="text" maxlength="50"
+                                           id="bankClientId" placeholder="e.g. 012216"
+                                           th:value="${client.bankClientId}">
+                                    <small class="form-text text-muted">
+                                        The corporate's client ID at the bank. Required before a supplier limit can be set.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <!-- Bank overdraft ID / ref — populated by the bank once the facility is registered -->
+                            <div class="row mb-4" th:if="${client.bankLimitId != null and !client.bankLimitId.isEmpty()}">
+                                <label class="col-sm-4 col-form-label form-label">
+                                    Bank Overdraft ID
+                                </label>
+                                <div class="col-sm-8">
+                                    <input class="form-control-plaintext" type="text" readonly
+                                           th:value="${client.bankLimitId + (client.bankLimitRefNo != null and !client.bankLimitRefNo.isEmpty() ? ' (ref ' + client.bankLimitRefNo + ')' : '')}">
+                                    <small class="form-text text-muted">
+                                        The bank's ID for the overdraft facility. Tracked automatically for limit updates.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <hr/>
+
+                            <!-- Debtor toggle -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="invoiceDiscountingDebtorEnabled">
+                                    Enabled as Debtor
+                                </label>
+                                <div class="col-sm-8">
+                                    <div class="form-check form-switch mt-2">
+                                        <input class="form-check-input" type="checkbox"
+                                               id="invoiceDiscountingDebtorEnabled"
+                                               th:checked="${client.invoiceDiscountingDebtorEnabled}">
+                                        <label class="form-check-label toggle-label"
+                                               for="invoiceDiscountingDebtorEnabled"
+                                               th:text="${client.invoiceDiscountingDebtorEnabled ? 'Enabled' : 'Disabled'}">
+                                            Disabled
+                                        </label>
+                                    </div>
+                                    <small class="form-text text-muted">
+                                        Lets suppliers submit invoices for discounting against this corporate as the debtor.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <!-- Debtor limit -->
+                            <div class="row mb-4">
+                                <label class="col-sm-4 col-form-label form-label" for="discountingDebtorLimit">
+                                    Debtor Limit
+                                </label>
+                                <div class="col-sm-8">
+                                    <input class="form-control" type="number" min="0" step="0.01"
+                                           id="discountingDebtorLimit" placeholder="Leave blank for no limit"
+                                           th:value="${client.discountingDebtorLimit}">
+                                    <small class="form-text text-muted">
+                                        Maximum the bank will be owed by this corporate as a debtor, across all suppliers. Leave blank for no limit.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <div class="d-flex justify-content-end">
+                                <button type="submit" id="saveInvoiceDiscountingBtn" class="btn btn-primary">
+                                    Save changes
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section layout:fragment="optional">
+    <script th:inline="javascript">
+        var clientId = /*[[${client.id}]]*/ '';
+    </script>
+    <script th:src="@{/js/controllers/backoffice/corporate-invoice-discounting.js}"></script>
+</section>
+</body>
+</html>

@@ -948,6 +948,10 @@ public class UserService extends AbstractJpaCrudService<User> implements UserDet
 				.termsAcceptedDate(user.getTermsAcceptedDate())
 				.isTwoFactorAuthEnabled(user.isTwoFactorAuthEnabled())
 				.isAccountNonExpired(user.isActive())
+				// Reads the flag off the profile being entered, not the user's home one, so a switch into
+				// a supplier-enabled company lights up invoice discounting there — and a switch back out
+				// of one takes it away again.
+				.invoiceDiscountingSupplierEnabled(participant.isInvoiceDiscountingSupplierEnabled())
 				.authorities(getAuthorities(permissions, roles))
 				.preferedTokenDeliveryChannel(preferredTokenDeliveryChannel)
 				.build();

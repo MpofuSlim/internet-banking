@@ -7,6 +7,7 @@ import zw.co.innbucks.online.banking.domain.dto.AccountBranchDto;
 import zw.co.innbucks.online.banking.domain.dto.RtgsStpThresholdDto;
 import zw.co.innbucks.online.banking.domain.model.SystemSetting;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -38,4 +39,17 @@ public interface SystemSettingService extends JpaCrudService<SystemSetting> {
 	List<AccountBranchDto> getAccountBranches();
 
 	void validateAccountBranch(String branchCode);
+
+	// --- Invoice discounting settings ---
+	int getInvoiceDiscountingMinTenorDays();
+
+	BigDecimal getInvoiceDiscountingDefaultDiscountRate();
+
+	BigDecimal getInvoiceDiscountingDefaultFeeRate();
+
+	BigDecimal getInvoiceDiscountingMaxInvoiceAmount();
+
+	Integer getInvoiceDiscountingMaxInvoiceAgeDays();
+
+	String getInvoiceDiscountingRecourseTerms();
 }

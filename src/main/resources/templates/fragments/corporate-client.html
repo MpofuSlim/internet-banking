@@ -87,6 +87,13 @@
       </li>
       <li class="nav-item">
         <a class="nav-link"
+           th:classappend="${activeClientPage == 'invoice-discounting' ? 'active' : ''}"
+           th:href="@{/back-office/clients/corporates/{corporateId}/invoice-discounting(corporateId=${client.id})}">
+          Invoice Discounting
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link"
            th:classappend="${activeClientPage == 'zimra' ? 'active' : ''}"
            th:href="@{/back-office/clients/corporates/{corporateId}/zimra(corporateId=${client.id})}">
           ZIMRA Registration

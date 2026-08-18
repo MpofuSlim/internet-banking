@@ -59,6 +59,11 @@ public enum SystemPermission {
 	RTGS_VIEW("View the RTGS review queue and reports", BACK_OFFICE, "RTGS review"),
 	RTGS_APPROVE("Approve or reject client-submitted RTGS transfers", BACK_OFFICE, "RTGS review"),
 
+	// ----- back office: invoice discounting review (client-submitted) -----
+	INVOICE_DISCOUNTING_VIEW("View the invoice discounting queue, suppliers and debtors", BACK_OFFICE, "Invoice discounting"),
+	INVOICE_DISCOUNTING_PROCESS("Review, hold and release client-submitted invoices", BACK_OFFICE, "Invoice discounting"),
+	INVOICE_DISCOUNTING_APPROVE("Approve or reject reviewed invoices", BACK_OFFICE, "Invoice discounting"),
+
 	// ----- back office: STP messages (the MT103 traffic exchanged with TrustLink) -----
 	// Each mutation arrives as its own maker-checker permission pair, never by widening VIEW.
 	STP_MESSAGES_VIEW("View STP messages (RTGS MT103 traffic)", BACK_OFFICE, "STP messages"),
@@ -67,6 +72,15 @@ public enum SystemPermission {
 	STP_MESSAGE_RESUBMIT_INITIATE("Request that an outbound STP message be sent to TrustLink again",
 			BACK_OFFICE, "STP messages"),
 	STP_MESSAGE_RESUBMIT_APPROVE("Approve or reject STP message resubmit requests", BACK_OFFICE, "STP messages"),
+	// Repair and reprocess are SEPARATE pairs by design (least privilege): reprocess retries a
+	// failed inbound credit unchanged — the safer verb, holdable without repair — while repair
+	// edits beneficiary data before the retry.
+	STP_MESSAGE_REPAIR_INITIATE("Propose beneficiary corrections on a failed inbound STP credit",
+			BACK_OFFICE, "STP messages"),
+	STP_MESSAGE_REPAIR_APPROVE("Approve or reject STP message repair requests", BACK_OFFICE, "STP messages"),
+	STP_MESSAGE_REPROCESS_INITIATE("Request that a failed inbound STP credit be re-settled unchanged",
+			BACK_OFFICE, "STP messages"),
+	STP_MESSAGE_REPROCESS_APPROVE("Approve or reject STP message reprocess requests", BACK_OFFICE, "STP messages"),
 
 	// ----- back office: telegraphic transfer review (client-submitted, international) -----
 	TELEGRAPHIC_TRANSFER_VIEW("View the telegraphic transfer queue and reports", BACK_OFFICE, "Telegraphic transfers"),

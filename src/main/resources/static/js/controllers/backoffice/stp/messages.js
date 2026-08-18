@@ -163,6 +163,8 @@ const events = {
                                 <div class="row align-items-center gx-2">
                                     <div class="col">
                                         <span class="d-block">
+                                            <span class="badge bg-soft-secondary text-secondary me-1">${
+                                                escapeHtml(humanizeWithAcronyms(request.actionType))}</span>
                                             <code>${escapeHtml(request.paymentReference || '')}</code>
                                             <span class="ms-2 fw-semibold">${escapeHtml(amount)}</span>
                                         </span>
@@ -170,7 +172,7 @@ const events = {
                                         <span class="d-block small text-dark">${escapeHtml(request.reason || '')}</span>
                                     </div>
                                     <div class="col-auto">
-                                        <a class="btn btn-sm btn-soft-primary"
+                                        <a class="btn btn-white btn-sm"
                                            href="/back-office/stp/messages/${escapeHtml(request.swiftMessageId)}">
                                             <i class="bi-eye"></i> Review</a>
                                     </div>
@@ -405,7 +407,7 @@ const helpers = {
         },
         {
             data: 'amount',
-            className: 'text-end',
+            className: 'text-end text-nowrap fw-semibold',
             render: function (data, type, row) {
                 return isNullOrUndefined(data) ? '-' : formatAmount(row.amount, row.currency);
             }
@@ -432,7 +434,7 @@ const helpers = {
             render: function (data) {
                 // A real link, not a button: ops open messages in new tabs beside TrustLink/SWIFT
                 // screens, and the URL is what gets pasted into tickets.
-                return `<a class="btn btn-sm btn-soft-primary" href="/back-office/stp/messages/${escapeHtml(data)}">
+                return `<a class="btn btn-white btn-sm" href="/back-office/stp/messages/${escapeHtml(data)}">
                         <i class="bi-eye"></i> Details</a>`;
             }
         }

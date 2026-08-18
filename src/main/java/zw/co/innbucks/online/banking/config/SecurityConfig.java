@@ -129,13 +129,19 @@ public class SecurityConfig {
 						// so the URL gate and the service gate agree. ----
 						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/messages/*/resubmit")
 							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_INITIATE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/messages/*/repair")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_REPAIR_INITIATE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/messages/*/reprocess")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_REPROCESS_INITIATE")
 						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/message-actions/initiate/approval",
 								"/api/back-office/stp/message-actions/approve", "/api/back-office/stp/message-actions/reject",
 								"/api/back-office/stp/message-actions/resend-token",
 								"/api/back-office/stp/message-actions/resendToken/alternateChannel")
-							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_APPROVE")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_APPROVE",
+									"STP_MESSAGE_REPAIR_APPROVE", "STP_MESSAGE_REPROCESS_APPROVE")
 						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/message-actions/*/cancel")
-							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_INITIATE")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_INITIATE",
+									"STP_MESSAGE_REPAIR_INITIATE", "STP_MESSAGE_REPROCESS_INITIATE")
 						.requestMatchers(HttpMethod.GET, "/api/back-office/stp/message-actions/**")
 							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGES_VIEW")
 
@@ -145,6 +151,20 @@ public class SecurityConfig {
 						// authority — every mutation above carries its own explicit rule. ----
 						.requestMatchers(HttpMethod.GET, "/back-office/stp/messages", "/back-office/stp/messages/**", "/api/back-office/stp/messages/**")
 							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGES_VIEW")
+
+						// ---- invoice discounting review queue (client-submitted). Lists, suppliers
+						// and debtors are read; review/hold/release are maker actions; approve/reject
+						// are the supervisor decision. ----
+						.requestMatchers(HttpMethod.GET,
+								"/back-office/invoice-discounting/**", "/api/back-office/invoice-discounting/**",
+								"/back-office/suppliers/**", "/api/back-office/suppliers/**",
+								"/back-office/debtors/**", "/api/back-office/debtors/**")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_VIEW")
+						.requestMatchers(HttpMethod.POST,
+								"/api/back-office/invoice-discounting/*/approve", "/api/back-office/invoice-discounting/*/reject")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_APPROVE")
+						.requestMatchers("/api/back-office/invoice-discounting/**")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_PROCESS")
 
 						// ---- telegraphic transfer review queue (client-submitted, international;
 						// must precede /back-office/transactions). Maker (process/request-info/
@@ -191,6 +211,10 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_VIEW")
 						.requestMatchers("/api/back-office/utility/standing-orders/run-now")
 							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_MANAGE")
+						// The endpoint itself is additionally config-gated (qaInvoiceDisbursementRunNowEnabled,
+						// default OFF) so production 404s it even for an admin.
+						.requestMatchers("/api/back-office/utility/invoice-disbursement/run-now")
+							.hasAnyAuthority("ROLE_ADMIN", "SYSTEM_SETTINGS_MANAGE")
 						.requestMatchers("/api/back-office/utility/**")
 							.hasAnyAuthority("ROLE_ADMIN", "ZIMRA_PROCESS")
 
@@ -211,6 +235,8 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_DETAILS_VIEW")
 						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/zimra")
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_ZIMRA_VIEW")
+						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/invoice-discounting")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_VIEW")
 						// the bare corporate landing renders the accounts tab
 						.requestMatchers(HttpMethod.GET, "/back-office/clients/corporates/*/accounts",
 								"/back-office/clients/corporates/*")
@@ -246,6 +272,9 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_BENEFICIARIES_VIEW")
 						.requestMatchers(HttpMethod.GET, "/api/back-office/client/*/standing-order/**")
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_STANDING_ORDERS_VIEW")
+						// corporate invoice discounting config update (maker action)
+						.requestMatchers("/api/back-office/client/*/invoice-discounting")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_PROCESS")
 						// ---- individuals (retail): APIs. The list reuses the type-parameterised client API, so
 						// its INDIVIDUAL path must precede the CORPORATES_VIEW catch-all below. Onboarding and
 						// individual administration live on their own /back-office/individual endpoints — the
@@ -292,7 +321,7 @@ public class SecurityConfig {
 						// does fall through to anyRequest().authenticated() — reachable by ANY signed-in user,
 						// back office included. /exchange-rates is deliberately NOT in this list: it is shared
 						// with the back office sidebar and serves a public view to an anonymous caller.
-						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**","/service-requests/**","/standing-orders/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/profiles/**","/api/client/**")
+						.requestMatchers("/accounts/**","/batch-payments/**","/service-request-batches/**","/service-requests/**","/standing-orders/**", "/transactions/**","/transfer/**","/beneficiaries/**","/payment/**","/invoice-discounting/**","/profiles/**","/api/client/**")
 							.hasRole("CLIENT")
 						.anyRequest()
 							.authenticated())

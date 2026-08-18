@@ -29,6 +29,8 @@ public class StpMessageActionDto {
 	private BigDecimal    amount;
 	private String        currency;
 	private String        reason;
+	/** Whitelist-filtered JSON of proposed field changes — REPAIR only; drives the checker's before→after diff. */
+	private String        proposedChanges;
 	private String        failureMessage;
 	private String        maker;
 	private String        makerName;

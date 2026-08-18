@@ -184,7 +184,7 @@
             </div>
           </section>
 
-          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'INDIVIDUALS_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'RTGS_HOLIDAYS_VIEW', 'STP_MESSAGES_VIEW', 'ZIMRA_VIEW', 'TELEGRAPHIC_TRANSFER_VIEW')">
+          <section sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'CORPORATES_VIEW', 'INDIVIDUALS_VIEW', 'TRANSFER_INITIATE', 'TRANSFER_VIEW', 'BATCH_VIEW', 'RTGS_VIEW', 'RTGS_HOLIDAYS_VIEW', 'STP_MESSAGES_VIEW', 'ZIMRA_VIEW', 'INVOICE_DISCOUNTING_VIEW', 'TELEGRAPHIC_TRANSFER_VIEW')">
             <span class="dropdown-header mt-4">Back Office</span>
             <small class="bi-three-dots nav-subtitle-replacer"></small>
 
@@ -274,6 +274,31 @@
                 <i class="bi-file-earmark-check nav-icon"></i>
                 <span class="nav-link-title">ZIMRA TIN Verification</span>
               </a>
+            </div>
+            <div class="nav-item" sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_VIEW')">
+              <a class="nav-link dropdown-toggle" href="#navbarBackOfficeInvoiceDiscountingMenu" role="button"
+                 data-bs-toggle="collapse" data-bs-target="#navbarBackOfficeInvoiceDiscountingMenu"
+                 th:attr="aria-expanded=${#strings.contains(servletPath, '/back-office/suppliers') || #strings.contains(servletPath, '/back-office/debtors') || #strings.contains(servletPath, '/back-office/invoice-discounting')
+                 ? 'true' : 'false'}"
+                 th:classappend="${#strings.contains(servletPath, '/back-office/suppliers') || #strings.contains(servletPath, '/back-office/debtors') || #strings.contains(servletPath, '/back-office/invoice-discounting')
+                    ? 'active':'collapsed'}"
+                 aria-controls="navbarBackOfficeInvoiceDiscountingMenu">
+                <i class="bi bi-receipt nav-icon"></i>
+                <span class="nav-link-title">Invoice Discounting</span>
+              </a>
+              <div class="nav-collapse collapse" data-bs-parent="#navbarBackOfficeInvoiceDiscountingMenu"
+                   id="navbarBackOfficeInvoiceDiscountingMenu"
+                   th:classappend="${#strings.contains(servletPath, '/back-office/suppliers') || #strings.contains(servletPath, '/back-office/debtors') || #strings.contains(servletPath, '/back-office/invoice-discounting') ? 'show':''}">
+                <a class="nav-link "
+                   th:classappend="${#strings.contains(servletPath, '/back-office/suppliers') ? 'active':''}"
+                   th:href="@{/back-office/suppliers}">Suppliers</a>
+                <a class="nav-link "
+                   th:classappend="${#strings.contains(servletPath, '/back-office/debtors') ? 'active':''}"
+                   th:href="@{/back-office/debtors}">Debtors</a>
+                <a class="nav-link "
+                   th:classappend="${#strings.contains(servletPath, '/back-office/invoice-discounting') ? 'active':''}"
+                   th:href="@{/back-office/invoice-discounting}">Invoices</a>
+              </div>
             </div>
             <div class="nav-item">
               <a class="nav-link" th:href="@{/exchange-rates}" data-placement="left"
