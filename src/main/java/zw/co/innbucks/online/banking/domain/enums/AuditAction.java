@@ -157,6 +157,26 @@ public enum AuditAction {
 	STP_MESSAGE_RESUBMIT_COMPLETED(TRANSACTION),
 	/** The approval stood but trustlink refused the resubmit — the maker must raise a fresh request. */
 	STP_MESSAGE_RESUBMIT_FAILED(TRANSACTION),
+	/** A maker proposed beneficiary-field corrections on a failed inbound credit. */
+	STP_MESSAGE_REPAIR_REQUESTED(TRANSACTION),
+	STP_MESSAGE_REPAIR_APPROVED(TRANSACTION),
+	STP_MESSAGE_REPAIR_VERIFIED(TRANSACTION),
+	STP_MESSAGE_REPAIR_REJECTED(TRANSACTION),
+	STP_MESSAGE_REPAIR_CANCELLED(TRANSACTION),
+	/** The approved repair was applied by trustlink and the settlement retry queued. */
+	STP_MESSAGE_REPAIR_COMPLETED(TRANSACTION),
+	/** The approval stood but trustlink refused the repair — the maker must raise a fresh request. */
+	STP_MESSAGE_REPAIR_FAILED(TRANSACTION),
+	/** A maker asked for a failed inbound credit to be re-settled unchanged (transient failure). */
+	STP_MESSAGE_REPROCESS_REQUESTED(TRANSACTION),
+	STP_MESSAGE_REPROCESS_APPROVED(TRANSACTION),
+	STP_MESSAGE_REPROCESS_VERIFIED(TRANSACTION),
+	STP_MESSAGE_REPROCESS_REJECTED(TRANSACTION),
+	STP_MESSAGE_REPROCESS_CANCELLED(TRANSACTION),
+	/** The approved reprocess was queued by trustlink for a fresh settlement attempt. */
+	STP_MESSAGE_REPROCESS_COMPLETED(TRANSACTION),
+	/** The approval stood but trustlink refused the reprocess — the maker must raise a fresh request. */
+	STP_MESSAGE_REPROCESS_FAILED(TRANSACTION),
 
 	// ----- system -----
 	/** A system setting created or changed — the runtime switches, including the audit kill switch. */

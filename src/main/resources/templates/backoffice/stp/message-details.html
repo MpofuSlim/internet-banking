@@ -100,6 +100,14 @@
                          sec:authorize="hasAnyAuthority('ROLE_ADMIN','STP_MESSAGE_RESUBMIT_INITIATE')"></div>
                     <div id="canApproveStpResubmitMarker" class="d-none"
                          sec:authorize="hasAnyAuthority('ROLE_ADMIN','STP_MESSAGE_RESUBMIT_APPROVE')"></div>
+                    <div id="canInitiateStpRepairMarker" class="d-none"
+                         sec:authorize="hasAnyAuthority('ROLE_ADMIN','STP_MESSAGE_REPAIR_INITIATE')"></div>
+                    <div id="canApproveStpRepairMarker" class="d-none"
+                         sec:authorize="hasAnyAuthority('ROLE_ADMIN','STP_MESSAGE_REPAIR_APPROVE')"></div>
+                    <div id="canInitiateStpReprocessMarker" class="d-none"
+                         sec:authorize="hasAnyAuthority('ROLE_ADMIN','STP_MESSAGE_REPROCESS_INITIATE')"></div>
+                    <div id="canApproveStpReprocessMarker" class="d-none"
+                         sec:authorize="hasAnyAuthority('ROLE_ADMIN','STP_MESSAGE_REPROCESS_APPROVE')"></div>
 
                     <!-- The action panel sits ABOVE the MT103: it is what ops came to do. States are
                          mutually exclusive: eligible (maker may request), pending (checker decides /
@@ -121,8 +129,31 @@
                                 </div>
                             </div>
 
+                            <!-- Inbound exception verbs. The buttons show independently — least
+                                 privilege means a user may hold reprocess without repair. -->
+                            <div id="inboundActionsPanel" class="d-none">
+                                <p class="text-muted small">This inbound credit did not settle. Repair
+                                    corrects the beneficiary details before retrying; reprocess retries the
+                                    settlement unchanged. Either goes ahead once another user approves it.</p>
+                                <div class="d-grid gap-2">
+                                    <button type="button" class="btn btn-soft-warning d-none" id="requestRepairBtn"
+                                            data-bs-toggle="modal" data-bs-target="#repairRequestModal">
+                                        <i class="bi-wrench-adjustable me-1"></i> Repair beneficiary details
+                                    </button>
+                                    <button type="button" class="btn btn-soft-warning d-none" id="requestReprocessBtn"
+                                            data-bs-toggle="modal" data-bs-target="#reprocessRequestModal">
+                                        <i class="bi-arrow-clockwise me-1"></i> Reprocess
+                                    </button>
+                                </div>
+                            </div>
+
                             <div id="pendingActionPanel" class="d-none">
                                 <ul class="list-group list-group-flush mb-3" id="pendingActionSummary"></ul>
+                                <!-- REPAIR: the checker's before→after diff. REPROCESS: the failure
+                                     being retried. Filled by message-details.js from the pending
+                                     action + the message itself; empty (and so zero-height) for
+                                     resubmits. -->
+                                <div id="pendingActionDetail"></div>
                                 <div id="pendingApproveActions" class="d-none">
                                     <div class="row gx-2">
                                         <div class="col-sm mb-2 mb-sm-0">
@@ -153,7 +184,7 @@
                                 </div>
                                 <p id="pendingViewerNote" class="text-muted small mb-0 d-none">
                                     Waiting for an operations supervisor to approve. You do not have
-                                    approval rights for STP resubmits.</p>
+                                    approval rights for this request.</p>
                             </div>
                         </div>
                     </div>
@@ -256,6 +287,92 @@
             </div>
         </div>
 
+        <!-- Request-repair modal: the three repairable fields pre-filled with the message's current
+             values — the service drops unchanged values, so only real edits reach the checker.
+             The ERROR warning shows only on that path (settlement outcome unknown). -->
+        <div class="modal fade" id="repairRequestModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <form id="repairRequestForm" class="needs-validation" novalidate>
+                        <div class="modal-header">
+                            <h5 class="modal-title">Repair beneficiary details</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div id="repairErrorWarning" class="alert alert-soft-danger d-none" role="alert">
+                                <i class="bi-exclamation-triangle me-2"></i>
+                                The outcome of the original settlement attempt is unknown. Confirm in core
+                                banking that the credit did NOT post before retrying — retrying a posted
+                                credit pays it twice.
+                            </div>
+                            <p class="text-muted small">Correct the beneficiary details below. After approval
+                                by another user, the settlement is retried with the corrected values.</p>
+                            <div class="mb-3">
+                                <label class="form-label" for="repairAccountInput">Beneficiary account
+                                    <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control" id="repairAccountInput" maxlength="255" required>
+                                <div class="invalid-feedback">A beneficiary account is required.</div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="repairNameInput">Beneficiary name</label>
+                                <input type="text" class="form-control" id="repairNameInput" maxlength="255">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="repairNarrationInput">Narration</label>
+                                <input type="text" class="form-control" id="repairNarrationInput" maxlength="140">
+                            </div>
+                            <label class="form-label" for="repairReasonInput">Reason <span class="text-danger">*</span></label>
+                            <textarea class="form-control" id="repairReasonInput" rows="3" maxlength="500" required
+                                      placeholder="Why is this credit being repaired?"></textarea>
+                            <div class="invalid-feedback">A reason is required.</div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-white" id="repairCloseBtn" data-bs-dismiss="modal">Close</button>
+                            <button type="submit" class="btn btn-soft-warning" id="repairSubmitBtn">
+                                <i class="bi-wrench-adjustable me-1"></i> Repair beneficiary details
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Reprocess modal: shows WHICH failure is being retried — no fields to edit. -->
+        <div class="modal fade" id="reprocessRequestModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <form id="reprocessRequestForm" class="needs-validation" novalidate>
+                        <div class="modal-header">
+                            <h5 class="modal-title">Reprocess settlement</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div id="reprocessErrorWarning" class="alert alert-soft-danger d-none" role="alert">
+                                <i class="bi-exclamation-triangle me-2"></i>
+                                The outcome of the original settlement attempt is unknown. Confirm in core
+                                banking that the credit did NOT post before retrying — retrying a posted
+                                credit pays it twice.
+                            </div>
+                            <p class="text-muted small">The settlement is retried exactly as received — no
+                                fields change. Use this for failures that were transient rather than data
+                                problems.</p>
+                            <div class="alert alert-soft-secondary small" id="reprocessFailureSummary"></div>
+                            <label class="form-label" for="reprocessReasonInput">Reason <span class="text-danger">*</span></label>
+                            <textarea class="form-control" id="reprocessReasonInput" rows="3" maxlength="500" required
+                                      placeholder="Why is this settlement being retried?"></textarea>
+                            <div class="invalid-feedback">A reason is required.</div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-white" id="reprocessCloseBtn" data-bs-dismiss="modal">Close</button>
+                            <button type="submit" class="btn btn-soft-warning" id="reprocessSubmitBtn">
+                                <i class="bi-arrow-clockwise me-1"></i> Reprocess
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
         <!-- Approve modal — shared fragment (same anatomy as the transaction authorization modal,
              so approvers see one screen across flows). The amount being approved is on the pending
              panel above, not in here. -->
@@ -264,7 +381,7 @@
         <!-- Reject modal — same anatomy as the transaction reject modal: thinking illustration,
              mandatory reason, centred actions. The maker is emailed the reason. -->
         <div class="modal fade" id="rejectActionModal" tabindex="-1" role="dialog" aria-hidden="true">
-            <div class="modal-dialog" role="document">
+            <div class="modal-dialog modal-dialog-centered" role="document">
                 <div class="modal-content">
                     <form id="rejectActionForm" class="needs-validation" novalidate>
                         <div class="modal-header">
@@ -276,7 +393,7 @@
                             <img class="img-fluid mb-3" th:src="@{/svg/illustrations-light/oc-thinking.svg}"
                                  alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
                             <div class="mb-4">
-                                <h2>Reject Resubmission</h2>
+                                <h2>Reject Request</h2>
                                 <p class="text-muted small">The maker is emailed your reason; the message
                                     itself is not changed.</p>
                                 <div class="mb-3 js-form-message">

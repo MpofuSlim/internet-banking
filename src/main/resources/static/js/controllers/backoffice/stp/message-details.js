@@ -87,7 +87,7 @@ const setup = {
             URL.revokeObjectURL(url);
         });
 
-        // ---- maker: request a resubmit ----
+        // ---- maker: request a resubmit / repair / reprocess ----
         $('#resubmitRequestForm').on('submit', function (ev) {
             ev.preventDefault();
             if (!this.checkValidity()) {
@@ -95,6 +95,24 @@ const setup = {
                 return;
             }
             actions.requestResubmit($('#resubmitReasonInput').val().trim());
+        });
+
+        $('#repairRequestForm').on('submit', function (ev) {
+            ev.preventDefault();
+            if (!this.checkValidity()) {
+                $(this).addClass('was-validated');
+                return;
+            }
+            actions.requestRepair();
+        });
+
+        $('#reprocessRequestForm').on('submit', function (ev) {
+            ev.preventDefault();
+            if (!this.checkValidity()) {
+                $(this).addClass('was-validated');
+                return;
+            }
+            actions.requestReprocess($('#reprocessReasonInput').val().trim());
         });
 
         // ---- checker: approve (2FA token first), reject, and maker: cancel ----
@@ -147,12 +165,20 @@ const setup = {
     // was-validated keeps the red state on a reason the user has since fixed. Reset on close,
     // never on open — the modal is opened from a callback that has already populated it.
     modalEvents: () => {
-        $('#stpApprovalModal, #resubmitRequestModal, #rejectActionModal')
+        $('#stpApprovalModal, #resubmitRequestModal, #repairRequestModal, #reprocessRequestModal, #rejectActionModal')
             .on('hidden.bs.modal', function () {
                 $('.code-input').val('');
                 $('#authCodeInput').val('');
                 $(this).find('form').removeClass('was-validated');
             });
+
+        // The repair fields pre-fill from the CURRENT message every time the modal opens, so a
+        // reopened modal never shows a half-edited leftover proposal.
+        $('#repairRequestModal').on('show.bs.modal', function () {
+            $('#repairAccountInput').val(currentMessage.beneficiaryAccount || '');
+            $('#repairNameInput').val(currentMessage.beneficiaryName || '');
+            $('#repairNarrationInput').val(currentMessage.paymentNarration || '');
+        });
     }
 }
 
@@ -205,11 +231,23 @@ const events = {
 // Maker-checker actions on this message. Permission markers and the server-side gates always
 // agree — the markers only decide what to DRAW; SecurityConfig decides what is allowed.
 const actions = {
-    canInitiate: () => $('#canInitiateStpResubmitMarker').length > 0,
-    canApprove: () => $('#canApproveStpResubmitMarker').length > 0,
+    // Per-verb permission markers — each verb has its own INITIATE/APPROVE pair, and a user may
+    // hold any subset (e.g. reprocess without repair).
+    markers: {
+        RESUBMIT: {initiate: '#canInitiateStpResubmitMarker', approve: '#canApproveStpResubmitMarker'},
+        REPAIR: {initiate: '#canInitiateStpRepairMarker', approve: '#canApproveStpRepairMarker'},
+        REPROCESS: {initiate: '#canInitiateStpReprocessMarker', approve: '#canApproveStpReprocessMarker'}
+    },
+    canInitiate: (actionType) => !isNullOrUndefined(actions.markers[actionType])
+        && $(actions.markers[actionType].initiate).length > 0,
+    canApprove: (actionType) => !isNullOrUndefined(actions.markers[actionType])
+        && $(actions.markers[actionType].approve).length > 0,
     currentUserId: () => $('#stpActionContext').data('current-user-id'),
     isResubmitEligible: (message) => message.direction === 'OUTBOUND'
         && ['SUBMITTED', 'FAILED', 'ERROR'].includes(message.status),
+    // Repair/reprocess share one eligibility: a failed (or outcome-unknown) inbound credit.
+    isInboundRetryEligible: (message) => message.direction === 'INBOUND'
+        && ['FAILED', 'ERROR'].includes(message.status),
 
     // Decides which face the Actions card shows: pending (checker/maker/viewer), eligible
     // (request button), or nothing at all.
@@ -229,8 +267,8 @@ const actions = {
         });
     },
     render: (message) => {
-        toggleElementsVisibility(['resubmitEligiblePanel', 'pendingActionPanel', 'pendingApproveActions',
-            'pendingMakerActions', 'pendingViewerNote']);
+        toggleElementsVisibility(['resubmitEligiblePanel', 'inboundActionsPanel', 'pendingActionPanel',
+            'pendingApproveActions', 'pendingMakerActions', 'pendingViewerNote']);
 
         if (!isNullOrUndefined(currentAction)) {
             actions.renderPending();
@@ -238,11 +276,26 @@ const actions = {
             return;
         }
 
-        if (actions.isResubmitEligible(message) && actions.canInitiate()) {
+        if (actions.isResubmitEligible(message) && actions.canInitiate('RESUBMIT')) {
             // SUBMITTED gets the loud warning: with no verdict read-back, the operator's
             // out-of-band check with TrustLink is the double-payment control.
             toggleElementVisibility('resubmitSubmittedWarning', message.status === 'SUBMITTED');
             toggleElementVisibility('resubmitEligiblePanel', true);
+            toggleElementVisibility('actionPanelCard', true);
+            return;
+        }
+
+        const mayRepair = actions.isInboundRetryEligible(message) && actions.canInitiate('REPAIR');
+        const mayReprocess = actions.isInboundRetryEligible(message) && actions.canInitiate('REPROCESS');
+        if (mayRepair || mayReprocess) {
+            // ERROR gets the loud warning on BOTH verbs: the settlement outcome is unknown, and
+            // the maker's core-banking check is the double-credit control.
+            toggleElementsVisibility(['repairErrorWarning', 'reprocessErrorWarning'],
+                message.status === 'ERROR');
+            $('#reprocessFailureSummary').text(helpers.originalFailureText(message));
+            toggleElementVisibility('requestRepairBtn', mayRepair);
+            toggleElementVisibility('requestReprocessBtn', mayReprocess);
+            toggleElementVisibility('inboundActionsPanel', true);
             toggleElementVisibility('actionPanelCard', true);
             return;
         }
@@ -275,7 +328,11 @@ const actions = {
                     <span>${escapeHtml(String(row[1]))}</span>
                 </li>`).join(''));
 
-        // The upstream timeline only learns of a resubmit once it is APPROVED, so while a request
+        // REPAIR: the checker must SEE the before→after diff (FR10/11); REPROCESS: the failure
+        // being retried. Other verbs leave the container empty.
+        $('#pendingActionDetail').html(helpers.pendingActionDetail(currentAction, currentMessage));
+
+        // The upstream timeline only learns of an action once it is APPROVED, so while a request
         // sits pending the Journey would otherwise read "No history recorded yet" beside an active
         // request — the one moment someone is most likely to be checking what has happened.
         helpers.appendPendingJourneyStep(currentAction);
@@ -284,7 +341,7 @@ const actions = {
         // Self-approval is refused server-side; hiding the buttons for the maker just saves the round trip.
         if (isMaker) {
             toggleElementVisibility('pendingMakerActions', true);
-        } else if (actions.canApprove()) {
+        } else if (actions.canApprove(currentAction.actionType)) {
             toggleElementVisibility('pendingApproveActions', true);
         } else {
             toggleElementVisibility('pendingViewerNote', true);
@@ -292,35 +349,55 @@ const actions = {
         toggleElementVisibility('pendingActionPanel', true);
     },
 
-    requestResubmit: (reason) => {
-        disableFormSubmit(true, $('#resubmitSubmitBtn'));
-        disableFormSubmit(true, $('#resubmitCloseBtn'));
+    // Shared wire handling for the three request verbs. Refusals can arrive as HTTP 200 with a
+    // non-success body (e.g. a TIERED tier-routing failure) — the request row is already
+    // REJECTED server-side. Success on this wire is "003" (pending authorization), not "00".
+    submitActionRequest: (path, payload, submitBtn, closeBtn, verb) => {
+        disableFormSubmit(true, $(submitBtn));
+        disableFormSubmit(true, $(closeBtn));
         $.ajax({
             type: 'POST',
-            url: `/api/back-office/stp/messages/${encodeURIComponent(currentMessage.id)}/resubmit`,
+            url: `/api/back-office/stp/messages/${encodeURIComponent(currentMessage.id)}/${path}`,
             contentType: 'application/json; charset=utf-8',
-            data: JSON.stringify({reason: reason}),
+            data: JSON.stringify(payload),
             success: function (response) {
-                // Refusals can arrive as HTTP 200 with a non-success body (e.g. a TIERED
-                // tier-routing failure) — the request row is already REJECTED server-side.
-                // Success on this wire is "003" (pending authorization), not "00".
                 if (isSuccessfulResponse(response) || response.responseCode === '003') {
-                    displayToaster('Request raised', 'The resubmit request is now pending approval', 'success');
+                    displayToaster('Request raised', `The ${verb} request is now pending approval`, 'success');
                     reloadPage();
                 } else {
                     displayToaster('Request failed', response.responseDescription, 'error');
                 }
             },
             error: function (xhr) {
-                const message = getSafeErrorMessage(xhr, 'Something went wrong raising the resubmit request');
+                const message = getSafeErrorMessage(xhr, `Something went wrong raising the ${verb} request`);
                 displayToaster('Request failed', message, 'error');
             },
             complete: function () {
-                disableFormSubmit(false, $('#resubmitSubmitBtn'));
-                disableFormSubmit(false, $('#resubmitCloseBtn'));
+                disableFormSubmit(false, $(submitBtn));
+                disableFormSubmit(false, $(closeBtn));
             }
         });
     },
+
+    requestResubmit: (reason) => actions.submitActionRequest('resubmit', {reason: reason},
+        '#resubmitSubmitBtn', '#resubmitCloseBtn', 'resubmit'),
+
+    requestRepair: () => {
+        // ALL three fields ride along, pre-filled from the message; the service drops values equal
+        // to the current ones, so only real edits reach the checker — and an all-unchanged proposal
+        // is refused with a friendly "use reprocess" message.
+        actions.submitActionRequest('repair', {
+            reason: $('#repairReasonInput').val().trim(),
+            changes: {
+                beneficiaryAccount: $('#repairAccountInput').val().trim(),
+                beneficiaryName: $('#repairNameInput').val().trim(),
+                paymentNarration: $('#repairNarrationInput').val().trim()
+            }
+        }, '#repairSubmitBtn', '#repairCloseBtn', 'repair');
+    },
+
+    requestReprocess: (reason) => actions.submitActionRequest('reprocess', {reason: reason},
+        '#reprocessSubmitBtn', '#reprocessCloseBtn', 'reprocess'),
 
     initiateApproval: () => {
         // Only the button whose request is in flight is disabled. #rejectActionBtn is a pure
@@ -343,6 +420,13 @@ const actions = {
                 }
                 $('#approvalActionIdInput').val(response.actionId);
                 $('#approvalReferenceInput').val(response.reference);
+
+                // The modal is shared across the three verbs — title it with the one being decided.
+                $('#stpApprovalTitle').text('Approve ' + ({
+                    RESUBMIT: 'Resubmission',
+                    REPAIR: 'Repair',
+                    REPROCESS: 'Reprocess'
+                }[currentAction.actionType] || 'Request'));
 
                 // An approver with 2FA switched off gets no code - asking for one they will
                 // never receive strands the approval. The code boxes are also DISABLED when
@@ -422,11 +506,16 @@ const actions = {
             }),
             success: function (action) {
                 // The DECISION succeeded; the upstream call decides which story to tell.
+                const completedText = {
+                    RESUBMIT: 'The message is re-queued for the next release run',
+                    REPAIR: 'The corrections were applied and the settlement retry is queued',
+                    REPROCESS: 'The settlement retry is queued'
+                }[action.actionType] || 'The request has been completed';
                 if (action.status === 'COMPLETED') {
-                    displayToaster('Resubmit approved', 'The message is re-queued for the next release run', 'success');
+                    displayToaster('Request approved', completedText, 'success');
                 } else if (action.status === 'FAILED') {
-                    displayToaster('Approved, but the resubmit failed',
-                        action.failureMessage || 'trustlink refused the resubmit — raise a fresh request', 'error');
+                    displayToaster('Approved, but the upstream call failed',
+                        action.failureMessage || 'trustlink refused the request — raise a fresh request', 'error');
                 } else {
                     displayToaster('Approval recorded', 'Further approval is still required', 'success');
                 }
@@ -501,6 +590,58 @@ const helpers = {
     },
     humanize: (value) => isNullOrUndefined(value) ? '' : value.replaceAll('_', ' '),
     hasText: (value) => !isNullOrUndefined(value) && String(value).trim() !== '',
+    // The repair whitelist's wire names, humanised — the keys are camelCase, which
+    // humanize() (an underscore swap) cannot read.
+    repairFieldLabel: (field) => ({
+        beneficiaryAccount: 'Beneficiary account',
+        beneficiaryName: 'Beneficiary name',
+        paymentNarration: 'Narration'
+    }[field] || helpers.humanize(field)),
+    // One line naming the failure a reprocess retries — the modal and the checker panel share it.
+    originalFailureText: (message) => {
+        const parts = [message.responseCode, message.responseDescription]
+            .filter(helpers.hasText).map(value => String(value).trim());
+        return 'Original failure: ' + (parts.length === 0 ? 'none recorded' : parts.join(' — '));
+    },
+    // The checker-facing panel detail per verb. REPAIR renders current→proposed (the repair has
+    // not been applied yet, so "before" IS the message's current value); REPROCESS names the
+    // failure being retried. Other verbs render nothing.
+    pendingActionDetail: (action, message) => {
+        if (action.actionType === 'REPROCESS') {
+            return `<div class="alert alert-soft-secondary small mb-3">No changes — settlement retry.
+                    ${escapeHtml(helpers.originalFailureText(message))}</div>`;
+        }
+        if (action.actionType !== 'REPAIR' || !helpers.hasText(action.proposedChanges)) {
+            return '';
+        }
+        let changes;
+        try {
+            changes = JSON.parse(action.proposedChanges);
+        } catch (e) {
+            return '';
+        }
+        const current = {
+            beneficiaryAccount: message.beneficiaryAccount,
+            beneficiaryName: message.beneficiaryName,
+            paymentNarration: message.paymentNarration
+        };
+        const rows = Object.keys(changes).map(function (field) {
+            const was = helpers.hasText(current[field]) ? String(current[field]) : '-';
+            const now = helpers.hasText(changes[field]) ? String(changes[field]) : '-';
+            return `<tr>
+                        <td class="text-muted">${escapeHtml(helpers.repairFieldLabel(field))}</td>
+                        <td>${escapeHtml(was)}</td>
+                        <td class="fw-semibold">${escapeHtml(now)}</td>
+                    </tr>`;
+        }).join('');
+        return `<div class="table-responsive mb-3">
+                    <table class="table table-sm table-borderless small mb-0">
+                        <thead><tr><th></th><th class="text-muted fw-normal">Current</th>
+                        <th class="text-muted fw-normal">Proposed</th></tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>`;
+    },
     initials: (value) => {
         if (!helpers.hasText(value)) {
             return '?';
@@ -654,11 +795,14 @@ const helpers = {
         } catch (e) {
             return '';
         }
-        const rows = Object.keys(after).map(function (field) {
+        // Union of both key sets: a clearing repair can leave a field in before but not after
+        // (or vice versa), and a diff that silently drops a row understates the change.
+        const fields = Object.keys(before).concat(Object.keys(after).filter(field => !(field in before)));
+        const rows = fields.map(function (field) {
             const was = isNullOrUndefined(before[field]) ? '-' : String(before[field]);
             const now = isNullOrUndefined(after[field]) ? '-' : String(after[field]);
             return `<tr>
-                        <td class="text-muted">${escapeHtml(helpers.humanize(field))}</td>
+                        <td class="text-muted">${escapeHtml(helpers.repairFieldLabel(field))}</td>
                         <td>${escapeHtml(was)}</td>
                         <td>${escapeHtml(now)}</td>
                     </tr>`;

@@ -27,7 +27,7 @@
 -->
 <div th:fragment="stpApprovalModal" class="modal fade" id="stpApprovalModal" tabindex="-1" role="dialog"
      aria-hidden="true" data-bs-backdrop="static">
-    <div class="modal-dialog" role="document">
+    <div class="modal-dialog modal-dialog-centered" role="document">
         <div class="modal-content">
             <form id="stpApproveForm" novalidate>
                 <div class="modal-header">
@@ -43,17 +43,20 @@
                              alt="" data-hs-theme-appearance="dark">
                     </div>
                     <div class="mb-2">
-                        <h3 class="display-5">Approve Resubmission</h3>
+                        <!-- Verb-aware: message-details.js sets this from the pending action's type
+                             (Resubmission / Repair / Reprocess) before showing the modal. -->
+                        <h3 class="display-5" id="stpApprovalTitle">Approve Request</h3>
                         <div id="stpAuthReferenceDisplayDiv" class="d-none">
                             <p class="mb-0">We sent a verification code to your email
                                 with reference <span class="h4" id="stpVerificationCodeSpan"></span>
                             </p>
                             <p>Enter the code below</p>
                         </div>
-                        <!-- Approver has 2FA switched off — there is no code to wait for. -->
+                        <!-- Approver has 2FA switched off — there is no code to wait for. Verb-neutral:
+                             the modal serves resubmit, repair and reprocess alike. -->
                         <div class="d-none" id="stpNoAuthDisplayDiv">
                             <p class="mb-0">
-                                Almost there! Tap Authorize to process this resubmission
+                                Almost there! Tap Authorize to process this request
                             </p>
                         </div>
                     </div>

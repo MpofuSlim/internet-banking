@@ -72,6 +72,15 @@ public enum SystemPermission {
 	STP_MESSAGE_RESUBMIT_INITIATE("Request that an outbound STP message be sent to TrustLink again",
 			BACK_OFFICE, "STP messages"),
 	STP_MESSAGE_RESUBMIT_APPROVE("Approve or reject STP message resubmit requests", BACK_OFFICE, "STP messages"),
+	// Repair and reprocess are SEPARATE pairs by design (least privilege): reprocess retries a
+	// failed inbound credit unchanged — the safer verb, holdable without repair — while repair
+	// edits beneficiary data before the retry.
+	STP_MESSAGE_REPAIR_INITIATE("Propose beneficiary corrections on a failed inbound STP credit",
+			BACK_OFFICE, "STP messages"),
+	STP_MESSAGE_REPAIR_APPROVE("Approve or reject STP message repair requests", BACK_OFFICE, "STP messages"),
+	STP_MESSAGE_REPROCESS_INITIATE("Request that a failed inbound STP credit be re-settled unchanged",
+			BACK_OFFICE, "STP messages"),
+	STP_MESSAGE_REPROCESS_APPROVE("Approve or reject STP message reprocess requests", BACK_OFFICE, "STP messages"),
 
 	// ----- back office: telegraphic transfer review (client-submitted, international) -----
 	TELEGRAPHIC_TRANSFER_VIEW("View the telegraphic transfer queue and reports", BACK_OFFICE, "Telegraphic transfers"),

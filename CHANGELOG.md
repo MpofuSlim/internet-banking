@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Back Office can now repair or reprocess a failed inbound RTGS credit — with two people, never one
+  - Repair corrects the beneficiary account, name or narration when the sending bank got them wrong: an operations supervisor proposes the corrections with a mandatory reason, and a second supervisor reviews a current-versus-proposed comparison before approving with a verification code — only then is the settlement retried with the corrected details
+  - Reprocess retries the settlement exactly as received, for failures that were momentary (a system blip rather than bad data): an operations officer requests it and a supervisor approves, the same two-person rule as resubmits
+  - Only the three beneficiary fields can ever be repaired — amounts, dates, senders and references cannot be changed; a credit needing that goes back to the sender instead
+  - When the original settlement attempt's outcome is unknown, both actions show a clear warning to confirm in core banking that the credit did not post before retrying
+  - Approvers are emailed with the payment details and a link straight to the message; makers are emailed if their request is rejected, with the reason; the maker can cancel their own pending request at any time
+  - Every step — requested, approved, rejected, completed, failed — is recorded in the audit trail, and an approved repair shows its before-and-after on the message's journey
 - Invoice Discounting — corporate suppliers can turn unpaid invoices into cash before the due date
   - Submit an invoice against an approved debtor through a guided 4-step wizard; a supporting document (PDF or image, up to 50 MB) is required on every submission and large files upload in resumable chunks
   - Accept the bank's recourse terms when you submit — every approver confirms the same terms during authorization, and the exact wording the final approver accepted is kept on the invoice for the record

@@ -129,13 +129,19 @@ public class SecurityConfig {
 						// so the URL gate and the service gate agree. ----
 						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/messages/*/resubmit")
 							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_INITIATE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/messages/*/repair")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_REPAIR_INITIATE")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/messages/*/reprocess")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_REPROCESS_INITIATE")
 						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/message-actions/initiate/approval",
 								"/api/back-office/stp/message-actions/approve", "/api/back-office/stp/message-actions/reject",
 								"/api/back-office/stp/message-actions/resend-token",
 								"/api/back-office/stp/message-actions/resendToken/alternateChannel")
-							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_APPROVE")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_APPROVE",
+									"STP_MESSAGE_REPAIR_APPROVE", "STP_MESSAGE_REPROCESS_APPROVE")
 						.requestMatchers(HttpMethod.POST, "/api/back-office/stp/message-actions/*/cancel")
-							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_INITIATE")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGE_RESUBMIT_INITIATE",
+									"STP_MESSAGE_REPAIR_INITIATE", "STP_MESSAGE_REPROCESS_INITIATE")
 						.requestMatchers(HttpMethod.GET, "/api/back-office/stp/message-actions/**")
 							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGES_VIEW")
 

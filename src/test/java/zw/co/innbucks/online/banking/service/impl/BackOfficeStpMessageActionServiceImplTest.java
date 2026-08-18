@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.service.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -14,6 +15,7 @@ import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessageActionRequestDto;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessageDetailDto;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessagePageDto;
+import zw.co.innbucks.core.dto.trustlink.SwiftMessageRepairRequestDto;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.rest.client.TrustlinkClient;
 import zw.co.innbucks.online.banking.audit.AuditEvent;
@@ -41,6 +43,7 @@ import zw.co.innbucks.online.banking.util.ResponseCodes;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -90,7 +93,7 @@ class BackOfficeStpMessageActionServiceImplTest {
 		var approvalDelegator = new ApprovalDelegator(actionService, authorizationService, auditEventPublisher);
 		service = new BackOfficeStpMessageActionServiceImpl(repository, trustlinkClient, actionService,
 				authorizationService, approvalDelegator, auditEventPublisher, notificationService,
-				userService, serviceConfig);
+				userService, serviceConfig, new ObjectMapper());
 
 		// The crud base's put() re-reads by id before merging, so findById must hand back whatever
 		// was last saved - a stand-in for the row the database would hold.
@@ -290,6 +293,214 @@ class BackOfficeStpMessageActionServiceImplTest {
 		}
 	}
 
+	private SwiftMessageDetailDto inboundMessage(String status) {
+
+		var dto = new SwiftMessageDetailDto();
+		dto.setId(MESSAGE_ID);
+		dto.setDirection("INBOUND");
+		dto.setStatus(status);
+		dto.setPaymentReference("INBOUND-REF-1");
+		dto.setAmount(new BigDecimal("320.00"));
+		dto.setCurrency(Currency.USD);
+		dto.setBeneficiaryAccount("0000111222");
+		dto.setBeneficiaryName("Old Name");
+		dto.setPaymentNarration("Old narration");
+		dto.setResponseCode("05");
+		dto.setResponseDescription("Invalid account");
+		return dto;
+	}
+
+	@Nested
+	@DisplayName("requestRepair")
+	class RequestRepair {
+
+		@BeforeEach
+		void authenticateMaker() {
+			MockSecurityContext.setUserWithIdAndPermissions(MAKER_ID, SystemPermission.STP_MESSAGE_REPAIR_INITIATE);
+		}
+
+		private void stubHappyPath(String status) {
+			when(trustlinkClient.getSwiftMessage(MESSAGE_ID)).thenReturn(inboundMessage(status));
+			when(repository.findFirstBySwiftMessageIdAndStatus(any(), any())).thenReturn(Optional.empty());
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode(ResponseCodes.SUCCESS).build());
+		}
+
+		@Test
+		@DisplayName("persists the whitelist-filtered proposal, queues the REPAIR action and notifies its approvers")
+		void raisesRepairRequest() throws Exception {
+
+			stubHappyPath("FAILED");
+			var approver = new User();
+			approver.setEmail("supervisor@innbucks.co.zw");
+			when(userService.getClientUsersByPermission(any(),
+					eq(SystemPermission.STP_MESSAGE_REPAIR_APPROVE))).thenReturn(List.of(approver));
+
+			var response = service.requestRepair(MESSAGE_ID, "Sending bank typo'd the account",
+					Map.of("beneficiaryAccount", "0000999888"));
+
+			assertEquals(ResponseCodes.TRAN_PENDING_AUTHORIZATION, response.getResponseCode());
+
+			verify(authorizationService).initiateAction(queuedActionCaptor.capture(),
+					eq(new BigDecimal("320.00")), eq(Currency.USD));
+			assertEquals(Action.STP_MESSAGE_REPAIR, queuedActionCaptor.getValue().getAction());
+
+			var requestCaptor = ArgumentCaptor.forClass(StpMessageActionRequest.class);
+			verify(repository, atLeastOnce()).saveAndFlush(requestCaptor.capture());
+			var saved = requestCaptor.getAllValues().get(0);
+			assertEquals(StpMessageActionType.REPAIR, saved.getActionType());
+			assertEquals("{\"beneficiaryAccount\":\"0000999888\"}", saved.getProposedChanges());
+
+			// The REPAIR approvers are told, not the resubmit ones — separate permission pairs.
+			verify(userService).getClientUsersByPermission(any(),
+					eq(SystemPermission.STP_MESSAGE_REPAIR_APPROVE));
+			assertAudited(AuditAction.STP_MESSAGE_REPAIR_REQUESTED);
+		}
+
+		@Test
+		@DisplayName("drops values equal to the message's current ones — only real edits reach the checker")
+		void dropsNoOpChanges() throws Exception {
+
+			stubHappyPath("FAILED");
+
+			service.requestRepair(MESSAGE_ID, "Fix the name only", Map.of(
+					"beneficiaryAccount", "0000111222",   // unchanged
+					"beneficiaryName", "New Name",        // the real edit
+					"paymentNarration", "Old narration"));// unchanged
+
+			var requestCaptor = ArgumentCaptor.forClass(StpMessageActionRequest.class);
+			verify(repository, atLeastOnce()).saveAndFlush(requestCaptor.capture());
+			assertEquals("{\"beneficiaryName\":\"New Name\"}",
+					requestCaptor.getAllValues().get(0).getProposedChanges());
+		}
+
+		@Test
+		@DisplayName("refuses a proposal that changes nothing, pointing the maker at reprocess")
+		void refusesAllUnchangedProposal() {
+
+			when(trustlinkClient.getSwiftMessage(MESSAGE_ID)).thenReturn(inboundMessage("FAILED"));
+
+			var thrown = assertThrows(ValidationException.class, () -> service.requestRepair(MESSAGE_ID,
+					"Reason", Map.of("beneficiaryAccount", "0000111222")));
+
+			assertTrue(thrown.getMessage().contains("reprocess"));
+			verify(repository, never()).saveAndFlush(any());
+		}
+
+		@Test
+		@DisplayName("refuses any field outside the whitelist wholesale")
+		void refusesUnknownField() {
+
+			when(trustlinkClient.getSwiftMessage(MESSAGE_ID)).thenReturn(inboundMessage("FAILED"));
+
+			var thrown = assertThrows(ValidationException.class, () -> service.requestRepair(MESSAGE_ID,
+					"Reason", Map.of("amount", "999999.99")));
+
+			assertTrue(thrown.getMessage().contains("amount"));
+			verify(repository, never()).saveAndFlush(any());
+		}
+
+		@Test
+		@DisplayName("refuses a blank beneficiary account and an over-long narration")
+		void refusesInvalidValues() {
+
+			when(trustlinkClient.getSwiftMessage(MESSAGE_ID)).thenReturn(inboundMessage("FAILED"));
+
+			assertThrows(ValidationException.class, () -> service.requestRepair(MESSAGE_ID,
+					"Reason", Map.of("beneficiaryAccount", "   ")));
+			assertThrows(ValidationException.class, () -> service.requestRepair(MESSAGE_ID,
+					"Reason", Map.of("paymentNarration", "x".repeat(141))));
+			verify(repository, never()).saveAndFlush(any());
+		}
+
+		@Test
+		@DisplayName("accepts an ERROR inbound — the ops procedure is the double-credit control")
+		void acceptsErrorInbound() throws Exception {
+
+			stubHappyPath("ERROR");
+
+			var response = service.requestRepair(MESSAGE_ID, "Confirmed the credit did not post",
+					Map.of("beneficiaryAccount", "0000999888"));
+
+			assertEquals(ResponseCodes.TRAN_PENDING_AUTHORIZATION, response.getResponseCode());
+		}
+
+		@Test
+		@DisplayName("refuses outbound and settled messages before anything is persisted")
+		void refusesIneligibleMessages() {
+
+			var outbound = inboundMessage("FAILED");
+			outbound.setDirection("OUTBOUND");
+			when(trustlinkClient.getSwiftMessage(MESSAGE_ID)).thenReturn(outbound);
+			assertThrows(ValidationException.class, () -> service.requestRepair(MESSAGE_ID,
+					"Reason", Map.of("beneficiaryAccount", "1")));
+
+			when(trustlinkClient.getSwiftMessage(MESSAGE_ID)).thenReturn(inboundMessage("SETTLED"));
+			assertThrows(ValidationException.class, () -> service.requestRepair(MESSAGE_ID,
+					"Reason", Map.of("beneficiaryAccount", "1")));
+
+			verify(repository, never()).saveAndFlush(any());
+		}
+	}
+
+	@Nested
+	@DisplayName("requestReprocess")
+	class RequestReprocess {
+
+		@BeforeEach
+		void authenticateMaker() {
+			MockSecurityContext.setUserWithIdAndPermissions(MAKER_ID,
+					SystemPermission.STP_MESSAGE_REPROCESS_INITIATE);
+		}
+
+		@Test
+		@DisplayName("queues the REPROCESS action unchanged and notifies its approvers")
+		void raisesReprocessRequest() throws Exception {
+
+			when(trustlinkClient.getSwiftMessage(MESSAGE_ID)).thenReturn(inboundMessage("FAILED"));
+			when(repository.findFirstBySwiftMessageIdAndStatus(any(), any())).thenReturn(Optional.empty());
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode(ResponseCodes.SUCCESS).build());
+			var approver = new User();
+			approver.setEmail("supervisor@innbucks.co.zw");
+			when(userService.getClientUsersByPermission(any(),
+					eq(SystemPermission.STP_MESSAGE_REPROCESS_APPROVE))).thenReturn(List.of(approver));
+
+			var response = service.requestReprocess(MESSAGE_ID, "Core banking blip confirmed");
+
+			assertEquals(ResponseCodes.TRAN_PENDING_AUTHORIZATION, response.getResponseCode());
+
+			verify(authorizationService).initiateAction(queuedActionCaptor.capture(),
+					eq(new BigDecimal("320.00")), eq(Currency.USD));
+			assertEquals(Action.STP_MESSAGE_REPROCESS, queuedActionCaptor.getValue().getAction());
+
+			var requestCaptor = ArgumentCaptor.forClass(StpMessageActionRequest.class);
+			verify(repository, atLeastOnce()).saveAndFlush(requestCaptor.capture());
+			var saved = requestCaptor.getAllValues().get(0);
+			assertEquals(StpMessageActionType.REPROCESS, saved.getActionType());
+			assertEquals(null, saved.getProposedChanges(), "reprocess never carries a proposal");
+
+			verify(userService).getClientUsersByPermission(any(),
+					eq(SystemPermission.STP_MESSAGE_REPROCESS_APPROVE));
+			assertAudited(AuditAction.STP_MESSAGE_REPROCESS_REQUESTED);
+		}
+
+		@Test
+		@DisplayName("refuses ineligible messages — reprocess is a failed-inbound-only lane")
+		void refusesIneligibleMessages() {
+
+			when(trustlinkClient.getSwiftMessage(MESSAGE_ID)).thenReturn(inboundMessage("PENDING"));
+			assertThrows(ValidationException.class, () -> service.requestReprocess(MESSAGE_ID, "Reason"));
+
+			var outbound = inboundMessage("FAILED");
+			outbound.setDirection("OUTBOUND");
+			when(trustlinkClient.getSwiftMessage(MESSAGE_ID)).thenReturn(outbound);
+			assertThrows(ValidationException.class, () -> service.requestReprocess(MESSAGE_ID, "Reason"));
+
+			verify(repository, never()).saveAndFlush(any());
+		}
+	}
+
 	@Nested
 	@DisplayName("processApproval hooks")
 	class ProcessApproval {
@@ -395,6 +606,76 @@ class BackOfficeStpMessageActionServiceImplTest {
 			verify(notificationService).sendEmail(any(String[].class), anyString(), anyString(), eq(true));
 			verify(trustlinkClient, never()).resubmitSwiftMessage(any(), any());
 		}
+
+		private StpMessageActionRequest pendingRepairRequest(String proposedChanges) {
+
+			var request = pendingRequest();
+			request.setActionType(StpMessageActionType.REPAIR);
+			request.setProposedChanges(proposedChanges);
+			return request;
+		}
+
+		@Test
+		@DisplayName("an approved REPAIR sends the stored proposal to trustlink's repair endpoint")
+		void repairApprovalCallsRepairEndpoint() {
+
+			when(repository.findById(REQUEST_ID)).thenReturn(
+					Optional.of(pendingRepairRequest("{\"beneficiaryAccount\":\"0000999888\"}")));
+			when(authorizationService.authorizeAction(any(), any())).thenReturn(
+					ActionResponseDto.builder().responseCode(ResponseCodes.SUCCESS).build());
+			when(trustlinkClient.repairSwiftMessage(eq(MESSAGE_ID), any()))
+					.thenReturn(new SwiftMessageDetailDto());
+
+			var result = service.processApproval(approvalRequest());
+
+			assertEquals(StpMessageActionStatus.COMPLETED, result.getStatus());
+			var payloadCaptor = ArgumentCaptor.forClass(SwiftMessageRepairRequestDto.class);
+			verify(trustlinkClient).repairSwiftMessage(eq(MESSAGE_ID), payloadCaptor.capture());
+			assertEquals(Map.of("beneficiaryAccount", "0000999888"), payloadCaptor.getValue().getChanges());
+			assertEquals("Fari Teller", payloadCaptor.getValue().getMaker());
+			verify(trustlinkClient, never()).resubmitSwiftMessage(any(), any());
+			verify(trustlinkClient, never()).reprocessSwiftMessage(any(), any());
+			assertAudited(AuditAction.STP_MESSAGE_REPAIR_COMPLETED);
+		}
+
+		// The approval must fail VISIBLY before garbage ever reaches trustlink — a corrupt stored
+		// proposal marks the request FAILED, and the checker's committed vote still stands.
+		@Test
+		@DisplayName("a REPAIR whose stored proposal is unreadable fails without calling trustlink")
+		void corruptRepairProposalFailsBeforeUpstream() {
+
+			when(repository.findById(REQUEST_ID)).thenReturn(
+					Optional.of(pendingRepairRequest("not-json{")));
+			when(authorizationService.authorizeAction(any(), any())).thenReturn(
+					ActionResponseDto.builder().responseCode(ResponseCodes.SUCCESS).build());
+
+			var result = assertDoesNotThrow(() -> service.processApproval(approvalRequest()));
+
+			assertEquals(StpMessageActionStatus.FAILED, result.getStatus());
+			verify(trustlinkClient, never()).repairSwiftMessage(any(), any());
+			assertAudited(AuditAction.STP_MESSAGE_REPAIR_FAILED);
+		}
+
+		@Test
+		@DisplayName("an approved REPROCESS calls trustlink's reprocess endpoint and completes")
+		void reprocessApprovalCallsReprocessEndpoint() {
+
+			var request = pendingRequest();
+			request.setActionType(StpMessageActionType.REPROCESS);
+			when(repository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+			when(authorizationService.authorizeAction(any(), any())).thenReturn(
+					ActionResponseDto.builder().responseCode(ResponseCodes.SUCCESS).build());
+			when(trustlinkClient.reprocessSwiftMessage(eq(MESSAGE_ID), any()))
+					.thenReturn(new SwiftMessageDetailDto());
+
+			var result = service.processApproval(approvalRequest());
+
+			assertEquals(StpMessageActionStatus.COMPLETED, result.getStatus());
+			verify(trustlinkClient).reprocessSwiftMessage(eq(MESSAGE_ID), upstreamPayloadCaptor.capture());
+			assertEquals("Fari Teller", upstreamPayloadCaptor.getValue().getMaker());
+			verify(trustlinkClient, never()).resubmitSwiftMessage(any(), any());
+			assertAudited(AuditAction.STP_MESSAGE_REPROCESS_COMPLETED);
+		}
 	}
 
 	@Nested
@@ -478,6 +759,23 @@ class BackOfficeStpMessageActionServiceImplTest {
 
 			verify(auditEventPublisher).publish(auditEventCaptor.capture());
 			assertEquals(AuditAction.STP_MESSAGE_RESUBMIT_CANCELLED, auditEventCaptor.getValue().getAction());
+		}
+
+		@Test
+		@DisplayName("a repair cancellation audits under the REPAIR action family")
+		void repairCancellationAuditsRepairAction() {
+
+			MockSecurityContext.setUserWithIdAndPermissions(MAKER_ID, SystemPermission.STP_MESSAGE_REPAIR_INITIATE);
+			var request = pendingRequest();
+			request.setActionType(StpMessageActionType.REPAIR);
+			when(repository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+			when(actionService.getActionByResource(eq(REQUEST_ID), any()))
+					.thenReturn(Optional.of(QueuedAction.builder().status(ActionStatus.PENDING).build()));
+
+			service.cancel(REQUEST_ID);
+
+			verify(auditEventPublisher).publish(auditEventCaptor.capture());
+			assertEquals(AuditAction.STP_MESSAGE_REPAIR_CANCELLED, auditEventCaptor.getValue().getAction());
 		}
 	}
 
@@ -656,6 +954,20 @@ class BackOfficeStpMessageActionServiceImplTest {
 			// the same conclusion validateDepartmentSegregation reaches on a null approver group.
 			verify(repository).findAllByStatusOrderByCreatedAsc(StpMessageActionStatus.PENDING_AUTHORIZATION);
 			verify(repository, never()).findQueueForGroup(any(), any());
+		}
+
+		/** The queue mixes all three verbs, so ANY verb's APPROVE authority makes the viewer an approver. */
+		@Test
+		@DisplayName("scopes an approver who holds only the repair approve authority")
+		void scopesRepairOnlyApprover() {
+
+			MockSecurityContext.setUserWithIdPermissionsAndGroup(CHECKER_ID, "group-ops",
+					SystemPermission.STP_MESSAGE_REPAIR_APPROVE);
+			when(repository.findQueueForGroup(any(), any())).thenReturn(List.of());
+
+			service.getPendingRequests();
+
+			verify(repository).findQueueForGroup(StpMessageActionStatus.PENDING_AUTHORIZATION, "group-ops");
 		}
 
 		/** ROLE_ADMIN counts as approve authority in validateDepartmentSegregation, so it does here. */

@@ -1,5 +1,8 @@
 package zw.co.innbucks.online.banking.service.impl;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
@@ -11,6 +14,7 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessageActionRequestDto;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessageDetailDto;
+import zw.co.innbucks.core.dto.trustlink.SwiftMessageRepairRequestDto;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.core.jpa.AbstractJpaCrudService;
 import zw.co.innbucks.core.jpa.JpaCrudRepository;
@@ -45,7 +49,10 @@ import zw.co.innbucks.online.banking.domain.dto.StpMessagesSummaryDto;
 import java.time.LocalDate;
 import java.util.function.Supplier;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -66,6 +73,23 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 
 	/** Mirrors trustlink's own eligibility rule so the maker gets the refusal instantly, not post-approval. */
 	private static final Set<String> RESUBMITABLE_STATUSES = Set.of("SUBMITTED", "FAILED", "ERROR");
+
+	/** Inbound rows repair/reprocess may revive — mirrors trustlink's rule, same fail-fast rationale. */
+	private static final Set<String> INBOUND_RETRYABLE_STATUSES = Set.of("FAILED", "ERROR");
+
+	/**
+	 * The repair whitelist, in trustlink field-name form and DECLARATION ORDER (the JSON the
+	 * checker's diff renders follows it). trustlink is the whitelist AUTHORITY — this mirror only
+	 * exists so the maker fails fast instead of after a checker approved.
+	 */
+	private static final List<String> REPAIRABLE_FIELDS =
+			List.of("beneficiaryAccount", "beneficiaryName", "paymentNarration");
+
+	/** MT103 :70: carries 4×35 characters — the narration cap the repair modal also enforces. */
+	private static final int MAX_NARRATION_LENGTH = 140;
+
+	/** trustlink's whitelisted columns are varchar(255) — over-long values must fail as a friendly 400. */
+	private static final int MAX_REPAIR_VALUE_LENGTH = 255;
 
 	/**
 	 * What "failed" means on the Failed inbound work-queue tile. Sent verbatim as the search's
@@ -98,16 +122,41 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 	final NotificationService               notificationService;
 	final UserService                       userService;
 	final ServiceConfig                     serviceConfig;
+	final ObjectMapper                      objectMapper;
+
+	/**
+	 * The per-verb constants: one entity and one approval flow, three {@link Action}s with their
+	 * own permission pairs and audit trails. Everything verb-specific the shared code needs lives
+	 * here, so adding a fourth verb is one more case — not another copy of the flow.
+	 */
+	private record ActionProfile(Action action, SystemPermission approvePermission, AuditAction requested,
+	                             AuditAction cancelled, AuditAction completed, AuditAction failed, String verb) {}
+
+	private static ActionProfile profile(StpMessageActionType type) {
+
+		return switch (type) {
+			case RESUBMIT -> new ActionProfile(Action.STP_MESSAGE_RESUBMIT,
+					SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE,
+					AuditAction.STP_MESSAGE_RESUBMIT_REQUESTED, AuditAction.STP_MESSAGE_RESUBMIT_CANCELLED,
+					AuditAction.STP_MESSAGE_RESUBMIT_COMPLETED, AuditAction.STP_MESSAGE_RESUBMIT_FAILED,
+					"resubmit");
+			case REPAIR -> new ActionProfile(Action.STP_MESSAGE_REPAIR,
+					SystemPermission.STP_MESSAGE_REPAIR_APPROVE,
+					AuditAction.STP_MESSAGE_REPAIR_REQUESTED, AuditAction.STP_MESSAGE_REPAIR_CANCELLED,
+					AuditAction.STP_MESSAGE_REPAIR_COMPLETED, AuditAction.STP_MESSAGE_REPAIR_FAILED,
+					"repair");
+			case REPROCESS -> new ActionProfile(Action.STP_MESSAGE_REPROCESS,
+					SystemPermission.STP_MESSAGE_REPROCESS_APPROVE,
+					AuditAction.STP_MESSAGE_REPROCESS_REQUESTED, AuditAction.STP_MESSAGE_REPROCESS_CANCELLED,
+					AuditAction.STP_MESSAGE_REPROCESS_COMPLETED, AuditAction.STP_MESSAGE_REPROCESS_FAILED,
+					"reprocess");
+		};
+	}
 
 	@Override
 	public ActionResponseDto requestResubmit(String swiftMessageId, String reason) throws ValidationException {
 
-		if (!StringUtils.hasText(reason)) {
-			throw new ValidationException("A reason is required to request a resubmit");
-		}
-		if (reason.trim().length() > 500) {
-			throw new ValidationException("The reason must be 500 characters or fewer");
-		}
+		validateReason(reason, "resubmit");
 
 		// Fail fast on the maker's screen: trustlink re-validates on the approved call, but the
 		// maker should learn NOW that the message is not resubmitable, not after a checker approved.
@@ -117,6 +166,56 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 					"Only submitted or failed outbound messages can be resubmitted — this message is %s %s",
 					message.getDirection(), message.getStatus()));
 		}
+
+		return raise(StpMessageActionType.RESUBMIT, swiftMessageId, message, reason, null, Map.of());
+	}
+
+	@Override
+	public ActionResponseDto requestRepair(String swiftMessageId, String reason, Map<String, String> changes)
+			throws ValidationException {
+
+		validateReason(reason, "repair");
+
+		var message = call("detail " + swiftMessageId, () -> trustlinkClient.getSwiftMessage(swiftMessageId));
+		requireRetryableInbound(message, "repaired");
+
+		var effective = normalizedRepairChanges(changes, message);
+
+		// Field NAMES only in the audit details — the full before/after lives on the trustlink
+		// timeline; the OB record stays compact and PII-light.
+		return raise(StpMessageActionType.REPAIR, swiftMessageId, message, reason, json(effective),
+				Map.of("changedFields", String.join(", ", effective.keySet())));
+	}
+
+	@Override
+	public ActionResponseDto requestReprocess(String swiftMessageId, String reason) throws ValidationException {
+
+		validateReason(reason, "reprocess");
+
+		var message = call("detail " + swiftMessageId, () -> trustlinkClient.getSwiftMessage(swiftMessageId));
+		requireRetryableInbound(message, "reprocessed");
+
+		// Snapshot of WHICH failure ops decided to retry — the retry itself clears these fields
+		// upstream, so the audit record is where the context survives.
+		var extra = new LinkedHashMap<String, Object>();
+		extra.put("originalResponseCode", message.getResponseCode());
+		extra.put("originalResponseDescription", message.getResponseDescription());
+
+		return raise(StpMessageActionType.REPROCESS, swiftMessageId, message, reason, null, extra);
+	}
+
+	/**
+	 * The shared trunk of every request verb: one-in-flight guard, the local request row, the
+	 * queued action, approver notification and the REQUESTED audit record. The verbs differ only
+	 * in eligibility (checked by the caller BEFORE this) and in the extra context their audit
+	 * record carries.
+	 */
+	private ActionResponseDto raise(StpMessageActionType type, String swiftMessageId,
+	                                SwiftMessageDetailDto message, String reason,
+	                                String proposedChangesJson, Map<String, Object> extraAuditDetails)
+			throws ValidationException {
+
+		var profile = profile(type);
 
 		// One in-flight action per message, across ALL action types — two concurrent proposals on
 		// the same payment is a coordination problem no checker should have to untangle.
@@ -129,7 +228,7 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 		try {
 			request = post(StpMessageActionRequest.builder()
 					.swiftMessageId(swiftMessageId)
-					.actionType(StpMessageActionType.RESUBMIT)
+					.actionType(type)
 					.status(StpMessageActionStatus.PENDING_AUTHORIZATION)
 					.paymentReference(message.getPaymentReference())
 					.amount(message.getAmount())
@@ -138,18 +237,19 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 					// Same value the QueuedAction below is built with, read once in the same instant.
 					.groupId(WebUtil.getGroupId())
 					.reason(reason.trim())
+					.proposedChanges(proposedChangesJson)
 					.build());
 		} catch (DataIntegrityViolationException e) {
 			// The check above is check-then-insert, so two makers can both pass it. The partial
 			// unique index (docs/db/stp-message-action-pending-unique.sql) is what actually makes
 			// the duplicate impossible; the loser lands here and gets the same refusal as the
 			// maker who simply arrived second.
-			log.info("Concurrent resubmit request refused for swift message {}", swiftMessageId);
+			log.info("Concurrent {} request refused for swift message {}", profile.verb(), swiftMessageId);
 			throw new ValidationException(ALREADY_PENDING);
 		}
 
 		var queuedAction = QueuedAction.builder()
-				.action(Action.STP_MESSAGE_RESUBMIT)
+				.action(profile.action())
 				.status(ActionStatus.PENDING)
 				.resourceId(request.getId())
 				.clientId(WebUtil.getParticipantId())
@@ -171,10 +271,10 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 			return actionResponse;
 		}
 
-		notifyApprovers(request, queuedAction);
+		notifyApprovers(profile, request, queuedAction);
 
 		var event = AuditEvent.builder()
-				.action(AuditAction.STP_MESSAGE_RESUBMIT_REQUESTED)
+				.action(profile.requested())
 				.result(AuditResult.SUCCESS)
 				.resourceType(AUDIT_RESOURCE_TYPE)
 				.resourceId(request.getId())
@@ -184,15 +284,124 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 		event.with("amount", request.getAmount());
 		event.with("currency", request.getCurrency());
 		event.with("reason", request.getReason());
+		extraAuditDetails.forEach(event::with);
 		auditEventPublisher.publish(event);
 
 		return ActionResponseDto.builder()
 				.resourceId(request.getId())
 				.responseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION)
 				.twoFactorAuthEnabled(actionResponse.isTwoFactorAuthEnabled())
-				.responseDescription("The resubmit request has been raised and is now pending approval "
-						+ "by another user.")
+				.responseDescription(String.format("The %s request has been raised and is now pending "
+						+ "approval by another user.", profile.verb()))
 				.build();
+	}
+
+	private static void validateReason(String reason, String verb) throws ValidationException {
+
+		if (!StringUtils.hasText(reason)) {
+			throw new ValidationException(String.format("A reason is required to request a %s", verb));
+		}
+		if (reason.trim().length() > 500) {
+			throw new ValidationException("The reason must be 500 characters or fewer");
+		}
+	}
+
+	/** Mirrors trustlink's inbound retry rule so the maker gets the refusal instantly, not post-approval. */
+	private static void requireRetryableInbound(SwiftMessageDetailDto message, String verb)
+			throws ValidationException {
+
+		if (!"INBOUND".equals(message.getDirection()) || !INBOUND_RETRYABLE_STATUSES.contains(message.getStatus())) {
+			throw new ValidationException(String.format(
+					"Only failed inbound messages can be %s — this message is %s %s",
+					verb, message.getDirection(), message.getStatus()));
+		}
+	}
+
+	/**
+	 * Client-side mirror of trustlink's whitelist validation, plus the one rule that is OURS: a
+	 * value equal to the message's current one is dropped, and a proposal that changes nothing is
+	 * refused — the checker's diff must show real changes, and a repair that edits nothing is a
+	 * reprocess wearing the wrong permission. Values are trimmed; blank clears name/narration
+	 * (the settlement falls back to an account inquiry for a missing name) but never the account.
+	 * Iterates {@link #REPAIRABLE_FIELDS} so the JSON key order is deterministic.
+	 */
+	private LinkedHashMap<String, String> normalizedRepairChanges(Map<String, String> changes,
+	                                                              SwiftMessageDetailDto message)
+			throws ValidationException {
+
+		if (CollectionUtils.isEmpty(changes)) {
+			throw new ValidationException("At least one field change is required for a repair");
+		}
+
+		var unknown = changes.keySet().stream()
+				.filter(key -> !REPAIRABLE_FIELDS.contains(key))
+				.findFirst();
+		if (unknown.isPresent()) {
+			throw new ValidationException(String.format(
+					"Field '%s' cannot be repaired — repairable fields are %s",
+					unknown.get(), String.join(", ", REPAIRABLE_FIELDS)));
+		}
+
+		var current = new LinkedHashMap<String, String>();
+		current.put("beneficiaryAccount", message.getBeneficiaryAccount());
+		current.put("beneficiaryName", message.getBeneficiaryName());
+		current.put("paymentNarration", message.getPaymentNarration());
+
+		var normalized = new LinkedHashMap<String, String>();
+
+		for (var field : REPAIRABLE_FIELDS) {
+			if (!changes.containsKey(field)) {
+				continue;
+			}
+
+			var raw = changes.get(field);
+			var value = raw == null || raw.isBlank() ? null : raw.trim();
+
+			if ("beneficiaryAccount".equals(field) && value == null) {
+				throw new ValidationException("Beneficiary account cannot be blank");
+			}
+			if ("paymentNarration".equals(field) && value != null && value.length() > MAX_NARRATION_LENGTH) {
+				throw new ValidationException(String.format(
+						"The narration must be %d characters or fewer", MAX_NARRATION_LENGTH));
+			}
+			if (value != null && value.length() > MAX_REPAIR_VALUE_LENGTH) {
+				throw new ValidationException(String.format("%s exceeds %d characters",
+						field, MAX_REPAIR_VALUE_LENGTH));
+			}
+
+			if (Objects.equals(value, current.get(field))) {
+				continue;
+			}
+			normalized.put(field, value);
+		}
+
+		if (normalized.isEmpty()) {
+			throw new ValidationException("The proposed values match the message — nothing to repair. "
+					+ "Use reprocess to retry the settlement unchanged.");
+		}
+		return normalized;
+	}
+
+	/** The proposal IS the payload, so a serialisation surprise must refuse the request, not lose data. */
+	private String json(Map<String, String> values) throws ValidationException {
+
+		try {
+			return objectMapper.writeValueAsString(values);
+		} catch (JsonProcessingException e) {
+			log.error("Failed to serialise repair changes {}", values.keySet(), e);
+			throw new ValidationException("The proposed changes could not be processed");
+		}
+	}
+
+	/** A corrupt stored proposal must fail the approval VISIBLY (FAILED + message), never apply garbage. */
+	private Map<String, String> parseChanges(String proposedChanges) throws ValidationException {
+
+		try {
+			return objectMapper.readValue(proposedChanges, new TypeReference<LinkedHashMap<String, String>>() {});
+		} catch (Exception e) {
+			log.error("Stored repair changes are unreadable: {}", proposedChanges, e);
+			throw new ValidationException("The stored repair changes could not be read — raise a fresh request");
+		}
 	}
 
 	@Override
@@ -263,7 +472,7 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 		var cancelled = put(request);
 
 		var event = AuditEvent.builder()
-				.action(AuditAction.STP_MESSAGE_RESUBMIT_CANCELLED)
+				.action(profile(request.getActionType()).cancelled())
 				.result(AuditResult.SUCCESS)
 				.resourceType(AUDIT_RESOURCE_TYPE)
 				.resourceId(request.getId())
@@ -331,7 +540,11 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 	 */
 	private String departmentScope() {
 
+		// ANY of the three verbs' APPROVE authorities makes the viewer an approver — the queue
+		// mixes all three action types, and approval scopes each by the same department rule.
 		boolean mayApprove = WebUtil.hasPermission(String.valueOf(SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE))
+				|| WebUtil.hasPermission(String.valueOf(SystemPermission.STP_MESSAGE_REPAIR_APPROVE))
+				|| WebUtil.hasPermission(String.valueOf(SystemPermission.STP_MESSAGE_REPROCESS_APPROVE))
 				|| WebUtil.hasPermission(String.valueOf(SystemPermission.ROLE_ADMIN));
 
 		if (!serviceConfig.isDepartmentSegregationEnabled() || !mayApprove) {
@@ -386,36 +599,37 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 		public StpMessageActionRequest approved(StpMessageActionRequest request, ActionApprovalRequest approval,
 		                                        ActionResponseDto authResponse) {
 
+			var profile = profile(request.getActionType());
+
 			// The approval itself is already committed and audited by the delegator — whatever
 			// trustlink says next, the DECISION stands and the queued action is consumed. Catch the
 			// upstream failure HERE: the maker investigates and raises a fresh request; nothing may
 			// rethrow and disturb the recorded approval (see processApproval's propagation note).
 			try {
-				var payload = SwiftMessageActionRequestDto.builder()
-						.maker(fullNameOf(request.getCreatedBy()))
-						.checker(WebUtil.getUserFullName())
-						.reason(request.getReason())
-						.build();
-
-				SwiftMessageDetailDto updated = call("resubmit " + request.getSwiftMessageId(),
-						() -> trustlinkClient.resubmitSwiftMessage(request.getSwiftMessageId(), payload));
+				var updated = instructUpstream(request);
 
 				request.setStatus(StpMessageActionStatus.COMPLETED);
 				put(request);
 
 				var event = AuditEvent.builder()
-						.action(AuditAction.STP_MESSAGE_RESUBMIT_COMPLETED)
+						.action(profile.completed())
 						.result(AuditResult.SUCCESS)
 						.resourceType(AUDIT_RESOURCE_TYPE)
 						.resourceId(request.getId())
 						.build();
 				event.with("swiftMessageId", request.getSwiftMessageId());
-				event.with("previousReference", request.getPaymentReference());
-				event.with("newReference", updated.getPaymentReference());
+				if (request.getActionType() == StpMessageActionType.RESUBMIT) {
+					// A resubmit is the one verb that ROTATES the reference upstream.
+					event.with("previousReference", request.getPaymentReference());
+					event.with("newReference", updated.getPaymentReference());
+				} else {
+					event.with("paymentReference", request.getPaymentReference());
+				}
 				auditEventPublisher.publish(event);
 
 			} catch (Exception e) {
-				log.error("Approved STP resubmit {} failed upstream: {}", request.getId(), e.getMessage(), e);
+				log.error("Approved STP {} {} failed upstream: {}", profile.verb(), request.getId(),
+						e.getMessage(), e);
 
 				request.setStatus(StpMessageActionStatus.FAILED);
 				request.setFailureMessage(e instanceof ValidationException
@@ -423,7 +637,7 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 				put(request);
 
 				var event = AuditEvent.builder()
-						.action(AuditAction.STP_MESSAGE_RESUBMIT_FAILED)
+						.action(profile.failed())
 						.result(AuditResult.FAILURE)
 						.resourceType(AUDIT_RESOURCE_TYPE)
 						.resourceId(request.getId())
@@ -434,6 +648,34 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 				auditEventPublisher.publish(event);
 			}
 			return request;
+		}
+
+		/** The verb-specific upstream instruction; everything around it is shared flow. */
+		private SwiftMessageDetailDto instructUpstream(StpMessageActionRequest request) throws ValidationException {
+
+			var maker = fullNameOf(request.getCreatedBy());
+			var checker = WebUtil.getUserFullName();
+
+			return switch (request.getActionType()) {
+				case RESUBMIT -> call("resubmit " + request.getSwiftMessageId(),
+						() -> trustlinkClient.resubmitSwiftMessage(request.getSwiftMessageId(),
+								SwiftMessageActionRequestDto.builder()
+										.maker(maker).checker(checker).reason(request.getReason()).build()));
+				case REPAIR -> {
+					// Parsed BEFORE the call so a corrupt proposal fails the approval without ever
+					// reaching trustlink.
+					var changes = parseChanges(request.getProposedChanges());
+					yield call("repair " + request.getSwiftMessageId(),
+							() -> trustlinkClient.repairSwiftMessage(request.getSwiftMessageId(),
+									SwiftMessageRepairRequestDto.builder()
+											.maker(maker).checker(checker).reason(request.getReason())
+											.changes(changes).build()));
+				}
+				case REPROCESS -> call("reprocess " + request.getSwiftMessageId(),
+						() -> trustlinkClient.reprocessSwiftMessage(request.getSwiftMessageId(),
+								SwiftMessageActionRequestDto.builder()
+										.maker(maker).checker(checker).reason(request.getReason()).build()));
+			};
 		}
 
 		@Override
@@ -455,7 +697,9 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 			// Tell the maker straight away — their request is dead and the message still needs help.
 			userService.get(request.getCreatedBy()).ifPresent(maker ->
 					notificationService.sendEmail(new String[]{maker.getEmail()},
-							String.format("Your STP Resubmit Request Was Rejected | %s", WebUtil.getParticipantName()),
+							String.format("Your STP %s Request Was Rejected | %s",
+									WebUtil.getDisplayText(String.valueOf(request.getActionType())),
+									WebUtil.getParticipantName()),
 							ServiceUtils.getStpMessageActionRejectedEmailNotification(request,
 									WebUtil.getUserFullName(), serviceConfig.getAppBaseUrl()), true));
 
@@ -472,29 +716,30 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 
 	// Approvers scoped to the maker's department when segregation is on — mirrors
 	// AuthorizationServiceImpl.validateDepartmentSegregation so notify and approve agree.
-	private void notifyApprovers(StpMessageActionRequest request, QueuedAction queuedAction) {
+	private void notifyApprovers(ActionProfile profile, StpMessageActionRequest request,
+	                             QueuedAction queuedAction) {
 
 		List<User> approvers;
 		if (serviceConfig.isDepartmentSegregationEnabled() && queuedAction.getGroupId() != null) {
 			approvers = userService.getClientUsersByPermissionAndGroup(
-					WebUtil.getParticipantId(), SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE,
-					queuedAction.getGroupId());
+					WebUtil.getParticipantId(), profile.approvePermission(), queuedAction.getGroupId());
 		} else {
 			approvers = userService.getClientUsersByPermission(
-					WebUtil.getParticipantId(), SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE);
+					WebUtil.getParticipantId(), profile.approvePermission());
 		}
 
 		if (CollectionUtils.isEmpty(approvers)) {
 			// Loud, not fatal: the request still sits on the portal, but nobody was told.
-			log.warn("STP resubmit {} raised but NO holders of {} to notify", request.getId(),
-					SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE);
+			log.warn("STP {} {} raised but NO holders of {} to notify", profile.verb(), request.getId(),
+					profile.approvePermission());
 			return;
 		}
 
 		var approverEmails = approvers.stream().map(User::getEmail).toArray(String[]::new);
 		var notificationContent = ServiceUtils.getStpMessageActionApprovalRequiredEmailNotification(
 				request, WebUtil.getUserFullName(), serviceConfig.getAppBaseUrl());
-		var subject = String.format("STP Message Resubmit Approval Needed | %s [%s]",
+		var subject = String.format("STP Message %s Approval Needed | %s [%s]",
+				WebUtil.getDisplayText(String.valueOf(request.getActionType())),
 				WebUtil.getParticipantName(),
 				org.apache.commons.lang3.StringUtils.substring(queuedAction.getId(), 0, 4));
 		notificationService.sendEmail(approverEmails, subject, notificationContent, true);
@@ -546,6 +791,7 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 				.amount(request.getAmount())
 				.currency(request.getCurrency())
 				.reason(request.getReason())
+				.proposedChanges(request.getProposedChanges())
 				.failureMessage(request.getFailureMessage())
 				.maker(request.getCreatedBy())
 				.makerName(fullNameOf(request.getCreatedBy()))

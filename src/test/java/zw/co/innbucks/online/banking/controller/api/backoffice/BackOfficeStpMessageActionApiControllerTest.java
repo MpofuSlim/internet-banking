@@ -105,6 +105,14 @@ class BackOfficeStpMessageActionApiControllerTest {
 			SystemPermission.STP_MESSAGE_RESUBMIT_INITIATE};
 	private static final SystemPermission[] CHECKER            = {SystemPermission.STP_MESSAGES_VIEW,
 			SystemPermission.STP_MESSAGE_RESUBMIT_APPROVE};
+	private static final SystemPermission[] REPAIR_MAKER       = {SystemPermission.STP_MESSAGES_VIEW,
+			SystemPermission.STP_MESSAGE_REPAIR_INITIATE};
+	private static final SystemPermission[] REPAIR_CHECKER     = {SystemPermission.STP_MESSAGES_VIEW,
+			SystemPermission.STP_MESSAGE_REPAIR_APPROVE};
+	private static final SystemPermission[] REPROCESS_MAKER    = {SystemPermission.STP_MESSAGES_VIEW,
+			SystemPermission.STP_MESSAGE_REPROCESS_INITIATE};
+	private static final SystemPermission[] REPROCESS_CHECKER  = {SystemPermission.STP_MESSAGES_VIEW,
+			SystemPermission.STP_MESSAGE_REPROCESS_APPROVE};
 	private static final SystemPermission[] ADMIN              = {SystemPermission.ROLE_ADMIN};
 
 	@BeforeAll
@@ -134,6 +142,10 @@ class BackOfficeStpMessageActionApiControllerTest {
 		reset(service, authorizationService);
 
 		when(service.requestResubmit(anyString(), anyString()))
+				.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+		when(service.requestRepair(anyString(), anyString(), any()))
+				.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+		when(service.requestReprocess(anyString(), anyString()))
 				.thenReturn(ActionResponseDto.builder().responseCode("00").build());
 		when(service.initiateApproval(anyString()))
 				.thenReturn(ActionResponseDto.builder().responseCode("00").build());
@@ -170,6 +182,23 @@ class BackOfficeStpMessageActionApiControllerTest {
 				() -> post("/api/back-office/stp/messages/" + MESSAGE_ID + "/resubmit")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"reason\":\"The bank rejected the original send\"}"));
+	}
+
+	private static MutatingEndpoint repair() {
+		return new MutatingEndpoint("POST messages/{id}/repair",
+				SystemPermission.STP_MESSAGE_REPAIR_INITIATE,
+				() -> post("/api/back-office/stp/messages/" + MESSAGE_ID + "/repair")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"reason\":\"The sending bank typo'd the account\","
+								+ "\"changes\":{\"beneficiaryAccount\":\"0000999888\"}}"));
+	}
+
+	private static MutatingEndpoint reprocess() {
+		return new MutatingEndpoint("POST messages/{id}/reprocess",
+				SystemPermission.STP_MESSAGE_REPROCESS_INITIATE,
+				() -> post("/api/back-office/stp/messages/" + MESSAGE_ID + "/reprocess")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"reason\":\"Core banking blip confirmed\"}"));
 	}
 
 	private static MutatingEndpoint cancel() {
@@ -220,12 +249,12 @@ class BackOfficeStpMessageActionApiControllerTest {
 	}
 
 	static Stream<MutatingEndpoint> mutatingEndpoints() {
-		return Stream.of(resubmit(), cancel(), initiateApproval(), approve(), reject(),
-				resendToken(), resendTokenAlternateChannel());
+		return Stream.of(resubmit(), repair(), reprocess(), cancel(), initiateApproval(), approve(),
+				reject(), resendToken(), resendTokenAlternateChannel());
 	}
 
 	static Stream<MutatingEndpoint> makerEndpoints() {
-		return Stream.of(resubmit(), cancel());
+		return Stream.of(resubmit(), repair(), reprocess(), cancel());
 	}
 
 	static Stream<MutatingEndpoint> checkerEndpoints() {
@@ -346,6 +375,32 @@ class BackOfficeStpMessageActionApiControllerTest {
 
 			verify(service, never()).processApproval(any());
 		}
+
+		/**
+		 * Verb isolation: the three initiate authorities are deliberately separate (least
+		 * privilege), so holding one verb's INITIATE must not open another verb's request endpoint.
+		 */
+		@Test
+		void oneVerbsInitiateDoesNotOpenAnotherVerbsEndpoint() throws Exception {
+
+			// A resubmit maker cannot raise the inbound verbs...
+			mockMvc.perform(authenticated(repair().request().get(), MAKER_ID, MAKER))
+					.andExpect(status().isForbidden());
+			mockMvc.perform(authenticated(reprocess().request().get(), MAKER_ID, MAKER))
+					.andExpect(status().isForbidden());
+			// ...a repair maker cannot resubmit or reprocess...
+			mockMvc.perform(authenticated(resubmit().request().get(), MAKER_ID, REPAIR_MAKER))
+					.andExpect(status().isForbidden());
+			mockMvc.perform(authenticated(reprocess().request().get(), MAKER_ID, REPAIR_MAKER))
+					.andExpect(status().isForbidden());
+			// ...and the safer reprocess authority opens neither of the stronger verbs.
+			mockMvc.perform(authenticated(resubmit().request().get(), MAKER_ID, REPROCESS_MAKER))
+					.andExpect(status().isForbidden());
+			mockMvc.perform(authenticated(repair().request().get(), MAKER_ID, REPROCESS_MAKER))
+					.andExpect(status().isForbidden());
+
+			verifyNoInteractions(service, authorizationService);
+		}
 	}
 
 	@Nested
@@ -368,6 +423,37 @@ class BackOfficeStpMessageActionApiControllerTest {
 					.andExpect(status().isOk());
 
 			verify(service).cancel(REQUEST_ID);
+		}
+
+		@Test
+		void theRepairMakerRaisesARepairWithItsProposedChanges() throws Exception {
+
+			mockMvc.perform(authenticated(repair().request().get(), MAKER_ID, REPAIR_MAKER))
+					.andExpect(status().isOk());
+
+			verify(service).requestRepair(eq(MESSAGE_ID), eq("The sending bank typo'd the account"),
+					eq(java.util.Map.of("beneficiaryAccount", "0000999888")));
+		}
+
+		@Test
+		void theReprocessMakerRaisesAReprocess() throws Exception {
+
+			mockMvc.perform(authenticated(reprocess().request().get(), MAKER_ID, REPROCESS_MAKER))
+					.andExpect(status().isOk());
+
+			verify(service).requestReprocess(MESSAGE_ID, "Core banking blip confirmed");
+		}
+
+		/** The decision endpoints are shared — any verb's APPROVE authority reaches them. */
+		@Test
+		void repairAndReprocessCheckersReachTheSharedDecisionEndpoints() throws Exception {
+
+			mockMvc.perform(authenticated(approve().request().get(), "checker-1", REPAIR_CHECKER))
+					.andExpect(status().isOk());
+			mockMvc.perform(authenticated(initiateApproval().request().get(), "checker-2", REPROCESS_CHECKER))
+					.andExpect(status().isOk());
+			mockMvc.perform(authenticated(reject().request().get(), "checker-1", REPAIR_CHECKER))
+					.andExpect(status().isOk());
 		}
 
 		@Test
