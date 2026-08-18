@@ -293,7 +293,7 @@ const events = {
                     toggleElementVisibility('authorizeTranBtn');
 
                     if (isSuccessfulResponse(response)) {
-                        tranReferenceHeader.text(`Reference: ${response.upstreamReference}`);
+                        tranReferenceHeader.text(`Reference: ${response.reference}`);
                         tranResponseMessageHeader.text("Your transfer was successful!")
                         toggleElementsVisibility(['tranResponseDisplayDiv', 'tranProofOfPaymentParagraph', 'tranReferenceHeader', 'tranSuccessImageDiv'], true);
                         toggleElementsVisibility(['tranProcessingDisplayDiv', 'tranErrorImageDiv']);
