@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.2.5] - 2026-08-18
+
 ### Added
 - Back Office can now repair or reprocess a failed inbound RTGS credit — with two people, never one
   - Repair corrects the beneficiary account, name or narration when the sending bank got them wrong: an operations supervisor proposes the corrections with a mandatory reason, and a second supervisor reviews a current-versus-proposed comparison before approving with a verification code — only then is the settlement retried with the corrected details
@@ -976,7 +979,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.4...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.5...HEAD
+[1.2.5]: https://github.com/innbucks/online-banking/compare/1.2.4...1.2.5
 [1.2.4]: https://github.com/innbucks/online-banking/compare/1.2.3...1.2.4
 [1.2.3]: https://github.com/innbucks/online-banking/compare/1.2.2...1.2.3
 [1.2.2]: https://github.com/innbucks/online-banking/compare/1.2.1...1.2.2
