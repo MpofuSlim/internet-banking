@@ -405,6 +405,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	public ActionResponseDto initiate(Transaction transaction) {
 
+		normalizeBeneficiaryAccount(transaction);
+
 		var participantOptional = participantService.get(transaction.getClientId());
 
 		if (participantOptional.isEmpty()) {
@@ -832,6 +834,26 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 	private static final BigDecimal PAYMENT_MIN_AMOUNT = new BigDecimal("0.50");
 	private static final BigDecimal PAYMENT_MAX_AMOUNT = new BigDecimal("500");
+
+	// Every whitespace character (ASCII or Unicode separator) plus invisible format characters
+	// (zero-width marks, BOM) — nothing an account identifier may legitimately contain.
+	private static final Pattern ACCOUNT_NOISE = Pattern.compile("[\\s\\p{Z}\\p{Cf}]");
+
+	/**
+	 * Account identifiers never contain whitespace, but values pasted from emails and spreadsheets
+	 * arrive with stray spaces — including invisible ones (NBSP, zero-width) — which the receiving
+	 * bank only rejects AFTER the transfer is approved ("Invalid account at FBC" for a beneficiary
+	 * account of " 4827…"). Strip them up front so the number the approver sees is the number the
+	 * rails accept. The JSON boundary (JacksonConfig) already trims the edges of every incoming
+	 * string; this belt also removes INTERIOR spacing (e.g. an IBAN pasted in display groups) and
+	 * covers beneficiary-sourced values saved before the boundary sanitizer existed.
+	 */
+	private void normalizeBeneficiaryAccount(Transaction transaction) {
+		if (StringUtils.hasText(transaction.getBeneficiaryAccount())) {
+			transaction.setBeneficiaryAccount(
+					ACCOUNT_NOISE.matcher(transaction.getBeneficiaryAccount()).replaceAll(""));
+		}
+	}
 
 	/**
 	 * ZIPIT source guard: the source MUST be a bank account — wallet-sourced ZIPIT stays available to

@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Account numbers pasted with stray spaces no longer fail at the receiving bank after approval
+  - A destination account copied from an email or spreadsheet can carry spaces the eye cannot see — including invisible characters — which used to travel all the way to the receiving bank and only bounce there, after the transfer had already been approved
+  - Everything you type or paste into the app is now cleaned of these invisible characters on arrival, and account numbers additionally have all spacing removed — an IBAN pasted in its display groups now goes through correctly
+  - Passwords are deliberately left exactly as typed, so a password set with a space still signs you in
 - Signing out in one browser tab no longer tells your other tabs the account was used on another device
   - The next click in another open tab now takes you to the sign-in page with "Please sign in to access that page" — the "your account was used on another device" warning is reserved for the one case it is true: someone actually signed in to your account elsewhere
   - When that genuinely happens, pages that load their content in the background (transactions, beneficiaries and other lists) now show the warning too — previously they landed on a bare sign-in page with no explanation

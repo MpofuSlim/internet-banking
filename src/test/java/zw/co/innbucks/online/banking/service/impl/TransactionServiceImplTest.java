@@ -1582,6 +1582,34 @@ class TransactionServiceImplTest {
 
 				verify(telegraphicTransferRequestRepository).saveAndFlush(any(TelegraphicTransferRequest.class));
 			}
+
+			@Test
+			void stripsWhitespaceAndInvisibleCharactersFromBeneficiaryAccount() {
+				// A beneficiary account pasted with a leading space reached FBC verbatim and bounced
+				// AFTER approval ("Invalid account"). initiate() must strip every space — visible,
+				// non-breaking or zero-width, edge or interior — before validation and persist.
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.setBeneficiaryAccount(" 4827 5238​0076\t2 ");
+				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> {
+					Transaction t = i.getArgument(0);
+					if (t.getId() == null) t.setId("tx-normalized-account");
+					return t;
+				});
+				when(telegraphicTransferRequestRepository.findFirstByTransactionId("tx-normalized-account"))
+						.thenReturn(Optional.empty());
+				when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+				when(authorizationService.initiateActionApproval(any(QueuedAction.class)))
+						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+				service.initiate(tx);
+
+				var captor = org.mockito.ArgumentCaptor.forClass(Transaction.class);
+				verify(repository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(captor.capture());
+				assertThat(captor.getAllValues().get(0).getBeneficiaryAccount())
+						.isEqualTo("4827523800762");
+			}
 		}
 
 		@Nested
