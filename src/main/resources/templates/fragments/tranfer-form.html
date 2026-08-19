@@ -260,11 +260,37 @@
           <option th:each="ccy : ${telegraphicTransferSupportedCurrencies}" th:value="${ccy}" th:text="${ccy}"></option>
         </select>
         <span class="invalid-feedback">Please select the transfer currency</span>
+        <!-- One job per helper: the exchange-rate explanation lives with Amount Basis below. -->
         <span class="form-text small text-muted">
-          The currency the beneficiary receives. If it differs from your source account's currency,
-          an exchange rate is applied at processing.
+          The currency the beneficiary receives.
         </span>
       </div>
+    </div>
+  </div>
+  <!-- Which side of the wire the amount fixes. The currency prefix on the Amount box follows this
+       choice (source account's currency when deducting, transfer currency when specifying what the
+       beneficiary receives) — see transfers.js. Stacked radios: the labels are full sentences. -->
+  <div class="row mb-4">
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label">Amount Basis</label>
+    <div class="col-sm-6">
+      <div class="form-check">
+        <input class="form-check-input" type="radio" name="telegraphicTransferAmountBasis"
+               id="telegraphicTransferAmountBasisDebit" value="DEBIT_AMOUNT" checked>
+        <label class="form-check-label" for="telegraphicTransferAmountBasisDebit">
+          Amount to deduct from my account
+        </label>
+      </div>
+      <div class="form-check">
+        <input class="form-check-input" type="radio" name="telegraphicTransferAmountBasis"
+               id="telegraphicTransferAmountBasisBeneficiary" value="BENEFICIARY_AMOUNT">
+        <label class="form-check-label" for="telegraphicTransferAmountBasisBeneficiary">
+          Amount the beneficiary receives
+        </label>
+      </div>
+      <span class="form-text small text-muted">
+        If the currencies differ, the bank fixes the side you choose and applies the exchange rate
+        to the other at processing.
+      </span>
     </div>
   </div>
   <div th:replace="~{fragments/tranfer-form ::amountRow}"></div>
@@ -491,19 +517,21 @@
 <!-- Telegraphic Transfer — step 3 of 3: Payment & documents        -->
 <!-- ============================================================= -->
 <div class="card-body" th:fragment="telegraphicPayment">
+  <!-- International Banking classify every wire as goods or services (exchange-control reporting) —
+       a fixed two-option choice (PurposeOfPayment), not free text. Labels here mirror the enum's
+       labels; keep them in sync. -->
   <div class="row mb-4">
-    <label for="telegraphicTransferPurposeInput"
-           class="col-sm-3 offset-sm-1 col-form-label form-label">
-      Purpose of Payment
-    </label>
+    <label class="col-sm-3 offset-sm-1 col-form-label form-label">Purpose of Payment</label>
     <div class="col-sm-6">
-      <div class="js-form-message">
-        <textarea class="form-control" id="telegraphicTransferPurposeInput" rows="4" maxlength="500"
-                  data-char-counter="#telegraphicTransferPurposeCounter"
-                  placeholder="e.g. Payment for imported machinery per invoice 123"
-                  required aria-label="Purpose of payment"></textarea>
-        <span class="invalid-feedback">Please describe the purpose of this payment</span>
-        <span id="telegraphicTransferPurposeCounter" class="form-text small text-muted d-block"></span>
+      <div class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="telegraphicTransferPurpose"
+               id="telegraphicTransferPurposeGoods" value="GOODS" checked>
+        <label class="form-check-label" for="telegraphicTransferPurposeGoods">Payment for goods</label>
+      </div>
+      <div class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="telegraphicTransferPurpose"
+               id="telegraphicTransferPurposeServices" value="SERVICES">
+        <label class="form-check-label" for="telegraphicTransferPurposeServices">Payment for services</label>
       </div>
     </div>
   </div>

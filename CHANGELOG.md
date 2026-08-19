@@ -15,9 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A new Amount Basis choice on the first step: "Amount to deduct from my account" or "Amount the beneficiary receives"; the currency shown on the amount box follows your choice, so there is never any doubt which currency you are typing in
   - When the two currencies differ, the bank fixes the side you chose and applies the exchange rate to the other at processing
   - Your choice travels with the request — the confirmation summary, transaction details, the back-office review screen, the application PDF and the International Banking spreadsheet export all say which side the amount fixes
-- Telegraphic transfers: Purpose of Payment is now a simple two-option choice — Payment for GOODS or Payment for SERVICES
+- Telegraphic transfers: Purpose of Payment is now a simple two-option choice — Payment for goods or Payment for services
   - Replaces the free-text purpose box; International Banking classify every wire as one or the other for exchange-control reporting, so the form now asks exactly that
   - The chosen purpose shows on the summary, transaction details, back-office review, the application PDF and the spreadsheet export
+- Telegraphic transfer details pages are easier to read
+  - The beneficiary address shows as a proper postal block, one line per part, instead of one long comma-separated line — International Banking key it into SWIFT line by line
+  - Only the references the chosen payment terms use are shown: an advance payment shows its invoice and delivery period side by side, credit terms show the invoice and Bill of Entry — no more dashes for fields that can't apply
+  - The duplicate narration line is gone from the back-office review and the application PDF — for a wire it was always a copy of the Purpose of Payment shown right above it
 
 ### Added
 - Back Office can now export the STP messages list to a spreadsheet file

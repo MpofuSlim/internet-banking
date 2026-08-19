@@ -16,7 +16,7 @@ let telegraphicTransferDestinationCurrencyInput, telegraphicTransferSwiftCodeInp
 let telegraphicTransferStreetInput, telegraphicTransferBuildingNameInput, telegraphicTransferSuburbInput;
 let telegraphicTransferBranchCodeInput, telegraphicTransferSortCodeInput;
 let telegraphicTransferIntermediarySwitch, telegraphicTransferIntermediarySwiftInput, telegraphicTransferIntermediaryIbanInput;
-let telegraphicTransferPurposeInput, telegraphicTransferPurposeCodeInput, telegraphicTransferInvoiceNoInput, telegraphicTransferBillOfEntryNoInput;
+let telegraphicTransferPurposeCodeInput, telegraphicTransferInvoiceNoInput, telegraphicTransferBillOfEntryNoInput;
 let telegraphicTransferSourceOfFundsInput;
 let telegraphicTransferDeliveryPeriodInput, telegraphicTransferDocumentsInput, telegraphicTransferDocumentsList, telegraphicTransferDocumentsError;
 
@@ -87,7 +87,6 @@ const setup = {
         telegraphicTransferIntermediarySwitch = $('#telegraphicTransferIntermediarySwitch');
         telegraphicTransferIntermediarySwiftInput = $('#telegraphicTransferIntermediarySwiftInput');
         telegraphicTransferIntermediaryIbanInput = $('#telegraphicTransferIntermediaryIban');
-        telegraphicTransferPurposeInput = $('#telegraphicTransferPurposeInput');
         telegraphicTransferPurposeCodeInput = $('#telegraphicTransferPurposeCode');
         telegraphicTransferInvoiceNoInput = $('#telegraphicTransferInvoiceNo');
         telegraphicTransferBillOfEntryNoInput = $('#telegraphicTransferBillOfEntryNo');
@@ -152,9 +151,9 @@ const setup = {
         // Currency prefix on amount, derived from selected source account
         const tranAmountCurrencyAddon = $('#tranAmountCurrencyAddon');
         const updateAmountCurrency = function () {
-            // Telegraphic wires are denominated in the DESTINATION currency — that handler
-            // owns the addon; re-deriving from the source account here would silently flip
-            // the label back when the user changes source after picking the wire currency.
+            // Telegraphic wires denominate the amount per the client's Amount Basis choice —
+            // the basis-aware handler in telegraphicTransfer.init() owns the addon; re-deriving
+            // from the source account here would silently flip the label.
             if (transferType === 'Telegraphic') {
                 return;
             }
@@ -480,8 +479,10 @@ const helper = {
         // currencySpan already shows the code — bare number avoids "GBP $150.00"
         amountSpan.text(formatAmount(tranAmountInput.val(), ''));
 
-        // The wire amount is in the destination currency, not the source account's
-        if (transferType === 'Telegraphic') {
+        // TT amounts follow the Amount Basis choice: a beneficiary-side amount is in the transfer
+        // currency; a debit-side amount keeps the source account's currency set above.
+        if (transferType === 'Telegraphic'
+            && telegraphicTransfer.selectedAmountBasis() !== 'DEBIT_AMOUNT') {
             currencySpan.text(telegraphicTransferDestinationCurrencyInput.val());
         }
 
@@ -567,11 +568,15 @@ const helper = {
                 return {
                     ...commonProperties,
                     extendedType: "TELEGRAPHIC",
-                    // TT has no narration field — use the Purpose of Payment as the transaction
-                    // description (capped to the narration column length).
-                    narration: (telegraphicTransferPurposeInput.val() || '').substring(0, 255),
-                    // the wire amount is denominated in the destination currency
-                    currency: telegraphicTransferDestinationCurrencyInput.val(),
+                    // TT has no narration field — use the Purpose of Payment label as the
+                    // transaction description.
+                    narration: telegraphicTransfer.selectedPurposeOfPaymentLabel(),
+                    // The amount is denominated per the Amount Basis choice: source account's
+                    // currency when fixing the debit, transfer currency when fixing what the
+                    // beneficiary receives.
+                    currency: telegraphicTransfer.selectedAmountBasis() === 'DEBIT_AMOUNT'
+                        ? selectedAccount.currency
+                        : telegraphicTransferDestinationCurrencyInput.val(),
                     beneficiaryName: beneficiaryNameInput.val(),
                     beneficiaryBankName: telegraphicTransfer.selectedBankName(),
                     beneficiaryBankSwiftCode: telegraphicTransferSwiftCodeInput.val(),
@@ -1025,11 +1030,24 @@ const telegraphicTransfer = {
             }
         });
 
-        // Amount is denominated in the destination currency for wires
+        // The Amount box is denominated per the Amount Basis choice: the source account's currency
+        // when fixing what is deducted, the transfer currency when fixing what the beneficiary
+        // receives. Re-derive on every input that can change the answer.
         var currencyAddon = $('#tranAmountCurrencyAddon');
-        telegraphicTransferDestinationCurrencyInput.on('change', function () {
-            currencyAddon.text(telegraphicTransferDestinationCurrencyInput.val() || '—');
-        });
+        var updateTelegraphicAmountCurrency = function () {
+            if (telegraphicTransfer.selectedAmountBasis() === 'DEBIT_AMOUNT') {
+                var account = helper.getSelectedAccount(sourceAccountInput.val());
+                currencyAddon.text(account && account.currency ? account.currency : '—');
+            } else {
+                currencyAddon.text(telegraphicTransferDestinationCurrencyInput.val() || '—');
+            }
+        };
+        telegraphicTransferDestinationCurrencyInput.on('change', updateTelegraphicAmountCurrency);
+        $('input[name="telegraphicTransferAmountBasis"]').on('change', updateTelegraphicAmountCurrency);
+        sourceAccountInput.on('change', updateTelegraphicAmountCurrency);
+        var ttSourceTomSelect = sourceAccountInput[0] && sourceAccountInput[0].tomselect;
+        if (ttSourceTomSelect) ttSourceTomSelect.on('change', updateTelegraphicAmountCurrency);
+        updateTelegraphicAmountCurrency();   // honour the default (deduct from account) on load
 
         telegraphicTransferDocumentsInput.on('change', function () {
             telegraphicTransfer._addFiles(this.files);
@@ -1054,6 +1072,26 @@ const telegraphicTransfer = {
 
     selectedPaymentBasis: function () {
         return $('input[name="telegraphicTransferPaymentBasis"]:checked').val();
+    },
+
+    selectedAmountBasis: function () {
+        return $('input[name="telegraphicTransferAmountBasis"]:checked').val();
+    },
+
+    /** The checked Amount Basis radio's visible label — what the summary shows. */
+    selectedAmountBasisLabel: function () {
+        return $('input[name="telegraphicTransferAmountBasis"]:checked')
+            .siblings('.form-check-label').text().trim();
+    },
+
+    selectedPurposeOfPayment: function () {
+        return $('input[name="telegraphicTransferPurpose"]:checked').val();
+    },
+
+    /** The checked Purpose radio's visible label ("Payment for goods" / "Payment for services"). */
+    selectedPurposeOfPaymentLabel: function () {
+        return $('input[name="telegraphicTransferPurpose"]:checked')
+            .siblings('.form-check-label').text().trim();
     },
 
     /**
@@ -1241,10 +1279,12 @@ const telegraphicTransfer = {
     },
 
     isReady: function () {
+        // Purpose of payment and amount basis are radio pairs with a checked default — always valid,
+        // so they are not in the required list.
         var requiredInputs = [sourceAccountInput, telegraphicTransferDestinationCurrencyInput, telegraphicTransferSourceOfFundsInput,
             beneficiaryNameInput, destinationAccountInput, telegraphicTransferBeneficiaryCountryInput, telegraphicTransferBeneficiaryTownInput,
             telegraphicTransferStreetInput, telegraphicTransferBuildingNameInput, telegraphicTransferSuburbInput,
-            telegraphicTransferPurposeInput, telegraphicTransferInvoiceNoInput, tranAmountInput, tranConfirmationSwitch];
+            telegraphicTransferInvoiceNoInput, tranAmountInput, tranConfirmationSwitch];
         // Only the chosen basis's references are asked for — the hidden branch is empty by design.
         requiredInputs.push(telegraphicTransfer.selectedPaymentBasis() === 'ADVANCE_PAYMENT'
             ? telegraphicTransferDeliveryPeriodInput
@@ -1270,15 +1310,20 @@ const telegraphicTransfer = {
         var countryLabel = (countrySelectEl && countrySelectEl.tomselect && countrySelectEl.tomselect.getValue())
             ? (countrySelectEl.tomselect.options[countrySelectEl.tomselect.getValue()] || {}).name
             : telegraphicTransferBeneficiaryCountryInput.val();
-        // Full address (street, suburb, city, country) — mirrors the transaction-details page.
-        $('#telegraphicTransferLocationSummarySpan').text(
+        // Postal block, one line per component — mirrors the transaction-details page. Each line is
+        // client-typed text, so escape before building HTML.
+        $('#telegraphicTransferLocationSummarySpan').html(
             [telegraphicTransferStreetInput.val(), telegraphicTransferBuildingNameInput.val(),
                 telegraphicTransferSuburbInput.val(), telegraphicTransferBeneficiaryTownInput.val(),
-                countryLabel].filter(Boolean).join(', '));
-        $('#telegraphicTransferPurposeSummarySpan').text(telegraphicTransferPurposeInput.val());
+                countryLabel].filter(Boolean).map(escapeHtml).join('<br>'));
+        $('#telegraphicTransferPurposeSummarySpan').text(telegraphicTransfer.selectedPurposeOfPaymentLabel());
         // Show the human label the client picked, not the enum value.
         $('#telegraphicTransferSourceOfFundsSummarySpan').text(
             telegraphicTransferSourceOfFundsInput.find('option:selected').text());
+        // A debit-side amount shows in the source currency, so the summary must still name the
+        // wire's own currency — without this row the transfer currency appears nowhere.
+        $('#telegraphicTransferCurrencySummarySpan').text(telegraphicTransferDestinationCurrencyInput.val());
+        $('#telegraphicTransferAmountBasisSummarySpan').text(telegraphicTransfer.selectedAmountBasisLabel());
         var advance = telegraphicTransfer.selectedPaymentBasis() === 'ADVANCE_PAYMENT';
         $('#telegraphicTransferChargeSummarySpan').text(
             [$('input[name="telegraphicTransferChargeType"]:checked').val(),
@@ -1317,7 +1362,7 @@ const telegraphicTransfer = {
             beneficiarySuburb: telegraphicTransferSuburbInput.val(),
             branchCode: telegraphicTransferBranchCodeInput.val() || null,
             sortCode: telegraphicTransferSortCodeInput.val() || null,
-            purposeOfPayment: telegraphicTransferPurposeInput.val(),
+            purposeOfPayment: telegraphicTransfer.selectedPurposeOfPayment(),
             purposeCode: telegraphicTransferPurposeCodeInput.length ? (telegraphicTransferPurposeCodeInput.val() || null) : null,
             chargeType: $('input[name="telegraphicTransferChargeType"]:checked').val(),
             // Send only the chosen basis's references — the other branch is hidden, and its inputs are
@@ -1333,6 +1378,7 @@ const telegraphicTransfer = {
                 ? parseInt(telegraphicTransferDeliveryPeriodInput.val(), 10) : null,
             destinationCurrency: telegraphicTransferDestinationCurrencyInput.val(),
             sourceOfFunds: telegraphicTransferSourceOfFundsInput.val() || null,
+            amountBasis: telegraphicTransfer.selectedAmountBasis(),
             beneficiaryBankCountry: telegraphicTransfer._beneficiaryBank ? telegraphicTransfer._beneficiaryBank.country : null,
             hasIntermediaryBank: !!intermediarySelected,
             intermediaryBankName: intermediarySelected ? telegraphicTransfer._intermediaryBank.bankName : null,

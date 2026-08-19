@@ -917,7 +917,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (!StringUtils.hasText(telegraphicTransferRequest.getBeneficiarySuburb())) {
 			throw new ValidationException("Beneficiary suburb is required");
 		}
-		if (!StringUtils.hasText(telegraphicTransferRequest.getPurposeOfPayment())) {
+		// A fixed goods/services choice (PurposeOfPayment) — an unrecognised value already fails
+		// enum deserialization at the controller, so only presence is checked here.
+		if (telegraphicTransferRequest.getPurposeOfPayment() == null) {
 			throw new ValidationException("Purpose of payment is required");
 		}
 		if (telegraphicTransferRequest.getChargeType() == null) {
@@ -931,6 +933,11 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 		if (telegraphicTransferRequest.getSourceOfFunds() == null) {
 			throw new ValidationException("Source of funds is required");
+		}
+		// Whether the amount is the debit-side or the beneficiary-side figure — without it
+		// International Banking cannot tell which side of the conversion the client fixed.
+		if (telegraphicTransferRequest.getAmountBasis() == null) {
+			throw new ValidationException("Amount basis is required");
 		}
 		if (StringUtils.hasText(telegraphicTransferRequest.getPurposeCode())
 				&& !CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferPurposeCodes())

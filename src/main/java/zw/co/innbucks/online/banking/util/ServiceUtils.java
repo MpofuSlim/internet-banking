@@ -224,17 +224,16 @@ public class ServiceUtils {
 	/** TT Email #1 — International Banking is told a new request awaits processing. */
 	public static String getTelegraphicTransferRequestSubmittedEmailNotification(Transaction transaction, String participantName) {
 
-		var telegraphicTransferRequest = transaction.getTelegraphicTransferRequest();
-		var destinationCurrency = telegraphicTransferRequest != null ? telegraphicTransferRequest.getDestinationCurrency()
-				: String.valueOf(transaction.getCurrency());
-
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +
 				"Hi Team,<br/><br/>" +
 				"A new telegraphic transfer request has been submitted and requires processing:" +
 				String.format("<h4>Reference: %s</h4>", transaction.getReference()) +
 				String.format("<h4>Client: %s</h4>", escapeEmailHtml(participantName)) +
-				String.format("<h4>Amount: %s %s</h4>", destinationCurrency, transaction.getAmount()) +
+				// Transaction.currency is the currency the amount is denominated in — debit- or
+				// beneficiary-side per the client's AmountBasis choice. Never assume the destination
+				// currency here: a deduct-from-account amount is in the source account's currency.
+				String.format("<h4>Amount: %s %s</h4>", transaction.getCurrency(), transaction.getAmount()) +
 				String.format("<h4>Beneficiary: %s</h4>", escapeEmailHtml(transaction.getBeneficiaryName())) +
 				String.format("<h4>Beneficiary Bank: %s (%s)</h4>",
 						escapeEmailHtml(transaction.getBeneficiaryBankName()), transaction.getBeneficiaryBankSwiftCode()) +
@@ -248,8 +247,8 @@ public class ServiceUtils {
 	/** TT Email #2 — the client's request was approved by International Banking. */
 	public static String getTelegraphicTransferApprovedEmailNotification(Transaction transaction) {
 
-		var currency = transaction.getTelegraphicTransferRequest() != null
-				? transaction.getTelegraphicTransferRequest().getDestinationCurrency() : String.valueOf(transaction.getCurrency());
+		// Amount denominated in Transaction.currency (per the client's AmountBasis choice).
+		var currency = String.valueOf(transaction.getCurrency());
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +
@@ -268,8 +267,8 @@ public class ServiceUtils {
 	/** TT Email #6 — the wire has been processed (sent on SWIFT); the SWIFT message is on the portal. */
 	public static String getTelegraphicTransferSettledEmailNotification(Transaction transaction) {
 
-		var currency = transaction.getTelegraphicTransferRequest() != null
-				? transaction.getTelegraphicTransferRequest().getDestinationCurrency() : String.valueOf(transaction.getCurrency());
+		// Amount denominated in Transaction.currency (per the client's AmountBasis choice).
+		var currency = String.valueOf(transaction.getCurrency());
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +
@@ -289,8 +288,8 @@ public class ServiceUtils {
 	/** TT Email #3 — the client's request was rejected by International Banking. */
 	public static String getTelegraphicTransferRejectedEmailNotification(Transaction transaction, String reason) {
 
-		var currency = transaction.getTelegraphicTransferRequest() != null
-				? transaction.getTelegraphicTransferRequest().getDestinationCurrency() : String.valueOf(transaction.getCurrency());
+		// Amount denominated in Transaction.currency (per the client's AmountBasis choice).
+		var currency = String.valueOf(transaction.getCurrency());
 
 		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;" +
 				"width:75%;padding-top:20px;font-family:Verdana'>" +

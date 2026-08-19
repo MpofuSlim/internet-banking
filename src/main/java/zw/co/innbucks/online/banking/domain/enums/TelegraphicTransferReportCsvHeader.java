@@ -14,6 +14,9 @@ public enum TelegraphicTransferReportCsvHeader {
 	funding_currency,
 	payment_currency,
 	amount,
+	// Which side of the wire the amount fixes: deducted from the source account, or received by the
+	// beneficiary (the client chooses on the form; the amount is denominated accordingly).
+	amount_basis,
 	beneficiary_bank,
 	beneficiary_account,
 	beneficiary_name,

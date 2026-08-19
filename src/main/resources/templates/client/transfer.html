@@ -312,7 +312,7 @@
                                                         th:if="${transferType eq 'Telegraphic'}">
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Beneficiary Location</span>
-                                                            <span id="telegraphicTransferLocationSummarySpan"></span>
+                                                            <span class="text-end" id="telegraphicTransferLocationSummarySpan"></span>
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark d-none"
@@ -342,6 +342,20 @@
                                                         <div class="d-flex justify-content-between align-items-center">
                                                             <span>Source of Funds</span>
                                                             <span class="text-end" id="telegraphicTransferSourceOfFundsSummarySpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Transfer Currency</span>
+                                                            <span id="telegraphicTransferCurrencySummarySpan"></span>
+                                                        </div>
+                                                    </li>
+                                                    <li class="list-group-item text-dark"
+                                                        th:if="${transferType eq 'Telegraphic'}">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <span>Amount Basis</span>
+                                                            <span class="text-end" id="telegraphicTransferAmountBasisSummarySpan"></span>
                                                         </div>
                                                     </li>
                                                     <li class="list-group-item text-dark"

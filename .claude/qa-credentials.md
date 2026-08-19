@@ -21,6 +21,12 @@
 - **Use for:** flipping client AuthType (BASIC ↔ SIMPLE) at `/back-office/clients/corporates/{id}/details`; back-office endpoints incl. the temporary `/api/back-office/utility/standing-orders/run-now` QA trigger.
 
 
+> ⚠️ **ROLE DRIFT 2026-08-19:** malcom/beatrice are back on **Credit** roles (sidebar shows Invoice
+> Discounting, no TT — beatrice confirmed live; TT queue returns Access Denied). A session between
+> 2026-07-30 and now reassigned them for invoice-discounting QA. Restore **International Banking
+> Officer** (malcom) / **International Banking Supervisor** (beatrice) in Admin → Users before any TT
+> back-office QA — a user can hold BOTH roles, so add IB back rather than swapping Credit out.
+
 ### malcom.InnBucks — International Banking Officer (TT maker)
 - **Username:** malcom.InnBucks
 - **Password:** Password12#

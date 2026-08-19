@@ -38,7 +38,9 @@ import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
+import zw.co.innbucks.online.banking.domain.enums.AmountBasis;
 import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
+import zw.co.innbucks.online.banking.domain.enums.PurposeOfPayment;
 import zw.co.innbucks.online.banking.domain.enums.SourceOfFunds;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
@@ -1355,7 +1357,7 @@ class TransactionServiceImplTest {
 							.beneficiaryStreet("10 Downing Street")
 							.beneficiaryBuildingName("Barclays House")
 							.beneficiarySuburb("Westminster")
-							.purposeOfPayment("Import of machinery")
+							.purposeOfPayment(PurposeOfPayment.GOODS)
 							.chargeType(ChargeType.OUR)
 							// Advance payment is the wizard's default — carries the full/part split,
 							// an invoice and a delivery period.
@@ -1365,6 +1367,7 @@ class TransactionServiceImplTest {
 							.deliveryPeriodDays(30)
 							.destinationCurrency("USD")
 							.sourceOfFunds(SourceOfFunds.FCA_NOSTRO_FUNDS)
+							.amountBasis(AmountBasis.BENEFICIARY_AMOUNT)
 							.build())
 					.attachmentSessionIds(List.of("session-1", "session-2"))
 					.build();
@@ -1505,6 +1508,32 @@ class TransactionServiceImplTest {
 				assertThatThrownBy(() -> service.initiate(tx))
 						.isInstanceOf(ValidationException.class)
 						.hasMessageContaining("Source of funds is required");
+			}
+
+			// Purpose is a fixed goods/services choice — a request without one gives International
+			// Banking no exchange-control classification to report the wire under.
+			@Test
+			void rejectsMissingPurposeOfPayment() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setPurposeOfPayment(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Purpose of payment is required");
+			}
+
+			// Without the basis nobody can tell whether the amount is what leaves the account or
+			// what the beneficiary receives — the wire would be ambiguous by exactly one FX spread.
+			@Test
+			void rejectsMissingAmountBasis() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setAmountBasis(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Amount basis is required");
 			}
 
 			@Test

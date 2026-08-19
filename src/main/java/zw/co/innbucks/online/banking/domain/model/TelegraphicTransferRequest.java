@@ -14,9 +14,11 @@ import lombok.Setter;
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Where;
 import zw.co.innbucks.core.jpa.AbstractEntity;
+import zw.co.innbucks.online.banking.domain.enums.AmountBasis;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
+import zw.co.innbucks.online.banking.domain.enums.PurposeOfPayment;
 import zw.co.innbucks.online.banking.domain.enums.SourceOfFunds;
 
 /**
@@ -78,8 +80,13 @@ public class TelegraphicTransferRequest extends AbstractEntity {
 	private String sortCode;
 
 	// Payment details
+	// Was free text before UAT settled on the fixed goods/services split. TT has never been live, so
+	// the column converts to an enum cleanly — pre-existing UAT rows carrying prose must be cleared
+	// before boot (Hibernate cannot read a value that is not a constant). Length stays 500 because
+	// ddl-auto never narrows the original varchar(500).
+	@Enumerated(EnumType.STRING)
 	@Column(name = "purpose_of_payment", nullable = false, length = 500)
-	private String purposeOfPayment;
+	private PurposeOfPayment purposeOfPayment;
 	@Column(name = "purpose_code", length = 35)
 	private String purposeCode;
 	@Enumerated(EnumType.STRING)
@@ -119,6 +126,15 @@ public class TelegraphicTransferRequest extends AbstractEntity {
 	@Enumerated(EnumType.STRING)
 	@Column(name = "source_of_funds", length = 40)
 	private SourceOfFunds sourceOfFunds;
+
+	// Which side of the wire the amount fixes: what leaves the source account, or what the
+	// beneficiary receives (Transaction.currency is denominated accordingly — see AmountBasis).
+	// DB-nullable for the same reason as source_of_funds: a nullable enum column ADDs cleanly to a
+	// table that already holds wires; requiredness lives in validateTelegraphicTransfer. Null on
+	// wires captured before the field existed — those amounts were always beneficiary-side.
+	@Enumerated(EnumType.STRING)
+	@Column(name = "amount_basis", length = 40)
+	private AmountBasis amountBasis;
 
 	// Beneficiary bank country (name + SWIFT live on Transaction, as with RTGS)
 	@Column(name = "beneficiary_bank_country", length = 100)
