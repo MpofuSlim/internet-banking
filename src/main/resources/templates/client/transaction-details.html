@@ -152,12 +152,13 @@
                                                     </span>
                                                 </div>
                                             </li>
+                                            <!-- Not for TELEGRAPHIC: the TT block below pairs the name with the postal
+                                                 address in one row, so a separate name row would double it up. -->
                                             <li class="list-group-item text-dark"
                                                 th:if="${transaction.extendedType.name() eq 'RTGS'
                                                 or transaction.getExtendedType().name() eq 'INTERNAL'
                                                 or transaction.getExtendedType().name() eq 'WALLET_TO_BANK'
-                                                 or transaction.getExtendedType().name() eq 'BANK_TO_WALLET'
-                                                 or transaction.getExtendedType().name() eq 'TELEGRAPHIC'}">
+                                                 or transaction.getExtendedType().name() eq 'BANK_TO_WALLET'}">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <span>Beneficiary Name</span>
                                                     <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.beneficiaryName)}">
@@ -182,17 +183,26 @@
                                             <!-- Telegraphic transfer form details -->
                                             <th:block th:if="${transaction.extendedType.name() eq 'TELEGRAPHIC' and transaction.telegraphicTransferRequest != null}">
                                                 <li class="list-group-item text-dark">
-                                                    <!-- Stacked: a full address can be long and would overspill a right-aligned value -->
-                                                    <span class="text-muted small d-block mb-1">Beneficiary Address</span>
-                                                    <span th:text="${(transaction.telegraphicTransferRequest.beneficiaryStreet != null ? transaction.telegraphicTransferRequest.beneficiaryStreet + ', ' : '')
-                                                        + (transaction.telegraphicTransferRequest.beneficiaryBuildingName != null ? transaction.telegraphicTransferRequest.beneficiaryBuildingName + ', ' : '')
-                                                        + (transaction.telegraphicTransferRequest.beneficiarySuburb != null ? transaction.telegraphicTransferRequest.beneficiarySuburb + ', ' : '')
-                                                        + transaction.telegraphicTransferRequest.beneficiaryTown + ', ' + transaction.telegraphicTransferRequest.beneficiaryCountryName}"></span>
-                                                </li>
-                                                <li class="list-group-item text-dark">
-                                                    <!-- Stacked: purpose is a sentence; full row width reads better -->
-                                                    <span class="text-muted small d-block mb-1">Purpose of Payment</span>
-                                                    <span th:text="${transaction.telegraphicTransferRequest.purposeOfPayment}"></span>
+                                                    <div class="row gy-3">
+                                                        <div class="col-6">
+                                                            <span class="text-muted small d-block mb-1">Beneficiary Name</span>
+                                                            <span th:text="${T(zw.co.innbucks.online.banking.util.WebUtil).getDisplayText(transaction.beneficiaryName)}"></span>
+                                                        </div>
+                                                        <!-- Right-hand cells are text-end so the page keeps the two clean edges the
+                                                             single label-left rows around this block already establish. -->
+                                                        <div class="col-6 text-end">
+                                                            <!-- Postal block, one line per component — a comma run hides the address's shape -->
+                                                            <span class="text-muted small d-block mb-1">Beneficiary Address</span>
+                                                            <span class="d-block" th:if="${transaction.telegraphicTransferRequest.beneficiaryStreet != null}"
+                                                                  th:text="${transaction.telegraphicTransferRequest.beneficiaryStreet}"></span>
+                                                            <span class="d-block" th:if="${transaction.telegraphicTransferRequest.beneficiaryBuildingName != null}"
+                                                                  th:text="${transaction.telegraphicTransferRequest.beneficiaryBuildingName}"></span>
+                                                            <span class="d-block" th:if="${transaction.telegraphicTransferRequest.beneficiarySuburb != null}"
+                                                                  th:text="${transaction.telegraphicTransferRequest.beneficiarySuburb}"></span>
+                                                            <span class="d-block" th:text="${transaction.telegraphicTransferRequest.beneficiaryTown}"></span>
+                                                            <span class="d-block" th:text="${transaction.telegraphicTransferRequest.beneficiaryCountryName}"></span>
+                                                        </div>
+                                                    </div>
                                                 </li>
                                                 <li class="list-group-item text-dark"
                                                     th:if="${transaction.telegraphicTransferRequest.purposeCode != null}">
@@ -207,7 +217,7 @@
                                                             <span class="text-muted small d-block mb-1">Charge Type</span>
                                                             <span th:text="${transaction.telegraphicTransferRequest.chargeType}"></span>
                                                         </div>
-                                                        <div class="col-6">
+                                                        <div class="col-6 text-end">
                                                             <span class="text-muted small d-block mb-1">Payment Basis</span>
                                                             <span th:text="${transaction.telegraphicTransferRequest.paymentBasis == null ? '—' :
                                                                     (transaction.telegraphicTransferRequest.paymentBasis.name() eq 'ADVANCE_PAYMENT' ? 'Advance payment' : 'Credit terms')}"></span>
@@ -218,31 +228,55 @@
                                                         </div>
                                                     </div>
                                                 </li>
-                                                <li class="list-group-item text-dark"
-                                                    th:if="${transaction.telegraphicTransferRequest.sourceOfFunds != null}">
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <span>Source of Funds</span>
-                                                        <span th:text="${transaction.telegraphicTransferRequest.sourceOfFunds.label}"></span>
-                                                    </div>
-                                                </li>
-                                                <li class="list-group-item text-dark"
-                                                    th:if="${transaction.telegraphicTransferRequest.invoiceNo != null or transaction.telegraphicTransferRequest.billOfEntryNo != null}">
+                                                <!-- Paired label-over-value cells (same idiom as Charge Type / Payment Basis)
+                                                     keep the section compact — one visual rhythm, half the rows. The page's
+                                                     Amount row is denominated in Transaction.currency, per the amount basis. -->
+                                                <li class="list-group-item text-dark">
                                                     <div class="row gy-3">
                                                         <div class="col-6">
-                                                            <span class="text-muted small d-block mb-1">Invoice No.</span>
-                                                            <span th:text="${transaction.telegraphicTransferRequest.invoiceNo ?: '—'}"></span>
+                                                            <span class="text-muted small d-block mb-1">Purpose of Payment</span>
+                                                            <span th:text="${transaction.telegraphicTransferRequest.purposeOfPayment?.label}"></span>
                                                         </div>
-                                                        <div class="col-6">
-                                                            <span class="text-muted small d-block mb-1">Bill of Entry No.</span>
-                                                            <span th:text="${transaction.telegraphicTransferRequest.billOfEntryNo ?: '—'}"></span>
+                                                        <div class="col-6 text-end" th:if="${transaction.telegraphicTransferRequest.sourceOfFunds != null}">
+                                                            <span class="text-muted small d-block mb-1">Source of Funds</span>
+                                                            <span th:text="${transaction.telegraphicTransferRequest.sourceOfFunds.label}"></span>
                                                         </div>
                                                     </div>
                                                 </li>
+                                                <li class="list-group-item text-dark">
+                                                    <div class="row gy-3">
+                                                        <div class="col-6">
+                                                            <span class="text-muted small d-block mb-1">Transfer Currency</span>
+                                                            <span th:text="${transaction.telegraphicTransferRequest.destinationCurrency}"></span>
+                                                        </div>
+                                                        <div class="col-6 text-end" th:if="${transaction.telegraphicTransferRequest.amountBasis != null}">
+                                                            <span class="text-muted small d-block mb-1">Amount Basis</span>
+                                                            <span th:text="${transaction.telegraphicTransferRequest.amountBasis.label}"></span>
+                                                        </div>
+                                                    </div>
+                                                </li>
+                                                <!-- One row for the basis's references: advance = invoice + delivery period,
+                                                     credit terms = invoice + Bill of Entry. A cell renders only when present —
+                                                     the basis makes the others impossible, so placeholders would be noise. -->
                                                 <li class="list-group-item text-dark"
-                                                    th:if="${transaction.telegraphicTransferRequest.deliveryPeriodDays != null}">
-                                                    <div class="d-flex justify-content-between align-items-center">
-                                                        <span>Delivery Period</span>
-                                                        <span th:text="${transaction.telegraphicTransferRequest.deliveryPeriodDays + ' days'}"></span>
+                                                    th:if="${transaction.telegraphicTransferRequest.invoiceNo != null
+                                                        or transaction.telegraphicTransferRequest.billOfEntryNo != null
+                                                        or transaction.telegraphicTransferRequest.deliveryPeriodDays != null}">
+                                                    <div class="row gy-3">
+                                                        <div class="col-6" th:if="${transaction.telegraphicTransferRequest.invoiceNo != null}">
+                                                            <span class="text-muted small d-block mb-1">Invoice No.</span>
+                                                            <span th:text="${transaction.telegraphicTransferRequest.invoiceNo}"></span>
+                                                        </div>
+                                                        <!-- BOE (credit terms) and Delivery Period (advance) never render together —
+                                                             whichever shows is the row's right cell. -->
+                                                        <div class="col-6 text-end" th:if="${transaction.telegraphicTransferRequest.billOfEntryNo != null}">
+                                                            <span class="text-muted small d-block mb-1">Bill of Entry No.</span>
+                                                            <span th:text="${transaction.telegraphicTransferRequest.billOfEntryNo}"></span>
+                                                        </div>
+                                                        <div class="col-6 text-end" th:if="${transaction.telegraphicTransferRequest.deliveryPeriodDays != null}">
+                                                            <span class="text-muted small d-block mb-1">Delivery Period</span>
+                                                            <span th:text="${transaction.telegraphicTransferRequest.deliveryPeriodDays + ' days'}"></span>
+                                                        </div>
                                                     </div>
                                                 </li>
                                                 <li class="list-group-item text-dark"
