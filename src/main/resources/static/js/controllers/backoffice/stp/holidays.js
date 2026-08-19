@@ -146,7 +146,9 @@ const helpers = {
         toggleElementVisibility('businessDayStatus', true);
 
         if (status.businessDay === true) {
-            $('#businessDayInfoText').text(`Next business day: ${nextBusinessDay}`);
+            // Lead with today's answer - "Next business day: X" alone leaves the reader inferring
+            // whether today itself counts, which is the one question the strip exists to settle.
+            $('#businessDayInfoText').text(`Today is a business day — outbound RTGS runs. Next business day: ${nextBusinessDay}`);
             toggleElementVisibility('businessDayWarning');
             toggleElementVisibility('businessDayInfo', true);
             return;
@@ -158,19 +160,24 @@ const helpers = {
         toggleElementVisibility('businessDayInfo');
         toggleElementVisibility('businessDayWarning', true);
     },
+    // Past holidays are history — RTGS already held on them and nothing about them is actionable —
+    // so their date and name render muted and upcoming dates carry the visual weight. Muted per
+    // CELL, not per row: Bootstrap tables colour cells directly, so a tr-level class never lands.
+    isPast: (date) => moment(date).isBefore(moment(), 'day'),
+    muteIfPast: (html, date) => helpers.isPast(date) ? `<span class="text-muted">${html}</span>` : html,
     tableColumns: () => [
         {
             data: 'date',
             render: function (data) {
-                return moment(data).format("DD MMM YYYY");
+                return helpers.muteIfPast(moment(data).format("DD MMM YYYY"), data);
             }
         },
         {
             data: 'name',
             // render, not fnCreatedCell: DataTables writes the raw value through innerHTML BEFORE
             // createdCell runs, so a .text() there still lets markup in the name execute in transit.
-            render: function (data) {
-                return isNullOrUndefined(data) ? '' : escapeHtml(data);
+            render: function (data, type, row) {
+                return isNullOrUndefined(data) ? '' : helpers.muteIfPast(escapeHtml(data), row.date);
             }
         },
         {

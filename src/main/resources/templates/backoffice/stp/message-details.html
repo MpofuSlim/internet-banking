@@ -199,11 +199,13 @@
                             <h4 class="card-header-title">MT103</h4>
                             <div class="d-flex align-items-center gap-2 flex-wrap">
                                 <ul id="mt103ViewToggle" class="nav nav-segment d-none" role="tablist">
-                                    <li class="nav-item">
-                                        <a class="nav-link active" id="mt103AnnotatedTab" href="javascript:;">Annotated</a>
+                                    <li class="nav-item" role="presentation">
+                                        <a class="nav-link active" id="mt103AnnotatedTab" href="javascript:;"
+                                           role="tab" aria-selected="true">Annotated</a>
                                     </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link" id="mt103RawTab" href="javascript:;">Raw</a>
+                                    <li class="nav-item" role="presentation">
+                                        <a class="nav-link" id="mt103RawTab" href="javascript:;"
+                                           role="tab" aria-selected="false">Raw</a>
                                     </li>
                                 </ul>
                                 <!-- Hidden until the message renders WITH a stored body - copying or
@@ -380,7 +382,8 @@
 
         <!-- Reject modal — same anatomy as the transaction reject modal: thinking illustration,
              mandatory reason, centred actions. The maker is emailed the reason. -->
-        <div class="modal fade" id="rejectActionModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal fade" id="rejectActionModal" tabindex="-1" role="dialog" aria-hidden="true"
+             aria-labelledby="rejectActionTitle">
             <div class="modal-dialog modal-dialog-centered" role="document">
                 <div class="modal-content">
                     <form id="rejectActionForm" class="needs-validation" novalidate>
@@ -393,13 +396,16 @@
                             <img class="img-fluid mb-3" th:src="@{/svg/illustrations-light/oc-thinking.svg}"
                                  alt="Looking for answers" data-hs-theme-appearance="dark" style="max-width: 15rem;">
                             <div class="mb-4">
-                                <h2>Reject Request</h2>
+                                <h2 id="rejectActionTitle">Reject Request</h2>
                                 <p class="text-muted small">The maker is emailed your reason; the message
                                     itself is not changed.</p>
                                 <div class="mb-3 js-form-message">
+                                    <!-- 255, matching the failure_message column the reason lands in — the
+                                         maker gets 500 for the request, so a checker capped at 100 could
+                                         not answer a reason longer than their reply box. -->
                                     <textarea id="rejectReasonInput" class="form-control" required
                                               placeholder="Enter a reason why you are rejecting this request"
-                                              rows="3" maxlength="100"></textarea>
+                                              rows="3" maxlength="255"></textarea>
                                     <span class="invalid-feedback">Please enter a rejection reason</span>
                                 </div>
                             </div>
@@ -421,6 +427,7 @@
 
 <section layout:fragment="optional">
     <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/js/controllers/backoffice/stp/stp-common.js}"></script>
     <script th:src="@{/js/controllers/backoffice/stp/message-details.js}"></script>
 </section>
 </body>

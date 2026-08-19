@@ -13,6 +13,12 @@ let maxRangeDays = 31;
 // An outbound PENDING message is then HELD until the next business day, not merely queued for the
 // next poller run - a distinction the status badge says out loud.
 let gateClosed = false;
+// When the tile counts were last fetched - the tab-refocus refresh throttles on this so an
+// alt-tabbing operator does not fan five upstream count queries out on every focus.
+let tilesLoadedAt = 0;
+// Set by bindUI when the page is opened with ?preset=pending - loadData opens the approval
+// queue panel once the handlers exist.
+let openApprovalQueueOnLoad = false;
 
 const setup = {
     bindUI: () => {
@@ -20,6 +26,10 @@ const setup = {
         statusFilter = $('#statusFilter');
         referenceFilter = $('#referenceFilter');
         accountFilter = $('#accountFilter');
+
+        // Parsed HERE, not in initializeDateRangePicker: the ?preset= handling below can apply the
+        // failed-inbound window before the picker initialises, and it must use the server's cap.
+        maxRangeDays = parseInt($('#dateRangeFilter').data('max-range-days'), 10) || maxRangeDays;
 
         // Deep link: /back-office/stp/messages?reference=REF123 opens pre-filtered - the URL other
         // screens and tickets can point at. The table first loads after this, so no extra reload.
@@ -31,15 +41,19 @@ const setup = {
 
         // ?preset= mirrors the work-queue tiles so notification emails can land pre-filtered.
         // Values are set before the table's first load AND before tom-select initialises, which
-        // adopts the underlying select's value.
+        // adopts the underlying select's value. 'pending' is the odd one out: it opens the
+        // approval queue panel (a local list, not a table filter), once loadData has bound it.
         const preset = params.get('preset');
         if (!isNullOrUndefined(preset) && preset.trim() !== '') {
-            helpers.applyPreset(preset.trim(), false);
+            if (preset.trim() === 'pending') {
+                openApprovalQueueOnLoad = true;
+            } else {
+                helpers.applyPreset(preset.trim(), false);
+            }
         }
     },
     initializeDateRangePicker: () => {
-        maxRangeDays = parseInt($('#dateRangeFilter').data('max-range-days'), 10) || maxRangeDays;
-
+        // maxRangeDays is parsed in bindUI (the preset deep links need it first).
         // Identical picker to the RTGS Review queue - the two RTGS screens must feel like one tool.
         $('#dateRangeFilter').daterangepicker({
             autoUpdateInput: false,
@@ -51,7 +65,9 @@ const setup = {
             ranges: {
                 'Today': [moment(), moment()],
                 'Yesterday': [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
-                'Last 7 Days': [moment().subtract(6, 'days'), moment()]
+                'Last 7 Days': [moment().subtract(6, 'days'), moment()],
+                // The widest window the server accepts - the natural "everything I may export" span.
+                [`Last ${maxRangeDays} Days`]: [moment().subtract(maxRangeDays - 1, 'days'), moment()]
             }
         });
 
@@ -82,12 +98,27 @@ const setup = {
             helpers.applyPreset($(this).data('preset'), true);
         });
 
-        // Awaiting approval opens the queue instead of filtering — see the tile's comment in
-        // messages.html for why this one cannot be a filter preset.
+        // Awaiting approval opens the queue panel instead of filtering — see the tile's comment
+        // in messages.html for why this one cannot be a filter preset. A second click closes it.
         $('#tileAwaitingApprovalLink').on('click', function () {
-            events.loadApprovalQueue();
-            $('#awaitingApprovalModal').modal('show');
+            helpers.toggleApprovalQueue(!isElementVisible('awaitingApprovalPanel'));
         });
+        $('#awaitingApprovalCloseBtn').on('click', function () {
+            helpers.toggleApprovalQueue(false);
+        });
+
+        // Ops keep this tab open all day; refresh the tile counts when they come back to it.
+        // Throttled inside loadWorkQueueTiles so rapid alt-tabbing stays free.
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden) {
+                events.loadWorkQueueTiles(true);
+            }
+        });
+
+        // ?preset=pending - the deep link notification emails and tickets can land on.
+        if (openApprovalQueueOnLoad) {
+            helpers.toggleApprovalQueue(true);
+        }
     },
     initializeDataTable: () => {
         initServerSideDataTable(
@@ -110,11 +141,23 @@ const setup = {
     onClickEvents: () => {
         $('#filterBtn').on('click', function () {
             // Back to page one: a filter applied on page 9 of the old result set shows an empty table.
+            // A hand-tuned filter is no longer the preset a tile promised, so the highlight drops.
+            helpers.setActiveTile(null);
             stpMessagesDataTable.ajax.reload();
+        });
+
+        // The filter inputs live outside any <form>, so without this Enter silently does nothing —
+        // and typing a reference then hitting Enter is the most-repeated action on this page.
+        $('#referenceFilter, #accountFilter').on('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                $('#filterBtn').trigger('click');
+            }
         });
 
         $('#clearFilterBtn').on('click', function () {
             helpers.resetFilters();
+            helpers.setActiveTile(null);
             stpMessagesDataTable.ajax.reload();
         });
 
@@ -145,7 +188,12 @@ const setup = {
 }
 
 const events = {
-    loadWorkQueueTiles: () => {
+    // fromFocus: a tab-refocus refresh — throttled so alt-tabbing every few seconds does not fan
+    // five upstream count queries out each time. The initial page load always fetches.
+    loadWorkQueueTiles: (fromFocus) => {
+        if (fromFocus === true && Date.now() - tilesLoadedAt < 60000) {
+            return;
+        }
         $.ajax({
             type: 'GET',
             url: '/api/back-office/stp/message-actions/summary',
@@ -153,10 +201,14 @@ const events = {
                 if (isNullOrUndefined(summary)) {
                     return;
                 }
+                tilesLoadedAt = Date.now();
                 $('#tileFailedInbound').text(summary.failedInbound);
                 $('#tileAwaitingApproval').text(summary.awaitingApproval);
                 $('#tileHeldOutbound').text(summary.heldOutbound);
+                $('#tileReceivedToday').text(summary.receivedToday);
+                $('#tileSentToday').text(summary.sentToday);
                 $('#tileSettledToday').text(summary.settledToday);
+                $('#tilesAsAt').text(`as at ${moment().format('HH:mm')}`);
                 toggleElementVisibility('workQueueTiles', true);
             },
             error: function () {
@@ -164,11 +216,12 @@ const events = {
             }
         });
     },
-    // The checker's own work list. Loaded on open (never cached) so a request another approver
-    // has just decided does not linger here as still-pending work.
+    // The checker's own work list. Loaded on every open (never cached) so a request another
+    // approver has just decided does not linger here as still-pending work.
     loadApprovalQueue: () => {
         $('#awaitingApprovalList').empty();
         toggleElementVisibility('awaitingApprovalEmpty');
+        toggleElementVisibility('awaitingApprovalLoading', true);
 
         $.ajax({
             type: 'GET',
@@ -213,6 +266,9 @@ const events = {
                 toggleElementVisibility('awaitingApprovalEmpty', true);
                 displayToaster('Request failed',
                     getSafeErrorMessage(xhr, 'Could not load the approval queue'), 'error');
+            },
+            complete: function () {
+                toggleElementVisibility('awaitingApprovalLoading');
             }
         });
     },
@@ -329,28 +385,62 @@ const helpers = {
         helpers.resetFilters();
 
         const today = moment().format('YYYY-MM-DD');
+        const setDateRange = (from, to) => {
+            fromDate = from;
+            toDate = to;
+            $('#dateRangeFilter').val(`${from} - ${to}`);
+        };
         switch (preset) {
             case 'failed-inbound':
                 setSelect('directionFilter', 'INBOUND');
                 setSelect('statusFilter', 'FAILED,ERROR');
+                // Same window as the tile's count (both derive from the one range-cap setting):
+                // failures older than this are history nobody will repair, not work.
+                setDateRange(moment().subtract(maxRangeDays - 1, 'days').format('YYYY-MM-DD'), today);
                 break;
             case 'held':
                 setSelect('directionFilter', 'OUTBOUND');
                 setSelect('statusFilter', 'PENDING');
                 break;
+            case 'received-today':
+                setSelect('directionFilter', 'INBOUND');
+                setSelect('statusFilter', 'ALL');
+                setDateRange(today, today);
+                break;
+            case 'sent-today':
+                setSelect('directionFilter', 'OUTBOUND');
+                setSelect('statusFilter', 'SUBMITTED');
+                setDateRange(today, today);
+                break;
             case 'settled-today':
                 setSelect('directionFilter', 'ALL');
                 setSelect('statusFilter', 'SETTLED');
-                fromDate = today;
-                toDate = today;
-                $('#dateRangeFilter').val(`${today} - ${today}`);
+                setDateRange(today, today);
                 break;
             default:
                 return;
         }
 
+        helpers.setActiveTile(preset);
         if (reload && !isNullOrUndefined(stpMessagesDataTable)) {
             stpMessagesDataTable.ajax.reload();
+        }
+    },
+    // The lit tile is the one whose preset the table currently shows; null when the filters are
+    // hand-tuned (Filter/Clear/Enter) and no tile's promise holds any more.
+    setActiveTile: (preset) => {
+        $('.stp-tile').removeClass('stp-tile-active');
+        if (!isNullOrUndefined(preset)) {
+            $(`.stp-tile[data-preset="${preset}"]`).addClass('stp-tile-active');
+        }
+    },
+    // The approval queue panel - shown/hidden by the Awaiting-approval tile and its close button.
+    // Reloads on every open so a just-decided request never lingers as still-pending work.
+    toggleApprovalQueue: (show) => {
+        toggleElementVisibility('awaitingApprovalPanel', show);
+        $('#tileAwaitingApprovalLink').attr('aria-expanded', String(show === true));
+        if (show) {
+            events.loadApprovalQueue();
         }
     },
     activeFilters: () => {
@@ -365,54 +455,8 @@ const helpers = {
             account: accountFilter.val().trim()
         };
     },
-    humanize: (value) => isNullOrUndefined(value) ? '' : value.replaceAll('_', ' '),
-    directionBadge: (direction) => {
-        if (isNullOrUndefined(direction)) {
-            return '<span class="text-muted">-</span>';
-        }
-        // Inbound money in, outbound money out — two colours so a mixed list reads at a glance.
-        const tone = direction === 'INBOUND' ? 'info' : 'primary';
-        return `<span class="badge bg-soft-${tone} text-${tone}">
-                <span class="legend-indicator bg-${tone}"></span>${escapeHtml(helpers.humanize(direction))}</span>`;
-    },
-    // Kept deliberately identical to its twin in stp/message-details.js - the list and the detail
-    // page must never describe the same message differently. (Follow-up: the pair belongs in a
-    // shared stp helper, but lifting it now would couple two files this change does not need to.)
-    statusBadge: (status, direction, resubmitCount) => {
-        if (isNullOrUndefined(status)) {
-            return '<span class="text-muted">-</span>';
-        }
-
-        // SUBMITTED is the normal outbound terminal in this release - the MT file has been handed to
-        // TrustLink and nothing more is expected back - so it reads as delivery, not as limbo grey.
-        // Tone is keyed off the STATUS ALONE: the suffixes below add detail, never a new colour.
-        let tone = 'secondary';
-        if (status === 'SETTLED' || status === 'COMPLETED') {
-            tone = 'success';
-        } else if (status === 'SUBMITTED') {
-            tone = 'info';
-        } else if (status === 'FAILED' || status === 'ERROR' || status === 'REJECTED') {
-            tone = 'danger';
-        } else if (status === 'PENDING' || status === 'PROCESSING') {
-            tone = 'warning';
-        }
-
-        let label = helpers.humanize(status);
-        // On a non-business day an outbound PENDING is not "waiting for the next poller run" - it
-        // is stopped until the calendar reopens. Saying so is the difference between an operator
-        // chasing a stuck payment and one who knows exactly when it goes.
-        if (gateClosed && direction === 'OUTBOUND' && status === 'PENDING') {
-            label += ' (held)';
-        }
-        // A resubmitted message looks identical to a first send otherwise - and "has this already
-        // been sent twice?" is the one question a double-payment check turns on.
-        if (!isNullOrUndefined(resubmitCount) && resubmitCount > 0) {
-            label += ` · resubmitted ×${resubmitCount}`;
-        }
-
-        return `<span class="badge bg-soft-${tone} text-${tone}">
-                <span class="legend-indicator bg-${tone}"></span>${escapeHtml(label)}</span>`;
-    },
+    // Badges come from stp-common.js (stpBadges) — the list and the detail page must never
+    // describe the same message differently, so the rendering lives in one shared place.
     tableColumns: () => [
         {
             data: 'created',
@@ -423,15 +467,25 @@ const helpers = {
         {
             data: 'direction',
             render: function (data) {
-                return helpers.directionBadge(data);
+                return stpBadges.directionBadge(data) || '<span class="text-muted">-</span>';
             }
         },
         {
             data: 'paymentReference',
             render: function (data) {
+                // The copy button saves the round trip through the details page - ops paste :20:
+                // references into TrustLink and core-banking screens all day.
                 return isNullOrUndefined(data)
                     ? '<span class="text-muted">-</span>'
-                    : `<code>${escapeHtml(data)}</code>`;
+                    : `<code>${escapeHtml(data)}</code><a href="javascript:;"
+                        class="copy-id-btn link-secondary ms-1" title="Copy reference"
+                        aria-label="Copy reference"><i class="bi-clipboard"></i></a>`;
+            },
+            // data-copy-value is set with .attr() AFTER the HTML is parsed: escapeHtml() leaves
+            // quotes alone, so a quote inside the upstream reference would otherwise break out
+            // of the attribute.
+            createdCell: function (td, cellData) {
+                $(td).find('.copy-id-btn').attr('data-copy-value', cellData);
             }
         },
         {
@@ -455,7 +509,8 @@ const helpers = {
             // class so a future column reorder can't silently misplace the pending chip.
             className: 'stp-status-col',
             render: function (data, type, row) {
-                return helpers.statusBadge(data, row.direction, row.resubmitCount);
+                return stpBadges.statusBadge(data, row.direction, row.resubmitCount, gateClosed)
+                    || '<span class="text-muted">-</span>';
             }
         },
         {

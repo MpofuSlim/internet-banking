@@ -31,54 +31,142 @@
         </div>
         <!-- End Page Header -->
 
-        <!-- Work-queue tiles: "anything for me?" answered before touching a filter. Counts load
-             after the table; a failed read hides the strip (triage aid, never a blocker). Each
-             clickable tile applies its filter preset; Awaiting approval counts the local
-             maker-checker queue (row badges below mark the exact rows).
+        <!-- Work-queue tiles: "anything for me?" answered before touching a filter. Two labelled
+             clusters on purpose — "Needs attention" tiles are open queues, "Today" tiles are the
+             day's pulse — so an all-time backlog is never misread as today's number. Counts load
+             after the table and refresh when the tab regains focus (the strip stamps when); a
+             failed read hides the strip (triage aid, never a blocker). Clickable tiles apply
+             their filter preset and light up as the one in force; Awaiting approval opens the
+             local approval queue panel below instead (row badges in the table mark those rows).
              There is deliberately NO "failed outbound" tile: the outbound path only ever writes
              SUBMITTED (a generation failure leaves the row PENDING and retries), FAILED/ERROR are
              written by the inbound settlement path alone, and TrustLink's verdict is never read
              back — so the count could only ever be zero. Ops learns of an outbound rejection
              out-of-band and raises the resubmit from the message's own details page. -->
-        <div id="workQueueTiles" class="row g-2 mb-3 d-none">
-            <div class="col-6 col-md">
-                <a href="javascript:;" class="card card-sm card-hover-shadow h-100 text-center stp-tile" data-preset="failed-inbound">
-                    <div class="card-body py-3">
-                        <h3 class="mb-0 text-danger" id="tileFailedInbound">0</h3>
-                        <span class="d-block small text-muted">Failed inbound</span>
+        <div id="workQueueTiles" class="mb-3 d-none">
+            <div class="row g-2">
+                <div class="col-12 col-lg-6">
+                    <!-- Both cluster headers share one structure and mb-0 on the eyebrow (killing
+                         .text-cap's built-in bottom margin) so the two rows of counts sit on the
+                         same line across the strip. -->
+                    <div class="d-flex justify-content-between align-items-baseline mb-1">
+                        <span class="text-cap small d-block mb-0">Needs attention</span>
                     </div>
-                </a>
+                    <div class="row g-2">
+                        <div class="col-6 col-md">
+                            <a href="javascript:;" class="card card-sm card-hover-shadow h-100 text-center stp-tile"
+                               data-preset="failed-inbound" aria-label="Show failed or errored inbound messages">
+                                <div class="card-body py-3">
+                                    <h3 class="mb-0 text-danger" id="tileFailedInbound">0</h3>
+                                    <span class="d-block small text-muted">Failed inbound</span>
+                                    <!-- The window matters: failures older than this are history, not work.
+                                         Same setting as the list/export cap, so the preset is always legal. -->
+                                    <span class="d-block stp-tile-scope text-muted"
+                                          th:text="'Last ' + ${maxRangeDays} + ' days'">Last 31 days</span>
+                                </div>
+                            </a>
+                        </div>
+                        <!-- Opens the queue panel rather than filtering the table: the messages list is
+                             paged by trustlink and cannot be narrowed to "has a local pending action",
+                             so a filter preset here would be a promise the upstream cannot keep. -->
+                        <div class="col-6 col-md">
+                            <a href="javascript:;" class="card card-sm card-hover-shadow h-100 text-center"
+                               id="tileAwaitingApprovalLink" aria-label="Open the approval queue"
+                               aria-controls="awaitingApprovalPanel" aria-expanded="false">
+                                <div class="card-body py-3">
+                                    <h3 class="mb-0 text-warning" id="tileAwaitingApproval">0</h3>
+                                    <span class="d-block small text-muted">Awaiting approval</span>
+                                    <span class="d-block stp-tile-scope text-muted">Maker-checker queue</span>
+                                </div>
+                            </a>
+                        </div>
+                        <!-- Only meaningful while the RTGS gate is closed (see #gateClosedStrip) - hidden by
+                             default and revealed alongside the strip so a normal business day shows no noise. -->
+                        <div id="tileHeldOutboundCol" class="col-6 col-md d-none">
+                            <a href="javascript:;" class="card card-sm card-hover-shadow h-100 text-center stp-tile"
+                               data-preset="held" aria-label="Show outbound messages held for the next business day">
+                                <div class="card-body py-3">
+                                    <h3 class="mb-0 text-warning" id="tileHeldOutbound">0</h3>
+                                    <span class="d-block small text-muted">Queued outbound</span>
+                                    <span class="d-block stp-tile-scope text-muted">Held until next business day</span>
+                                </div>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-lg-6">
+                    <div class="d-flex justify-content-between align-items-baseline mb-1">
+                        <span class="text-cap small d-block mb-0">Today</span>
+                        <!-- Ops keep this screen open all day; the stamp says how fresh the numbers are.
+                             Counts re-load when the tab regains focus. -->
+                        <span id="tilesAsAt" class="stp-tile-scope text-muted"></span>
+                    </div>
+                    <div class="row g-2">
+                        <!-- Tones mirror the direction badges (inbound info, outbound primary) and the
+                             settled status badge, so the tiles and the table speak one colour language. -->
+                        <div class="col-6 col-md">
+                            <a href="javascript:;" class="card card-sm card-hover-shadow h-100 text-center stp-tile"
+                               data-preset="received-today" aria-label="Show inbound messages received today">
+                                <div class="card-body py-3">
+                                    <h3 class="mb-0 text-info" id="tileReceivedToday">0</h3>
+                                    <span class="d-block small text-muted">Received</span>
+                                    <span class="d-block stp-tile-scope text-muted">Inbound, all statuses</span>
+                                </div>
+                            </a>
+                        </div>
+                        <div class="col-6 col-md">
+                            <a href="javascript:;" class="card card-sm card-hover-shadow h-100 text-center stp-tile"
+                               data-preset="sent-today" aria-label="Show outbound messages sent to TrustLink today">
+                                <div class="card-body py-3">
+                                    <h3 class="mb-0 text-primary" id="tileSentToday">0</h3>
+                                    <span class="d-block small text-muted">Sent</span>
+                                    <span class="d-block stp-tile-scope text-muted">Outbound, submitted</span>
+                                </div>
+                            </a>
+                        </div>
+                        <div class="col-6 col-md">
+                            <a href="javascript:;" class="card card-sm card-hover-shadow h-100 text-center stp-tile"
+                               data-preset="settled-today" aria-label="Show messages settled today">
+                                <div class="card-body py-3">
+                                    <h3 class="mb-0 text-success" id="tileSettledToday">0</h3>
+                                    <span class="d-block small text-muted">Settled</span>
+                                    <span class="d-block stp-tile-scope text-muted">Both directions</span>
+                                </div>
+                            </a>
+                        </div>
+                    </div>
+                </div>
             </div>
-            <!-- Opens the queue rather than filtering the table: the messages list is paged by
-                 trustlink and cannot be narrowed to "has a local pending action", so a filter preset
-                 here would be a promise the upstream cannot keep. The row badges below still mark
-                 the rows in place. -->
-            <div class="col-6 col-md">
-                <a href="javascript:;" class="card card-sm card-hover-shadow h-100 text-center"
-                   id="tileAwaitingApprovalLink" aria-label="Open the approval queue">
-                    <div class="card-body py-3">
-                        <h3 class="mb-0 text-warning" id="tileAwaitingApproval">0</h3>
-                        <span class="d-block small text-muted">Awaiting approval</span>
-                    </div>
-                </a>
+        </div>
+
+        <!-- The approval queue, inline rather than a modal so it can stay open while the checker
+             works through it, and inline rather than a filter preset because the messages table is
+             paged upstream and cannot be narrowed to "has a local pending action" — the queue is
+             listed from the local request rows themselves. Opened by the Awaiting-approval tile
+             (and by ?preset=pending, so emails and tickets can land on it open). Each entry links
+             to its message, where the approve panel lives. Read-only — nobody approves from here,
+             so no permission gate is needed beyond the STP_MESSAGES_VIEW that already guards the
+             page. -->
+        <div class="card mb-3 d-none" id="awaitingApprovalPanel" role="region"
+             aria-labelledby="awaitingApprovalTitle">
+            <div class="card-header card-header-content-between py-3">
+                <h4 class="card-header-title" id="awaitingApprovalTitle">Awaiting approval</h4>
+                <button type="button" class="btn btn-sm btn-ghost-secondary" id="awaitingApprovalCloseBtn"
+                        aria-label="Hide the approval queue">
+                    <i class="bi-x-lg"></i>
+                </button>
             </div>
-            <!-- Only meaningful while the RTGS gate is closed (see #gateClosedStrip) - hidden by
-                 default and revealed alongside the strip so a normal business day shows no noise. -->
-            <div id="tileHeldOutboundCol" class="col-6 col-md d-none">
-                <a href="javascript:;" class="card card-sm card-hover-shadow h-100 text-center stp-tile" data-preset="held">
-                    <div class="card-body py-3">
-                        <h3 class="mb-0 text-warning" id="tileHeldOutbound">0</h3>
-                        <span class="d-block small text-muted">Queued outbound</span>
+            <div class="card-body py-2">
+                <p class="text-muted small mb-1">Requests raised by an operations officer and
+                    waiting for a second person to approve. Open one to approve or reject it.</p>
+                <div id="awaitingApprovalLoading" class="text-center py-4 d-none">
+                    <div class="spinner-border spinner-border-sm text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
                     </div>
-                </a>
-            </div>
-            <div class="col-6 col-md">
-                <a href="javascript:;" class="card card-sm card-hover-shadow h-100 text-center stp-tile" data-preset="settled-today">
-                    <div class="card-body py-3">
-                        <h3 class="mb-0 text-success" id="tileSettledToday">0</h3>
-                        <span class="d-block small text-muted">Settled today</span>
-                    </div>
-                </a>
+                </div>
+                <ul class="list-group list-group-flush" id="awaitingApprovalList"></ul>
+                <p id="awaitingApprovalEmpty" class="text-muted mb-0 py-2 d-none">
+                    Nothing is waiting for approval right now.</p>
             </div>
         </div>
 
@@ -236,32 +324,6 @@
         </div>
         <!-- End Card -->
 
-        <!-- The approval queue. Opened by the Awaiting-approval tile: the messages table is paged
-             upstream and cannot be filtered on a LOCAL pending action, so the queue is listed from
-             the request rows themselves. Each entry links to its message, where the approve panel
-             lives. Read-only — nobody approves from here, so no permission gate is needed beyond
-             the STP_MESSAGES_VIEW that already guards the page. -->
-        <div class="modal fade" id="awaitingApprovalModal" tabindex="-1"
-             aria-labelledby="awaitingApprovalModalLabel" aria-hidden="true">
-            <div class="modal-dialog modal-dialog-centered modal-lg">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title" id="awaitingApprovalModalLabel">Awaiting approval</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body">
-                        <p class="text-muted small">Requests raised by an operations officer and
-                            waiting for a second person to approve. Open one to approve or reject it.</p>
-                        <ul class="list-group list-group-flush" id="awaitingApprovalList"></ul>
-                        <p id="awaitingApprovalEmpty" class="text-muted mb-0 d-none">
-                            Nothing is waiting for approval right now.</p>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-white" data-bs-dismiss="modal">Close</button>
-                    </div>
-                </div>
-            </div>
-        </div>
     </div>
 
 </div>
@@ -276,6 +338,7 @@
             HSCore.components.HSTomSelect.init('.js-select')
         })();
     </script>
+    <script th:src="@{/js/controllers/backoffice/stp/stp-common.js}"></script>
     <script th:src="@{/js/controllers/backoffice/stp/messages.js}"></script>
 </section>
 </body>

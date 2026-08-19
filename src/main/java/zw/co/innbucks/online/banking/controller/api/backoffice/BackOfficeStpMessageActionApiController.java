@@ -129,6 +129,19 @@ public class BackOfficeStpMessageActionApiController {
 	}
 
 	/**
+	 * Every request ever raised on one message, oldest first — decided ones included. The message
+	 * page merges these into its journey so a rejected, cancelled or upstream-failed request stays
+	 * visible after the deciding reload (the upstream timeline records only approved-and-succeeded
+	 * actions).
+	 */
+	@GetMapping("message-actions/history")
+	ResponseEntity<List<StpMessageActionDto>> history(@RequestParam("swiftMessageId") String swiftMessageId) {
+
+		return ResponseEntity.ok(service.getHistoryForMessage(swiftMessageId).stream()
+				.map(service::toDto).toList());
+	}
+
+	/**
 	 * The whole approval queue. The messages table is paged by trustlink and cannot be narrowed to
 	 * "has a local pending action", so the Awaiting-approval tile opens THIS list instead — without
 	 * it a checker who misses the notification email has no route to their own work.

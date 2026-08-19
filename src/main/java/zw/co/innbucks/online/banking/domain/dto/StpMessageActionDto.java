@@ -35,5 +35,7 @@ public class StpMessageActionDto {
 	private String        maker;
 	private String        makerName;
 	private LocalDateTime created;
+	/** Last state change — for a decided request this is WHEN it was decided (history timeline). */
+	private LocalDateTime updated;
 
 }

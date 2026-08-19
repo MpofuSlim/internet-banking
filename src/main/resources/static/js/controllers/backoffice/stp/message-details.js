@@ -12,6 +12,10 @@
 let currentMessage = null;
 // The one pending maker-checker request on this message (null when none). Set by actions.load.
 let currentAction = null;
+// The journey's three sources, each arriving on its own AJAX call. renderJourney() composes
+// whatever has landed so far and is re-run on every arrival — no ordering assumptions.
+let journeyEvents = null;   // the upstream timeline (message.events)
+let actionHistory = [];     // LOCAL action requests; decided ones (rejected/failed/cancelled) become steps
 // True only while TrustLink's calendar says today is a non-business day (set by loadHeldNotice).
 // An outbound PENDING message is then HELD until the next business day, not merely queued for the
 // next poller run - a distinction the status badge says out loud.
@@ -147,15 +151,16 @@ const setup = {
         });
 
         // Annotated <-> Raw: one is for reading, the other for byte-exact comparison.
+        // aria-selected tracks the active class so the tablist reads correctly to a screen reader.
         $('#mt103AnnotatedTab').on('click', function () {
-            $('#mt103AnnotatedTab').addClass('active');
-            $('#mt103RawTab').removeClass('active');
+            $('#mt103AnnotatedTab').addClass('active').attr('aria-selected', 'true');
+            $('#mt103RawTab').removeClass('active').attr('aria-selected', 'false');
             toggleElementVisibility('messageAnnotated', true);
             toggleElementVisibility('messageRawWrapper');
         });
         $('#mt103RawTab').on('click', function () {
-            $('#mt103RawTab').addClass('active');
-            $('#mt103AnnotatedTab').removeClass('active');
+            $('#mt103RawTab').addClass('active').attr('aria-selected', 'true');
+            $('#mt103AnnotatedTab').removeClass('active').attr('aria-selected', 'false');
             toggleElementVisibility('messageAnnotated');
             toggleElementVisibility('messageRawWrapper', true);
         });
@@ -223,6 +228,23 @@ const events = {
                 const message = getSafeErrorMessage(xhr, 'Something went wrong loading the STP message');
                 helpers.showError(message);
                 displayToaster('Request failed', message, 'error');
+            }
+        });
+    },
+    // The LOCAL action rows on this message. The upstream timeline records only actions that were
+    // approved AND succeeded, so without these steps a rejected, cancelled or upstream-failed
+    // request vanishes from the page on the very reload that decided it — the moment someone is
+    // investigating why nothing changed.
+    loadActionHistory: (messageId) => {
+        $.ajax({
+            type: 'GET',
+            url: `/api/back-office/stp/message-actions/history?swiftMessageId=${encodeURIComponent(messageId)}`,
+            success: function (history) {
+                actionHistory = isNullOrUndefined(history) ? [] : history;
+                helpers.renderJourney();
+            },
+            error: function () {
+                // Enrichment only - the journey stays readable from the upstream events alone.
             }
         });
     }
@@ -335,7 +357,8 @@ const actions = {
         // The upstream timeline only learns of an action once it is APPROVED, so while a request
         // sits pending the Journey would otherwise read "No history recorded yet" beside an active
         // request — the one moment someone is most likely to be checking what has happened.
-        helpers.appendPendingJourneyStep(currentAction);
+        // renderJourney reads currentAction and re-composes the whole rail.
+        helpers.renderJourney();
 
         const isMaker = String(currentAction.maker) === String(actions.currentUserId());
         // Self-approval is refused server-side; hiding the buttons for the maker just saves the round trip.
@@ -588,7 +611,9 @@ const helpers = {
         $('#messageErrorText').text(message);
         toggleElementVisibility('messageError', true);
     },
-    humanize: (value) => isNullOrUndefined(value) ? '' : value.replaceAll('_', ' '),
+    // Badges and humanising come from stp-common.js (stpBadges) — the list and this page must
+    // never describe the same message differently, so the rendering lives in one shared place.
+    humanize: (value) => stpBadges.humanize(value),
     hasText: (value) => !isNullOrUndefined(value) && String(value).trim() !== '',
     // The repair whitelist's wire names, humanised — the keys are camelCase, which
     // humanize() (an underscore swap) cannot read.
@@ -648,52 +673,6 @@ const helpers = {
         }
         return String(value).trim().split(/\s+/).map(word => word[0]).slice(0, 2).join('').toUpperCase();
     },
-    directionBadge: (direction) => {
-        if (isNullOrUndefined(direction)) {
-            return '';
-        }
-        const tone = direction === 'INBOUND' ? 'info' : 'primary';
-        return `<span class="badge bg-soft-${tone} text-${tone} ms-2">
-                <span class="legend-indicator bg-${tone}"></span>${escapeHtml(helpers.humanize(direction))}</span>`;
-    },
-    // Kept deliberately identical to its twin in stp/messages.js - the list and the detail page
-    // must never describe the same message differently. (Follow-up: the pair belongs in a shared
-    // stp helper, but lifting it now would couple two files this change does not need to.)
-    statusBadge: (status, direction, resubmitCount) => {
-        if (isNullOrUndefined(status)) {
-            return '';
-        }
-
-        // SUBMITTED is the normal outbound terminal in this release - the MT file has been handed to
-        // TrustLink and nothing more is expected back - so it reads as delivery, not as limbo grey.
-        // Tone is keyed off the STATUS ALONE: the suffixes below add detail, never a new colour.
-        let tone = 'secondary';
-        if (status === 'SETTLED' || status === 'COMPLETED') {
-            tone = 'success';
-        } else if (status === 'SUBMITTED') {
-            tone = 'info';
-        } else if (status === 'FAILED' || status === 'ERROR' || status === 'REJECTED') {
-            tone = 'danger';
-        } else if (status === 'PENDING' || status === 'PROCESSING') {
-            tone = 'warning';
-        }
-
-        let label = helpers.humanize(status);
-        // On a non-business day an outbound PENDING is not "waiting for the next poller run" - it
-        // is stopped until the calendar reopens. Saying so is the difference between an operator
-        // chasing a stuck payment and one who knows exactly when it goes.
-        if (gateClosed && direction === 'OUTBOUND' && status === 'PENDING') {
-            label += ' (held)';
-        }
-        // A resubmitted message looks identical to a first send otherwise - and "has this already
-        // been sent twice?" is the one question a double-payment check turns on.
-        if (!isNullOrUndefined(resubmitCount) && resubmitCount > 0) {
-            label += ` · resubmitted ×${resubmitCount}`;
-        }
-
-        return `<span class="badge bg-soft-${tone} text-${tone}">
-                <span class="legend-indicator bg-${tone}"></span>${escapeHtml(label)}</span>`;
-    },
     // The hero badge line, in one place so the async held-notice read can repaint it once the
     // business-day answer arrives (see events.loadHeldNotice).
     renderBadges: (message) => {
@@ -703,8 +682,8 @@ const helpers = {
         const received = isNullOrUndefined(message.created)
             ? '' : `<span class="ms-2 text-muted small"><i class="bi-calendar-week"></i> ${moment(message.created).format("DD MMM YYYY HH:mm")}</span>`;
         $('#messageBadges').html(
-            helpers.statusBadge(message.status, message.direction, message.resubmitCount)
-            + helpers.directionBadge(message.direction) + received);
+            stpBadges.statusBadge(message.status, message.direction, message.resubmitCount, gateClosed)
+            + stpBadges.directionBadge(message.direction, 'ms-2') + received);
     },
     // Hero parties in MT103 order (:50K: -> :59:) - that IS the direction the money moves,
     // whether the message is inbound or outbound. The BIC rides the sub-line so a SWIFT-fluent
@@ -814,81 +793,102 @@ const helpers = {
                     </table>
                 </div>`;
     },
-    renderJourney: (eventList) => {
+    // One journey step's HTML — icon, title, time, then the optional detail/people/diff lines.
+    journeyStep: (meta, title, time, lines) => {
+        const stamp = isNullOrUndefined(time) ? '' : moment(time).format("DD MMM YYYY HH:mm");
+        return `<li class="step-item">
+                    <div class="step-content-wrapper">
+                        <span class="step-icon step-icon-xs step-icon-soft-${meta.tone}">
+                            <i class="${meta.icon}"></i>
+                        </span>
+                        <div class="step-content">
+                            <div class="d-flex justify-content-between align-items-center gap-3">
+                                <h5 class="mb-0">${title}</h5>
+                                <span class="text-muted small text-nowrap">${escapeHtml(stamp)}</span>
+                            </div>
+                            ${lines.join('')}
+                        </div>
+                    </div>
+                </li>`;
+    },
+    journeyEventStep: (event) => {
+        // Maker/checker line only when someone acted - system events carry neither.
+        const people = [];
+        if (helpers.hasText(event.actor)) {
+            people.push(`Requested by ${escapeHtml(event.actor)}`);
+        }
+        if (helpers.hasText(event.checker)) {
+            people.push(`Approved by ${escapeHtml(event.checker)}`);
+        }
+        return helpers.journeyStep(helpers.journeyStepMeta(event.eventType),
+                escapeHtml(humanizeWithAcronyms(event.eventType)), event.created, [
+            helpers.hasText(event.details)
+                    ? `<p class="text-dark small mb-0">${escapeHtml(event.details)}</p>` : '',
+            people.length === 0 ? '' : `<p class="text-muted small mb-0">${people.join(' · ')}</p>`,
+            helpers.eventDiffTable(event)
+        ]);
+    },
+    // A DECIDED local request — rejected, cancelled, or approved-but-failed-upstream. The upstream
+    // timeline records none of these, so without this step the outcome (and the checker's reason)
+    // vanishes from the page on the very reload that decided it. COMPLETED requests are skipped:
+    // the upstream timeline already tells that story as its own event.
+    decidedActionStep: (action) => {
+        const verb = humanizeWithAcronyms(action.actionType);
+        const meta = {
+            REJECTED:  {tone: 'danger', icon: 'bi-x-lg', title: `${verb} request rejected`},
+            FAILED:    {tone: 'danger', icon: 'bi-exclamation-triangle',
+                        title: `${verb} approved — upstream call failed`},
+            CANCELLED: {tone: 'secondary', icon: 'bi-arrow-counterclockwise',
+                        title: `${verb} request cancelled`}
+        }[action.status];
+        return helpers.journeyStep(meta, escapeHtml(meta.title), action.updated || action.created, [
+            // failureMessage holds the checker's rejection reason or the friendly upstream error.
+            helpers.hasText(action.failureMessage)
+                    ? `<p class="text-dark small mb-0">${escapeHtml(action.failureMessage)}</p>` : '',
+            helpers.hasText(action.makerName)
+                    ? `<p class="text-muted small mb-0">Requested by ${escapeHtml(action.makerName)}</p>` : ''
+        ]);
+    },
+    // A LOCAL step for a request trustlink has not been told about yet (pending approval). Always
+    // last: a pending request is the newest thing that has happened to the message.
+    pendingActionStep: (action) => {
+        return helpers.journeyStep({tone: 'warning', icon: 'bi-hourglass-split'},
+                `${escapeHtml(humanizeWithAcronyms(action.actionType))} requested — awaiting approval`,
+                action.created, [
+            helpers.hasText(action.reason)
+                    ? `<p class="text-dark small mb-0">${escapeHtml(action.reason)}</p>` : '',
+            helpers.hasText(action.makerName)
+                    ? `<p class="text-muted small mb-0">Requested by ${escapeHtml(action.makerName)}</p>` : ''
+        ]);
+    },
+    // Composes the whole rail from whatever has arrived: upstream events and decided local
+    // requests merged chronologically, the pending request (if any) appended last. Re-run on each
+    // source's arrival — idempotent, so the three AJAX reads may land in any order.
+    renderJourney: () => {
+        const at = (value) => isNullOrUndefined(value) ? 0 : moment(value).valueOf();
+        const steps = (journeyEvents || []).map(event =>
+                ({time: at(event.created), html: helpers.journeyEventStep(event)}));
+
+        actionHistory
+                .filter(action => ['REJECTED', 'FAILED', 'CANCELLED'].includes(action.status))
+                .forEach(action => steps.push({time: at(action.updated || action.created),
+                        html: helpers.decidedActionStep(action)}));
+
+        steps.sort((a, b) => a.time - b.time);
+
+        if (!isNullOrUndefined(currentAction)) {
+            steps.push({html: helpers.pendingActionStep(currentAction)});
+        }
+
         // Empty is normal for messages created before the timeline existed - events are not backfilled.
-        if (isNullOrUndefined(eventList) || eventList.length === 0) {
+        if (steps.length === 0) {
             toggleElementVisibility('messageJourney');
             toggleElementVisibility('messageJourneyEmpty', true);
             return;
         }
         toggleElementVisibility('messageJourneyEmpty');
         toggleElementVisibility('messageJourney', true);
-
-        $('#messageJourney').html(eventList.map(function (event) {
-            const meta = helpers.journeyStepMeta(event.eventType);
-            const time = isNullOrUndefined(event.created)
-                ? '' : moment(event.created).format("DD MMM YYYY HH:mm");
-
-            // Maker/checker line only when someone acted - system events carry neither.
-            const people = [];
-            if (helpers.hasText(event.actor)) {
-                people.push(`Requested by ${escapeHtml(event.actor)}`);
-            }
-            if (helpers.hasText(event.checker)) {
-                people.push(`Approved by ${escapeHtml(event.checker)}`);
-            }
-
-            return `<li class="step-item">
-                        <div class="step-content-wrapper">
-                            <span class="step-icon step-icon-xs step-icon-soft-${meta.tone}">
-                                <i class="${meta.icon}"></i>
-                            </span>
-                            <div class="step-content">
-                                <div class="d-flex justify-content-between align-items-center gap-3">
-                                    <h5 class="mb-0">${escapeHtml(humanizeWithAcronyms(event.eventType))}</h5>
-                                    <span class="text-muted small text-nowrap">${escapeHtml(time)}</span>
-                                </div>
-                                ${helpers.hasText(event.details)
-                                        ? `<p class="text-dark small mb-0">${escapeHtml(event.details)}</p>` : ''}
-                                ${people.length === 0
-                                        ? '' : `<p class="text-muted small mb-0">${people.join(' · ')}</p>`}
-                                ${helpers.eventDiffTable(event)}
-                            </div>
-                        </div>
-                    </li>`;
-        }).join(''));
-    },
-    // A LOCAL step for a request trustlink has not been told about yet (pending approval). Rendered
-    // in the same rail as the upstream events so the story reads as one sequence, and appended last
-    // because a pending request is always the newest thing that has happened to the message.
-    appendPendingJourneyStep: (action) => {
-        const raised = isNullOrUndefined(action.created)
-            ? '' : moment(action.created).format("DD MMM YYYY HH:mm");
-        const requestedBy = helpers.hasText(action.makerName)
-            ? `<p class="text-muted small mb-0">Requested by ${escapeHtml(action.makerName)}</p>` : '';
-
-        $('#messageJourney').append(
-            `<li class="step-item">
-                <div class="step-content-wrapper">
-                    <span class="step-icon step-icon-xs step-icon-soft-warning">
-                        <i class="bi-hourglass-split"></i>
-                    </span>
-                    <div class="step-content">
-                        <div class="d-flex justify-content-between align-items-center gap-3">
-                            <h5 class="mb-0">${escapeHtml(humanizeWithAcronyms(action.actionType))} requested
-                                — awaiting approval</h5>
-                            <span class="text-muted small text-nowrap">${escapeHtml(raised)}</span>
-                        </div>
-                        ${helpers.hasText(action.reason)
-                                ? `<p class="text-dark small mb-0">${escapeHtml(action.reason)}</p>` : ''}
-                        ${requestedBy}
-                    </div>
-                </div>
-            </li>`);
-
-        // renderJourney may have swapped in the empty note before this request was known.
-        toggleElementVisibility('messageJourneyEmpty');
-        toggleElementVisibility('messageJourney', true);
+        $('#messageJourney').html(steps.map(step => step.html).join(''));
     },
     // Annotated MT103: block headers, the UETR, then each :4: tag with its meaning. Returns null
     // when the text does not parse as an MT103 - the caller then falls back to the raw view.
@@ -1006,7 +1006,9 @@ const helpers = {
             events.loadHeldNotice();
         }
 
-        helpers.renderJourney(message.events);
+        journeyEvents = message.events;
+        helpers.renderJourney();
+        events.loadActionHistory(message.id);
         helpers.renderMt103(message);
         actions.load(message);
 

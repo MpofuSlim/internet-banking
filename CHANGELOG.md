@@ -30,7 +30,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Only the references the chosen payment terms use are shown: an advance payment shows its invoice and delivery period side by side, credit terms show the invoice and Bill of Entry — no more dashes for fields that can't apply
   - The duplicate narration line is gone from the back-office review and the application PDF — for a wire it was always a copy of the Purpose of Payment shown right above it
 
+- The STP Messages counters now read as two labelled groups: "Needs attention" (work queues) and "Today" (the day's numbers)
+  - The Failed inbound count now covers the last month (the screen's date-range setting) instead of all time — failures from before repairs existed were inflating a number nobody could act on; clicking the tile applies the same window
+  - The counts refresh when you return to the tab, and a small note says when they were last updated
+  - The tile you clicked stays highlighted until you change the filters yourself
+- The Awaiting approval queue now opens as a panel on the page instead of a pop-up
+  - It stays open while you work through the requests, and emails or tickets can link straight to it
+- Filtering the STP messages list is quicker
+  - Pressing Enter in the reference or account box applies the filters
+  - Every reference in the list has a copy button — no need to open the message first
+  - The date picker offers a "last month" shortcut matching the widest window the screen allows
+- A checker rejecting an STP request can now write a proper reason (up to 255 characters, previously 100) — the maker is emailed exactly what you write
+- The RTGS Holidays screen now says plainly whether today is a business day, and past holidays are greyed out so the upcoming dates stand out
+
 ### Added
+- An STP message's page now tells the whole story of what was tried on it — including the attempts that didn't go through
+  - Rejected, cancelled and failed requests now appear on the message's journey with when they were decided, who asked, and the reason given
+  - Previously a request that was rejected — or approved but refused by TrustLink — disappeared from the page the moment it reloaded, leaving no trace for whoever investigated next; past decisions on older messages now show too
+- Two new counters on the STP Messages screen: Received and Sent today
+  - Received counts today's incoming payments in any state; Sent counts what has been handed to TrustLink today; together with Settled they give the day's pulse at a glance
+  - Clicking either filters the list to exactly what was counted, like the other tiles
 - Back Office can now export the STP messages list to a spreadsheet file
   - The Export CSV button on the STP Messages screen downloads exactly what the current filters show — direction, status, reference and account are all honoured, and the file is named after the chosen date window
   - A date range is required first (same as the RTGS review queue's download) — the export is a dated extract, not a copy of the whole table

@@ -47,6 +47,14 @@ public interface BackOfficeStpMessageActionService {
 	/** The one in-flight request on a message, if any — drives the message page's action panel. */
 	Optional<StpMessageActionRequest> getPendingForMessage(String swiftMessageId);
 
+	/**
+	 * Every request ever raised on a message, oldest first — decided ones included. The upstream
+	 * timeline only records actions that were approved AND succeeded, so without this a rejected,
+	 * cancelled or upstream-failed request vanishes the moment the page reloads — precisely the
+	 * outcomes an investigating operator needs to see.
+	 */
+	List<StpMessageActionRequest> getHistoryForMessage(String swiftMessageId);
+
 	/** Pending requests for a page of messages — the list page's row badges, one batched lookup. */
 	List<StpMessageActionRequest> getPendingForMessages(Collection<String> swiftMessageIds);
 

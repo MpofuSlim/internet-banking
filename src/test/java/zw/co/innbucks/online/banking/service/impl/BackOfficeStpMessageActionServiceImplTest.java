@@ -37,6 +37,7 @@ import zw.co.innbucks.online.banking.repository.StpMessageActionRequestRepositor
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
@@ -78,6 +79,7 @@ class BackOfficeStpMessageActionServiceImplTest {
 	@Mock private NotificationService               notificationService;
 	@Mock private UserService                       userService;
 	@Mock private ServiceConfig                     serviceConfig;
+	@Mock private SystemSettingService              systemSettingService;
 
 	@Captor private ArgumentCaptor<QueuedAction>                 queuedActionCaptor;
 	@Captor private ArgumentCaptor<AuditEvent>                   auditEventCaptor;
@@ -93,7 +95,7 @@ class BackOfficeStpMessageActionServiceImplTest {
 		var approvalDelegator = new ApprovalDelegator(actionService, authorizationService, auditEventPublisher);
 		service = new BackOfficeStpMessageActionServiceImpl(repository, trustlinkClient, actionService,
 				authorizationService, approvalDelegator, auditEventPublisher, notificationService,
-				userService, serviceConfig, new ObjectMapper());
+				userService, serviceConfig, systemSettingService, new ObjectMapper());
 
 		// The crud base's put() re-reads by id before merging, so findById must hand back whatever
 		// was last saved - a stand-in for the row the database would hold.
@@ -794,18 +796,22 @@ class BackOfficeStpMessageActionServiceImplTest {
 		private void stubCount(String direction, String status, long total) {
 
 			when(trustlinkClient.searchSwiftMessages(any(), any(), any(), any(),
-					direction == null ? isNull() : eq(direction), eq(status),
+					direction == null ? isNull() : eq(direction),
+					status == null ? isNull() : eq(status),
 					any(), any(), any(), any(), any(), any()))
 					.thenReturn(countOf(total));
 		}
 
 		@Test
-		@DisplayName("counts failed inbound, held outbound and settled today, plus the local pending queue")
+		@DisplayName("counts every tile: the three work queues plus the three daily-pulse counts")
 		void countsEveryTile() throws ValidationException {
 
+			when(systemSettingService.getStpMessagesMaxRangeDays()).thenReturn(31);
 			stubCount("INBOUND", "FAILED,ERROR", 3);
 			stubCount("OUTBOUND", "PENDING", 7);
 			stubCount(null, "SETTLED", 11);
+			stubCount("INBOUND", null, 13);
+			stubCount("OUTBOUND", "SUBMITTED", 5);
 			when(repository.countByStatus(StpMessageActionStatus.PENDING_AUTHORIZATION)).thenReturn(2L);
 
 			var summary = service.getSummary();
@@ -813,7 +819,28 @@ class BackOfficeStpMessageActionServiceImplTest {
 			assertEquals(3, summary.getFailedInbound());
 			assertEquals(7, summary.getHeldOutbound());
 			assertEquals(11, summary.getSettledToday());
+			assertEquals(13, summary.getReceivedToday());
+			assertEquals(5, summary.getSentToday());
 			assertEquals(2, summary.getAwaitingApproval());
+		}
+
+		/**
+		 * Failed inbound is bounded by the messages date-range cap: failures that predate the
+		 * repair feature will never be actioned from this tile, and an unwindowed count only
+		 * ratchets upward into a number ops learns to ignore. The window start is cap-1 days back
+		 * (today inclusive) so the tile's click-through preset is always a legal picker range.
+		 */
+		@Test
+		@DisplayName("windows the failed-inbound count to the messages date-range cap")
+		void windowsFailedInboundToTheRangeCap() throws ValidationException {
+
+			when(systemSettingService.getStpMessagesMaxRangeDays()).thenReturn(31);
+
+			service.getSummary();
+
+			verify(trustlinkClient).searchSwiftMessages(any(), any(),
+					eq(java.time.LocalDate.now().minusDays(30)), any(),
+					eq("INBOUND"), eq("FAILED,ERROR"), any(), any(), any(), any(), any(), any());
 		}
 
 		/**
@@ -866,6 +893,33 @@ class BackOfficeStpMessageActionServiceImplTest {
 			service.getPendingRequests();
 
 			verify(repository).findAllByStatusOrderByCreatedAsc(StpMessageActionStatus.PENDING_AUTHORIZATION);
+		}
+	}
+
+	/**
+	 * The details page merges this into its journey: the upstream timeline records only
+	 * approved-and-succeeded actions, so a rejected, cancelled or upstream-failed request would
+	 * otherwise vanish on the deciding reload — the outcomes an investigator most needs to see.
+	 */
+	@Nested
+	@DisplayName("getHistoryForMessage")
+	class GetHistoryForMessage {
+
+		@Test
+		@DisplayName("lists every request on the message oldest first, decided ones included, from local rows alone")
+		void listsAllRequestsOldestFirst() {
+
+			var rejected = pendingRequest();
+			rejected.setStatus(StpMessageActionStatus.REJECTED);
+			when(repository.findAllBySwiftMessageIdOrderByCreatedAsc(MESSAGE_ID))
+					.thenReturn(List.of(rejected));
+
+			var history = service.getHistoryForMessage(MESSAGE_ID);
+
+			assertEquals(1, history.size());
+			assertEquals(StpMessageActionStatus.REJECTED, history.get(0).getStatus());
+			// History is rendered from local snapshots — no upstream fan-out per page view.
+			verifyNoInteractions(trustlinkClient);
 		}
 	}
 
