@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- An operations officer can now raise an STP repair request, like resubmits and reprocesses
+  - Repair — correcting a failed inbound payment's beneficiary account, name or narration — previously needed a supervisor on both ends; the officer now proposes the corrections and a supervisor still reviews the current-versus-proposed comparison and approves with a verification code
+  - Nobody can approve their own request, so every repair still passes through two people
+  - Existing environments need the accompanying permission grant before officers see the option
+
 
 ## [1.2.7] - 2026-08-19
 
