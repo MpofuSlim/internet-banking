@@ -12,6 +12,11 @@ Release-gate `mvn verify` on the tag: 1594 tests, 0 failures, coverage floors me
 
 ---
 
+> **One-file option:** `docs/db/release-1.2.7-consolidated.sql` bundles EVERYTHING SQL in
+> this runbook (§0 debt + §2 pre-boot TT drop + §3 grants) as one idempotent file — Section A
+> runs BEFORE the deploy, Section B AFTER first boot. Prefer it over the individual scripts;
+> already-done steps are silently skipped, so it is safe on any environment.
+
 ## 0. Pre-deploy check — the 1.2.5-runbook debt
 
 1.2.6 was operationally a no-op (display fixes only), so whatever ops steps accompanied the
