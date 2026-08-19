@@ -65,7 +65,16 @@ const authEvents = {
                 // 403 = Forbidden (CSRF failure or access denied)
                 if (xhr.status === 401 || xhr.status === 403 || xhr.status === 0) {
                     console.warn('Session keep-alive failed with ' + xhr.status + ' - redirecting to login');
-                    window.location.href = "/auth/login";
+                    if (xhr.status === 401) {
+                        // The body names the reason-specific login banner — never guess it here
+                        window.location.href = loginRedirectUrl(xhr);
+                    } else if (xhr.status === 403) {
+                        // Keep-alive is permitted to every signed-in user, so a 403 here is a CSRF
+                        // token from a dead session — "please sign in" is the honest banner
+                        window.location.href = '/auth/login?error=unauth';
+                    } else {
+                        window.location.href = '/auth/login';
+                    }
                 } else {
                     // Other errors - still logout for safety
                     authEvents.autoLogout();

@@ -100,6 +100,23 @@ class SessionValidityInterceptorTest {
 		}
 
 		@Test
+		void deactivatedAccountOnAnAjaxCallGets401JsonNamingTheLoginUrlInsteadOfA302() throws Exception {
+			when(profileSwitchService.revalidateSession()).thenReturn(SessionStatus.ACCOUNT_INVALID);
+			request.addHeader("X-Requested-With", "XMLHttpRequest");
+
+			boolean proceed = interceptor.preHandle(request, response, new Object());
+
+			// An XHR follows a 302 silently and swallows the login page as HTML — the user would never
+			// see why their session ended. The 401 body carries the login URL for the frontend to
+			// navigate to, so the "account no longer active" banner actually shows.
+			assertThat(proceed).isFalse();
+			assertThat(response.getStatus()).isEqualTo(401);
+			assertThat(response.getRedirectedUrl()).isNull();
+			assertThat(response.getContentAsString()).contains("/auth/login?expired=account");
+			assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+		}
+
+		@Test
 		void changedMandateReissuesThePrincipalAndLetsTheRequestProceed() throws Exception {
 			when(profileSwitchService.revalidateSession()).thenReturn(SessionStatus.MANDATE_REFRESHED);
 

@@ -704,6 +704,17 @@ Authenticated users can change their password from their profile page without re
 > to have an invalid session and redirects again: **ERR_TOO_MANY_REDIRECTS**. `saveRequest` cannot create the
 > session for us either, because the cache matcher deliberately excludes `/auth/**`.
 
+> ⚠️ **AJAX callers get 401 JSON, never the 302.** An XHR follows a redirect silently, so its success
+> callback would receive the login page's HTML and the reason-specific banner would never show. Every
+> server-side bounce (`AjaxAwareAuthenticationEntryPoint`, both session strategies via
+> `saveTargetThenRedirect`, and `SessionValidityInterceptor`'s account stop) detects
+> `X-Requested-With: XMLHttpRequest` and answers `401` with `{"error":"Unauthorized","redirect":"<login URL>"}`.
+> The frontend (`loginRedirectUrl()` in helper.js) navigates to that URL — falling back to
+> `?error=unauth` when the body carries none. **The reason is asserted server-side ONLY**: the client
+> cannot tell a timeout from a concurrent-login eviction, and a frontend that hardcodes
+> `?expired=session` turns every 401 — including a plain sign-out in another tab — into a scary
+> "your account was used on another device" warning.
+
 
 
 
@@ -774,7 +785,7 @@ both rendering in error red.
 | `?logout=success` | "You have been logged out successfully!" | success |
 | `?expired=invalid` | "Session timed out. Sign in to pick up where you left off." | info |
 | `?expired=session` | "Signed out — your account was used on another device." | **warning** |
-| `?expired=account` | *(set by `SessionValidityInterceptor` when the account is deactivated/deleted)* | — |
+| `?expired=account` | "Your account is no longer active. Please contact support for assistance." *(set by `SessionValidityInterceptor` when the account is deactivated/deleted)* | **warning** |
 | `?error=unauth` | "Please sign in to access that page." | info |
 | *(none — an `AuthenticationException` on the session)* | Bad credentials / active session detected / locked-or-inactive / generic | **danger** (a failed sign-in IS an error) |
 

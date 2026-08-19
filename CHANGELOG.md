@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Signing out in one browser tab no longer tells your other tabs the account was used on another device
+  - The next click in another open tab now takes you to the sign-in page with "Please sign in to access that page" — the "your account was used on another device" warning is reserved for the one case it is true: someone actually signed in to your account elsewhere
+  - When that genuinely happens, pages that load their content in the background (transactions, beneficiaries and other lists) now show the warning too — previously they landed on a bare sign-in page with no explanation
+  - Being signed out because your account was deactivated now says so on the sign-in page ("Your account is no longer active. Please contact support for assistance.") instead of showing no message
+  - List pages no longer pop a technical "DataTables warning" browser alert when a list fails to load — a failure now shows the app's normal error notification instead
+
 ### Changed
 - Telegraphic transfers: you now choose what your amount means — what leaves your account, or what the beneficiary receives
   - A new Amount Basis choice on the first step: "Amount to deduct from my account" or "Amount the beneficiary receives"; the currency shown on the amount box follows your choice, so there is never any doubt which currency you are typing in
