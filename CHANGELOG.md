@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.2.7] - 2026-08-19
+
 ### Fixed
 - Account numbers pasted with stray spaces no longer fail at the receiving bank after approval
   - A destination account copied from an email or spreadsheet can carry spaces the eye cannot see — including invisible characters — which used to travel all the way to the receiving bank and only bounce there, after the transfer had already been approved
@@ -1045,7 +1048,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.6...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.7...HEAD
+[1.2.7]: https://github.com/innbucks/online-banking/compare/1.2.6...1.2.7
 [1.2.6]: https://github.com/innbucks/online-banking/compare/1.2.5...1.2.6
 [1.2.5]: https://github.com/innbucks/online-banking/compare/1.2.4...1.2.5
 [1.2.4]: https://github.com/innbucks/online-banking/compare/1.2.3...1.2.4
