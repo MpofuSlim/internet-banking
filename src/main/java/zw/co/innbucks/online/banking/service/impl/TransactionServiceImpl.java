@@ -56,6 +56,7 @@ import zw.co.innbucks.online.banking.domain.enums.BeneficiaryStatus;
 import zw.co.innbucks.online.banking.domain.model.Beneficiary;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.AmountBasis;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
@@ -420,6 +421,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var participant = participantOptional.get();
 		var accountType = "";
+		Currency sourceAccountCurrency = null;
 
 		// Server-side half of the client feature matrix. Hiding the nav is not security: every client
 		// user holds the same ROLE_CLIENT authorities regardless of type, so a withdrawn feature must
@@ -464,6 +466,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			transaction.setSourceAccount(account.getAccountNumber());
 			accountType = account.getAccountType();
+			sourceAccountCurrency = account.getCurrency();
 
 			if ("WALLET".equalsIgnoreCase(accountType)) {
 				transaction.setSourceMsisdn(account.getMobileNumber());
@@ -479,7 +482,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// zimswitch-integration, but is NOT exposed here.
 		validateZipitSource(transaction, accountType);
 
-		validateTransaction(transaction);
+		validateTransaction(transaction, sourceAccountCurrency);
 
 		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
 			mapTransferType(transaction, accountType);
@@ -873,7 +876,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@SneakyThrows
-	private void validateTransaction(Transaction transaction) {
+	private void validateTransaction(Transaction transaction, Currency sourceAccountCurrency) {
 		if (transaction.getAmount() == null || transaction.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
 			throw new ValidationException("Amount must be greater than 0");
 		}
@@ -892,7 +895,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		systemSettingService.validateAccountBranch(transaction.getSourceAccountBranch());
 
 		if (TELEGRAPHIC == transaction.getExtendedType()) {
-			validateTelegraphicTransfer(transaction);
+			validateTelegraphicTransfer(transaction, sourceAccountCurrency);
 		}
 	}
 
@@ -906,7 +909,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			Pattern.compile("^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$");
 
 	@SneakyThrows
-	private void validateTelegraphicTransfer(Transaction transaction) {
+	private void validateTelegraphicTransfer(Transaction transaction, Currency sourceAccountCurrency) {
 
 		var telegraphicTransferRequest = transaction.getTelegraphicTransferRequest();
 		if (telegraphicTransferRequest == null) {
@@ -960,6 +963,24 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// International Banking cannot tell which side of the conversion the client fixed.
 		if (telegraphicTransferRequest.getAmountBasis() == null) {
 			throw new ValidationException("Amount basis is required");
+		}
+		// Every downstream surface (approver views, BO review, PDF, CSV, IB emails) reads
+		// amount + Transaction.currency together, so the currency must match the side the basis
+		// fixes — the UI guarantees this, but the record International Banking hand-processes
+		// must not trust the browser.
+		if (transaction.getCurrency() == null) {
+			throw new ValidationException("Amount currency is required");
+		}
+		if (AmountBasis.DEBIT_AMOUNT == telegraphicTransferRequest.getAmountBasis()
+				&& sourceAccountCurrency != null && sourceAccountCurrency != transaction.getCurrency()) {
+			throw new ValidationException(
+					"Amount currency must match the source account currency when fixing the amount to deduct");
+		}
+		if (AmountBasis.BENEFICIARY_AMOUNT == telegraphicTransferRequest.getAmountBasis()
+				&& !transaction.getCurrency().name()
+						.equalsIgnoreCase(telegraphicTransferRequest.getDestinationCurrency())) {
+			throw new ValidationException(
+					"Amount currency must match the transfer currency when fixing the amount the beneficiary receives");
 		}
 		if (StringUtils.hasText(telegraphicTransferRequest.getPurposeCode())
 				&& !CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferPurposeCodes())

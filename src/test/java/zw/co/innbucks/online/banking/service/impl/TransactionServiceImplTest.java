@@ -1343,6 +1343,8 @@ class TransactionServiceImplTest {
 					.type(TranType.TRANSFER)
 					.extendedType(ExtendedType.TELEGRAPHIC)
 					.amount(new BigDecimal("1500"))
+					// Denominated per the basis: BENEFICIARY_AMOUNT below, so the destination currency.
+					.currency(Currency.USD)
 					.clientId("participant-1")
 					.sourceAccountId("ACC-001")
 					.beneficiaryName("Global Supplier Ltd")
@@ -1534,6 +1536,73 @@ class TransactionServiceImplTest {
 				assertThatThrownBy(() -> service.initiate(tx))
 						.isInstanceOf(ValidationException.class)
 						.hasMessageContaining("Amount basis is required");
+			}
+
+			// Every downstream surface (approvals, BO review, PDF, CSV, IB emails) reads
+			// amount + currency together — a currency that contradicts the basis produces an
+			// internally inconsistent instruction record, so the server refuses it even though
+			// the honest UI can never send one.
+			@Test
+			void rejectsMissingCurrency() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.setCurrency(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Amount currency is required");
+			}
+
+			@Test
+			void rejectsBeneficiaryAmountCurrencyThatIsNotTheTransferCurrency() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				// basis BENEFICIARY_AMOUNT with destinationCurrency USD, but the amount labelled GBP
+				tx.setCurrency(Currency.GBP);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("must match the transfer currency");
+			}
+
+			@Test
+			void rejectsDebitAmountCurrencyThatIsNotTheSourceAccountCurrency() {
+				// Client branch — the loaded account supplies the source-side currency to check against.
+				MockSecurityContext.setDefaultUser();
+				lenient().when(serviceConfig.getTelegraphicTransferSupportedCurrencies())
+						.thenReturn(List.of("USD", "GBP"));
+				when(participantService.get("participant-1"))
+						.thenReturn(Optional.of(simpleAuthParticipant()));
+				when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "ACC-001"))
+						.thenReturn(Optional.of(TestFixtures.clientAccount("1000000001", Currency.ZWG)));
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setAmountBasis(AmountBasis.DEBIT_AMOUNT);
+				tx.setCurrency(Currency.USD);   // ZWG account, USD-labelled debit amount
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("must match the source account currency");
+			}
+
+			@Test
+			void acceptsDebitAmountInTheSourceAccountCurrency() {
+				MockSecurityContext.setDefaultUser();
+				lenient().when(serviceConfig.getTelegraphicTransferSupportedCurrencies())
+						.thenReturn(List.of("USD", "GBP"));
+				when(participantService.get("participant-1"))
+						.thenReturn(Optional.of(simpleAuthParticipant()));
+				when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "ACC-001"))
+						.thenReturn(Optional.of(TestFixtures.clientAccount("1000000001", Currency.ZWG)));
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setAmountBasis(AmountBasis.DEBIT_AMOUNT);
+				tx.setCurrency(Currency.ZWG);           // matches the ZWG account
+				tx.setAttachmentSessionIds(List.of());  // fail on the LATER attachment rule instead
+
+				// Failing on the attachment check proves the currency cross-check let a
+				// consistent debit-side amount through.
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("supporting document");
 			}
 
 			@Test
