@@ -6,12 +6,14 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.online.banking.domain.model.Transaction;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
@@ -28,13 +30,16 @@ class BackOfficeRtgsTransactionControllerTest {
 
 	@Mock private TransactionService transactionService;
 	@Mock private TransactionMapper transactionMapper;
+	@Mock private SystemSettingService systemSettingService;
 
 	private MockMvc mockMvc;
 
 	@BeforeEach
 	void setUp() {
 		mockMvc = MockMvcBuilders.standaloneSetup(
-				new BackOfficeRtgsTransactionController(transactionService, transactionMapper)).build();
+				new BackOfficeRtgsTransactionController(transactionService, transactionMapper,
+						systemSettingService)).build();
+		Mockito.lenient().when(systemSettingService.getRtgsReviewMaxRangeDays()).thenReturn(31);
 	}
 
 	@Nested
@@ -42,10 +47,13 @@ class BackOfficeRtgsTransactionControllerTest {
 	class Index {
 
 		@Test
-		void rendersRtgsListingPage() throws Exception {
+		void rendersRtgsListingPageWithTheLiveRangeCeiling() throws Exception {
 			mockMvc.perform(get("/back-office/transactions/rtgs"))
 					.andExpect(status().isOk())
-					.andExpect(view().name("backoffice/transactions/rtgs"));
+					.andExpect(view().name("backoffice/transactions/rtgs"))
+					// The picker's span comes from this attribute — absent, the JS silently falls
+					// back to its default and drifts from the server's cap.
+					.andExpect(model().attribute("maxRangeDays", 31));
 		}
 	}
 

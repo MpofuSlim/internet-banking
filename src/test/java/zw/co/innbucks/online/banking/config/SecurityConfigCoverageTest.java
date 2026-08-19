@@ -83,6 +83,13 @@ class SecurityConfigCoverageTest {
 	void stpMessagesPortalIsGetOnlyAndReadOnly() {
 		assertRule("HttpMethod.GET, \"/back-office/stp/messages\"", "STP_MESSAGES_VIEW");
 
+		// The CSV export is matched by the /messages/** GET view pattern too, so its own rule must
+		// sit ABOVE the view rule — that ordering is the only thing keeping a viewer from taking a
+		// copy of the traffic out of the bank.
+		assertRule("HttpMethod.GET, \"/api/back-office/stp/messages/export\"", "STP_MESSAGES_EXPORT");
+		assertThat(positionOf("HttpMethod.GET, \"/api/back-office/stp/messages/export\""))
+				.isLessThan(positionOf("\"/api/back-office/stp/messages/**\""));
+
 		// The portal rule itself stays READ-only. The message traffic does now carry mutations
 		// (resubmit and the maker-checker actions below), but each arrives with its own explicit
 		// verb-scoped rule — a verb-less matcher here would silently hand one of them an authority

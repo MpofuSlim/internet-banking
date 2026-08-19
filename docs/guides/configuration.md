@@ -420,6 +420,25 @@ from config-server and need a restart; feature flags do not.
 enabled** — so a feature can be invisible not because someone turned it off, but because its row was
 never seeded. Before debugging "the feature isn't there", **check the row exists**, not just its value.
 
+### Runtime numeric settings (screen date-window ceilings)
+
+Same table, same screen, but a **number**, not a flag — and a **missing or disabled row reads as the
+built-in default**, so nothing needs seeding. Each key sets the widest date window one back-office
+screen accepts, in days; one value per screen drives the picker's span, the search cap and the CSV
+download cap together, so the UI never offers a range the server refuses. Create the row in
+Admin → System Settings to change a ceiling; it bites on the next page load, no restart.
+
+| Key | Screen | Default |
+|-----|--------|---------|
+| `STP_MESSAGES_MAX_RANGE_DAYS` | STP messages list + its CSV export | 31 |
+| `RTGS_REVIEW_MAX_RANGE_DAYS` | RTGS review queue + its CSV download | 31 |
+| `TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS` | Telegraphic transfer queue + its CSV report | 92 (the ceiling the screen shipped with) |
+
+A non-positive or non-numeric value is treated as misconfiguration and falls back to the default —
+a zero ceiling would brick the screen, not tighten it. (The invoice-discounting risk/pricing keys in
+`SystemSettingServiceImpl` follow the same read-live pattern; the audit trail's 30-day window and the
+client statement's `service-config` cap are deliberately NOT here — see their own guides.)
+
 ## Client Feature Matrix
 
 **`AUDIT_ENABLED` above is the only system feature flag left.** It is a system-wide pipeline switch, not

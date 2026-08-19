@@ -52,8 +52,11 @@
                             </div>
                         </div>
                         <div class="col-auto">
+                            <!-- data-max-range-days is the server's live ceiling (admin System
+                                 Settings) - the picker and the download guard both read it. -->
                             <input type="text" id="dateRangeFilter" class="form-control form-control-sm"
-                                   placeholder="Select date range" style="min-width: 200px;">
+                                   placeholder="Select date range" th:data-max-range-days="${maxRangeDays}"
+                                   style="min-width: 200px;">
                         </div>
                         <div class="col-auto">
                             <button type="button" class="btn btn-sm btn-primary" id="filterBtn">

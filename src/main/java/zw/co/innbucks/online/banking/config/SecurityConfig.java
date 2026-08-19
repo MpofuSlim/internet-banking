@@ -149,6 +149,11 @@ public class SecurityConfig {
 						// trustlink-integration). GET only on purpose: the non-GET methods deliberately
 						// fall through to the back office backstop rather than being handed to a VIEW
 						// authority — every mutation above carries its own explicit rule. ----
+						// The export MUST stay above the view rule: the /messages/** GET pattern below
+						// matches it too, and this ordering is the only thing keeping a viewer from
+						// taking a copy of the traffic out of the bank.
+						.requestMatchers(HttpMethod.GET, "/api/back-office/stp/messages/export")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGES_EXPORT")
 						.requestMatchers(HttpMethod.GET, "/back-office/stp/messages", "/back-office/stp/messages/**", "/api/back-office/stp/messages/**")
 							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGES_VIEW")
 

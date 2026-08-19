@@ -3,14 +3,19 @@ let telegraphicTransferDataTable;
 // daterangepicker's apply/cancel events; null when no range is selected.
 let fromDate = null;
 let toDate = null;
+// The server's live date-window ceiling (data-max-range-days on #dateRangeFilter, from admin
+// System Settings) - drives the picker's span and the CSV guard so UI and server always agree.
+let maxRangeDays = 92;
 
 const setup = {
     initFilters: () => {
-        // Single date range for list filtering + CSV export. Cap at 92 days so a selected
-        // range is always valid for the CSV endpoint (which rejects > 92 days).
+        maxRangeDays = parseInt($('#dateRangeFilter').data('max-range-days'), 10) || maxRangeDays;
+
+        // Single date range for list filtering + CSV export. The cap keeps every selectable
+        // range valid for the CSV endpoint, which rejects anything wider.
         $('#dateRangeFilter').daterangepicker({
             autoUpdateInput: false,
-            maxSpan: {days: 92},
+            maxSpan: {days: maxRangeDays},
             locale: {cancelLabel: 'Clear', format: 'YYYY-MM-DD'},
             ranges: {
                 'Today': [moment(), moment()],
@@ -93,7 +98,8 @@ const events = {
             {
                 data: "amount",
                 render: function (data, type, row) {
-                    // formatAmount renders the currency code prefix (destination currency); no stray "$".
+                    // formatAmount renders the currency code prefix (the currency the amount is
+                    // denominated in, per the client's amount-basis choice); no stray "$".
                     return isNullOrUndefined(data) ? '<span class="text-muted">-</span>' : formatAmount(data, row.currency);
                 }
             },
@@ -140,7 +146,8 @@ const events = {
     },
     downloadCsvReport: () => {
         if (!fromDate || !toDate) {
-            displayToaster('Select a date range', 'Choose a date range (up to 92 days) to download the report', 'warning');
+            displayToaster('Select a date range',
+                `Choose a date range (up to ${maxRangeDays} days) to download the report`, 'warning');
             return;
         }
 

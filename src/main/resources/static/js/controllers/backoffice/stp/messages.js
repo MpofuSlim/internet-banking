@@ -6,6 +6,9 @@ let stpMessagesDataTable;
 let directionFilter, statusFilter, referenceFilter, accountFilter;
 // Fed by the daterangepicker (paved path: backoffice/transactions/rtgs.js) - null means no date filter.
 let fromDate = null, toDate = null;
+// The server's live date-window ceiling (data-max-range-days on #dateRangeFilter, from admin
+// System Settings) - drives the picker's span and the export guard so UI and server always agree.
+let maxRangeDays = 31;
 // True only while TrustLink's calendar says today is a non-business day (set by loadGateStatus).
 // An outbound PENDING message is then HELD until the next business day, not merely queued for the
 // next poller run - a distinction the status badge says out loud.
@@ -35,10 +38,12 @@ const setup = {
         }
     },
     initializeDateRangePicker: () => {
+        maxRangeDays = parseInt($('#dateRangeFilter').data('max-range-days'), 10) || maxRangeDays;
+
         // Identical picker to the RTGS Review queue - the two RTGS screens must feel like one tool.
         $('#dateRangeFilter').daterangepicker({
             autoUpdateInput: false,
-            maxSpan: { days: 7 },
+            maxSpan: { days: maxRangeDays },
             locale: {
                 cancelLabel: 'Clear',
                 format: 'YYYY-MM-DD'
@@ -111,6 +116,30 @@ const setup = {
         $('#clearFilterBtn').on('click', function () {
             helpers.resetFilters();
             stpMessagesDataTable.ajax.reload();
+        });
+
+        // A plain navigation, not an AJAX call - the browser handles the file download, and the
+        // server records the export on the audit trail as it hands the file over. The button only
+        // exists for holders of STP_MESSAGES_EXPORT (sec:authorize in messages.html).
+        $('#exportCsvBtn').on('click', function () {
+            // Same guard as the RTGS review queue's download: the export is a date-windowed
+            // extract, never "the whole table" - an unbounded sweep of the upstream is exactly
+            // the query that times out, and the server refuses it anyway.
+            if (!fromDate || !toDate) {
+                displayToaster('Warning', `Please select a date range first (max ${maxRangeDays} days)`, 'warning');
+                return;
+            }
+
+            const params = new URLSearchParams();
+            const filters = helpers.activeFilters();
+            Object.keys(filters).forEach(key => {
+                if (!isNullOrUndefined(filters[key]) && filters[key] !== '') {
+                    params.append(key, filters[key]);
+                }
+            });
+
+            displayToaster('Preparing export', 'Your CSV download will start shortly', 'success');
+            window.location.href = `/api/back-office/stp/messages/export?${params.toString()}`;
         });
     }
 }

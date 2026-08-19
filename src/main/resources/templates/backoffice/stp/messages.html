@@ -1,6 +1,7 @@
 ﻿<!DOCTYPE html>
 <html lang="en"
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:sec="http://www.thymeleaf.org/thymeleaf-extras-springsecurity6"
       layout:decorate="~{layouts/layout}">
 <head>
     <title>STP Messages</title>
@@ -122,8 +123,12 @@
                             </div>
                         </div>
                         <div class="col-auto">
+                            <!-- data-max-range-days is the server's live ceiling (admin System
+                                 Settings) - the picker and the export guard both read it, so the
+                                 UI never offers a window the server would refuse. -->
                             <input type="text" id="dateRangeFilter" class="form-control form-control-sm"
                                    placeholder="Select date range" aria-label="Filter by date range"
+                                   th:data-max-range-days="${maxRangeDays}"
                                    style="min-width: 200px;">
                         </div>
                         <div class="col-auto">
@@ -142,6 +147,17 @@
                             </button>
                         </div>
                     </div>
+                </div>
+
+                <!-- Same button, same spot as the RTGS review queue's download - the two RTGS
+                     screens must feel like one tool. Hidden without the export grant: taking a
+                     copy of the traffic out of the bank is its own permission, not a rider on
+                     view (SecurityConfig enforces the same split on the endpoint). -->
+                <div class="d-grid d-sm-flex gap-2"
+                     sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'STP_MESSAGES_EXPORT')">
+                    <button type="button" class="btn btn-sm btn-soft-primary" id="exportCsvBtn">
+                        <i class="bi-download me-2"></i> Export CSV
+                    </button>
                 </div>
             </div>
             <!-- End Header -->
