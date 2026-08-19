@@ -55,11 +55,7 @@ COMMIT;
 --                    'STP_MESSAGE_REPROCESS_INITIATE', 'STP_MESSAGE_REPROCESS_APPROVE')
 --   ORDER BY r.name, p.name;
 
--- DEV-ONLY realignment: dev QA temporarily granted STP_MESSAGE_REPAIR_INITIATE to the
--- Operations Officer role before the design settled on supervisor-both-halves. Run this
--- DELETE on dev ONLY (a no-op everywhere the grant never existed):
---   DELETE FROM role_permissions rp
---   USING roles r, permissions p
---   WHERE rp.role_id = r.id AND rp.permissions_id = p.id
---     AND r.name = 'Operations Officer' AND r.deleted IS NULL
---     AND p.name = 'STP_MESSAGE_REPAIR_INITIATE';
+-- ⚠ SUPERSEDED (2026-08-19): the dev-only DELETE that used to sit here (purging
+-- STP_MESSAGE_REPAIR_INITIATE from the Operations Officer role) must NOT be run any more —
+-- ops decided repair is officer-initiate / supervisor-approve like the other verbs.
+-- See stp-repair-initiate-officer-grant.sql for the grant that puts it BACK.

@@ -20,8 +20,9 @@
 -- NOT in this file (deliberately):
 --   * RTGS holiday-calendar seed — business data; enter via Back Office -> RTGS Holidays
 --     if the screen is empty.
---   * The dev-only STP_MESSAGE_REPAIR_INITIATE officer purge (footer of
---     stp-repair-reprocess-role-grants.sql) — dev QA realignment, run there only.
+--   * stp-repair-initiate-officer-grant.sql is FOLDED IN below (B4): repair became
+--     officer-initiate / supervisor-approve by ops decision 2026-08-19. The old dev-only
+--     officer purge in stp-repair-reprocess-role-grants.sql is SUPERSEDED — never run it.
 --   * Rollback — that is docs/db/release-1.2.7-rollback.sql (1.2.7 -> 1.2.6).
 -- =====================================================================================
 
@@ -113,8 +114,9 @@ END $$;
 --     updates one that already exists, so a role seeded by an older build is missing every
 --     permission added since. This one statement closes the 1.2.2 debt (STP_MESSAGES_VIEW,
 --     RTGS_HOLIDAYS_VIEW), the 1.2.3 debt (resubmit pair), the 1.2.5 debt (repair/reprocess
---     — repair sits supervisor-and-up on BOTH halves) and the 1.2.7 debt (STP_MESSAGES_EXPORT,
---     supervisor only: the CSV carries client accounts and names out of the system).
+--     — repair INITIATE is officer-level since the 2026-08-19 ops decision, its APPROVE stays
+--     supervisor) and the 1.2.7 debt (STP_MESSAGES_EXPORT, supervisor only: the CSV carries
+--     client accounts and names out of the system).
 --     The lists are copied from SeededRole.java — the design end-state. If operations has
 --     DELIBERATELY narrowed one of these roles on this environment, review before running.
 --     Grants bite live sessions on their NEXT REQUEST (SessionValidityInterceptor) — no
@@ -135,7 +137,8 @@ FROM (VALUES
         ('Operations Officer',    'RTGS_HOLIDAYS_VIEW'),
         ('Operations Officer',    'STP_MESSAGE_RESUBMIT_INITIATE'),
         ('Operations Officer',    'STP_MESSAGE_REPROCESS_INITIATE'),
-        -- Operations Supervisor — officer set plus approvals, repair (both halves), export
+        ('Operations Officer',    'STP_MESSAGE_REPAIR_INITIATE'),
+        -- Operations Supervisor — officer set plus approvals and export
         ('Operations Supervisor', 'RTGS_VIEW'),
         ('Operations Supervisor', 'TRANSFER_VIEW'),
         ('Operations Supervisor', 'TRANSFER_INITIATE'),
@@ -174,7 +177,7 @@ COMMIT;
 --                       'uk_invoices_active_number_debtor_client',
 --                       'credentials_username_index');
 --
--- 2. The Operations roles hold their full seeded sets (expect 10 officer / 18 supervisor):
+-- 2. The Operations roles hold their full seeded sets (expect 11 officer / 18 supervisor):
 --   SELECT r.name AS role, COUNT(*) AS granted
 --   FROM roles r
 --   JOIN role_permissions rp ON rp.role_id = r.id
