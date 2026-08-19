@@ -57,14 +57,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Back Office can now export the STP messages list to a spreadsheet file
   - The Export CSV button on the STP Messages screen downloads exactly what the current filters show — direction, status, reference and account are all honoured, and the file is named after the chosen date window
   - A date range is required first (same as the RTGS review queue's download) — the export is a dated extract, not a copy of the whole table
+  - Each row carries the payment's full identity: references, tracking ID (UETR), amounts, sender and beneficiary details, status, resubmit count and the settlement response
+  - Very large results are capped at 50 000 rows, and the file itself says so when the cap is reached — narrow the filters to fetch the rest
+  - Exporting is its own permission, granted to operations supervisors — viewing the list on screen does not include taking a copy of it, and every export is recorded in the audit trail with who exported what
 - The widest date range each back-office queue accepts is now adjustable without a restart
   - The STP messages, RTGS review and telegraphic transfer screens each get their ceiling from Admin → System Settings (`STP_MESSAGES_MAX_RANGE_DAYS`, `RTGS_REVIEW_MAX_RANGE_DAYS`, `TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS`), taking effect on the next page load
   - The date picker, the search and the CSV download on a screen all follow the same value, so the picker never offers a window the download would refuse
   - STP messages and RTGS review now allow up to a month (previously a week); telegraphic transfers keep their 92 days
   - Nothing needs setting up — each screen uses its built-in ceiling until an administrator creates the setting
-  - Each row carries the payment's full identity: references, tracking ID (UETR), amounts, sender and beneficiary details, status, resubmit count and the settlement response
-  - Very large results are capped at 50 000 rows, and the file itself says so when the cap is reached — narrow the filters to fetch the rest
-  - Exporting is its own permission, granted to operations supervisors — viewing the list on screen does not include taking a copy of it, and every export is recorded in the audit trail with who exported what
 
 
 ## [1.2.6] - 2026-08-18
