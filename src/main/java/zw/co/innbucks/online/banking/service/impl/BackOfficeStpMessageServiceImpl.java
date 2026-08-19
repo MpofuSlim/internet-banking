@@ -143,8 +143,10 @@ public class BackOfficeStpMessageServiceImpl implements BackOfficeStpMessageServ
 		details.put("to", to);
 		details.put("direction", trimmed(direction));
 		details.put("status", trimmed(status));
+		details.put("currency", trimmed(currency));
 		details.put("reference", trimmed(reference));
 		details.put("account", trimmed(account));
+		details.put("bic", trimmed(bic));
 		details.put("rows", written);
 		details.put("matching", totalMatching);
 		auditEventPublisher.publishSuccess(AuditAction.STP_MESSAGES_EXPORTED, "SwiftMessage", null, details);

@@ -210,7 +210,10 @@ class BackOfficeStpMessageServiceImplTest {
 			assertThat(details.getValue())
 					.containsEntry("rows", 2)
 					.containsEntry("direction", "OUTBOUND")
-					.containsEntry("from", from);
+					.containsEntry("from", from)
+					// EVERY filter that shaped the file must be reconstructable from the record —
+					// an export narrowed by currency or counterparty BIC must not read as unfiltered.
+					.containsKeys("currency", "bic");
 		}
 
 		@Test
