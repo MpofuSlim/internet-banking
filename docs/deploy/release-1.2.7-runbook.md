@@ -85,8 +85,10 @@ If any are owed, run them per that runbook first — they are idempotent.
       run AFTER boot (the JOIN silently inserts nothing before the permission row is
       seeded). **Without it the Export CSV button 403s for the role it was built for**
       (only ROLE_ADMIN break-glass works). Bites live sessions on their next request.
-- [ ] **Dev ONLY:** the `STP_MESSAGE_REPAIR_INITIATE` officer-purge in the footer of
-      `stp-repair-reprocess-role-grants.sql`, if not already run (dev-QA realignment).
+- [ ] `docs/db/stp-repair-initiate-officer-grant.sql` — repair became officer-initiate /
+      supervisor-approve by ops decision 2026-08-19 (the old dev-only officer PURGE is
+      superseded — never run it). Can run any time (the permission row exists since 1.2.5);
+      behaviour changes at grant time. Folded into the consolidated file's B4.
 
 ## 4. Config
 
