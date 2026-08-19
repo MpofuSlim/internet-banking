@@ -30,6 +30,7 @@ import zw.co.innbucks.online.banking.domain.mapper.TransactionMapper;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.service.BackOfficeRtgsService;
 import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import java.time.LocalDate;
@@ -53,6 +54,7 @@ public class BackOfficeRtgsTransactionApiController {
 	private final TransactionMapper    transactionMapper;
 	private final TransactionRepository transactionRepository;
 	private final FileExportService    fileExportService;
+	private final SystemSettingService systemSettingService;
 
 	@GetMapping
 	ResponseEntity<DataTableDto<TransactionDto>> getRtgsTransactions(
@@ -140,14 +142,15 @@ public class BackOfficeRtgsTransactionApiController {
 			@RequestParam("fromDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
 			@RequestParam("toDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
 
-		// Validate date range
+		// Validate date range against the live ceiling — the same value the page hands the picker
+		// (RTGS_REVIEW_MAX_RANGE_DAYS in admin System Settings; changes bite without a restart).
 		if (fromDate.isAfter(toDate)) {
 			throw new ValidationException("From date cannot be after to date");
 		}
 
-		long daysBetween = ChronoUnit.DAYS.between(fromDate, toDate);
-		if (daysBetween > 7) {
-			throw new ValidationException("Date range cannot exceed 7 days");
+		int maxRangeDays = systemSettingService.getRtgsReviewMaxRangeDays();
+		if (ChronoUnit.DAYS.between(fromDate, toDate) > maxRangeDays) {
+			throw new ValidationException(String.format("Date range cannot exceed %d days", maxRangeDays));
 		}
 
 		LocalDateTime fromDateTime = fromDate.atStartOfDay();

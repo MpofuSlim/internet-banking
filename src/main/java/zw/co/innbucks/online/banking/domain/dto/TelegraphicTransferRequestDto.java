@@ -8,9 +8,11 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import zw.co.innbucks.core.dto.BaseDto;
+import zw.co.innbucks.online.banking.domain.enums.AmountBasis;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
+import zw.co.innbucks.online.banking.domain.enums.PurposeOfPayment;
 import zw.co.innbucks.online.banking.domain.enums.SourceOfFunds;
 
 /**
@@ -46,8 +48,7 @@ public class TelegraphicTransferRequestDto extends BaseDto {
 	@Size(max = 50)
 	private String      sortCode;
 
-	@Size(max = 500)
-	private String      purposeOfPayment;
+	private PurposeOfPayment purposeOfPayment;
 	@Size(max = 35)
 	private String      purposeCode;
 	private ChargeType  chargeType;
@@ -61,6 +62,7 @@ public class TelegraphicTransferRequestDto extends BaseDto {
 	@Size(max = 10)
 	private String      destinationCurrency;
 	private SourceOfFunds sourceOfFunds;
+	private AmountBasis amountBasis;
 
 	@Size(max = 100)
 	private String      beneficiaryBankCountry;

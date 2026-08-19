@@ -11,6 +11,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 
+## [1.2.7] - 2026-08-19
+
+### Fixed
+- Account numbers pasted with stray spaces no longer fail at the receiving bank after approval
+  - A destination account copied from an email or spreadsheet can carry spaces the eye cannot see — including invisible characters — which used to travel all the way to the receiving bank and only bounce there, after the transfer had already been approved
+  - Everything you type or paste into the app is now cleaned of these invisible characters on arrival, and account numbers additionally have all spacing removed — an IBAN pasted in its display groups now goes through correctly
+  - Passwords are deliberately left exactly as typed, so a password set with a space still signs you in
+- Signing out in one browser tab no longer tells your other tabs the account was used on another device
+  - The next click in another open tab now takes you to the sign-in page with "Please sign in to access that page" — the "your account was used on another device" warning is reserved for the one case it is true: someone actually signed in to your account elsewhere
+  - When that genuinely happens, pages that load their content in the background (transactions, beneficiaries and other lists) now show the warning too — previously they landed on a bare sign-in page with no explanation
+  - Being signed out because your account was deactivated now says so on the sign-in page ("Your account is no longer active. Please contact support for assistance.") instead of showing no message
+  - List pages no longer pop a technical "DataTables warning" browser alert when a list fails to load — a failure now shows the app's normal error notification instead
+
+### Changed
+- Telegraphic transfers: you now choose what your amount means — what leaves your account, or what the beneficiary receives
+  - A new Amount Basis choice on the first step: "Amount to deduct from my account" or "Amount the beneficiary receives"; the currency shown on the amount box follows your choice, so there is never any doubt which currency you are typing in
+  - When the two currencies differ, the bank fixes the side you chose and applies the exchange rate to the other at processing
+  - Your choice travels with the request — the confirmation summary, transaction details, the back-office review screen, the application PDF and the International Banking spreadsheet export all say which side the amount fixes
+- Telegraphic transfers: Purpose of Payment is now a simple two-option choice — Payment for goods or Payment for services
+  - Replaces the free-text purpose box; International Banking classify every wire as one or the other for exchange-control reporting, so the form now asks exactly that
+  - The chosen purpose shows on the summary, transaction details, back-office review, the application PDF and the spreadsheet export
+- Telegraphic transfer details pages are easier to read
+  - The beneficiary address shows as a proper postal block, one line per part, instead of one long comma-separated line — International Banking key it into SWIFT line by line
+  - Only the references the chosen payment terms use are shown: an advance payment shows its invoice and delivery period side by side, credit terms show the invoice and Bill of Entry — no more dashes for fields that can't apply
+  - The duplicate narration line is gone from the back-office review and the application PDF — for a wire it was always a copy of the Purpose of Payment shown right above it
+
+- The STP Messages counters now read as two labelled groups: "Needs attention" (work queues) and "Today" (the day's numbers)
+  - The Failed inbound count now covers the last month (the screen's date-range setting) instead of all time — failures from before repairs existed were inflating a number nobody could act on; clicking the tile applies the same window
+  - The counts refresh when you return to the tab, and a small note says when they were last updated
+  - The tile you clicked stays highlighted until you change the filters yourself
+- The Awaiting approval queue now opens as a panel on the page instead of a pop-up
+  - It stays open while you work through the requests, and emails or tickets can link straight to it
+- Filtering the STP messages list is quicker
+  - Pressing Enter in the reference or account box applies the filters
+  - Every reference in the list has a copy button — no need to open the message first
+  - The date picker offers a "last month" shortcut matching the widest window the screen allows
+- A checker rejecting an STP request can now write a proper reason (up to 255 characters, previously 100) — the maker is emailed exactly what you write
+- The RTGS Holidays screen now says plainly whether today is a business day, and past holidays are greyed out so the upcoming dates stand out
+
+### Added
+- An STP message's page now tells the whole story of what was tried on it — including the attempts that didn't go through
+  - Rejected, cancelled and failed requests now appear on the message's journey with when they were decided, who asked, and the reason given
+  - Previously a request that was rejected — or approved but refused by TrustLink — disappeared from the page the moment it reloaded, leaving no trace for whoever investigated next; past decisions on older messages now show too
+- Two new counters on the STP Messages screen: Received and Sent today
+  - Received counts today's incoming payments in any state; Sent counts what has been handed to TrustLink today; together with Settled they give the day's pulse at a glance
+  - Clicking either filters the list to exactly what was counted, like the other tiles
+- Back Office can now export the STP messages list to a spreadsheet file
+  - The Export CSV button on the STP Messages screen downloads exactly what the current filters show — direction, status, reference and account are all honoured, and the file is named after the chosen date window
+  - A date range is required first (same as the RTGS review queue's download) — the export is a dated extract, not a copy of the whole table
+  - Each row carries the payment's full identity: references, tracking ID (UETR), amounts, sender and beneficiary details, status, resubmit count and the settlement response
+  - Very large results are capped at 50 000 rows, and the file itself says so when the cap is reached — narrow the filters to fetch the rest
+  - Exporting is its own permission, granted to operations supervisors — viewing the list on screen does not include taking a copy of it, and every export is recorded in the audit trail with who exported what
+- The widest date range each back-office queue accepts is now adjustable without a restart
+  - The STP messages, RTGS review and telegraphic transfer screens each get their ceiling from Admin → System Settings (`STP_MESSAGES_MAX_RANGE_DAYS`, `RTGS_REVIEW_MAX_RANGE_DAYS`, `TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS`), taking effect on the next page load
+  - The date picker, the search and the CSV download on a screen all follow the same value, so the picker never offers a window the download would refuse
+  - STP messages and RTGS review now allow up to a month (previously a week); telegraphic transfers keep their 92 days
+  - Nothing needs setting up — each screen uses its built-in ceiling until an administrator creates the setting
+
+
 ## [1.2.6] - 2026-08-18
 
 ### Fixed
@@ -989,7 +1048,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.6...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.7...HEAD
+[1.2.7]: https://github.com/innbucks/online-banking/compare/1.2.6...1.2.7
 [1.2.6]: https://github.com/innbucks/online-banking/compare/1.2.5...1.2.6
 [1.2.5]: https://github.com/innbucks/online-banking/compare/1.2.4...1.2.5
 [1.2.4]: https://github.com/innbucks/online-banking/compare/1.2.3...1.2.4

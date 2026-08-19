@@ -3,6 +3,9 @@
  */
 let fromDate = null;
 let toDate = null;
+// The server's live date-window ceiling (data-max-range-days on #dateRangeFilter, from admin
+// System Settings) - drives the picker's span and the download guard so UI and server always agree.
+let maxRangeDays = 31;
 
 function getRtgsTable() {
     return HSCore.components.HSDatatables.getItem(0);
@@ -11,10 +14,12 @@ function getRtgsTable() {
 $(document).ready(function() {
     initializeCsrf();
 
+    maxRangeDays = parseInt($('#dateRangeFilter').data('max-range-days'), 10) || maxRangeDays;
+
     // Initialize DateRangePicker
     $('#dateRangeFilter').daterangepicker({
         autoUpdateInput: false,
-        maxSpan: { days: 7 },
+        maxSpan: { days: maxRangeDays },
         locale: {
             cancelLabel: 'Clear',
             format: 'YYYY-MM-DD'
@@ -122,7 +127,7 @@ $(document).ready(function() {
     // Download CSV button
     $('#downloadCsvBtn').on('click', function() {
         if (!fromDate || !toDate) {
-            displayToaster('Warning', 'Please select a date range first (max 7 days)', 'warning');
+            displayToaster('Warning', `Please select a date range first (max ${maxRangeDays} days)`, 'warning');
             return;
         }
         window.location.href = '/api/back-office/transactions/rtgs/download?fromDate=' + fromDate + '&toDate=' + toDate;

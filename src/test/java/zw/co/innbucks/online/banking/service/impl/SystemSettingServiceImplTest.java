@@ -202,4 +202,54 @@ class SystemSettingServiceImplTest {
 			assertThat(service.findByKey("K")).contains(s);
 		}
 	}
+
+	@Nested
+	@DisplayName("screen date-window ceilings")
+	class ScreenRangeCeilings {
+
+		@Test
+		void eachScreenFallsBackToItsOwnDefaultWhenUnset() {
+			when(repository.findByKey("STP_MESSAGES_MAX_RANGE_DAYS")).thenReturn(Optional.empty());
+			when(repository.findByKey("RTGS_REVIEW_MAX_RANGE_DAYS")).thenReturn(Optional.empty());
+			when(repository.findByKey("TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS")).thenReturn(Optional.empty());
+
+			assertThat(service.getStpMessagesMaxRangeDays()).isEqualTo(31);
+			assertThat(service.getRtgsReviewMaxRangeDays()).isEqualTo(31);
+			// TT shipped allowing a quarter — the configurable default must not silently narrow it.
+			assertThat(service.getTelegraphicTransferMaxRangeDays()).isEqualTo(92);
+		}
+
+		@Test
+		void anEnabledSettingOverridesTheDefaultWithoutARestart() {
+			when(repository.findByKey("STP_MESSAGES_MAX_RANGE_DAYS"))
+					.thenReturn(Optional.of(setting("STP_MESSAGES_MAX_RANGE_DAYS", "14", true)));
+
+			assertThat(service.getStpMessagesMaxRangeDays()).isEqualTo(14);
+		}
+
+		@Test
+		void aDisabledSettingIsIgnored() {
+			when(repository.findByKey("STP_MESSAGES_MAX_RANGE_DAYS"))
+					.thenReturn(Optional.of(setting("STP_MESSAGES_MAX_RANGE_DAYS", "14", false)));
+
+			assertThat(service.getStpMessagesMaxRangeDays()).isEqualTo(31);
+		}
+
+		@Test
+		void aNonPositiveValueIsMisconfigurationNotPolicy() {
+			// Zero or negative would brick the screen (no selectable range at all).
+			when(repository.findByKey("STP_MESSAGES_MAX_RANGE_DAYS"))
+					.thenReturn(Optional.of(setting("STP_MESSAGES_MAX_RANGE_DAYS", "0", true)));
+
+			assertThat(service.getStpMessagesMaxRangeDays()).isEqualTo(31);
+		}
+
+		@Test
+		void aNonNumericValueFallsBackToTheDefault() {
+			when(repository.findByKey("STP_MESSAGES_MAX_RANGE_DAYS"))
+					.thenReturn(Optional.of(setting("STP_MESSAGES_MAX_RANGE_DAYS", "a month", true)));
+
+			assertThat(service.getStpMessagesMaxRangeDays()).isEqualTo(31);
+		}
+	}
 }

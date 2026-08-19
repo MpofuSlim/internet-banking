@@ -30,4 +30,13 @@ public interface BackOfficeStpMessageService {
 
 	/** The full message, including the raw MT103 text — untrusted content, escape before rendering. */
 	SwiftMessageDetailDto getMessage(String id) throws ValidationException;
+
+	/**
+	 * The filtered message list as a CSV file — the SAME filters the screen takes, so the file never
+	 * claims a scope the operator did not choose. Pages the upstream search until exhausted or the
+	 * row ceiling is hit (then the file says so in a trailing comment line), and records the export
+	 * on the audit trail before the bytes leave.
+	 */
+	byte[] exportCsv(LocalDate from, LocalDate to, String direction, String status, String currency,
+	                 String reference, String account, String bic) throws ValidationException;
 }

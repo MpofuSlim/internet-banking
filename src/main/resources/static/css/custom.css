@@ -1459,3 +1459,16 @@ html.theme-dark .text-secondary {
         overflow-wrap: anywhere;
     }
 }
+
+/* STP messages work-queue tiles (#workQueueTiles).
+   .stp-tile-scope is the one-line scope caption under each count ("Last 31 days", "Inbound, all
+   statuses") - smaller than .small so the count and label stay the tile's voice.
+   .stp-tile-active marks the tile whose filter preset the table currently shows; the border (not a
+   fill) keeps the count's tone colour legible. Cleared the moment the filters are hand-tuned. */
+.stp-tile-scope {
+    font-size: .6875rem;
+}
+
+.card.stp-tile-active {
+    border-color: var(--bs-primary);
+}

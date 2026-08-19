@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -17,6 +18,7 @@ import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper;
 import zw.co.innbucks.online.banking.domain.model.BackOfficeReview;
 import zw.co.innbucks.online.banking.service.BackOfficeTelegraphicTransferService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
@@ -42,6 +44,7 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 
 	@Mock private BackOfficeTelegraphicTransferService service;
 	@Mock private BackOfficeReviewMapper reviewMapper;
+	@Mock private SystemSettingService systemSettingService;
 
 	private MockMvc mockMvc;
 
@@ -51,7 +54,9 @@ class BackOfficeTelegraphicTransferApiControllerTest {
 	@BeforeEach
 	void setUp() {
 		mockMvc = MockMvcBuilders.standaloneSetup(
-				new BackOfficeTelegraphicTransferApiController(service, reviewMapper)).build();
+				new BackOfficeTelegraphicTransferApiController(service, reviewMapper, systemSettingService)).build();
+		// The download's range ceiling is read live; lenient — only the download tests hit it.
+		Mockito.lenient().when(systemSettingService.getTelegraphicTransferMaxRangeDays()).thenReturn(92);
 
 		review = BackOfficeReview.builder()
 				.resourceType(ReviewResourceType.TELEGRAPHIC_TRANSFER)

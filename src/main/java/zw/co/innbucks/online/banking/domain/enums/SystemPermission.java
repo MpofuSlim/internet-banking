@@ -81,6 +81,9 @@ public enum SystemPermission {
 	STP_MESSAGE_REPROCESS_INITIATE("Request that a failed inbound STP credit be re-settled unchanged",
 			BACK_OFFICE, "STP messages"),
 	STP_MESSAGE_REPROCESS_APPROVE("Approve or reject STP message reprocess requests", BACK_OFFICE, "STP messages"),
+	// Reading the traffic on screen and taking a COPY of it out of the bank are different acts —
+	// export is its own grant, never a rider on VIEW (same split the audit trail makes).
+	STP_MESSAGES_EXPORT("Export the filtered STP message list to CSV", BACK_OFFICE, "STP messages"),
 
 	// ----- back office: telegraphic transfer review (client-submitted, international) -----
 	TELEGRAPHIC_TRANSFER_VIEW("View the telegraphic transfer queue and reports", BACK_OFFICE, "Telegraphic transfers"),

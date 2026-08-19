@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -14,21 +15,28 @@ import zw.co.innbucks.core.dto.trustlink.BusinessDayStatusDto;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessageDetailDto;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessagePageDto;
 import zw.co.innbucks.core.dto.trustlink.SwiftMessageSummaryDto;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.service.BackOfficeStpMessageService;
 import zw.co.innbucks.online.banking.service.BackOfficeStpHolidayService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.IntStream;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -37,13 +45,17 @@ class BackOfficeStpMessageApiControllerTest {
 
 	@Mock private BackOfficeStpMessageService service;
 	@Mock private BackOfficeStpHolidayService holidayService;
+	@Mock private SystemSettingService systemSettingService;
 
 	private MockMvc mockMvc;
 
 	@BeforeEach
 	void setUp() {
-		mockMvc = MockMvcBuilders.standaloneSetup(new BackOfficeStpMessageApiController(service, holidayService)).build();
+		mockMvc = MockMvcBuilders.standaloneSetup(
+				new BackOfficeStpMessageApiController(service, holidayService, systemSettingService)).build();
 		MockSecurityContext.setDefaultUser();
+		// The range ceiling is read live; lenient — only the ranged search/export tests hit it.
+		Mockito.lenient().when(systemSettingService.getStpMessagesMaxRangeDays()).thenReturn(31);
 	}
 
 	@AfterEach
@@ -151,6 +163,75 @@ class BackOfficeStpMessageApiControllerTest {
 					.andExpect(jsonPath("$.businessDay").value(false))
 					.andExpect(jsonPath("$.holidayName").value("Heroes' Day"))
 					.andExpect(jsonPath("$.nextBusinessDay").exists());
+		}
+	}
+
+	@Nested
+	@DisplayName("GET /export — CSV download")
+	class Export {
+
+		@Test
+		void streamsTheCsvWithEveryFilterPassedThroughAndWinsOverTheMessageIdRoute() throws Exception {
+			when(service.exportCsv(any(), any(), any(), any(), any(), any(), any(), any()))
+					.thenReturn("date_received,direction\nrow".getBytes(StandardCharsets.UTF_8));
+
+			// The literal path must resolve here, not to GET /{messageId} with id "export".
+			mockMvc.perform(get("/api/back-office/stp/messages/export")
+							.param("from", "2026-08-01").param("to", "2026-08-07")
+							.param("direction", "OUTBOUND").param("status", "SETTLED")
+							.param("reference", "REF123").param("account", "0011"))
+					.andExpect(status().isOk())
+					.andExpect(header().string("Content-Disposition",
+							"attachment; filename=stp-messages-2026-08-01-to-2026-08-07.csv"))
+					.andExpect(content().contentType("text/csv"))
+					.andExpect(content().string("date_received,direction\nrow"));
+
+			verify(service).exportCsv(LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 7),
+					"OUTBOUND", "SETTLED", null, "REF123", "0011", null);
+		}
+
+		@Test
+		void anExportWithoutADateRangeIsRefused() throws Exception {
+			// The export is a date-windowed extract, never "the whole table" — an unbounded sweep
+			// is exactly the upstream query that times out (proven live on dev).
+			mockMvc.perform(get("/api/back-office/stp/messages/export"))
+					.andExpect(status().isBadRequest());
+
+			verifyNoInteractions(service);
+		}
+
+		@Test
+		void aReversedDateRangeIsRefusedBeforeAnyUpstreamCall() {
+			assertThatThrownBy(() -> mockMvc.perform(get("/api/back-office/stp/messages/export")
+							.param("from", "2026-08-07").param("to", "2026-08-01")))
+					.hasRootCauseInstanceOf(ValidationException.class);
+
+			verifyNoInteractions(service);
+		}
+
+		@Test
+		void anOversizedDateRangeIsRefusedBeforeAnyUpstreamCall() {
+			// The ceiling comes from the live system setting (stubbed to 31 here) — the refusal
+			// message must quote the configured value, not a hardcoded one.
+			assertThatThrownBy(() -> mockMvc.perform(get("/api/back-office/stp/messages/export")
+							.param("from", "2026-01-01").param("to", "2026-08-01")))
+					.hasRootCauseInstanceOf(ValidationException.class)
+					.hasRootCauseMessage("Date range cannot exceed 31 days");
+
+			verifyNoInteractions(service);
+		}
+
+		@Test
+		void theSearchSharesTheSameRangeCeilingAsTheExport() {
+			// One setting drives both — a search window the export would refuse must be refused
+			// on the screen too, or the list promises data the file cannot deliver.
+			assertThatThrownBy(() -> mockMvc.perform(get("/api/back-office/stp/messages/paginated")
+							.param("draw", "1").param("start", "0").param("length", "10")
+							.param("from", "2026-01-01").param("to", "2026-08-01")))
+					.hasRootCauseInstanceOf(ValidationException.class)
+					.hasRootCauseMessage("Date range cannot exceed 31 days");
+
+			verifyNoInteractions(service);
 		}
 	}
 

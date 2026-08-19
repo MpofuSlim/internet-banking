@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 
 @Slf4j
 @Controller
@@ -14,10 +15,16 @@ import org.springframework.web.servlet.ModelAndView;
 @RequestMapping(path = "/back-office/stp/messages")
 public class BackOfficeStpMessageController {
 
+	private final SystemSettingService systemSettingService;
+
 	@GetMapping
 	public ModelAndView index() {
 
-		return new ModelAndView("backoffice/stp/messages");
+		var modelView = new ModelAndView("backoffice/stp/messages");
+		// The server's live date-window ceiling, handed to the picker so the UI can never offer a
+		// range the search or the export would refuse (same idiom as the audit search screen).
+		modelView.addObject("maxRangeDays", systemSettingService.getStpMessagesMaxRangeDays());
+		return modelView;
 	}
 
 	/**

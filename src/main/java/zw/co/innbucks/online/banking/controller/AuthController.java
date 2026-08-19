@@ -67,6 +67,11 @@ public class AuthController {
 			addMessage(modelAndView, "Session timed out. Sign in to pick up where you left off.", INFO);
 		} else if ("session".equals(expired)) {
 			addMessage(modelAndView, "Signed out — your account was used on another device.", WARNING);
+		} else if ("account".equals(expired)) {
+			// SessionValidityInterceptor's emergency stop: the account was deactivated or removed
+			// mid-session. Landing here with no explanation reads as a random logout.
+			addMessage(modelAndView, "Your account is no longer active. Please contact support for assistance.",
+					WARNING);
 		}
 
 		if ("unauth".equals(error)) {

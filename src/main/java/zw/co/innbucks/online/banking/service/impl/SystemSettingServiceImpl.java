@@ -50,6 +50,16 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 
 	private static final int ID_MIN_TENOR_DAYS_DEFAULT = 7;
 
+	// Screen date-window ceilings — one key per screen, each driving that screen's picker span,
+	// search cap and CSV download cap together (see the interface's getters for the semantics)
+	private static final String STP_MESSAGES_MAX_RANGE_DAYS_KEY         = "STP_MESSAGES_MAX_RANGE_DAYS";
+	private static final String RTGS_REVIEW_MAX_RANGE_DAYS_KEY          = "RTGS_REVIEW_MAX_RANGE_DAYS";
+	private static final String TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS_KEY = "TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS";
+	private static final int STP_MESSAGES_MAX_RANGE_DAYS_DEFAULT         = 31;
+	private static final int RTGS_REVIEW_MAX_RANGE_DAYS_DEFAULT          = 31;
+	// TT shipped allowing a quarter — the configurable default must not silently narrow it.
+	private static final int TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS_DEFAULT = 92;
+
 	// Recourse acceptance is a legal requirement — it must never silently disappear
 	// because the setting is missing or disabled, so this getter falls back to a
 	// built-in wording instead of returning null like the optional risk caps do.
@@ -275,6 +285,33 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 			log.error("Setting {} has non-integer value '{}'", ID_MAX_INVOICE_AGE_DAYS_KEY, raw);
 			return null;
 		}
+	}
+
+	@Override
+	public int getStpMessagesMaxRangeDays() {
+		return readRangeDays(STP_MESSAGES_MAX_RANGE_DAYS_KEY, STP_MESSAGES_MAX_RANGE_DAYS_DEFAULT);
+	}
+
+	@Override
+	public int getRtgsReviewMaxRangeDays() {
+		return readRangeDays(RTGS_REVIEW_MAX_RANGE_DAYS_KEY, RTGS_REVIEW_MAX_RANGE_DAYS_DEFAULT);
+	}
+
+	@Override
+	public int getTelegraphicTransferMaxRangeDays() {
+		return readRangeDays(TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS_KEY, TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS_DEFAULT);
+	}
+
+	private int readRangeDays(String key, int defaultValue) {
+		var days = readInt(key, defaultValue);
+		// A zero or negative setting would brick the screen (no selectable range at all) — treat it
+		// as misconfiguration and fall back rather than obey it.
+		if (days < 1) {
+			log.error("Setting {} has non-positive value {}, falling back to default {}",
+					key, days, defaultValue);
+			return defaultValue;
+		}
+		return days;
 	}
 
 	@Override

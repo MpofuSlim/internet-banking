@@ -56,6 +56,7 @@ import zw.co.innbucks.online.banking.domain.enums.BeneficiaryStatus;
 import zw.co.innbucks.online.banking.domain.model.Beneficiary;
 import zw.co.innbucks.online.banking.domain.enums.Action;
 import zw.co.innbucks.online.banking.domain.enums.ActionStatus;
+import zw.co.innbucks.online.banking.domain.enums.AmountBasis;
 import zw.co.innbucks.online.banking.domain.enums.BeneficiaryType;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.BatchEntryValidationMode;
@@ -405,6 +406,8 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	@Override
 	public ActionResponseDto initiate(Transaction transaction) {
 
+		normalizeBeneficiaryAccount(transaction);
+
 		var participantOptional = participantService.get(transaction.getClientId());
 
 		if (participantOptional.isEmpty()) {
@@ -418,6 +421,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 		var participant = participantOptional.get();
 		var accountType = "";
+		Currency sourceAccountCurrency = null;
 
 		// Server-side half of the client feature matrix. Hiding the nav is not security: every client
 		// user holds the same ROLE_CLIENT authorities regardless of type, so a withdrawn feature must
@@ -462,6 +466,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 
 			transaction.setSourceAccount(account.getAccountNumber());
 			accountType = account.getAccountType();
+			sourceAccountCurrency = account.getCurrency();
 
 			if ("WALLET".equalsIgnoreCase(accountType)) {
 				transaction.setSourceMsisdn(account.getMobileNumber());
@@ -477,7 +482,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		// zimswitch-integration, but is NOT exposed here.
 		validateZipitSource(transaction, accountType);
 
-		validateTransaction(transaction);
+		validateTransaction(transaction, sourceAccountCurrency);
 
 		if (TranType.TRANSFER == transaction.getType() && INTERNAL == transaction.getExtendedType()) {
 			mapTransferType(transaction, accountType);
@@ -833,6 +838,26 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	private static final BigDecimal PAYMENT_MIN_AMOUNT = new BigDecimal("0.50");
 	private static final BigDecimal PAYMENT_MAX_AMOUNT = new BigDecimal("500");
 
+	// Every whitespace character (ASCII or Unicode separator) plus invisible format characters
+	// (zero-width marks, BOM) — nothing an account identifier may legitimately contain.
+	private static final Pattern ACCOUNT_NOISE = Pattern.compile("[\\s\\p{Z}\\p{Cf}]");
+
+	/**
+	 * Account identifiers never contain whitespace, but values pasted from emails and spreadsheets
+	 * arrive with stray spaces — including invisible ones (NBSP, zero-width) — which the receiving
+	 * bank only rejects AFTER the transfer is approved ("Invalid account at FBC" for a beneficiary
+	 * account of " 4827…"). Strip them up front so the number the approver sees is the number the
+	 * rails accept. The JSON boundary (JacksonConfig) already trims the edges of every incoming
+	 * string; this belt also removes INTERIOR spacing (e.g. an IBAN pasted in display groups) and
+	 * covers beneficiary-sourced values saved before the boundary sanitizer existed.
+	 */
+	private void normalizeBeneficiaryAccount(Transaction transaction) {
+		if (StringUtils.hasText(transaction.getBeneficiaryAccount())) {
+			transaction.setBeneficiaryAccount(
+					ACCOUNT_NOISE.matcher(transaction.getBeneficiaryAccount()).replaceAll(""));
+		}
+	}
+
 	/**
 	 * ZIPIT source guard: the source MUST be a bank account — wallet-sourced ZIPIT stays available to
 	 * other channels via zimswitch-integration but is not exposed here. Server-side belt to the UI (which
@@ -851,7 +876,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 	}
 
 	@SneakyThrows
-	private void validateTransaction(Transaction transaction) {
+	private void validateTransaction(Transaction transaction, Currency sourceAccountCurrency) {
 		if (transaction.getAmount() == null || transaction.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
 			throw new ValidationException("Amount must be greater than 0");
 		}
@@ -870,7 +895,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		systemSettingService.validateAccountBranch(transaction.getSourceAccountBranch());
 
 		if (TELEGRAPHIC == transaction.getExtendedType()) {
-			validateTelegraphicTransfer(transaction);
+			validateTelegraphicTransfer(transaction, sourceAccountCurrency);
 		}
 	}
 
@@ -884,7 +909,7 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 			Pattern.compile("^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$");
 
 	@SneakyThrows
-	private void validateTelegraphicTransfer(Transaction transaction) {
+	private void validateTelegraphicTransfer(Transaction transaction, Currency sourceAccountCurrency) {
 
 		var telegraphicTransferRequest = transaction.getTelegraphicTransferRequest();
 		if (telegraphicTransferRequest == null) {
@@ -917,7 +942,9 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		if (!StringUtils.hasText(telegraphicTransferRequest.getBeneficiarySuburb())) {
 			throw new ValidationException("Beneficiary suburb is required");
 		}
-		if (!StringUtils.hasText(telegraphicTransferRequest.getPurposeOfPayment())) {
+		// A fixed goods/services choice (PurposeOfPayment) — an unrecognised value already fails
+		// enum deserialization at the controller, so only presence is checked here.
+		if (telegraphicTransferRequest.getPurposeOfPayment() == null) {
 			throw new ValidationException("Purpose of payment is required");
 		}
 		if (telegraphicTransferRequest.getChargeType() == null) {
@@ -931,6 +958,29 @@ public class TransactionServiceImpl extends AbstractJpaCrudService<Transaction> 
 		}
 		if (telegraphicTransferRequest.getSourceOfFunds() == null) {
 			throw new ValidationException("Source of funds is required");
+		}
+		// Whether the amount is the debit-side or the beneficiary-side figure — without it
+		// International Banking cannot tell which side of the conversion the client fixed.
+		if (telegraphicTransferRequest.getAmountBasis() == null) {
+			throw new ValidationException("Amount basis is required");
+		}
+		// Every downstream surface (approver views, BO review, PDF, CSV, IB emails) reads
+		// amount + Transaction.currency together, so the currency must match the side the basis
+		// fixes — the UI guarantees this, but the record International Banking hand-processes
+		// must not trust the browser.
+		if (transaction.getCurrency() == null) {
+			throw new ValidationException("Amount currency is required");
+		}
+		if (AmountBasis.DEBIT_AMOUNT == telegraphicTransferRequest.getAmountBasis()
+				&& sourceAccountCurrency != null && sourceAccountCurrency != transaction.getCurrency()) {
+			throw new ValidationException(
+					"Amount currency must match the source account currency when fixing the amount to deduct");
+		}
+		if (AmountBasis.BENEFICIARY_AMOUNT == telegraphicTransferRequest.getAmountBasis()
+				&& !transaction.getCurrency().name()
+						.equalsIgnoreCase(telegraphicTransferRequest.getDestinationCurrency())) {
+			throw new ValidationException(
+					"Amount currency must match the transfer currency when fixing the amount the beneficiary receives");
 		}
 		if (StringUtils.hasText(telegraphicTransferRequest.getPurposeCode())
 				&& !CollectionUtils.isEmpty(serviceConfig.getTelegraphicTransferPurposeCodes())

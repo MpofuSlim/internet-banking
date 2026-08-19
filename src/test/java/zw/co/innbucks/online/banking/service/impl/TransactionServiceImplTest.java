@@ -38,7 +38,9 @@ import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
 import zw.co.innbucks.online.banking.domain.enums.TranStatus;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
+import zw.co.innbucks.online.banking.domain.enums.AmountBasis;
 import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
+import zw.co.innbucks.online.banking.domain.enums.PurposeOfPayment;
 import zw.co.innbucks.online.banking.domain.enums.SourceOfFunds;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
@@ -1341,6 +1343,8 @@ class TransactionServiceImplTest {
 					.type(TranType.TRANSFER)
 					.extendedType(ExtendedType.TELEGRAPHIC)
 					.amount(new BigDecimal("1500"))
+					// Denominated per the basis: BENEFICIARY_AMOUNT below, so the destination currency.
+					.currency(Currency.USD)
 					.clientId("participant-1")
 					.sourceAccountId("ACC-001")
 					.beneficiaryName("Global Supplier Ltd")
@@ -1355,7 +1359,7 @@ class TransactionServiceImplTest {
 							.beneficiaryStreet("10 Downing Street")
 							.beneficiaryBuildingName("Barclays House")
 							.beneficiarySuburb("Westminster")
-							.purposeOfPayment("Import of machinery")
+							.purposeOfPayment(PurposeOfPayment.GOODS)
 							.chargeType(ChargeType.OUR)
 							// Advance payment is the wizard's default — carries the full/part split,
 							// an invoice and a delivery period.
@@ -1365,6 +1369,7 @@ class TransactionServiceImplTest {
 							.deliveryPeriodDays(30)
 							.destinationCurrency("USD")
 							.sourceOfFunds(SourceOfFunds.FCA_NOSTRO_FUNDS)
+							.amountBasis(AmountBasis.BENEFICIARY_AMOUNT)
 							.build())
 					.attachmentSessionIds(List.of("session-1", "session-2"))
 					.build();
@@ -1507,6 +1512,99 @@ class TransactionServiceImplTest {
 						.hasMessageContaining("Source of funds is required");
 			}
 
+			// Purpose is a fixed goods/services choice — a request without one gives International
+			// Banking no exchange-control classification to report the wire under.
+			@Test
+			void rejectsMissingPurposeOfPayment() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setPurposeOfPayment(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Purpose of payment is required");
+			}
+
+			// Without the basis nobody can tell whether the amount is what leaves the account or
+			// what the beneficiary receives — the wire would be ambiguous by exactly one FX spread.
+			@Test
+			void rejectsMissingAmountBasis() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setAmountBasis(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Amount basis is required");
+			}
+
+			// Every downstream surface (approvals, BO review, PDF, CSV, IB emails) reads
+			// amount + currency together — a currency that contradicts the basis produces an
+			// internally inconsistent instruction record, so the server refuses it even though
+			// the honest UI can never send one.
+			@Test
+			void rejectsMissingCurrency() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.setCurrency(null);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("Amount currency is required");
+			}
+
+			@Test
+			void rejectsBeneficiaryAmountCurrencyThatIsNotTheTransferCurrency() {
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				// basis BENEFICIARY_AMOUNT with destinationCurrency USD, but the amount labelled GBP
+				tx.setCurrency(Currency.GBP);
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("must match the transfer currency");
+			}
+
+			@Test
+			void rejectsDebitAmountCurrencyThatIsNotTheSourceAccountCurrency() {
+				// Client branch — the loaded account supplies the source-side currency to check against.
+				MockSecurityContext.setDefaultUser();
+				lenient().when(serviceConfig.getTelegraphicTransferSupportedCurrencies())
+						.thenReturn(List.of("USD", "GBP"));
+				when(participantService.get("participant-1"))
+						.thenReturn(Optional.of(simpleAuthParticipant()));
+				when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "ACC-001"))
+						.thenReturn(Optional.of(TestFixtures.clientAccount("1000000001", Currency.ZWG)));
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setAmountBasis(AmountBasis.DEBIT_AMOUNT);
+				tx.setCurrency(Currency.USD);   // ZWG account, USD-labelled debit amount
+
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("must match the source account currency");
+			}
+
+			@Test
+			void acceptsDebitAmountInTheSourceAccountCurrency() {
+				MockSecurityContext.setDefaultUser();
+				lenient().when(serviceConfig.getTelegraphicTransferSupportedCurrencies())
+						.thenReturn(List.of("USD", "GBP"));
+				when(participantService.get("participant-1"))
+						.thenReturn(Optional.of(simpleAuthParticipant()));
+				when(accountService.getClientAccount(TestFixtures.PARTICIPANT_ID, "ACC-001"))
+						.thenReturn(Optional.of(TestFixtures.clientAccount("1000000001", Currency.ZWG)));
+				var tx = newTelegraphicTransaction();
+				tx.getTelegraphicTransferRequest().setAmountBasis(AmountBasis.DEBIT_AMOUNT);
+				tx.setCurrency(Currency.ZWG);           // matches the ZWG account
+				tx.setAttachmentSessionIds(List.of());  // fail on the LATER attachment rule instead
+
+				// Failing on the attachment check proves the currency cross-check let a
+				// consistent debit-side amount through.
+				assertThatThrownBy(() -> service.initiate(tx))
+						.isInstanceOf(ValidationException.class)
+						.hasMessageContaining("supporting document");
+			}
+
 			@Test
 			void rejectsIntermediarySameAsBeneficiaryBank() {
 				stubInitiateScaffolding();
@@ -1552,6 +1650,34 @@ class TransactionServiceImplTest {
 				service.initiate(tx); // does not throw
 
 				verify(telegraphicTransferRequestRepository).saveAndFlush(any(TelegraphicTransferRequest.class));
+			}
+
+			@Test
+			void stripsWhitespaceAndInvisibleCharactersFromBeneficiaryAccount() {
+				// A beneficiary account pasted with a leading space reached FBC verbatim and bounced
+				// AFTER approval ("Invalid account"). initiate() must strip every space — visible,
+				// non-breaking or zero-width, edge or interior — before validation and persist.
+				stubInitiateScaffolding();
+				var tx = newTelegraphicTransaction();
+				tx.setBeneficiaryAccount(" 4827 5238​0076\t2 ");
+				when(repository.saveAndFlush(any(Transaction.class))).thenAnswer(i -> {
+					Transaction t = i.getArgument(0);
+					if (t.getId() == null) t.setId("tx-normalized-account");
+					return t;
+				});
+				when(telegraphicTransferRequestRepository.findFirstByTransactionId("tx-normalized-account"))
+						.thenReturn(Optional.empty());
+				when(authorizationService.initiateAction(any(QueuedAction.class), any(), any()))
+						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+				when(authorizationService.initiateActionApproval(any(QueuedAction.class)))
+						.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+				service.initiate(tx);
+
+				var captor = org.mockito.ArgumentCaptor.forClass(Transaction.class);
+				verify(repository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(captor.capture());
+				assertThat(captor.getAllValues().get(0).getBeneficiaryAccount())
+						.isEqualTo("4827523800762");
 			}
 		}
 

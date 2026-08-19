@@ -386,7 +386,14 @@ public class FileUtils {
 		paragraph.add(new Phrase("Payment Details", NORMAL_BOLD_TEXT));
 		paragraph.add(Chunk.NEWLINE);
 		if (telegraphicTransfer != null) {
-			addLabelledRow(paragraph, "Amount", WebUtil.formatAmount(transaction.getAmount(), telegraphicTransfer.getDestinationCurrency()));
+			// Transaction.currency is what the amount is denominated in (debit- or beneficiary-side per
+			// the amount basis); the transfer currency row keeps the wire's own currency on the form.
+			addLabelledRow(paragraph, "Amount", WebUtil.formatAmount(transaction.getAmount(),
+					transaction.getCurrency() != null ? transaction.getCurrency().name() : telegraphicTransfer.getDestinationCurrency()));
+			if (telegraphicTransfer.getAmountBasis() != null) {
+				addLabelledRow(paragraph, "Amount Basis", telegraphicTransfer.getAmountBasis().getLabel());
+			}
+			addLabelledRow(paragraph, "Transfer Currency", telegraphicTransfer.getDestinationCurrency());
 			if (telegraphicTransfer.getSourceOfFunds() != null) {
 				addLabelledRow(paragraph, "Source of Funds", telegraphicTransfer.getSourceOfFunds().getLabel());
 			}
@@ -398,7 +405,8 @@ public class FileUtils {
 			if (telegraphicTransfer.getPaymentType() != null) {
 				addLabelledRow(paragraph, "Payment Type", telegraphicTransfer.getPaymentType().name());
 			}
-			addLabelledRow(paragraph, "Purpose of Payment", telegraphicTransfer.getPurposeOfPayment());
+			addLabelledRow(paragraph, "Purpose of Payment", telegraphicTransfer.getPurposeOfPayment() != null
+					? telegraphicTransfer.getPurposeOfPayment().getLabel() : "");
 			if (StringUtils.hasText(telegraphicTransfer.getPurposeCode())) {
 				addLabelledRow(paragraph, "Purpose Code", telegraphicTransfer.getPurposeCode());
 			}
@@ -412,7 +420,8 @@ public class FileUtils {
 				addLabelledRow(paragraph, "Delivery Period (days)", String.valueOf(telegraphicTransfer.getDeliveryPeriodDays()));
 			}
 		}
-		addLabelledRow(paragraph, "Narration", transaction.getNarration());
+		// No narration row: a TT has no narration field — the transaction's narration is always a
+		// copy of the Purpose of Payment already printed above.
 
 		paragraph.setAlignment(Element.ALIGN_LEFT);
 		document.add(paragraph);

@@ -573,6 +573,30 @@ function displayToaster(heading, message, toastType) {
 }
 
 /**
+ * Resolves the login URL to land on after an AJAX 401. Only the SERVER knows why the session
+ * ended — a timeout, a sign-out in another tab and a concurrent-login eviction all carry
+ * different banners — so the reason-specific URL comes in the 401 body's `redirect` field
+ * (AjaxAwareAuthenticationEntryPoint and the session strategies all write it). Never assume
+ * the reason client-side: guessing "used on another device" for a plain sign-out reads as a
+ * security incident that never happened.
+ *
+ * @param {XMLHttpRequest} xhr - The 401 response
+ * @returns {string} The login URL to navigate to
+ */
+function loginRedirectUrl(xhr) {
+    try {
+        const redirect = JSON.parse(xhr.responseText).redirect;
+        // Accept only our own login page — a 401 minted by a proxy/gateway is not a navigation authority
+        if (typeof redirect === 'string' && redirect.startsWith('/auth/login')) {
+            return redirect;
+        }
+    } catch (e) {
+        // No JSON body — fall through to the neutral banner
+    }
+    return '/auth/login?error=unauth';
+}
+
+/**
  * Extracts a safe, user-friendly error message from an AJAX error response.
  * Prevents raw HTML/stack traces from being displayed to users.
  *
@@ -589,10 +613,10 @@ function getSafeErrorMessage(xhr, defaultMessage = 'We are unable to process the
         responsePreview: xhr.responseText?.substring(0, 200)
     });
 
-    // Handle 401 - redirect to login
+    // Handle 401 - redirect to login, letting the server say WHY the session ended
     if (xhr.status === 401) {
-        console.debug('Session expired, redirecting to login');
-        window.location.href = '/auth/login?expired=session';
+        console.debug('Session ended, redirecting to login');
+        window.location.href = loginRedirectUrl(xhr);
         return 'Session expired. Redirecting to login...';
     }
 
@@ -1136,6 +1160,17 @@ function initServerSideDataTable(selector, url, columns, options = {}) {
         ajax: {
             url: url,
             type: "GET",
+            // Supplying our own error handler bypasses DataTables' internal one — and with it the
+            // blocking "DataTables warning" alert(). getSafeErrorMessage owns the 401 → login
+            // redirect; anything else surfaces as the standard toast. DataTables no longer hides
+            // the processing spinner for us on this path, so do it here.
+            error: function (xhr) {
+                $(selector + '_processing').css('display', 'none');
+                const message = getSafeErrorMessage(xhr, 'Unable to load this list right now, please try again later.');
+                if (xhr.status !== 401) {
+                    displayToaster('Request failed', message, 'error');
+                }
+            },
             data: function (d) {
                 const params = {
                     draw: d.draw,

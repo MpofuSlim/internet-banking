@@ -8,6 +8,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.web.servlet.HandlerInterceptor;
+import zw.co.innbucks.online.banking.security.handlers.AjaxAwareAuthenticationEntryPoint;
 import zw.co.innbucks.online.banking.service.ProfileSwitchService;
 import zw.co.innbucks.online.banking.service.SessionStatus;
 
@@ -48,6 +49,8 @@ public class SessionValidityInterceptor implements HandlerInterceptor {
 
 	private final ProfileSwitchService profileSwitchService;
 
+	private static final String LOGIN_ACCOUNT_URL = "/auth/login?expired=account";
+
 	@Override
 	public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
 			throws Exception {
@@ -63,7 +66,13 @@ public class SessionValidityInterceptor implements HandlerInterceptor {
 
 		if (SessionStatus.ACCOUNT_INVALID == status) {
 			new SecurityContextLogoutHandler().logout(request, response, authentication);
-			response.sendRedirect("/auth/login?expired=account");
+			// An XHR follows a 302 silently and swallows the login page as HTML — hand it 401 JSON
+			// carrying the login URL instead, so the frontend navigates there and the banner shows.
+			if (AjaxAwareAuthenticationEntryPoint.isAjaxRequest(request)) {
+				AjaxAwareAuthenticationEntryPoint.writeUnauthorizedJson(response, LOGIN_ACCOUNT_URL);
+			} else {
+				response.sendRedirect(LOGIN_ACCOUNT_URL);
+			}
 			return false;
 		}
 

@@ -24,6 +24,9 @@ public interface StpMessageActionRequestRepository extends JpaCrudRepository<Stp
 	/** The whole approval queue, oldest work first — what the checker's queue panel lists. */
 	List<StpMessageActionRequest> findAllByStatusOrderByCreatedAsc(StpMessageActionStatus status);
 
+	/** Every request ever raised on one message, oldest first — the details page's action history. */
+	List<StpMessageActionRequest> findAllBySwiftMessageIdOrderByCreatedAsc(String swiftMessageId);
+
 	/**
 	 * The approval queue a department-scoped checker may actually act on: their own department's
 	 * work, PLUS requests carrying no department at all (a maker with no department is never

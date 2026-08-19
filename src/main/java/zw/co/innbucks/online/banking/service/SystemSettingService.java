@@ -52,4 +52,22 @@ public interface SystemSettingService extends JpaCrudService<SystemSetting> {
 	Integer getInvoiceDiscountingMaxInvoiceAgeDays();
 
 	String getInvoiceDiscountingRecourseTerms();
+
+	// --- Screen date-window ceilings -------------------------------------------------------------
+	// One value per screen drives the picker's span, the search cap and the CSV download cap so
+	// they can never disagree. Runtime-tunable from admin System Settings, read live — no restart.
+	// Absent, disabled or invalid setting → the built-in default.
+
+	/** STP messages screen + its CSV export. Key {@code STP_MESSAGES_MAX_RANGE_DAYS}; default one month. */
+	int getStpMessagesMaxRangeDays();
+
+	/** RTGS review queue + its CSV download. Key {@code RTGS_REVIEW_MAX_RANGE_DAYS}; default one month. */
+	int getRtgsReviewMaxRangeDays();
+
+	/**
+	 * Telegraphic transfer queue + its CSV report. Key {@code TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS};
+	 * default 92 days — the ceiling the screen shipped with, preserved so making it configurable
+	 * does not silently narrow what International Banking can already export.
+	 */
+	int getTelegraphicTransferMaxRangeDays();
 }

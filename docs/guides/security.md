@@ -261,6 +261,14 @@ the session. The strategy also calls `request.getSession(true)`: without a fresh
 the dead session id into the redirect, the login page is itself judged invalid, and you get
 `ERR_TOO_MANY_REDIRECTS`.
 
+**AJAX callers get 401 JSON, not the 302.** `saveTargetThenRedirect` (like `AjaxAwareAuthenticationEntryPoint`
+and `SessionValidityInterceptor`) detects `X-Requested-With: XMLHttpRequest` and answers `401` with
+`{"error":"Unauthorized","redirect":"<login URL>"}` — an XHR follows a 302 silently, so a redirect would hand
+its success callback the login page's HTML. The frontend's `loginRedirectUrl()` (helper.js) navigates to the
+URL the body names, falling back to `?error=unauth`. The **reason** for the bounce is asserted server-side
+only — the client cannot tell a timeout from a concurrent-login eviction, so it must never hardcode
+`?expired=session`.
+
 **Concurrent-login eviction is audited.** `expiredSessionStrategy` is the **only** place the eviction is
 knowable — the session-destroyed listener sees a dead session and cannot say why it died, while here the
 victim is still in hand. It publishes `AuditAction.CONCURRENT_SESSION_TERMINATED` naming the user and the

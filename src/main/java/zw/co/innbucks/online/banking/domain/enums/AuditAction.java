@@ -180,6 +180,8 @@ public enum AuditAction {
 	STP_MESSAGE_REPROCESS_COMPLETED(TRANSACTION),
 	/** The approval stood but trustlink refused the reprocess — the maker must raise a fresh request. */
 	STP_MESSAGE_REPROCESS_FAILED(TRANSACTION),
+	/** A copy of the filtered STP message list left the system as a CSV download. */
+	STP_MESSAGES_EXPORTED(TRANSACTION),
 
 	// ----- system -----
 	/** A system setting created or changed — the runtime switches, including the audit kill switch. */

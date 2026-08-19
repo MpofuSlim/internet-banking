@@ -7,11 +7,13 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.TransactionDto;
 import zw.co.innbucks.online.banking.domain.enums.NotificationStatus;
@@ -20,6 +22,7 @@ import zw.co.innbucks.online.banking.domain.model.Transaction;
 import zw.co.innbucks.online.banking.repository.TransactionRepository;
 import zw.co.innbucks.online.banking.service.BackOfficeRtgsService;
 import zw.co.innbucks.online.banking.service.FileExportService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.support.MockSecurityContext;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
@@ -27,6 +30,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -44,15 +48,19 @@ class BackOfficeRtgsTransactionApiControllerTest {
 	@Mock private TransactionMapper transactionMapper;
 	@Mock private TransactionRepository transactionRepository;
 	@Mock private FileExportService fileExportService;
+	@Mock private SystemSettingService systemSettingService;
 
 	private MockMvc mockMvc;
 
 	@BeforeEach
 	void setUp() {
 		BackOfficeRtgsTransactionApiController controller = new BackOfficeRtgsTransactionApiController(
-				backOfficeRtgsService, transactionMapper, transactionRepository, fileExportService);
+				backOfficeRtgsService, transactionMapper, transactionRepository, fileExportService,
+				systemSettingService);
 		mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 		MockSecurityContext.setDefaultUser();
+		// The download's range ceiling is read live; lenient — only the download tests hit it.
+		Mockito.lenient().when(systemSettingService.getRtgsReviewMaxRangeDays()).thenReturn(31);
 	}
 
 	@AfterEach
@@ -156,22 +164,19 @@ class BackOfficeRtgsTransactionApiControllerTest {
 
 		@Test
 		void fromAfterToIsRejected() {
-			try {
-				mockMvc.perform(get("/api/back-office/transactions/rtgs/download")
-						.param("fromDate", "2026-04-10").param("toDate", "2026-04-01"));
-			} catch (Exception expected) {
-				// ValidationException surfaces as 500 without global advice wiring; we just confirm the guard fires.
-			}
+			assertThatThrownBy(() -> mockMvc.perform(get("/api/back-office/transactions/rtgs/download")
+							.param("fromDate", "2026-04-10").param("toDate", "2026-04-01")))
+					.hasRootCauseInstanceOf(ValidationException.class);
 		}
 
 		@Test
-		void rangeGreaterThanSevenDaysIsRejected() {
-			try {
-				mockMvc.perform(get("/api/back-office/transactions/rtgs/download")
-						.param("fromDate", "2026-04-01").param("toDate", "2026-04-15"));
-			} catch (Exception expected) {
-				// see above
-			}
+		void aRangeWiderThanTheConfiguredCeilingIsRejected() {
+			// The ceiling comes from the live system setting (stubbed to 31 in setUp) — the refusal
+			// message must quote the configured value, not a hardcoded one.
+			assertThatThrownBy(() -> mockMvc.perform(get("/api/back-office/transactions/rtgs/download")
+							.param("fromDate", "2026-01-01").param("toDate", "2026-03-15")))
+					.hasRootCauseInstanceOf(ValidationException.class)
+					.hasRootCauseMessage("Date range cannot exceed 31 days");
 		}
 	}
 }

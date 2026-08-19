@@ -8,15 +8,18 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import zw.co.innbucks.core.dto.enums.Currency;
 import zw.co.innbucks.core.exception.ResourceNotFoundException;
 import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.config.ServiceConfig;
 import zw.co.innbucks.online.banking.domain.dto.BackOfficeReviewDto;
+import zw.co.innbucks.online.banking.domain.enums.AmountBasis;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ChargeType;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
 import zw.co.innbucks.online.banking.domain.enums.PaymentBasis;
 import zw.co.innbucks.online.banking.domain.enums.PaymentType;
+import zw.co.innbucks.online.banking.domain.enums.PurposeOfPayment;
 import zw.co.innbucks.online.banking.domain.enums.ReviewActorType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
@@ -102,7 +105,8 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 				.sourceAccount("0011223344")
 				.telegraphicTransferRequest(TelegraphicTransferRequest.builder()
 						.destinationCurrency("USD")
-						.purposeOfPayment("Machinery import")
+						.purposeOfPayment(PurposeOfPayment.GOODS)
+						.amountBasis(AmountBasis.BENEFICIARY_AMOUNT)
 						.chargeType(ChargeType.OUR)
 						.paymentBasis(PaymentBasis.ADVANCE_PAYMENT)
 						.paymentType(PaymentType.FULL)
@@ -258,7 +262,11 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 	class DisplayRows {
 
 		@Test
-		void enrichesRowsWithAmountAndDestinationCurrency() {
+		void enrichesRowsWithAmountAndItsDenominatingCurrency() {
+			// A deduct-from-account wire: amount denominated in the source account's USD while the
+			// wire itself pays GBP. The queue must label the amount USD — its actual currency.
+			transaction.setCurrency(Currency.USD);
+			transaction.getTelegraphicTransferRequest().setDestinationCurrency("GBP");
 			when(transactionRepository.findAllById(List.of("tx-1"))).thenReturn(List.of(transaction));
 			when(telegraphicTransferRequestRepository.findByTransactionIdIn(any())).thenReturn(List.of());
 
@@ -267,11 +275,21 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 			assertThat(rows).hasSize(1);
 			var row = rows.get(0);
 			assertThat(row.getAmount()).isEqualByComparingTo("1500");
-			// destination currency, not the funding-account currency — drives the list's "USD 1,500.00"
 			assertThat(row.getCurrency()).isEqualTo("USD");
 			assertThat(row.getReference()).isEqualTo("TT-0001");
 			assertThat(row.getStatus()).isEqualTo(BackOfficeReviewStatus.PENDING_PROCESSING);
 			assertThat(row.getId()).isEqualTo("review-1");
+		}
+
+		@Test
+		void fallsBackToDestinationCurrencyWhenTheTransactionHasNone() {
+			transaction.setCurrency(null);
+			when(transactionRepository.findAllById(List.of("tx-1"))).thenReturn(List.of(transaction));
+			when(telegraphicTransferRequestRepository.findByTransactionIdIn(any())).thenReturn(List.of());
+
+			List<BackOfficeReviewDto> rows = service.toDisplayRows(List.of(review));
+
+			assertThat(rows.get(0).getCurrency()).isEqualTo("USD");
 		}
 
 		@Test
@@ -334,6 +352,8 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 				"TT-0001", "Acme Ltd", "Barclays Bank", "BARCGB22", "APPROVED");
 		// The payment basis International Banking reconciles against the invoice / Bill of Entry.
 		assertThat(csv).contains("payment_basis", "ADVANCE_PAYMENT");
+		// Purpose and amount basis export their human labels — the register wording, not enum names.
+		assertThat(csv).contains("amount_basis", "Payment for goods", "Amount the beneficiary receives");
 	}
 
 	@Test
@@ -368,7 +388,9 @@ class BackOfficeTelegraphicTransferServiceImplTest {
 		review.setParticipantName("-2+3+cmd|'/c calc'!A1");
 		transaction.setBeneficiaryName("=HYPERLINK(\"http://evil\",\"click\")");
 		transaction.setNarration("+1+1");
-		transaction.getTelegraphicTransferRequest().setPurposeOfPayment("@SUM(A1:A9)");
+		// Purpose is a fixed enum now — the account number is the remaining client-typed vector
+		// for the "@" formula prefix.
+		transaction.setBeneficiaryAccount("@SUM(A1:A9)");
 		when(reviewService.findReviews(eq(ReviewResourceType.TELEGRAPHIC_TRANSFER), any(), any(), any(),
 				any(), any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(review)));
 		when(transactionRepository.findAllById(List.of("tx-1"))).thenReturn(List.of(transaction));

@@ -23,6 +23,7 @@ import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_A
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_HOLIDAYS_MANAGE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_HOLIDAYS_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.RTGS_VIEW;
+import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGES_EXPORT;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGES_VIEW;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGE_REPAIR_APPROVE;
 import static zw.co.innbucks.online.banking.domain.enums.SystemPermission.STP_MESSAGE_REPAIR_INITIATE;
@@ -88,9 +89,11 @@ public enum SeededRole {
 			// Repair's INITIATE seeds here too, not with the officer: editing beneficiary data is the
 			// most powerful STP verb, so raising one is itself supervisor work. Maker ≠ checker still
 			// holds — one supervisor cannot approve their own repair; a second supervisor must.
+			// The CSV export also sits at supervisor, not officer: the file carries client account
+			// numbers and names out of the system, so taking a copy is supervisor-level like the verbs.
 			plus(OPERATIONS_OFFICER.permissions, TRANSFER_APPROVE, RTGS_APPROVE, BATCH_APPROVE,
 					STP_MESSAGE_RESUBMIT_APPROVE, STP_MESSAGE_REPROCESS_APPROVE,
-					STP_MESSAGE_REPAIR_INITIATE, STP_MESSAGE_REPAIR_APPROVE)),
+					STP_MESSAGE_REPAIR_INITIATE, STP_MESSAGE_REPAIR_APPROVE, STP_MESSAGES_EXPORT)),
 
 	CREDIT_OFFICER("Credit Officer",
 			"Invoice discounting processing: review, hold and release client-submitted invoices",

@@ -149,6 +149,11 @@ public class SecurityConfig {
 						// trustlink-integration). GET only on purpose: the non-GET methods deliberately
 						// fall through to the back office backstop rather than being handed to a VIEW
 						// authority — every mutation above carries its own explicit rule. ----
+						// The export MUST stay above the view rule: the /messages/** GET pattern below
+						// matches it too, and this ordering is the only thing keeping a viewer from
+						// taking a copy of the traffic out of the bank.
+						.requestMatchers(HttpMethod.GET, "/api/back-office/stp/messages/export")
+							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGES_EXPORT")
 						.requestMatchers(HttpMethod.GET, "/back-office/stp/messages", "/back-office/stp/messages/**", "/api/back-office/stp/messages/**")
 							.hasAnyAuthority("ROLE_ADMIN", "STP_MESSAGES_VIEW")
 
@@ -378,12 +383,22 @@ public class SecurityConfig {
 	 * dead session id into the redirect, so the login page is itself judged to have an invalid session and
 	 * redirects again — ERR_TOO_MANY_REDIRECTS. saveRequest cannot create the session for us either: the
 	 * cache matcher deliberately excludes /auth/**, so on the login page it saves nothing.
+	 * <p>
+	 * An AJAX caller gets 401 JSON carrying the same URL instead of the 302: an XHR follows a redirect
+	 * silently, so its success callback would receive the login page's HTML and the reason-specific
+	 * banner (timeout vs concurrent-login eviction) would never be seen. The fresh session matters on
+	 * this path too — the frontend navigates to the login URL, and without it that navigation carries
+	 * the dead session id and gets re-bounced to the generic {@code ?expired=invalid}.
 	 */
 	private InvalidSessionStrategy saveTargetThenRedirect(String loginUrl) {
 
 		return (request, response) -> {
 			requestCache.saveRequest(request, response);
 			request.getSession(true);
+			if (AjaxAwareAuthenticationEntryPoint.isAjaxRequest(request)) {
+				AjaxAwareAuthenticationEntryPoint.writeUnauthorizedJson(response, loginUrl);
+				return;
+			}
 			REDIRECT.sendRedirect(request, response, loginUrl);
 		};
 	}

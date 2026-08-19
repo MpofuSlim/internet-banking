@@ -39,6 +39,7 @@ import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
 import zw.co.innbucks.online.banking.service.BackOfficeStpMessageActionService;
 import zw.co.innbucks.online.banking.service.NotificationService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
@@ -122,6 +123,7 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 	final NotificationService               notificationService;
 	final UserService                       userService;
 	final ServiceConfig                     serviceConfig;
+	final SystemSettingService              systemSettingService;
 	final ObjectMapper                      objectMapper;
 
 	/**
@@ -504,6 +506,13 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 
 	@Override
 	@Transactional(readOnly = true)
+	public List<StpMessageActionRequest> getHistoryForMessage(String swiftMessageId) {
+
+		return repository.findAllBySwiftMessageIdOrderByCreatedAsc(swiftMessageId);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
 	public List<StpMessageActionRequest> getPendingRequests() {
 
 		var scope = departmentScope();
@@ -752,20 +761,32 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public StpMessagesSummaryDto getSummary() throws ValidationException {
 
-		// Three count-only searches (size 1, totalElements is the count) — each is an indexed count
-		// upstream. Runs once per messages-page load; cache it if the page ever polls.
-		// FAILED and ERROR are counted in ONE call, on the same comma-separated status the tile's
-		// click-through preset sends — count and list must never disagree.
+		// Five count-only searches (size 1, totalElements is the count) — each is an indexed count
+		// upstream. Runs once per messages-page load (plus a tab-refocus refresh); cache it if the
+		// page ever polls. FAILED and ERROR are counted in ONE call, on the same comma-separated
+		// status the tile's click-through preset sends — count and list must never disagree.
+		//
+		// Failed inbound is WINDOWED to the messages date-range cap (the SAME setting that bounds
+		// the list filter and the export, so the tile's click-through preset can always apply the
+		// identical range): failures that predate the repair feature will never be actioned from
+		// here, and an unwindowed count only ratchets upward into a number ops learns to ignore.
 		//
 		// There is deliberately no failed-OUTBOUND count: the outbound path only ever writes
 		// SUBMITTED (an MT103 generation failure leaves the row PENDING and retries on the next
 		// poll), FAILED/ERROR are written by the inbound settlement path alone, and trustlink's
 		// verdict is never read back — so an outbound failure count is structurally always zero.
 		var today = LocalDate.now();
+		// minus(cap - 1): a cap of 31 means "today and the 30 days before it" — the widest range
+		// the daterangepicker's maxSpan accepts, so the preset the tile applies is always legal.
+		var failedWindowStart = today.minusDays(Math.max(systemSettingService.getStpMessagesMaxRangeDays(), 1) - 1L);
 		return StpMessagesSummaryDto.builder()
-				.failedInbound(count("INBOUND", FAILED_STATUSES, null))
+				.failedInbound(count("INBOUND", FAILED_STATUSES, failedWindowStart))
 				.heldOutbound(count("OUTBOUND", "PENDING", null))
 				.settledToday(count(null, "SETTLED", today))
+				.receivedToday(count("INBOUND", null, today))
+				// SUBMITTED rather than all-outbound: "sent" means handed to TrustLink, and a PENDING
+				// row raised today has not gone anywhere yet (it is the held tile's business).
+				.sentToday(count("OUTBOUND", "SUBMITTED", today))
 				.awaitingApproval(countPending())
 				.build();
 	}
@@ -796,6 +817,7 @@ public class BackOfficeStpMessageActionServiceImpl extends AbstractJpaCrudServic
 				.maker(request.getCreatedBy())
 				.makerName(fullNameOf(request.getCreatedBy()))
 				.created(request.getCreated())
+				.updated(request.getUpdated())
 				.build();
 	}
 

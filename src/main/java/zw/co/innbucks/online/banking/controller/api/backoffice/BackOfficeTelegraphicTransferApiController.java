@@ -28,6 +28,7 @@ import zw.co.innbucks.online.banking.domain.enums.BackOfficeReviewStatus;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.mapper.BackOfficeReviewMapper;
 import zw.co.innbucks.online.banking.service.BackOfficeTelegraphicTransferService;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -45,8 +46,9 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RequestMapping(BASE_URI + "/back-office/transactions/telegraphic-transfer")
 public class BackOfficeTelegraphicTransferApiController {
 
-	private final BackOfficeTelegraphicTransferService    service;
-	private final BackOfficeReviewMapper reviewMapper;
+	private final BackOfficeTelegraphicTransferService service;
+	private final BackOfficeReviewMapper               reviewMapper;
+	private final SystemSettingService                 systemSettingService;
 
 	@GetMapping
 	ResponseEntity<DataTableDto<BackOfficeReviewDto>> getReviews(
@@ -153,8 +155,11 @@ public class BackOfficeTelegraphicTransferApiController {
 		if (fromDate.isAfter(toDate)) {
 			throw new ValidationException("From date cannot be after to date");
 		}
-		if (ChronoUnit.DAYS.between(fromDate, toDate) > 92) {
-			throw new ValidationException("Date range cannot exceed 92 days");
+		// The live ceiling — the same value the page hands the picker (key
+		// TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS in admin System Settings; changes bite without a restart).
+		int maxRangeDays = systemSettingService.getTelegraphicTransferMaxRangeDays();
+		if (ChronoUnit.DAYS.between(fromDate, toDate) > maxRangeDays) {
+			throw new ValidationException(String.format("Date range cannot exceed %d days", maxRangeDays));
 		}
 
 		var stream = service.generateTelegraphicTransferCsvReport(fromDate.atStartOfDay(), toDate.atTime(LocalTime.MAX));

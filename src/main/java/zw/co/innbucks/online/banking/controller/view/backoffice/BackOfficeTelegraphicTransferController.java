@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.ModelAndView;
 import zw.co.innbucks.online.banking.domain.enums.ExtendedType;
+import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
 @Slf4j
@@ -16,11 +17,16 @@ import zw.co.innbucks.online.banking.service.TransactionService;
 @RequestMapping(path = "/back-office/transactions/telegraphic-transfer")
 public class BackOfficeTelegraphicTransferController {
 
-	private final TransactionService transactionService;
+	private final TransactionService   transactionService;
+	private final SystemSettingService systemSettingService;
 
 	@GetMapping
 	public ModelAndView index() {
-		return new ModelAndView("backoffice/telegraphic-transfer/list");
+		var modelView = new ModelAndView("backoffice/telegraphic-transfer/list");
+		// The server's live date-window ceiling, handed to the picker so the UI can never offer a
+		// range the CSV report would refuse.
+		modelView.addObject("maxRangeDays", systemSettingService.getTelegraphicTransferMaxRangeDays());
+		return modelView;
 	}
 
 	@GetMapping("/{transactionId}")

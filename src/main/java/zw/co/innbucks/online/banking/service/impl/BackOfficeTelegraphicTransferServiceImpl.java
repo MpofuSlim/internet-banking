@@ -108,8 +108,8 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 				.stream()
 				.collect(Collectors.toMap(Transaction::getId, Function.identity()));
 
-		// The TT form data is not a JPA association — bulk-attach it so the queue can show the
-		// destination currency (the amount's real currency) without a per-row query.
+		// The TT form data is not a JPA association — bulk-attach it so the queue has the
+		// destination-currency fallback for its amount column without a per-row query.
 		telegraphicTransferRequestRepository.findByTransactionIdIn(transactionsById.keySet())
 				.forEach(request -> {
 					var transaction = transactionsById.get(request.getTransactionId());
@@ -138,15 +138,17 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 	}
 
 	/**
-	 * The wire's own currency is the TT destination currency; transaction.currency can be the
-	 * funding-account currency. Prefer the destination and fall back to the transaction currency
-	 * code (never null, so the list never renders the legacy stray "$" for a code-less amount).
+	 * Transaction.currency is what the amount is denominated in — the source account's currency or
+	 * the destination currency, per the client's AmountBasis choice — so the queue must show it, or
+	 * a deduct-from-account amount is labelled with a currency it is not in. Destination currency is
+	 * only the fallback for a row missing its own (never null, so the list never renders the legacy
+	 * stray "$" for a code-less amount).
 	 */
 	private String displayCurrency(Transaction transaction, TelegraphicTransferRequest telegraphicTransferRequest) {
-		if (telegraphicTransferRequest != null && StringUtils.isNotBlank(telegraphicTransferRequest.getDestinationCurrency())) {
-			return telegraphicTransferRequest.getDestinationCurrency();
+		if (transaction != null && transaction.getCurrency() != null) {
+			return transaction.getCurrency().name();
 		}
-		return transaction != null && transaction.getCurrency() != null ? transaction.getCurrency().name() : null;
+		return telegraphicTransferRequest != null ? telegraphicTransferRequest.getDestinationCurrency() : null;
 	}
 
 	@Override
@@ -309,11 +311,15 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 									review.getCreated() != null ? review.getCreated().format(CSV_DATE_FORMAT) : "",
 									StringUtils.defaultString(review.getParticipantName()),
 									transaction != null ? transaction.getSourceAccount() : "",
-									// funding_currency = the source account's currency (what is debited);
+									// funding_currency = Transaction.currency, the currency the amount is
+									// denominated in (debit-side or beneficiary-side per amount_basis);
 									// payment_currency = the wire's own currency (what the beneficiary receives).
 									transaction != null && transaction.getCurrency() != null ? transaction.getCurrency().name() : "",
 									telegraphicTransferRequest != null ? telegraphicTransferRequest.getDestinationCurrency() : "",
 									transaction != null ? transaction.getAmount() : "",
+									// Blank on wires captured before the amount-basis choice existed.
+									telegraphicTransferRequest != null && telegraphicTransferRequest.getAmountBasis() != null
+											? telegraphicTransferRequest.getAmountBasis().getLabel() : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryBankName()) : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryAccount()) : "",
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryName()) : "",
@@ -321,7 +327,8 @@ public class BackOfficeTelegraphicTransferServiceImpl implements BackOfficeTeleg
 									transaction != null ? StringUtils.defaultString(transaction.getBeneficiaryBankSwiftCode()) : "",
 									telegraphicTransferRequest != null && telegraphicTransferRequest.getSourceOfFunds() != null
 											? telegraphicTransferRequest.getSourceOfFunds().getLabel() : "",
-									telegraphicTransferRequest != null ? telegraphicTransferRequest.getPurposeOfPayment() : "",
+									telegraphicTransferRequest != null && telegraphicTransferRequest.getPurposeOfPayment() != null
+											? telegraphicTransferRequest.getPurposeOfPayment().getLabel() : "",
 									telegraphicTransferRequest != null ? telegraphicTransferRequest.getChargeType() : "",
 									telegraphicTransferRequest != null ? telegraphicTransferRequest.getPaymentBasis() : "",
 									// Blank on credit terms — the full/part split belongs to advance payments only.
