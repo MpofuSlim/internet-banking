@@ -116,8 +116,10 @@ public class ClientTransferController {
 		modelView.addObject("transferType", transferType);
 		var participantOptional = participantService.get(WebUtil.getParticipantId());
 
+		// A missing participant (stale session id) would NoSuchElementException on get() below —
+		// bail to the accounts page instead, matching ClientPaymentController.getModelView.
 		if (participantOptional.isEmpty()) {
-			//todo redirect
+			return new ModelAndView("redirect:/accounts/");
 		}
 
 		var participant = participantOptional.get();

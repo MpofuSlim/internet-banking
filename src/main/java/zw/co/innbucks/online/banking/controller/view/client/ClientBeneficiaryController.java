@@ -66,7 +66,7 @@ public class ClientBeneficiaryController {
 				WebUtil.getParticipantId(), beneficiaryId);
 
 		if (beneficiaryOptional.isEmpty()) {
-			redirectAttributes.addFlashAttribute("error", "Beneficiary not found");
+			redirectAttributes.addFlashAttribute("flashError", "Beneficiary not found");
 			return new ModelAndView("redirect:/beneficiaries");
 		}
 

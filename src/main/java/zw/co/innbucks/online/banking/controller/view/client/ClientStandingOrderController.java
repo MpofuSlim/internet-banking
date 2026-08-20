@@ -77,7 +77,7 @@ public class ClientStandingOrderController {
 				WebUtil.getParticipantId(), orderId);
 
 		if (orderOptional.isEmpty()) {
-			redirectAttributes.addFlashAttribute("error", "Standing order not found");
+			redirectAttributes.addFlashAttribute("flashError", "Standing order not found");
 			return new ModelAndView("redirect:/standing-orders");
 		}
 
