@@ -48,6 +48,7 @@ import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
 import zw.co.innbucks.online.banking.service.TransactionService;
+import zw.co.innbucks.online.banking.util.CsvUploadErrors;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 import zw.co.innbucks.core.dto.enums.Currency;
@@ -441,6 +442,17 @@ public class BatchServiceImpl extends AbstractJpaCrudService<Batch> implements B
 			}
 
 		} catch (IOException e) {
+			// A bad cell in the client's file (e.g. shifted columns putting a name where the amount
+			// belongs) is a user error, not a system fault — name the row so they can fix it, and
+			// keep the stack trace for the failures that ARE ours.
+			var rowError = CsvUploadErrors.describe(e);
+			if (rowError.isPresent()) {
+				log.warn("Rejected batch upload: {}", rowError.get());
+				return ActionResponseDto.builder()
+						.responseCode(ResponseCodes.INVALID_REQUEST)
+						.responseDescription(rowError.get())
+						.build();
+			}
 			log.error("Error processing batch upload", e);
 			return ActionResponseDto.builder()
 					.responseCode(ResponseCodes.INVALID_REQUEST)

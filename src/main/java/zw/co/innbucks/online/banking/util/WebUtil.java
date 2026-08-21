@@ -98,34 +98,42 @@ public class WebUtil {
 
     public static String getClientIpAddress() {
 
-        var clientIp = "Unknown";
         var request = getHttpServletRequest();
 
-        if (Objects.nonNull(request)) {
-            // SECURITY: Priority order for trusted proxy chain (CloudFlare → AWS ALB → App)
-            // 1. CF-Connecting-IP is authoritative when behind CloudFlare (CloudFlare strips client-provided values)
-            clientIp = request.getHeader("CF-Connecting-IP");
+        // Background threads (jobs, session-expiry listeners) carry no request — "Unknown" is the
+        // expected answer there, not an anomaly worth logging.
+        if (Objects.isNull(request)) {
+            return "Unknown";
+        }
 
-            // 2. Fallback to X-Forwarded-For rightmost IP (added by trusted proxy, not client)
-            if (!StringUtils.hasText(clientIp) || !isValidIpAddress(clientIp)) {
-                String forwardedFor = request.getHeader("X-Forwarded-For");
-                if (StringUtils.hasText(forwardedFor)) {
-                    String[] ips = forwardedFor.split(",");
-                    // Use rightmost IP - this is added by the closest trusted proxy
-                    clientIp = ips[ips.length - 1].trim();
-                }
-            }
+        // SECURITY: Priority order for trusted proxy chain (CloudFlare → AWS ALB → App)
+        // 1. CF-Connecting-IP is authoritative when behind CloudFlare (CloudFlare strips client-provided values)
+        var clientIp = request.getHeader("CF-Connecting-IP");
 
-            // 3. Last resort: direct connection IP
-            if (!StringUtils.hasText(clientIp) || !isValidIpAddress(clientIp)) {
-                clientIp = request.getRemoteAddr();
+        // 2. Fallback to X-Forwarded-For rightmost IP (added by trusted proxy, not client)
+        if (!StringUtils.hasText(clientIp) || !isValidIpAddress(clientIp)) {
+            String forwardedFor = request.getHeader("X-Forwarded-For");
+            if (StringUtils.hasText(forwardedFor)) {
+                String[] ips = forwardedFor.split(",");
+                // Use rightmost IP - this is added by the closest trusted proxy
+                clientIp = ips[ips.length - 1].trim();
             }
+        }
+
+        // 3. Last resort: direct connection IP
+        if (!StringUtils.hasText(clientIp) || !isValidIpAddress(clientIp)) {
+            clientIp = request.getRemoteAddr();
+        }
+
+        if (!StringUtils.hasText(clientIp)) {
+            return "Unknown";
         }
 
         // Clean up and validate
         clientIp = clientIp.trim().replaceAll("[\\[\\]]", "");
 
-        // Final validation - return "Unknown" if IP doesn't match expected format
+        // Final validation — a live request whose resolved address still fails validation is the
+        // one case genuinely worth a warning
         if (!isValidIpAddress(clientIp)) {
             log.warn("Invalid IP address detected: {}", clientIp);
             return "Unknown";

@@ -318,6 +318,15 @@ class WebUtilTest {
 
 			assertThat(WebUtil.getClientIpAddress()).isEqualTo("Unknown");
 		}
+
+		@Test
+		void nullRemoteAddrReturnsUnknownWithoutThrowing() {
+			MockHttpServletRequest request = new MockHttpServletRequest();
+			request.setRemoteAddr(null);
+			RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+			assertThat(WebUtil.getClientIpAddress()).isEqualTo("Unknown");
+		}
 	}
 
 	@Nested

@@ -1,5 +1,6 @@
 package zw.co.innbucks.online.banking.domain.model;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -59,10 +60,14 @@ public class ServiceRequestBatch extends AbstractEntity {
 	private TranStatus                   status;
 	private String                       initiatedBy;
 	private String                       initiatorName;
+	// text, not the varchar(255) default — converter-joined lists overflow 255 chars (see ServiceRequest)
+	@Column(columnDefinition = "text")
 	@Convert(converter = StringListConverter.class)
 	private List<String>                 notificationEmails = new ArrayList<>();
+	@Column(columnDefinition = "text")
 	@Convert(converter = StringListConverter.class)
 	private List<String>                 approvedBy         = new ArrayList<>();
+	@Column(columnDefinition = "text")
 	@Convert(converter = StringListConverter.class)
 	private List<String>                 rejectedBy         = new ArrayList<>();
 	private String                       rejectedReason;

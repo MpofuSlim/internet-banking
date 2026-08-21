@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Cash instructions with a long notification list no longer fail with a technical error
+  - A request carrying many notification email addresses used to be refused at the final step with an unhelpful error — any number of addresses now works
+  - The records of who approved or rejected a request had the same hidden ceiling; it is removed everywhere (transfers, batches, beneficiaries, standing orders, invoices and cash requests) so a request with many approvers can never hit it
+  - Existing environments need the accompanying database script before the fix applies (docs/db/widen-string-list-columns.sql)
+- Batch payment and cash instruction file uploads now say exactly which row is wrong
+  - A file with shifted or mistyped columns — for example a name where the amount belongs — used to be rejected with only "file format is not recognized", leaving you to guess; the message now names the row and the value so you can fix the file and re-upload
+
 ### Changed
 - An operations officer can now raise an STP repair request, like resubmits and reprocesses
   - Repair — correcting a failed inbound payment's beneficiary account, name or narration — previously needed a supervisor on both ends; the officer now proposes the corrections and a supervisor still reviews the current-versus-proposed comparison and approves with a verification code
