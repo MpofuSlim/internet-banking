@@ -187,10 +187,14 @@ public final class TestFixtures {
 
 	// A week out lands on the same weekday as today, so on a Sat/Sun run the start date
 	// would trip the service's no-weekends guard. Roll forward to the next weekday to keep
-	// the fixture valid on every day of the week.
+	// the fixture valid on every day of the week. Also skip the 29th-31st: the monthly
+	// advance chains plusMonths from the previous date, so a month-end start clamps through
+	// short months (Aug 31 -> Sep 30 -> Oct 30) and flat plusMonths(n) expectations in tests
+	// go off by a day depending on the run date.
 	private static LocalDate validStartDate() {
 		LocalDate start = LocalDate.now().plusDays(7);
-		while (start.getDayOfWeek() == DayOfWeek.SATURDAY || start.getDayOfWeek() == DayOfWeek.SUNDAY) {
+		while (start.getDayOfWeek() == DayOfWeek.SATURDAY || start.getDayOfWeek() == DayOfWeek.SUNDAY
+				|| start.getDayOfMonth() > 28) {
 			start = start.plusDays(1);
 		}
 		return start;
