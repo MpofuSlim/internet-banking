@@ -65,7 +65,7 @@ public class ClientPaymentController {
 		modelView.addObject("amountLocked", false);
 
 		var participant = participantService.get(WebUtil.getParticipantId()).orElse(null);
-		if (participant == null) return new ModelAndView("redirect:/accounts/");
+		if (participant == null) return new ModelAndView("redirect:/accounts");
 
 		modelView.addObject("identifierValue", participant.getTin());
 		modelView.addObject("identifierReadonly", participant.getTin() != null);
@@ -103,7 +103,7 @@ public class ClientPaymentController {
 		modelView.addObject("identifierReadonly", false);
 
 		var participant = participantService.get(WebUtil.getParticipantId()).orElse(null);
-		if (participant == null) return new ModelAndView("redirect:/accounts/");
+		if (participant == null) return new ModelAndView("redirect:/accounts");
 
 		// Any account can pay customs (excluding read-only)
 		var accounts = accountService.getClientAccounts(participant.getId(), true)
@@ -144,7 +144,7 @@ public class ClientPaymentController {
 		var participantOptional = participantService.get(WebUtil.getParticipantId());
 
 		if (participantOptional.isEmpty()) {
-			return new ModelAndView("redirect:/accounts/");
+			return new ModelAndView("redirect:/accounts");
 		}
 
 		var participant = participantOptional.get();

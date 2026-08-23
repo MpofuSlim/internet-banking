@@ -119,7 +119,7 @@ public class ClientTransferController {
 		// A missing participant (stale session id) would NoSuchElementException on get() below —
 		// bail to the accounts page instead, matching ClientPaymentController.getModelView.
 		if (participantOptional.isEmpty()) {
-			return new ModelAndView("redirect:/accounts/");
+			return new ModelAndView("redirect:/accounts");
 		}
 
 		var participant = participantOptional.get();
