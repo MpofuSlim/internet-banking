@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.2.8] - 2026-08-23
+
 ### Fixed
 - Cash instructions with a long notification list no longer fail with a technical error
   - A request carrying many notification email addresses used to be refused at the final step with an unhelpful error — any number of addresses now works
@@ -1067,7 +1070,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.7...HEAD
+[Unreleased]: https://github.com/innbucks/online-banking/compare/1.2.8...HEAD
+[1.2.8]: https://github.com/innbucks/online-banking/compare/1.2.7...1.2.8
 [1.2.7]: https://github.com/innbucks/online-banking/compare/1.2.6...1.2.7
 [1.2.6]: https://github.com/innbucks/online-banking/compare/1.2.5...1.2.6
 [1.2.5]: https://github.com/innbucks/online-banking/compare/1.2.4...1.2.5
