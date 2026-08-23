@@ -163,7 +163,7 @@ public class BackOfficeClientController {
 		var userOptional = userService.getClientUser(corporateId, userId);
 
 		if (userOptional.isEmpty()) {
-			redirectAttributes.addFlashAttribute("error", "User not found");
+			redirectAttributes.addFlashAttribute("flashError", "User not found");
 			return new ModelAndView("redirect:/back-office/clients/corporates/" + corporateId + "/users");
 		}
 
@@ -292,7 +292,7 @@ public class BackOfficeClientController {
 
 		var beneficiaryOptional = beneficiaryService.getClientBeneficiary(clientId, beneficiaryId);
 		if (beneficiaryOptional.isEmpty()) {
-			redirectAttributes.addFlashAttribute("error", "Beneficiary not found");
+			redirectAttributes.addFlashAttribute("flashError", "Beneficiary not found");
 			return new ModelAndView("redirect:" + basePath + "/" + clientId + "/beneficiaries");
 		}
 
@@ -308,7 +308,7 @@ public class BackOfficeClientController {
 
 		var orderOptional = standingOrderService.getClientStandingOrder(clientId, orderId);
 		if (orderOptional.isEmpty()) {
-			redirectAttributes.addFlashAttribute("error", "Standing order not found");
+			redirectAttributes.addFlashAttribute("flashError", "Standing order not found");
 			return new ModelAndView("redirect:" + basePath + "/" + clientId + "/standing-orders");
 		}
 

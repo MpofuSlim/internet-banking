@@ -126,9 +126,12 @@ public class StandingOrder extends AbstractEntity {
 	@Column(nullable = false)
 	private String                initiatorName;
 
+	// text, not the varchar(255) default — converter-joined lists overflow 255 chars (see ServiceRequest)
+	@Column(columnDefinition = "text")
 	@Convert(converter = StringListConverter.class)
 	private List<String>          approvedBy           = new ArrayList<>();
 
+	@Column(columnDefinition = "text")
 	@Convert(converter = StringListConverter.class)
 	private List<String>          rejectedBy           = new ArrayList<>();
 

@@ -59,10 +59,15 @@ public class ServiceRequest extends AbstractEntity {
 	private String       reference;
 	private String       initiatedBy;
 	private String       initiatorName;
+	// text, not the varchar(255) default: these converter-joined lists grow with the approver
+	// count / notification list and 255 chars has been overflowed in production (10 emails).
+	@Column(columnDefinition = "text")
 	@Convert(converter = StringListConverter.class)
 	private List<String> approvedBy         = new ArrayList<>();
+	@Column(columnDefinition = "text")
 	@Convert(converter = StringListConverter.class)
 	private List<String> rejectedBy         = new ArrayList<>();
+	@Column(columnDefinition = "text")
 	@Convert(converter = StringListConverter.class)
 	private List<String> notificationEmails = new ArrayList<>();
 	private String       rejectedReason;

@@ -40,6 +40,7 @@ import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
 import zw.co.innbucks.online.banking.service.ServiceRequestBatchService;
+import zw.co.innbucks.online.banking.util.CsvUploadErrors;
 import zw.co.innbucks.online.banking.util.ResponseCodes;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
@@ -157,6 +158,13 @@ public class ServiceRequestBatchServiceImpl extends AbstractJpaCrudService<Servi
 		try {
 			entries = Util.readCsv(CashInstructionCsvLine.class, batchFile.getInputStream(), true);
 		} catch (IOException e) {
+			// A bad cell in the client's file is a user error, not a system fault — name the row so
+			// they can fix it; keep the stack trace for the failures that ARE ours.
+			var rowError = CsvUploadErrors.describe(e);
+			if (rowError.isPresent()) {
+				log.warn("Rejected cash instruction batch upload: {}", rowError.get());
+				return error(rowError.get());
+			}
 			log.error("Error processing cash instruction batch upload", e);
 			return error("The uploaded file format is not recognized. Please download the correct template from " +
 					"'How it works' and try again.");

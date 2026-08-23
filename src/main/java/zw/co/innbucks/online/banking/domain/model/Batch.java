@@ -83,8 +83,11 @@ public class Batch extends AbstractEntity {
 	@ColumnDefault("false")
 	private boolean                  beneficiaryDetailsOnStatement = false;
 	private String                   imttWaiverReason;
+	// text, not the varchar(255) default — converter-joined lists overflow 255 chars (see ServiceRequest)
+	@Column(columnDefinition = "text")
 	@Convert(converter = StringListConverter.class)
 	private List<String>             approvedBy                    = new ArrayList<>();
+	@Column(columnDefinition = "text")
 	@Convert(converter = StringListConverter.class)
 	private List<String>             rejectedBy                    = new ArrayList<>();
 	private String                   rejectedReason;

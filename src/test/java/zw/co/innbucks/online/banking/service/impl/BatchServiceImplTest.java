@@ -308,6 +308,26 @@ class BatchServiceImplTest {
 		}
 
 		@Test
+		void badCellRejectedWithRowSpecificMessage() {
+			// A beneficiary name where the amount belongs — the shape of real client uploads with
+			// shifted columns. The message must name the row so the uploader can fix the file.
+			MockMultipartFile csv = csvFile(
+					"beneficiaryAccount,narration,amount\n9140001,payment,NOKUTHULA NSIMBI\n");
+			var account = TestFixtures.clientAccount("1000000001", Currency.ZWG);
+			when(accountService.getClientAccount(anyString(), anyString())).thenReturn(Optional.of(account));
+
+			ActionResponseDto result = service.processBatchUpload(csv, "REF", account.getId(), "Main", null,
+					BatchType.INTERNAL_TRANSFER, "None", DebitMode.INDIVIDUAL,
+					BatchEntryValidationMode.PRE_APPROVAL, "false", Optional.empty(), false);
+
+			assertThat(result.getResponseCode()).isEqualTo("06");
+			assertThat(result.getResponseDescription())
+					.contains("Row 2")
+					.contains("NOKUTHULA NSIMBI")
+					.contains("amount");
+		}
+
+		@Test
 		void emptyCsvAfterHeaderRejected() {
 			MockMultipartFile csv = csvFile("beneficiaryAccount,narration,amount\n");
 			var account = TestFixtures.clientAccount("1000000001", Currency.ZWG);

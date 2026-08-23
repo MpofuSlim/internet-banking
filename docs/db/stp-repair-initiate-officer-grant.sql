@@ -33,7 +33,9 @@ WHERE NOT EXISTS (
 
 COMMIT;
 
--- Verify — expect 1 row (Operations Officer / STP_MESSAGE_REPAIR_INITIATE):
+-- Verify — expect 2 rows: Operations Officer (this grant) AND Operations Supervisor, which has
+-- held the permission since the 1.2.5 grants / consolidated 1.2.7 SQL and keeps it (approval
+-- still requires a supervisor). Only Operations Officer missing means this grant did not apply.
 --   SELECT r.name AS role, p.name AS permission
 --   FROM roles r
 --   JOIN role_permissions rp ON rp.role_id = r.id

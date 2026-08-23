@@ -43,7 +43,7 @@ public class AdminUserController {
 		var userOptional = service.get(userId);
 
 		if (userOptional.isEmpty()) {
-			redirectAttributes.addFlashAttribute("error", "User not found");
+			redirectAttributes.addFlashAttribute("flashError", "User not found");
 			return new ModelAndView("redirect:/admin/users");
 		}
 

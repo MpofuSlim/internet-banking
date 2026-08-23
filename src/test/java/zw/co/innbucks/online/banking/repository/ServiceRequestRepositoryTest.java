@@ -147,6 +147,38 @@ class ServiceRequestRepositoryTest {
 	}
 
 	@Nested
+	@DisplayName("converter-backed columns hold long values")
+	class WideColumns {
+
+		@Test
+		void notificationEmailsBeyond255CharactersPersists() {
+			// Ten corporate addresses join to well over the 255-char varchar default that used to
+			// reject the INSERT — the columns are text now (@Column(columnDefinition = "text")).
+			List<String> emails = new ArrayList<>();
+			for (int i = 1; i <= 10; i++) {
+				emails.add("approver.number" + i + "@corporate-client-domain.co.za");
+			}
+			assertThat(String.join(";", emails).length()).isGreaterThan(255);
+
+			ServiceRequest sr = ServiceRequest.builder()
+					.clientId(CLIENT_ID)
+					.type(RequestType.CASH_INSTRUCTION)
+					.status(TranStatus.INITIATED)
+					.amount(BigDecimal.TEN)
+					.currency(Currency.USD)
+					.reference("REF-WIDE")
+					.approvedBy(new ArrayList<>())
+					.rejectedBy(new ArrayList<>())
+					.notificationEmails(emails)
+					.build();
+
+			ServiceRequest reloaded = em.persistFlushFind(sr);
+
+			assertThat(reloaded.getNotificationEmails()).containsExactlyElementsOf(emails);
+		}
+	}
+
+	@Nested
 	@DisplayName("bulk status updates")
 	class BulkUpdates {
 

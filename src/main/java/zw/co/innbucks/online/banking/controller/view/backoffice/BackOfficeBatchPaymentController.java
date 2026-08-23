@@ -48,7 +48,7 @@ public class BackOfficeBatchPaymentController {
 
 		// Treat a cross-department batch as not-found — don't reveal another team's work.
 		if (batchOptional.isEmpty() || !WebUtil.hasGroupAccess(batchOptional.get().getGroupId())) {
-			redirectAttributes.addFlashAttribute("error", "Batch not found");
+			redirectAttributes.addFlashAttribute("flashError", "Batch not found");
 			return new ModelAndView("redirect:/back-office/batch-payments");
 		}
 
