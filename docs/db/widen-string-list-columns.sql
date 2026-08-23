@@ -12,6 +12,13 @@
 -- brief ACCESS EXCLUSIVE), and re-running on an already-text column is a harmless no-op.
 -- NOTE: service_requests.notification_emails was already widened by hand in production on
 -- 2026-08-21 — re-running it here is fine.
+--
+-- Each ALTER still queues for a brief ACCESS EXCLUSIVE lock, and everything on that table queues
+-- behind the request — on transactions/batches a long-running report could stall the app. The
+-- lock_timeout below aborts any ALTER that cannot get its lock quickly; the script is idempotent,
+-- so just re-run it (avoid a long-report window on the busy tables).
+
+SET lock_timeout = '5s';
 
 ALTER TABLE service_requests        ALTER COLUMN approved_by         TYPE text;
 ALTER TABLE service_requests        ALTER COLUMN rejected_by         TYPE text;

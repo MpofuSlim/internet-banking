@@ -17,12 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Existing environments need the accompanying database script before the fix applies (docs/db/widen-string-list-columns.sql)
 - Batch payment and cash instruction file uploads now say exactly which row is wrong
   - A file with shifted or mistyped columns — for example a name where the amount belongs — used to be rejected with only "file format is not recognized", leaving you to guess; the message now names the row and the value so you can fix the file and re-upload
+- Opening an account that is not on your profile no longer shows a technical error page
+  - The account details and statement pages now return you to your accounts list with a clear "Account not found" message instead
+- Opening a transfer page after your profile access changed mid-session no longer shows a technical error page — you are returned to your accounts list
+- "Not found" messages that used to vanish silently are now shown
+  - Looking up a user, batch payment, beneficiary or standing order that no longer exists used to bounce you back with no explanation — in the back office and on the client side alike; the reason now appears as a notification
 
 ### Changed
 - An operations officer can now raise an STP repair request, like resubmits and reprocesses
   - Repair — correcting a failed inbound payment's beneficiary account, name or narration — previously needed a supervisor on both ends; the officer now proposes the corrections and a supervisor still reviews the current-versus-proposed comparison and approves with a verification code
   - Nobody can approve their own request, so every repair still passes through two people
-  - Existing environments need the accompanying permission grant before officers see the option
+  - Existing environments need the accompanying permission grant before officers see the option (docs/db/stp-repair-initiate-officer-grant.sql)
 
 
 ## [1.2.7] - 2026-08-19
