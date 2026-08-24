@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Correcting an individual client's email address now also updates where their security emails go
+  - Editing the email on an individual's Basic information card used to change only the profile contact — password reset links and sign-in verification codes kept going to the old address, which the screen no longer showed anywhere as editable
+  - The Login user card and the Basic information card can no longer drift apart for individuals; corporate users keep their own personal email addresses as before
+  - Profiles that drifted before this fix need a one-time repair (docs/db/individual-user-email-drift-fix.sql)
+
 
 ## [1.2.8] - 2026-08-23
 

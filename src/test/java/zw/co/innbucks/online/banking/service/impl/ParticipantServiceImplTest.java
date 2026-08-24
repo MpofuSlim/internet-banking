@@ -14,14 +14,17 @@ import zw.co.innbucks.online.banking.domain.dto.UpdateInvoiceDiscountingDto;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
+import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.support.MockSecurityContextExtension;
 import zw.co.innbucks.online.banking.support.TestFixtures;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +41,7 @@ class ParticipantServiceImplTest {
 	@Mock private ParticipantRepository repository;
 	@Mock private OverdraftFacilityService overdraftFacilityService;
 	@Mock private ApprovalTierRepository approvalTierRepository;
+	@Mock private UserRepository userRepository;
 	@Mock private zw.co.innbucks.online.banking.audit.AuditEventPublisher auditEventPublisher;
 
 	@InjectMocks
@@ -302,6 +306,73 @@ class ParticipantServiceImplTest {
 
 			assertThat(result.getAuthType()).isEqualTo(AuthType.EXTENDED);
 			verify(approvalTierRepository, never()).existsByParticipantId(anyString());
+		}
+	}
+
+	@Nested
+	@DisplayName("updateClientDetails() — individual login-user email sync")
+	class IndividualEmailSync {
+
+		// REGRESSION: correcting an individual's email on the Basic information card updated only
+		// the participant row. Password-reset links and 2FA codes go to the USER's email, so the
+		// corrected address was cosmetic — every security email kept going to the old one.
+		@Test
+		void individualEmailChangeAlsoUpdatesLoginUser() {
+			Participant participant = TestFixtures.participant(AuthType.SIMPLE);
+			participant.setParticipantType(ParticipantType.INDIVIDUAL);
+			participant.setEmail("old-typo@yahoo");
+			User user = TestFixtures.user();
+			user.setEmail("old-typo@yahoo");
+			when(repository.findById(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(participant));
+			when(userRepository.findAllByParticipantId(TestFixtures.PARTICIPANT_ID)).thenReturn(List.of(user));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			UpdateClientDetailsDto request = detailsRequest(participant, AuthType.SIMPLE);
+			request.setEmail("corrected@yahoo.com");
+
+			Participant result = service.updateClientDetails(TestFixtures.PARTICIPANT_ID, request);
+
+			assertThat(result.getEmail()).isEqualTo("corrected@yahoo.com");
+			assertThat(user.getEmail()).isEqualTo("corrected@yahoo.com");
+			verify(userRepository).saveAndFlush(user);
+		}
+
+		// Corporate users are people with their own personal emails — the company contact address
+		// changing must never rename them.
+		@Test
+		void corporateEmailChangeLeavesUsersUntouched() {
+			Participant participant = TestFixtures.participant(AuthType.BASIC);
+			participant.setParticipantType(ParticipantType.CORPORATE);
+			participant.setEmail("finance@acme.example");
+			when(repository.findById(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			UpdateClientDetailsDto request = detailsRequest(participant, AuthType.BASIC);
+			request.setEmail("new-finance@acme.example");
+
+			service.updateClientDetails(TestFixtures.PARTICIPANT_ID, request);
+
+			verify(userRepository, never()).findAllByParticipantId(anyString());
+			verify(userRepository, never()).saveAndFlush(any(User.class));
+		}
+
+		// The sync rides the email-change branch only — an individual updating other details must
+		// not touch the user row at all.
+		@Test
+		void individualUpdateWithoutEmailChangeDoesNotTouchUser() {
+			Participant participant = TestFixtures.participant(AuthType.SIMPLE);
+			participant.setParticipantType(ParticipantType.INDIVIDUAL);
+			participant.setEmail("same@yahoo.com");
+			when(repository.findById(TestFixtures.PARTICIPANT_ID)).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			UpdateClientDetailsDto request = detailsRequest(participant, AuthType.SIMPLE);
+			request.setName("Renamed Person");
+
+			service.updateClientDetails(TestFixtures.PARTICIPANT_ID, request);
+
+			verify(userRepository, never()).findAllByParticipantId(anyString());
+			verify(userRepository, never()).saveAndFlush(any(User.class));
 		}
 	}
 

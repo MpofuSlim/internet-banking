@@ -22,6 +22,7 @@ import zw.co.innbucks.online.banking.domain.enums.ParticipantType;
 import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.repository.ApprovalTierRepository;
 import zw.co.innbucks.online.banking.repository.ParticipantRepository;
+import zw.co.innbucks.online.banking.repository.UserRepository;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
@@ -44,6 +45,8 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	// Repository (not ApprovalTierService) on purpose: the service would close a constructor
 	// cycle — ApprovalTierServiceImpl -> UserService -> ParticipantService.
 	final ApprovalTierRepository approvalTierRepository;
+	// Repository (not UserService) for the same reason: UserService -> ParticipantService.
+	final UserRepository userRepository;
 	final AuditEventPublisher auditEventPublisher;
 
 	// @Lazy on the overdraft service: it drags in the BankersRealm Feign client, whose creation
@@ -53,11 +56,13 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 	public ParticipantServiceImpl(ParticipantRepository repository,
 	                              @Lazy OverdraftFacilityService overdraftFacilityService,
 	                              ApprovalTierRepository approvalTierRepository,
+	                              UserRepository userRepository,
 	                              AuditEventPublisher auditEventPublisher) {
 
 		this.repository = repository;
 		this.overdraftFacilityService = overdraftFacilityService;
 		this.approvalTierRepository = approvalTierRepository;
+		this.userRepository = userRepository;
 		this.auditEventPublisher = auditEventPublisher;
 	}
 
@@ -184,6 +189,20 @@ public class ParticipantServiceImpl extends AbstractJpaCrudService<Participant> 
 		if (!Objects.equals(participant.getEmail(), request.getEmail())) {
 			changes.add(String.format("email: '%s' -> '%s'", participant.getEmail(), request.getEmail()));
 			participant.setEmail(request.getEmail());
+
+			// An individual profile has exactly one login user and one human behind both records, but
+			// password-reset links and 2FA codes are sent to the USER's email, not the participant's.
+			// Without this sync a corrected email is cosmetic: every security email keeps going to the
+			// old address while this screen shows the new one. Corporate users keep their own personal
+			// emails, so the sync is individual-only.
+			if (ParticipantType.INDIVIDUAL == participant.getParticipantType()) {
+				userRepository.findAllByParticipantId(clientId).forEach(user -> {
+					changes.add(String.format("user email: '%s' -> '%s'",
+							user.getEmail(), request.getEmail()));
+					user.setEmail(request.getEmail());
+					userRepository.saveAndFlush(user);
+				});
+			}
 		}
 
 		// Check and track authType change
