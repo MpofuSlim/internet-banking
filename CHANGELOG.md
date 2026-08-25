@@ -10,7 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Customers approved for invoice discounting now have it in their menu
+  - A supplier could reach the feature only by being sent the web address; there was no way to navigate to it from the portal
+  - The entry appears only for customers enabled as a discounting supplier, and only where the feature is switched on for their customer type — everyone else sees no change
+
 ### Fixed
+- The Invoice Discounting tab on a corporate's back-office record opens again
+  - The tab was there and linked to, but selecting it returned "Page not found", so there was no way to set a supplier limit, an expiry date, a bank client ID or a debtor limit for any customer
+- The Invoice Discounting settings card is wider and easier to read
+  - Every field label now fits on one line and the guidance beneath each setting takes fewer lines, on the screen that decides how much the bank will lend
 - Correcting an individual client's email address now also updates where their security emails go
   - Editing the email on an individual's Basic information card used to change only the profile contact — password reset links and sign-in verification codes kept going to the old address, which the screen no longer showed anywhere as editable
   - The Login user card and the Basic information card can no longer drift apart for individuals; corporate users keep their own personal email addresses as before
