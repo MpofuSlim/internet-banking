@@ -12,7 +12,12 @@
         <div th:replace="~{fragments/corporate-client :: corporateClient (activeClientPage='invoice-discounting')}"></div>
 
         <div class="row justify-content-center">
-            <div class="col-lg-6">
+            <!-- col-lg-8, wider than the sibling client tabs (ZIMRA col-lg-7): this card carries seven
+                 label/control rows whose helper text explains BR-side consequences ("the save is rejected
+                 if that fails"). At col-lg-6 that guidance wrapped to three and four lines and read as
+                 noise, which is the last thing it should be on the screen that sets a lending limit.
+                 Below lg this collapses to full width exactly as before, so mobile is unchanged. -->
+            <div class="col-lg-8">
                 <div class="card">
                     <div class="card-header">
                         <h4 class="card-title">Invoice Discounting Configuration</h4>
