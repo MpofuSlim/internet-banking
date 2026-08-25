@@ -1,4 +1,6 @@
 let clientAccountsDataTable;
+// Held so a reload can swap rows on the existing table rather than initialising a second one.
+let clientAccountsDataTableInstance;
 let linkAccountForm, linkClientAccountModal, formResetBtn, formSubmitBtn;
 let accountIdInput, accountNumberInput, accountNameInput, accountMobileNumberInput, accountTypeInput,
     accountCurrencyInput, accountPrimaryCheckbox, accountReadOnlyCheckbox;
@@ -67,6 +69,16 @@ const events = {
             success: function (response) {
                 if (!isNullOrUndefined(response)) {
 
+                    // Linking and unlinking both call back in here. Re-running init on a table that
+                    // already has an instance appends a SECOND set of pagination controls (and a
+                    // third, and a fourth) while getItem(0) keeps pointing at the original, so the
+                    // export buttons and column filters silently bind to a stale table. Swap the rows
+                    // instead — the same "reload data, never re-init" the corporates table uses.
+                    if (clientAccountsDataTableInstance) {
+                        clientAccountsDataTableInstance.clear().rows.add(response).draw(false);
+                        return;
+                    }
+
                     const customOptions = {
                         data: response,
                         pagination: "datatablePagination",
@@ -125,6 +137,7 @@ const events = {
                     HSCore.components.HSDatatables.init($('#clientAccountsDataTable'), dataTableOptions);
 
                     const datatable = HSCore.components.HSDatatables.getItem(0)
+                    clientAccountsDataTableInstance = datatable;
 
                     $('#export-excel').click(function () {
                         datatable.button('.buttons-excel').trigger()
