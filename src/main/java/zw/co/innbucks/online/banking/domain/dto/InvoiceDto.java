@@ -88,6 +88,11 @@ public class InvoiceDto extends BaseDto {
 	// --- External integration (loan / discounting reference returned by the integrated system) ---
 	private String externalReference;
 	private String externalStatus;
+	/** BR overdraft/loan account opened by the application stage — the disbursement transfer source. */
+	private String loanAccount;
+	private int disbursementAttempts;
+	/** The last attempt may already have paid the supplier — a retry needs explicit BR verification. */
+	private boolean disbursementOutcomeUnknown;
 	private BigDecimal discountRate;
 	private BigDecimal discountAmount;
 	private BigDecimal netAmount;

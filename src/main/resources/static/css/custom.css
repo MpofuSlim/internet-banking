@@ -780,8 +780,8 @@ html.dash-theme-dark .dash-num-attention {
 
     /* Status filter tab strips above back-office lists (telegraphic transfers,
        invoices — shared #statusTabs idiom). The theme forces .nav-tabs to
-       flex-wrap: nowrap, so six tabs push the whole page into horizontal scroll
-       on a phone — let the strip wrap instead. */
+       flex-wrap: nowrap, so a strip of six or seven tabs pushes the whole page
+       into horizontal scroll on a phone — let it wrap instead. */
     #statusTabs {
         flex-wrap: wrap;
     }

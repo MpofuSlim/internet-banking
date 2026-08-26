@@ -68,6 +68,14 @@ class SecurityConfigCoverageTest {
 		assertRule("\"/back-office/invoice-discounting/**\"", "INVOICE_DISCOUNTING_VIEW");
 		assertRule("\"/api/back-office/invoice-discounting/*/approve\"", "INVOICE_DISCOUNTING_APPROVE");
 		assertRule(".requestMatchers(\"/api/back-office/invoice-discounting/**\")", "INVOICE_DISCOUNTING_PROCESS");
+
+		// The CSV export is matched by the invoice-discounting GET view pattern too, so its own rule
+		// must sit ABOVE the view rule — that ordering is the only thing keeping a viewer from taking
+		// a copy of client names and settlement accounts out of the bank.
+		assertRule("HttpMethod.GET, \"/api/back-office/invoice-discounting/export\"",
+				"INVOICE_DISCOUNTING_EXPORT");
+		assertThat(positionOf("HttpMethod.GET, \"/api/back-office/invoice-discounting/export\""))
+				.isLessThan(positionOf("\"/api/back-office/invoice-discounting/**\""));
 	}
 
 	@Test

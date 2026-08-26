@@ -1,9 +1,11 @@
 <!DOCTYPE html>
 <html lang="en"
       xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      xmlns:sec="http://www.thymeleaf.org/thymeleaf-extras-springsecurity6"
       layout:decorate="~{layouts/layout}">
 <head>
     <title>Invoices</title>
+    <link rel="stylesheet" th:href="@{/vendor/daterangepicker/daterangepicker.css}">
 </head>
 <body>
 <div layout:fragment="content">
@@ -49,6 +51,11 @@
                 </button>
             </li>
             <li class="nav-item" role="presentation">
+                <button class="nav-link" data-status="ERROR" type="button">
+                    Needs Attention <span id="needsAttentionBadge" class="badge bg-soft-danger text-danger ms-1">0</span>
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
                 <button class="nav-link" data-status="BANK_APPROVED" type="button">Approved</button>
             </li>
             <li class="nav-item" role="presentation">
@@ -63,16 +70,38 @@
             <div class="card-header card-header-content-md-between">
                 <div class="mb-2 mb-md-0">
                     <form>
-                        <!-- Search -->
-                        <div class="input-group input-group-merge input-group-flush">
-                            <div class="input-group-prepend input-group-text">
-                                <i class="bi-search"></i>
+                        <div class="row gx-2 gy-2 align-items-center">
+                            <div class="col-12 col-md-auto">
+                                <!-- Search -->
+                                <div class="input-group input-group-merge input-group-flush">
+                                    <div class="input-group-prepend input-group-text">
+                                        <i class="bi-search"></i>
+                                    </div>
+                                    <input id="datatableSearch" type="search" class="form-control"
+                                           placeholder="Search invoices" aria-label="Search invoices">
+                                </div>
+                                <!-- End Search -->
                             </div>
-                            <input id="datatableSearch" type="search" class="form-control"
-                                   placeholder="Search invoices" aria-label="Search invoices">
+                            <div class="col-12 col-md-auto">
+                                <!-- data-max-range-days is the server's live ceiling (admin System
+                                     Settings) — the picker and the export guard both read it, so the
+                                     UI never offers a window the server would refuse. -->
+                                <input type="text" id="dateRangeFilter" class="form-control"
+                                       placeholder="Select date range" aria-label="Filter by date range"
+                                       th:data-max-range-days="${maxRangeDays}">
+                            </div>
                         </div>
-                        <!-- End Search -->
                     </form>
+                </div>
+
+                <!-- Hidden without the export grant: taking a copy of client names and settlement
+                     accounts out of the bank is its own permission, not a rider on view
+                     (SecurityConfig enforces the same split on the endpoint). -->
+                <div class="d-grid d-sm-flex gap-2"
+                     sec:authorize="hasAnyAuthority('ROLE_ADMIN', 'INVOICE_DISCOUNTING_EXPORT')">
+                    <button type="button" class="btn btn-sm btn-soft-primary" id="exportCsvBtn">
+                        <i class="bi-download me-2"></i> Export CSV
+                    </button>
                 </div>
             </div>
             <!-- End Header -->
@@ -148,6 +177,7 @@
 <section layout:fragment="optional">
     <script th:src="@{/vendor/tom-select/dist/js/tom-select.complete.min.js}"></script>
     <script th:src="@{/vendor/daterangepicker/moment.min.js}"></script>
+    <script th:src="@{/vendor/daterangepicker/daterangepicker.js}"></script>
     <script th:src="@{/vendor/datatables/media/js/jquery.dataTables.min.js}"></script>
 
     <script>

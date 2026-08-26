@@ -215,8 +215,10 @@ public class ServiceUtils {
 
 	/** Deep link into the app for a notification email. The base URL is per-environment
 	 *  ({@code service-config.app-base-url}) — a hardcoded host sends a dev or UAT recipient
-	 *  clicking through to PRODUCTION. Tolerates a base URL with or without a trailing slash. */
-	private static String appLink(String appBaseUrl, String relativePath) {
+	 *  clicking through to PRODUCTION. Tolerates a base URL with or without a trailing slash.
+	 *  Public so services that build their own email bodies (e.g. invoice discounting) link the
+	 *  same way instead of re-rolling — or hardcoding — the host. */
+	public static String appLink(String appBaseUrl, String relativePath) {
 		var base = appBaseUrl == null ? "" : appBaseUrl.trim();
 		return (base.endsWith("/") ? base : base + "/") + relativePath;
 	}

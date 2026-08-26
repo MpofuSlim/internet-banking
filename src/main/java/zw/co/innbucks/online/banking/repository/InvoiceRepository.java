@@ -11,6 +11,7 @@ import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -63,10 +64,6 @@ public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 
 	// --- Paginated queries ---
 
-	Page<Invoice> findAllBy(Pageable pageable);
-
-	Page<Invoice> findAllByStatus(InvoiceStatus status, Pageable pageable);
-
 	Page<Invoice> findAllByClientId(String clientId, Pageable pageable);
 
 	@Query("SELECT i FROM Invoice i WHERE i.clientId = :clientId " +
@@ -76,18 +73,27 @@ public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 	Page<Invoice> searchByClientId(@Param("clientId") String clientId,
 			@Param("search") String search, Pageable pageable);
 
+	/**
+	 * The one back-office list/export query. Every filter is null-tolerant, so status, free text and
+	 * the date window compose in any combination instead of multiplying into a branch per shape —
+	 * and the CSV the screen downloads is provably the same result set the screen is showing.
+	 * <p>
+	 * The window is half-open on the upper bound: callers pass the START of the day AFTER {@code to},
+	 * so an invoice created at 14:30 on the last day of the range is still inside it. A closed
+	 * {@code <=} on a date-at-midnight silently drops the final day.
+	 */
 	@Query("SELECT i FROM Invoice i WHERE " +
+			"(:status IS NULL OR i.status = :status) " +
+			"AND (:search IS NULL OR " +
 			"LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', :search, '%')) " +
 			"OR LOWER(i.debtorName) LIKE LOWER(CONCAT('%', :search, '%')) " +
 			"OR LOWER(i.supplierName) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(i.reference) LIKE LOWER(CONCAT('%', :search, '%'))")
-	Page<Invoice> searchAll(@Param("search") String search, Pageable pageable);
-
-	@Query("SELECT i FROM Invoice i WHERE i.status = :status AND (" +
-			"LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(i.debtorName) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(i.supplierName) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(i.reference) LIKE LOWER(CONCAT('%', :search, '%')))")
-	Page<Invoice> searchByStatus(@Param("status") InvoiceStatus status,
-			@Param("search") String search, Pageable pageable);
+			"OR LOWER(i.reference) LIKE LOWER(CONCAT('%', :search, '%'))) " +
+			"AND (:from IS NULL OR i.created >= :from) " +
+			"AND (:to IS NULL OR i.created < :to)")
+	Page<Invoice> searchBackOffice(@Param("status") InvoiceStatus status,
+			@Param("search") String search,
+			@Param("from") LocalDateTime from,
+			@Param("to") LocalDateTime to,
+			Pageable pageable);
 }

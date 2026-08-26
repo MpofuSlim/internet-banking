@@ -160,6 +160,10 @@ public class SecurityConfig {
 						// ---- invoice discounting review queue (client-submitted). Lists, suppliers
 						// and debtors are read; review/hold/release are maker actions; approve/reject
 						// are the supervisor decision. ----
+						// ABOVE the view rule on purpose — first match wins, and taking a copy of
+						// client names and settlement accounts out of the bank is its own permission.
+						.requestMatchers(HttpMethod.GET, "/api/back-office/invoice-discounting/export")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_EXPORT")
 						.requestMatchers(HttpMethod.GET,
 								"/back-office/invoice-discounting/**", "/api/back-office/invoice-discounting/**",
 								"/back-office/suppliers/**", "/api/back-office/suppliers/**",

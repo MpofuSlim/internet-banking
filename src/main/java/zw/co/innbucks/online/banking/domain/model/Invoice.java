@@ -119,6 +119,13 @@ public class Invoice extends AbstractEntity {
 	@Column(nullable = false)
 	@ColumnDefault("0")
 	private int disbursementAttempts;
+	// TRUE when the last attempt's outcome is UNKNOWN — BR may already have paid the supplier. Kept
+	// as a real column rather than inferred from responseDescription text, because it is the flag
+	// that stands between a retry and paying twice, and a reworded message must never silently
+	// downgrade a double-pay risk into an ordinary failure. Cleared when a retry is authorised.
+	@Column(nullable = false)
+	@ColumnDefault("false")
+	private boolean disbursementOutcomeUnknown;
 	private BigDecimal discountRate;
 	private BigDecimal discountAmount;
 	private BigDecimal netAmount;

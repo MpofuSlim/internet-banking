@@ -55,10 +55,13 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 	private static final String STP_MESSAGES_MAX_RANGE_DAYS_KEY         = "STP_MESSAGES_MAX_RANGE_DAYS";
 	private static final String RTGS_REVIEW_MAX_RANGE_DAYS_KEY          = "RTGS_REVIEW_MAX_RANGE_DAYS";
 	private static final String TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS_KEY = "TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS";
+	private static final String INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS_KEY =
+			"INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS";
 	private static final int STP_MESSAGES_MAX_RANGE_DAYS_DEFAULT         = 31;
 	private static final int RTGS_REVIEW_MAX_RANGE_DAYS_DEFAULT          = 31;
 	// TT shipped allowing a quarter — the configurable default must not silently narrow it.
 	private static final int TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS_DEFAULT = 92;
+	private static final int INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS_DEFAULT = 31;
 
 	// Recourse acceptance is a legal requirement — it must never silently disappear
 	// because the setting is missing or disabled, so this getter falls back to a
@@ -300,6 +303,12 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 	@Override
 	public int getTelegraphicTransferMaxRangeDays() {
 		return readRangeDays(TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS_KEY, TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS_DEFAULT);
+	}
+
+	@Override
+	public int getInvoiceDiscountingExportMaxRangeDays() {
+		return readRangeDays(INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS_KEY,
+				INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS_DEFAULT);
 	}
 
 	private int readRangeDays(String key, int defaultValue) {

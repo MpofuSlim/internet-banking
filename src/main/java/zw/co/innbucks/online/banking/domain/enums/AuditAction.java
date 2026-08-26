@@ -128,6 +128,8 @@ public enum AuditAction {
 	INVOICE_DISCOUNTING_HOLD_RELEASED(TRANSACTION),
 	INVOICE_DISCOUNTING_DISBURSED(TRANSACTION),
 	INVOICE_DISCOUNTING_DISBURSEMENT_FAILED(TRANSACTION),
+	INVOICE_DISCOUNTING_DISBURSEMENT_RETRY_REQUESTED(TRANSACTION),
+	INVOICE_DISCOUNTING_EXPORTED(TRANSACTION),
 	/** The bank's supplier/debtor enablement or credit-limit configuration for a client changed —
 	 *  it changes who may borrow and how much, so the change itself must leave a record. */
 	INVOICE_DISCOUNTING_CONFIG_CHANGED(SYSTEM),

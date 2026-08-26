@@ -63,6 +63,7 @@ public enum SystemPermission {
 	INVOICE_DISCOUNTING_VIEW("View the invoice discounting queue, suppliers and debtors", BACK_OFFICE, "Invoice discounting"),
 	INVOICE_DISCOUNTING_PROCESS("Review, hold and release client-submitted invoices", BACK_OFFICE, "Invoice discounting"),
 	INVOICE_DISCOUNTING_APPROVE("Approve or reject reviewed invoices", BACK_OFFICE, "Invoice discounting"),
+	INVOICE_DISCOUNTING_EXPORT("Export the invoice discounting list to CSV", BACK_OFFICE, "Invoice discounting"),
 
 	// ----- back office: STP messages (the MT103 traffic exchanged with TrustLink) -----
 	// Each mutation arrives as its own maker-checker permission pair, never by widening VIEW.

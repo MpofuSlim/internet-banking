@@ -5,8 +5,12 @@ import com.hazelcast.cp.lock.FencedLock;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVPrinter;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,8 +35,12 @@ import zw.co.innbucks.online.banking.domain.enums.AuditAction;
 import zw.co.innbucks.online.banking.domain.enums.AuditResult;
 import zw.co.innbucks.online.banking.domain.enums.AuthType;
 import zw.co.innbucks.online.banking.domain.enums.ClientFeature;
+import zw.co.innbucks.online.banking.domain.enums.InvoiceReportCsvHeader;
 import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
 import zw.co.innbucks.online.banking.domain.enums.OwnerType;
+import zw.co.innbucks.online.banking.domain.enums.ReviewEventType;
+import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
+import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
@@ -42,6 +50,7 @@ import zw.co.innbucks.core.util.TransactionUtil;
 import zw.co.innbucks.online.banking.service.ActionService;
 import zw.co.innbucks.online.banking.service.AttachmentService;
 import zw.co.innbucks.online.banking.service.AuthorizationService;
+import zw.co.innbucks.online.banking.service.BackOfficeReviewService;
 import zw.co.innbucks.online.banking.service.OverdraftFacilityService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.ClientFeatureService;
@@ -49,13 +58,22 @@ import zw.co.innbucks.online.banking.service.InvoiceDiscountingService;
 import zw.co.innbucks.online.banking.service.NotificationService;
 import zw.co.innbucks.online.banking.service.ParticipantService;
 import zw.co.innbucks.online.banking.service.SystemSettingService;
+import zw.co.innbucks.online.banking.util.FileUtils;
 import zw.co.innbucks.online.banking.util.ServiceUtils;
 import zw.co.innbucks.online.banking.util.WebUtil;
 
 import static zw.co.innbucks.core.util.Util.maskAccountNumber;
+import static zw.co.innbucks.online.banking.util.ServiceUtils.appLink;
 import static zw.co.innbucks.online.banking.util.ServiceUtils.escapeEmailHtml;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.io.PrintWriter;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.format.DateTimeFormatter;
+import java.util.stream.Stream;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -84,6 +102,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	/** Every audit record about an invoice names it the same way. */
 	private static final String AUDIT_RESOURCE_TYPE = "Invoice";
 
+	/** Hard ceiling on one export. Reached, the CSV says so — a silently truncated extract lies. */
+	static final int EXPORT_MAX_ROWS = 50_000;
+	private static final int EXPORT_PAGE_SIZE = 500;
+
+	private static final DateTimeFormatter CSV_DATE_FORMAT = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm");
+	private static final DateTimeFormatter CSV_DAY_FORMAT = DateTimeFormatter.ofPattern("dd MMM yyyy");
+
 	protected final InvoiceRepository    repository;
 	protected final ServiceConfig        serviceConfig;
 	protected final SystemSettingService systemSettingService;
@@ -99,6 +124,7 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	protected final AuditEventPublisher   auditEventPublisher;
 	protected final ClientFeatureService  clientFeatureService;
 	protected final HazelcastInstance     hazelcastInstance;
+	protected final BackOfficeReviewService backOfficeReviewService;
 
 	@Override
 	public JpaCrudRepository<Invoice> getRepository() {
@@ -576,6 +602,10 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			invoice.setResponseDescription("Approved and pending bank review");
 			put(invoice);
 
+			// The invoice has entered the bank's queue — open its timeline. One review per
+			// invoice; everything the bank does to it from here appends to this row.
+			openReviewTimeline(invoice);
+
 			// send BO review notification email
 			sendBoReviewNotification(invoice);
 
@@ -736,19 +766,117 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	// --- Back Office ---
 
 	@Override
-	public Page<Invoice> getAllInvoices(String search, Pageable pageable) {
-		if (StringUtils.hasText(search)) {
-			return repository.searchAll(ServiceUtils.escapeLikeWildcards(search), pageable);
-		}
-		return repository.findAllBy(pageable);
+	public Page<Invoice> getAllInvoices(String search, LocalDate from, LocalDate to, Pageable pageable) {
+		return getInvoicesByStatus(null, search, from, to, pageable);
 	}
 
 	@Override
-	public Page<Invoice> getInvoicesByStatus(InvoiceStatus status, String search, Pageable pageable) {
-		if (StringUtils.hasText(search)) {
-			return repository.searchByStatus(status, ServiceUtils.escapeLikeWildcards(search), pageable);
+	public Page<Invoice> getInvoicesByStatus(InvoiceStatus status, String search, LocalDate from, LocalDate to,
+			Pageable pageable) {
+
+		return repository.searchBackOffice(status, likeTerm(search), startOfDay(from), dayAfter(to), pageable);
+	}
+
+	@Override
+	@SneakyThrows
+	public byte[] exportCsv(InvoiceStatus status, String search, LocalDate from, LocalDate to) {
+
+		var out = new ByteArrayOutputStream();
+		int written = 0;
+		long totalMatching;
+
+		try (var csvPrinter = new CSVPrinter(new PrintWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8)),
+				// The comment marker exists solely for the truncation notice below.
+				CSVFormat.DEFAULT.builder().setHeader(InvoiceReportCsvHeader.class).setCommentMarker('#').build())) {
+
+			int page = 0;
+			Page<Invoice> current;
+
+			// Paged rather than one findAll: invoices are local, but a wide window on a growing table
+			// is still the query that eventually holds the whole extract in memory at once.
+			do {
+				current = getInvoicesByStatus(status, search, from, to,
+						PageRequest.of(page, EXPORT_PAGE_SIZE, Sort.by(Sort.Direction.DESC, "created")));
+				totalMatching = current.getTotalElements();
+
+				for (var invoice : current.getContent()) {
+					if (written == EXPORT_MAX_ROWS) {
+						break;
+					}
+					printRow(csvPrinter, invoice);
+					written++;
+				}
+				page++;
+			} while (written < EXPORT_MAX_ROWS && current.hasNext());
+
+			if (written == EXPORT_MAX_ROWS && totalMatching > EXPORT_MAX_ROWS) {
+				// NEVER truncate silently — the reader would take the file for the whole story.
+				// Say it in the file itself AND in the log.
+				csvPrinter.printComment(String.format(
+						"TRUNCATED: showing the %d most recent of %d matching invoices. "
+								+ "Narrow the filters to export the rest.", EXPORT_MAX_ROWS, totalMatching));
+				log.warn("Invoice discounting export truncated at {} rows of {} matching invoices",
+						EXPORT_MAX_ROWS, totalMatching);
+			}
 		}
-		return repository.findAllByStatus(status, pageable);
+
+		// The export leaves the building — a copy of client names and settlement accounts now exists
+		// outside the system. Record it before handing the file over.
+		Map<String, Object> details = new LinkedHashMap<>();
+		details.put("from", from);
+		details.put("to", to);
+		details.put("status", status);
+		details.put("search", StringUtils.hasText(search) ? search.trim() : null);
+		details.put("rows", written);
+		details.put("matching", totalMatching);
+		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_EXPORTED,
+				AUDIT_RESOURCE_TYPE, null, details);
+
+		return out.toByteArray();
+	}
+
+	/**
+	 * One CSV row, column-for-column with {@link InvoiceReportCsvHeader}. Every cell is routed
+	 * through {@code sanitizeCsvValue} so client-entered free text (invoice numbers, supplier and
+	 * debtor names) cannot smuggle a spreadsheet formula that executes when the credit team opens
+	 * the file.
+	 */
+	private void printRow(CSVPrinter csvPrinter, Invoice invoice) throws IOException {
+
+		csvPrinter.printRecord(Stream.of(
+				invoice.getCreated() != null ? invoice.getCreated().format(CSV_DATE_FORMAT) : "",
+				invoice.getInvoiceNumber(),
+				invoice.getSupplierName(),
+				invoice.getDebtorName(),
+				invoice.getAmount(),
+				invoice.getCurrency(),
+				invoice.getStatus(),
+				invoice.getDueDate() != null ? invoice.getDueDate().format(CSV_DAY_FORMAT) : "",
+				invoice.getApprovedAmount(),
+				invoice.getDisbursedAmount(),
+				invoice.getDisbursementReference(),
+				invoice.getDisbursedAt() != null ? invoice.getDisbursedAt().format(CSV_DATE_FORMAT) : "",
+				invoice.getDisbursementAttempts(),
+				invoice.getResponseDescription())
+				.map(FileUtils::sanitizeCsvValue)
+				.toArray());
+	}
+
+	/** A blank search box must reach the query as absent, not as an empty-string "contains". */
+	private static String likeTerm(String search) {
+
+		return StringUtils.hasText(search) ? ServiceUtils.escapeLikeWildcards(search) : null;
+	}
+
+	private static LocalDateTime startOfDay(LocalDate date) {
+
+		return date == null ? null : date.atStartOfDay();
+	}
+
+	/** Half-open upper bound — see {@code InvoiceRepository.searchBackOffice}. */
+	private static LocalDateTime dayAfter(LocalDate date) {
+
+		return date == null ? null : date.plusDays(1).atStartOfDay();
 	}
 
 	@Override
@@ -792,6 +920,12 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		details.put("adjustmentReason", reviewed.getAdjustmentReason());
 		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_BANK_REVIEWED, AUDIT_RESOURCE_TYPE,
 				reviewed.getId(), details);
+
+		recordTimelineEvent(reviewed, ReviewEventType.PROCESSED, StringUtils.hasText(reviewed.getAdjustmentReason())
+				? String.format("Approved %s: %s", WebUtil.formatAmount(reviewed.getApprovedAmount(),
+						String.valueOf(reviewed.getCurrency())), reviewed.getAdjustmentReason())
+				: String.format("Approved %s", WebUtil.formatAmount(reviewed.getApprovedAmount(),
+						String.valueOf(reviewed.getCurrency()))));
 
 		return reviewed;
 	}
@@ -866,6 +1000,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_BANK_APPROVED, AUDIT_RESOURCE_TYPE,
 				approved.getId(), details);
 
+		recordTimelineEvent(approved, ReviewEventType.APPROVED,
+				String.format("Reviewed by %s", approved.getBoReviewedByName()));
+
 		return approved;
 	}
 
@@ -906,6 +1043,8 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_BANK_REJECTED, AUDIT_RESOURCE_TYPE,
 				rejected.getId(), details);
 
+		recordTimelineEvent(rejected, ReviewEventType.REJECTED, reason);
+
 		return rejected;
 	}
 
@@ -943,6 +1082,8 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_HELD, AUDIT_RESOURCE_TYPE,
 				held.getId(), details);
 
+		recordTimelineEvent(held, ReviewEventType.HELD, reason);
+
 		return held;
 	}
 
@@ -971,7 +1112,108 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_HOLD_RELEASED, AUDIT_RESOURCE_TYPE,
 				released.getId(), invoiceDetails(released));
 
+		recordTimelineEvent(released, ReviewEventType.HOLD_RELEASED, null);
+
 		return released;
+	}
+
+	@Override
+	@SneakyThrows
+	public Invoice retryDisbursement(String invoiceId, String reason, boolean verifiedAtBank) {
+
+		var invoice = repository.findById(invoiceId)
+				.orElseThrow(() -> new ResourceNotFoundException("Failed to locate linked invoice"));
+
+		if (InvoiceStatus.ERROR != invoice.getStatus()) {
+			throw new ValidationException("Only failed invoices can be retried");
+		}
+
+		// The double-pay guard. BR may already have credited the supplier on the attempt that got no
+		// answer, and nothing in this system can tell — only a human looking at BankersRealm can. A
+		// blind retry here is the one way this feature loses the bank money, so it is refused
+		// outright rather than warned about.
+		if (invoice.isDisbursementOutcomeUnknown() && !verifiedAtBank) {
+			auditEventPublisher.publishDenied(AuditAction.INVOICE_DISCOUNTING_DISBURSEMENT_RETRY_REQUESTED,
+					"Retry attempted without confirming at BankersRealm that no funds moved",
+					invoiceDetails(invoice));
+			throw new ValidationException(
+					"Verify at Bankers Realm that no funds moved, then confirm to retry.");
+		}
+
+		if (!StringUtils.hasText(reason)) {
+			throw new ValidationException("A reason is required to retry a disbursement");
+		}
+		if (reason.trim().length() > 500) {
+			throw new ValidationException("The reason must be 500 characters or fewer");
+		}
+
+		var attemptsBefore = invoice.getDisbursementAttempts();
+
+		invoice.setStatus(InvoiceStatus.SUBMITTED);
+		invoice.setDisbursementAttempts(0);
+		invoice.setDisbursementOutcomeUnknown(false);
+		// ⚠ NEVER leave this blank. processDisbursement reads SUBMITTED + no responseDescription as
+		// an attempt that died mid-call and instantly re-parks the invoice — a retry that clears it
+		// looks, to the very next poll, exactly like the failure it was meant to undo.
+		invoice.setResponseDescription(String.format("Retry requested by %s: %s",
+				WebUtil.getUserFullName(), reason.trim()));
+
+		var retried = put(invoice);
+
+		log.info("Invoice {} disbursement retry requested by {} after {} attempts",
+				retried.getReference(), WebUtil.getUserFullName(), attemptsBefore);
+
+		// Published on the CALLER's thread — the officer who authorised the re-drive is in context
+		// here and nowhere downstream; the scheduled job that acts on it has no user at all.
+		var details = invoiceDetails(retried);
+		details.put("reason", reason.trim());
+		details.put("attemptsBefore", attemptsBefore);
+		details.put("verifiedAtBank", verifiedAtBank);
+		auditEventPublisher.publishSuccess(AuditAction.INVOICE_DISCOUNTING_DISBURSEMENT_RETRY_REQUESTED,
+				AUDIT_RESOURCE_TYPE, retried.getId(), details);
+
+		recordTimelineEvent(retried, ReviewEventType.RETRY_REQUESTED, reason.trim());
+
+		return retried;
+	}
+
+	/**
+	 * Opens the invoice's one review row — the timeline container the bank-side legs append to.
+	 * <p>
+	 * For an invoice the review row's own {@code status} is NOT authoritative: the Invoice's
+	 * status is, and every bank action below is recorded with {@code recordEvent} (append-only, no
+	 * state transition) rather than by driving the review state machine. Driving it would run a
+	 * SECOND maker-checker check over the same two people this service already checks, and an
+	 * invoice reviewed before this change would then be refused at approval — a live money-path
+	 * regression in exchange for a status nothing reads.
+	 */
+	private void openReviewTimeline(Invoice invoice) {
+
+		try {
+			backOfficeReviewService.openReview(ReviewResourceType.INVOICE_DISCOUNTING, invoice.getId(),
+					invoice.getClientId(), invoice.getSupplierName(), invoice.getReference());
+		} catch (Exception exception) {
+			log.error("Failed to open review timeline for invoice: {}", invoice.getReference(), exception);
+		}
+	}
+
+	/**
+	 * Appends one timeline event. All invoice disbursement events are INTERNAL — the client's own
+	 * invoice pages do not render this trail.
+	 * <p>
+	 * Swallowing is deliberate and load-bearing: this is called from the disbursement loop, which
+	 * moves money. A timeline write must never abort a disbursement cycle, and a throw here would
+	 * also poison an enclosing transaction even where the caller catches it.
+	 */
+	private void recordTimelineEvent(Invoice invoice, ReviewEventType eventType, String message) {
+
+		try {
+			backOfficeReviewService.recordEvent(ReviewResourceType.INVOICE_DISCOUNTING, invoice.getId(),
+					eventType, message, ReviewVisibility.INTERNAL);
+		} catch (Exception exception) {
+			log.error("Failed to record {} timeline event for invoice: {}",
+					eventType, invoice.getReference(), exception);
+		}
 	}
 
 	// --- Private helpers ---
@@ -1126,6 +1368,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 					invoice.getDisbursedAmount(), invoice.getDisbursementReference());
 
 			recordDisbursementOutcome(invoice, true, null);
+			recordTimelineEvent(invoice, ReviewEventType.DISBURSED, String.format("%s to %s (%s)",
+					WebUtil.formatAmount(invoice.getDisbursedAmount(), String.valueOf(invoice.getCurrency())),
+					maskAccountNumber(invoice.getSettlementAccount(), '*'), invoice.getDisbursementReference()));
 			notifyClientOfDisbursement(invoice);
 		} else {
 			// BR answered and said no: it is the authority that the transfer did NOT complete, and
@@ -1146,12 +1391,15 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		invoice.setStatus(InvoiceStatus.ERROR);
 		invoice.setResponseDescription(reason + " — verify at BankersRealm before re-driving");
+		invoice.setDisbursementOutcomeUnknown(true);
 		repository.saveAndFlush(invoice);
 
 		log.error("Invoice {} parked after disbursement attempt {} with UNKNOWN outcome: {}",
 				invoice.getReference(), invoice.getDisbursementAttempts(), reason);
 
 		recordDisbursementOutcome(invoice, false, invoice.getResponseDescription());
+		recordTimelineEvent(invoice, ReviewEventType.DISBURSEMENT_FAILED, invoice.getResponseDescription());
+		notifyDisbursementFailure(invoice);
 	}
 
 	private void recordDisbursementFailure(Invoice invoice, String reason) {
@@ -1171,6 +1419,19 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 		repository.saveAndFlush(invoice);
 
 		recordDisbursementOutcome(invoice, false, reason);
+
+		// Every attempt, not just the last: "the bank tried three times" is the story the timeline
+		// exists to tell, and it cannot be reconstructed from a single terminal row.
+		recordTimelineEvent(invoice, ReviewEventType.DISBURSEMENT_FAILED,
+				String.format("Attempt %d of %d: %s", invoice.getDisbursementAttempts(),
+						serviceConfig.getInvoiceDisbursementMaxAttempts(), reason));
+
+		// Only the terminal outcome is mailed. A retryable attempt is noise: the job will try again
+		// on its own, and an inbox that fills with "attempt 2 of 5 failed" is an inbox nobody reads
+		// on the day the one that matters arrives.
+		if (InvoiceStatus.ERROR == invoice.getStatus()) {
+			notifyDisbursementFailure(invoice);
+		}
 	}
 
 	/**
@@ -1217,6 +1478,36 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 			var content = getDisbursedEmailBody(invoice);
 			notificationService.sendEmail(
 					new String[]{initiatorOptional.get().getEmail()}, subject, content, true);
+		}
+	}
+
+	/**
+	 * Tells the credit team an invoice has stopped moving. Sent to the SAME static recipient list the
+	 * review queue uses — a config list, not a lookup of who is logged in: this runs on the scheduled
+	 * job thread where there is no user, and the people who recover a failed disbursement are a
+	 * standing team, not whoever happened to touch the invoice.
+	 * <p>
+	 * Notification must never take the money path down with it — a mail server that is refusing
+	 * connections cannot be allowed to abort the disbursement cycle for every other invoice behind
+	 * this one, so the failure is logged and swallowed.
+	 */
+	private void notifyDisbursementFailure(Invoice invoice) {
+
+		var recipients = serviceConfig.getInvoiceReviewNotificationRecipients();
+
+		if (recipients.isEmpty()) {
+			log.warn("No invoice notification recipients configured — nobody was told invoice {} needs attention",
+					invoice.getReference());
+			return;
+		}
+
+		try {
+			var subject = String.format("Invoice Disbursement Needs Attention - %s", invoice.getReference());
+			notificationService.sendEmail(recipients.toArray(String[]::new), subject,
+					getDisbursementFailureEmailBody(invoice), true);
+		} catch (Exception exception) {
+			log.error("Failed to send disbursement failure notification for invoice: {}",
+					invoice.getReference(), exception);
 		}
 	}
 
@@ -1441,6 +1732,33 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
 				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<p>https://banking.innbucks.co.zw</p>" +
+				"<img style='margin-top: 15px;' width='50%' height='50%' " +
+				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
+				"</div>";
+	}
+
+	private String getDisbursementFailureEmailBody(Invoice invoice) {
+
+		var invoiceLink = appLink(serviceConfig.getAppBaseUrl(), "back-office/invoice-discounting/" + invoice.getId());
+
+		return "<div style='padding-right:30px;padding-left:30px;padding-bottom:20px;width:75%;padding-top:20px;" +
+				"font-family:Verdana'>Good day,<br/><br/>" +
+				"Disbursement of the following invoice did not complete and needs attention:" +
+				String.format("<h4>Reference: %s</h4>", invoice.getReference()) +
+				String.format("<h4>Invoice Number: %s</h4>", escapeEmailHtml(invoice.getInvoiceNumber())) +
+				String.format("<h4>Supplier: %s</h4>", escapeEmailHtml(invoice.getSupplierName())) +
+				String.format("<h4>Amount: %s</h4>", WebUtil.formatAmount(invoice.resolveDisbursementAmount(),
+						String.valueOf(invoice.getCurrency()))) +
+				String.format("<h4>Attempts: %s</h4>", invoice.getDisbursementAttempts()) +
+				// The failure text carries a BankersRealm response through to a human mailbox —
+				// escape it like any other value this service did not author.
+				String.format("<h4>Reason: %s</h4>",
+						StringUtils.hasText(invoice.getResponseDescription())
+								? escapeEmailHtml(invoice.getResponseDescription()) : "No reason recorded") +
+				String.format("<p>Open the invoice in the back office to review and retry it:<br/>" +
+						"<a href='%s'>%s</a></p>", invoiceLink, invoiceLink) +
+				"<br/><p>For your security, do not share your login credentials or any verification codes with " +
+				"anyone.<br/>InnBucks will never call, email, or text you asking for this information.</p>" +
 				"<img style='margin-top: 15px;' width='50%' height='50%' " +
 				"src='https://banking.innbucks.co.zw/img/logo/innbucks-logo-md.jpeg' alt='Logo'/>" +
 				"</div>";

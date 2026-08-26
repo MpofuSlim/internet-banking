@@ -70,4 +70,10 @@ public interface SystemSettingService extends JpaCrudService<SystemSetting> {
 	 * does not silently narrow what International Banking can already export.
 	 */
 	int getTelegraphicTransferMaxRangeDays();
+
+	/**
+	 * Invoice discounting list + its CSV export. Key
+	 * {@code INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS}; default one month.
+	 */
+	int getInvoiceDiscountingExportMaxRangeDays();
 }

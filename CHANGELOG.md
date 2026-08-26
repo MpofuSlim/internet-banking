@@ -11,6 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Back office can now see, understand and recover an invoice whose payout did not complete
+  - A new **Needs Attention** tab on the Invoices list, with a count, gathers every invoice whose disbursement stopped — these used to be visible only to someone reading the server logs
+  - The invoice page now shows a Disbursement panel: how many attempts were made out of how many allowed, what Bankers Realm last said, the loan account, and the payout reference and date
+  - Credit staff can retry a failed payout from the invoice page with a reason, instead of raising it with engineering; the invoice rejoins the payout queue and is re-attempted within a few minutes
+  - Where the bank never got an answer and the supplier may already have been paid, retrying additionally requires the officer to confirm they have checked at Bankers Realm that no money moved — this is refused outright otherwise
+  - The credit team is emailed the moment a payout finally fails, with a link straight to the invoice; ordinary attempts that will be retried automatically stay quiet
+- A Review Timeline on the invoice page shows the bank's side of the request over time
+  - Submitted, reviewed, approved, rejected, held, released, every failed payout attempt, each retry and the successful payout, each with who did it and when
+  - Invoices raised before this change have no history to show and say so
+- The Invoices list can now be filtered by date and downloaded
+  - The tab, the search box and the date range work together, and the download is exactly the list on screen
+  - Downloading needs its own permission (Credit Supervisor) because the file carries customer names and settlement accounts out of the bank; existing environments need the accompanying database script before the button works (docs/db/invoice-discounting-export-role-grant.sql)
+  - The date range is required for a download and is capped — 31 days by default, adjustable in System Settings
 - Customers approved for invoice discounting now have it in their menu
   - A supplier could reach the feature only by being sent the web address; there was no way to navigate to it from the portal
   - The entry appears only for customers enabled as a discounting supplier, and only where the feature is switched on for their customer type — everyone else sees no change

@@ -433,6 +433,7 @@ Admin → System Settings to change a ceiling; it bites on the next page load, n
 | `STP_MESSAGES_MAX_RANGE_DAYS` | STP messages list + its CSV export | 31 |
 | `RTGS_REVIEW_MAX_RANGE_DAYS` | RTGS review queue + its CSV download | 31 |
 | `TELEGRAPHIC_TRANSFER_MAX_RANGE_DAYS` | Telegraphic transfer queue + its CSV report | 92 (the ceiling the screen shipped with) |
+| `INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS` | Invoice discounting list + its CSV export | 31 |
 
 A non-positive or non-numeric value is treated as misconfiguration and falls back to the default —
 a zero ceiling would brick the screen, not tighten it. (The invoice-discounting risk/pricing keys in
