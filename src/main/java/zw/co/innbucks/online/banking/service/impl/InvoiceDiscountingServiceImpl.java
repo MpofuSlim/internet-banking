@@ -73,6 +73,8 @@ import java.io.PrintWriter;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.temporal.ChronoField;
 import java.util.stream.Stream;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -106,8 +108,21 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	static final int EXPORT_MAX_ROWS = 50_000;
 	private static final int EXPORT_PAGE_SIZE = 500;
 
-	private static final DateTimeFormatter CSV_DATE_FORMAT = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm");
-	private static final DateTimeFormatter CSV_DAY_FORMAT = DateTimeFormatter.ofPattern("dd MMM yyyy");
+	// Month names are pinned rather than taken from the locale. Java's CLDR data abbreviates
+	// September as "Sept" for English, while every screen in the app renders it "Sep" (moment's
+	// "DD MMM YYYY"). An export column that disagrees with the screen it was exported from is the
+	// kind of drift someone eventually reconciles by hand.
+	private static final Map<Long, String> CSV_MONTHS = Map.ofEntries(
+			Map.entry(1L, "Jan"), Map.entry(2L, "Feb"), Map.entry(3L, "Mar"), Map.entry(4L, "Apr"),
+			Map.entry(5L, "May"), Map.entry(6L, "Jun"), Map.entry(7L, "Jul"), Map.entry(8L, "Aug"),
+			Map.entry(9L, "Sep"), Map.entry(10L, "Oct"), Map.entry(11L, "Nov"), Map.entry(12L, "Dec"));
+
+	private static final DateTimeFormatter CSV_DATE_FORMAT = new DateTimeFormatterBuilder()
+			.appendPattern("dd ").appendText(ChronoField.MONTH_OF_YEAR, CSV_MONTHS)
+			.appendPattern(" yyyy HH:mm").toFormatter();
+	private static final DateTimeFormatter CSV_DAY_FORMAT = new DateTimeFormatterBuilder()
+			.appendPattern("dd ").appendText(ChronoField.MONTH_OF_YEAR, CSV_MONTHS)
+			.appendPattern(" yyyy").toFormatter();
 
 	protected final InvoiceRepository    repository;
 	protected final ServiceConfig        serviceConfig;
@@ -1190,6 +1205,15 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	private void openReviewTimeline(Invoice invoice) {
 
 		try {
+			// Idempotent: also called lazily on the first appended event, for invoices that reached the
+			// bank's queue before this timeline existed. Checked rather than caught — openReview throws
+			// on a duplicate, and a throw inside an active transaction poisons it whether or not the
+			// caller catches.
+			if (backOfficeReviewService.findByResource(ReviewResourceType.INVOICE_DISCOUNTING, invoice.getId())
+					.isPresent()) {
+				return;
+			}
+
 			backOfficeReviewService.openReview(ReviewResourceType.INVOICE_DISCOUNTING, invoice.getId(),
 					invoice.getClientId(), invoice.getSupplierName(), invoice.getReference());
 		} catch (Exception exception) {
@@ -1208,6 +1232,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	private void recordTimelineEvent(Invoice invoice, ReviewEventType eventType, String message) {
 
 		try {
+			// recordEvent is a deliberate no-op when there is no review row to append to — and every
+			// invoice that entered the bank's queue before this timeline shipped has none. Those are
+			// exactly the invoices this recovery flow exists for, so without opening the container
+			// here their retries, failures and disbursements would record nothing, permanently.
+			// A timeline that starts late is honest; one that never starts is a missing record.
+			openReviewTimeline(invoice);
+
 			backOfficeReviewService.recordEvent(ReviewResourceType.INVOICE_DISCOUNTING, invoice.getId(),
 					eventType, message, ReviewVisibility.INTERNAL);
 		} catch (Exception exception) {
