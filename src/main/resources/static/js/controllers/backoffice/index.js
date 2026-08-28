@@ -20,7 +20,7 @@ const CLOSED_STATES = ['REJECTED', 'CANCELLED'];
 
 // Per-card findings feeding the pulse strip. null = card absent (role) or its
 // source failed — those are simply left out of the verdict.
-const pulse = { rtgs: null, batches: null, transactions: null, telegraphicTransfer: null };
+const pulse = { rtgs: null, batches: null, transactions: null, telegraphicTransfer: null, invoiceDiscounting: null };
 
 const setup = {
     bindUI: () => {
@@ -56,6 +56,7 @@ const setup = {
             events.loadTransactions(),
             events.loadCorporates(),
             events.loadTtQueue(),
+            events.loadInvoiceDiscounting(),
             events.loadRates()
         ];
         // allSettled-style: $.when is fail-fast on rejection, which would render
@@ -166,6 +167,51 @@ const events = {
         $card.find('.js-footnote').empty()
             .append('<span class="legend-indicator bg-warning"></span>').append(document.createTextNode(processing + ' to process · '))
             .append('<span class="legend-indicator bg-info ms-1"></span>').append(document.createTextNode(approval + ' to approve'));
+    },
+
+    // ---------- invoice discounting ----------
+
+    loadInvoiceDiscounting: () => {
+        if (!$('#invoiceDiscountingCard').length) return null;
+        // Purpose-built count endpoints here rather than the RTGS/TT recordsTotal trick —
+        // this desk already exposes them, and they are cheaper than a paged list query.
+        const countFor = (path) => $.ajax({url: '/api/back-office/invoice-discounting/' + path + '/count'});
+        return $.when(countFor('pending-review'), countFor('pending-approval'), countFor('needs-attention'))
+            .done((review, approval, attention) => {
+                if (typeof review[0] !== 'number') {
+                    events.markSectionUnavailable(['invoiceDiscountingCard']);
+                    pulse.invoiceDiscounting = null;
+                    return;
+                }
+                events.markSectionAvailable('invoiceDiscountingCard');
+                events.renderInvoiceDiscountingCard(review[0], approval[0], attention[0]);
+                pulse.invoiceDiscounting = {
+                    awaiting: review[0] + approval[0],
+                    needsAttention: attention[0]
+                };
+            })
+            .fail(() => {
+                events.markSectionUnavailable(['invoiceDiscountingCard']);
+                pulse.invoiceDiscounting = null;
+            });
+    },
+
+    renderInvoiceDiscountingCard: (review, approval, attention) => {
+        const $card = $('#invoiceDiscountingCard');
+        const total = review + approval;
+        helper.countTo($card.find('.js-value'), total);
+        $card.find('.js-value')
+            .toggleClass('dash-num-attention', total > 0)
+            .toggleClass('text-dark', total === 0);
+        const $footnote = $card.find('.js-footnote').empty()
+            .append('<span class="legend-indicator bg-warning"></span>').append(document.createTextNode(review + ' to review · '))
+            .append('<span class="legend-indicator bg-info ms-1"></span>').append(document.createTextNode(approval + ' to approve' + (attention > 0 ? ' · ' : '')));
+        // A failed disbursement is money that did not move, so it is named on the card even
+        // though it is not part of "awaiting you".
+        if (attention > 0) {
+            $footnote.append('<span class="legend-indicator bg-danger ms-1"></span>')
+                .append(document.createTextNode(attention + ' needing attention'));
+        }
     },
 
     // ---------- batch payments ----------
@@ -372,6 +418,18 @@ const events = {
                 href: '/back-office/transactions', tone: 'danger'
             });
         }
+        if (pulse.invoiceDiscounting && pulse.invoiceDiscounting.needsAttention > 0) {
+            attention.push({
+                label: pulse.invoiceDiscounting.needsAttention + ' invoice disbursement(s) needing attention',
+                href: '/back-office/invoice-discounting', tone: 'danger'
+            });
+        }
+        if (pulse.invoiceDiscounting && pulse.invoiceDiscounting.awaiting > 0) {
+            attention.push({
+                label: pulse.invoiceDiscounting.awaiting + ' invoice(s) awaiting you',
+                href: '/back-office/invoice-discounting', tone: 'warning'
+            });
+        }
         if (pulse.telegraphicTransfer && pulse.telegraphicTransfer.awaiting > 0) {
             attention.push({
                 label: pulse.telegraphicTransfer.awaiting + ' telegraphic transfer(s) awaiting you',
@@ -381,7 +439,7 @@ const events = {
 
         // Roles whose gates render none of the monitored cards (e.g. a plain
         // BACK_OFFICE umbrella role) get a neutral greeting, not a false alarm.
-        if (!$('#rtgsCard, #batchCard, #tranCard, #telegraphicTransferCard').length) {
+        if (!$('#rtgsCard, #batchCard, #tranCard, #telegraphicTransferCard, #invoiceDiscountingCard').length) {
             $('#pulseDot').attr('data-tone', 'ok');
             helper.setVerdict('Ready when you are');
             $('#pulseSubline').text('Nothing here needs monitoring — jump in from the quick actions.');

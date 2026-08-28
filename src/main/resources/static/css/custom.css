@@ -281,6 +281,16 @@
 }
 .dash-attention-chip.is-danger:hover { color: var(--bs-danger, #ed4c78); }
 
+/* --- Queue filter bars (invoices, STP messages, telegraphic transfers share these ids).
+   The bars use btn-sm to keep the header compact on desktop, which lands at 37px — under
+   the 44px touch target a phone needs. Breakpoint-scoped, so desktop is unchanged. */
+@media (max-width: 575.98px) {
+    #filterBtn,
+    #clearFilterBtn {
+        min-height: 44px;
+    }
+}
+
 /* --- Back-office dashboard: quick-action tiles. Borderless to keep the page
    light — a soft tint wash appears on hover instead of a boxed lift. */
 .dash-action-tile {

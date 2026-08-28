@@ -10,12 +10,33 @@ const setup = {
         maxRangeDays = parseInt($('#dateRangeFilter').data('max-range-days'), 10) || maxRangeDays;
     },
     bindEvents: () => {
-        // Status filter tabs
-        $('#statusTabs .nav-link').on('click', function () {
-            $('#statusTabs .nav-link').removeClass('active');
-            $(this).addClass('active');
-            currentStatusFilter = $(this).data('status') || '';
+        // Status, date window and search apply together on Filter — the STP messages screen's
+        // model, so the two back-office queues behave the same way under the same hands.
+        $('#filterBtn').on('click', function () {
+            events.applyFilters();
+        });
+
+        $('#clearFilterBtn').on('click', function () {
+            const statusSelect = document.getElementById('statusFilter');
+            if (statusSelect && statusSelect.tomselect) {
+                statusSelect.tomselect.setValue('ALL');
+            }
+            $('#dateRangeFilter').val('');
+            fromDate = null;
+            toDate = null;
+            currentStatusFilter = '';
             invoicesDataTable.ajax.reload();
+        });
+
+        // The chip is the alarm AND the way to act on it: one click filters to exactly the invoices
+        // it is counting, so the number and the list can never tell different stories.
+        $('#needsAttentionChip').on('click', function (event) {
+            event.preventDefault();
+            const statusSelect = document.getElementById('statusFilter');
+            if (statusSelect && statusSelect.tomselect) {
+                statusSelect.tomselect.setValue('ERROR');
+            }
+            events.applyFilters();
         });
 
         // A plain navigation, not an AJAX call — the browser handles the file download, and the
@@ -63,14 +84,12 @@ const setup = {
             $(this).val(picker.startDate.format('YYYY-MM-DD') + ' - ' + picker.endDate.format('YYYY-MM-DD'));
             fromDate = picker.startDate.format('YYYY-MM-DD');
             toDate = picker.endDate.format('YYYY-MM-DD');
-            invoicesDataTable.ajax.reload();
         });
 
         $('#dateRangeFilter').on('cancel.daterangepicker', function () {
             $(this).val('');
             fromDate = null;
             toDate = null;
-            invoicesDataTable.ajax.reload();
         });
     },
     loadData: () => {
@@ -153,49 +172,36 @@ const events = {
                 }
             }
         );
+
+        // The header badge counts what the current filter matches. Driven off the table's own
+        // draw rather than a separate count call, so the number beside the title can never
+        // disagree with the rows underneath it.
+        invoicesDataTable.on('draw.dt', function () {
+            $('#invoiceCount').text(invoicesDataTable.page.info().recordsDisplay);
+        });
+    },
+    applyFilters: () => {
+        const status = $('#statusFilter').val();
+        currentStatusFilter = (!status || status === 'ALL') ? '' : status;
+        invoicesDataTable.ajax.reload();
     },
     loadStatusCounts: () => {
-        $.ajax({
-            type: 'GET',
-            url: '/api/back-office/invoice-discounting/pending-review/count',
-            success: function (count) {
-                $('#pendingReviewBadge').text(count);
-            },
-            error: function () {
-                $('#pendingReviewBadge').text('-');
-            }
-        });
-
-        $.ajax({
-            type: 'GET',
-            url: '/api/back-office/invoice-discounting/pending-approval/count',
-            success: function (count) {
-                $('#pendingApprovalBadge').text(count);
-            },
-            error: function () {
-                $('#pendingApprovalBadge').text('-');
-            }
-        });
-
-        $.ajax({
-            type: 'GET',
-            url: '/api/back-office/invoice-discounting/on-hold/count',
-            success: function (count) {
-                $('#onHoldBadge').text(count);
-            },
-            error: function () {
-                $('#onHoldBadge').text('-');
-            }
-        });
-
+        // Only the needs-attention count has a surface now that the status tabs are one select —
+        // the pending-review / pending-approval / on-hold count endpoints stay for the API, but
+        // nothing on this screen shows them, so nothing fetches them.
         $.ajax({
             type: 'GET',
             url: '/api/back-office/invoice-discounting/needs-attention/count',
             success: function (count) {
                 $('#needsAttentionBadge').text(count);
+                // Shown only when it has something to say. A chip permanently reading "0 needing
+                // attention" is a line of the page header spent telling the officer nothing.
+                toggleElementVisibility('needsAttentionChip', count > 0);
             },
             error: function () {
+                // The count is unknown, not zero — say so rather than implying all-clear.
                 $('#needsAttentionBadge').text('-');
+                toggleElementVisibility('needsAttentionChip', true);
             }
         });
     }
