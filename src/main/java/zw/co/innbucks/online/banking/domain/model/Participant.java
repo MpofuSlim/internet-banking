@@ -74,6 +74,15 @@ public class Participant extends AbstractEntity {
 	// (serviceConfig.overdraftFacilityLimitCurrency); revisit if multi-currency facilities are needed.
 	private LocalDate discountingSupplierLimitExpiry;
 
+	// Pricing credit sets when it sizes the facility (UAT round 1 — I5 "allow it to be set by credit",
+	// J3 "when setting the limit, interest rate must be set as well"). Percent p.a. and flat percent,
+	// the same units the retired global settings used. There is NO global fallback: these are the only
+	// source of a supplier's rates, so an invoice can be priced only for a supplier credit has priced.
+	// Nullable on purpose — "a supplier must have rates" is a BUSINESS rule enforced by the service
+	// guard, not the schema; a NOT NULL add would have to invent a rate for every existing row.
+	private BigDecimal discountingDiscountRate;
+	private BigDecimal discountingFeeRate;
+
 	private BigDecimal discountingDebtorLimit;
 
 	// --- Bank receivable-discounting facility (BankersRealm) ---

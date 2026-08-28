@@ -3,7 +3,12 @@
 What each back-office role can see and reach. Use this as the single reference when reviewing RBAC.
 
 **Last verified:** July 2026 (re-derived from `SecurityConfig`, `SeededRole`, `sidebar.html` and
-`corporate-client.html` after the permissions/roles migration)
+`corporate-client.html` after the permissions/roles migration), **partially refreshed 2026-08-28** for
+invoice discounting: the Roles list, the URL-guard rules and the header note are current.
+
+> ⚠️ **Still stale, flagged rather than silently left:** the ✓/✗ column tables below (sidebar, per-corporate
+> tabs) predate the credit roles and have **no C / CS columns**. Read the Roles table and the URL guards —
+> both current — as authoritative until someone rebuilds the column tables.
 
 > **Read this first.** Back-office access is **permission-based**, not role-name-based. Every URL rule and
 > every sidebar expression checks a **granular authority** (`hasAnyAuthority("ROLE_ADMIN", "BATCH_VIEW")`).
@@ -12,9 +17,12 @@ What each back-office role can see and reach. Use this as the single reference w
 > sidebar expressions. A user's access is exactly the union of the permissions in their assigned roles.
 > Reason about access by **permission**; the role columns below are just the seeded bundles.
 >
-> **Invoice Discounting is NOT in this build.** It ships on `feature/invoice-discounting` — there are no
-> `CREDIT_*` permissions in `SystemPermission`, no IDC URL rules, no IDC sidebar entry and no IDC corporate
-> tab. Rows for it have been removed rather than kept as speculation.
+> **Invoice Discounting IS in this build** (corrected 2026-08-28 — the note that used to sit here said the
+> opposite and was years out of date). Its permissions are `INVOICE_DISCOUNTING_VIEW` / `_PROCESS` /
+> `_APPROVE` / `_EXPORT` / `_LIMITS` — note the prefix is `INVOICE_DISCOUNTING_*`, never `CREDIT_*` — and it
+> has URL rules, a sidebar entry and a per-corporate tab. The client-facing half is additionally gated by
+> `ClientFeature.INVOICE_DISCOUNTING`, which is a **feature** switch, not an access one: it decides whether
+> a client may submit, never who in the bank may act.
 
 ---
 
@@ -26,7 +34,7 @@ When any of these change, the matrix below needs to be re-checked:
 |---|---|---|
 | **URL guards** (server-side, 403 if denied) | `src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java` | Hard access control. Authoritative. Locked by `SecurityConfigCoverageTest`. |
 | **Permission catalog** | `src/main/java/zw/co/innbucks/online/banking/domain/enums/SystemPermission.java` | Every authority that exists, its scope (SYSTEM / BACK_OFFICE / CLIENT / LEGACY) and its domain label. |
-| **Seeded roles** | `src/main/java/zw/co/innbucks/online/banking/domain/enums/SeededRole.java` | The nine bundles inserted at startup. Ops may edit their permission sets at runtime; names are locked. |
+| **Seeded roles** | `src/main/java/zw/co/innbucks/online/banking/domain/enums/SeededRole.java` | The eleven bundles inserted at startup. Ops may edit their permission sets at runtime; names are locked. ⚠️ Seeding uses `postIfNotFound`: a **new** role seeds complete on the next boot, an **existing** role's permission set is never repaired — widening one needs a `docs/db/` grant. |
 | **Sidebar visibility** | `src/main/resources/templates/fragments/sidebar.html` | What appears in the left nav. All `hasAnyAuthority`. |
 | **In-page guards** | `src/main/resources/templates/fragments/corporate-client.html` (per-corporate tabs) and individual page templates | Buttons / tabs / sections inside a page. |
 
@@ -34,7 +42,7 @@ When any of these change, the matrix below needs to be re-checked:
 
 ## Roles
 
-The nine roles seeded by `SeededRole` at startup, with the short codes used in the tables below.
+The eleven roles seeded by `SeededRole` at startup, with the short codes used in the tables below.
 Roles are **data** — a custom role granting the same permissions gets the same access.
 
 | Code | Seeded role | Permissions granted |
@@ -44,6 +52,8 @@ Roles are **data** — a custom role granting the same permissions gets the same
 | **TS** | Teller Supervisor | Teller **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE` |
 | **O** | Operations Officer | `CORPORATES_VIEW`, `TRANSFER_VIEW`, `TRANSFER_INITIATE`, `RTGS_VIEW`, `BATCH_VIEW`, `BATCH_INITIATE` (no ZIMRA), `STP_MESSAGES_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGE_RESUBMIT_INITIATE`, `STP_MESSAGE_REPROCESS_INITIATE`, `STP_MESSAGE_REPAIR_INITIATE` (all three maker halves — repair's INITIATE moved here by ops decision 2026-08-19; every APPROVE half sits with Operations Supervisor) |
 | **OS** | Operations Supervisor | Operations Officer **+** `TRANSFER_APPROVE`, `RTGS_APPROVE`, `BATCH_APPROVE`, `STP_MESSAGE_RESUBMIT_APPROVE`, `STP_MESSAGE_REPROCESS_APPROVE`, `STP_MESSAGE_REPAIR_APPROVE`, `STP_MESSAGES_EXPORT` (maker ≠ checker holds on every verb — nobody approves their own request; the CSV export sits at supervisor — the file carries client account numbers and names out of the system) |
+| **C** | Credit Officer | `INVOICE_DISCOUNTING_VIEW`, `INVOICE_DISCOUNTING_PROCESS`, `CORPORATES_VIEW` — reviews, holds and releases client-submitted invoices. **No `INVOICE_DISCOUNTING_LIMITS_MANAGE`**: reviewing invoices does not carry the right to size the facility they are drawn against |
+| **CS** | Credit Supervisor | Credit Officer **+** `INVOICE_DISCOUNTING_APPROVE`, `INVOICE_DISCOUNTING_EXPORT` (the CSV carries client names and settlement accounts out of the bank, so export sits at supervisor — same split as rules 10 and 13g). Also **no** `_LIMITS_MANAGE` |
 | **IB** | International Banking Officer | `TELEGRAPHIC_TRANSFER_VIEW`, `TELEGRAPHIC_TRANSFER_PROCESS` — telegraphic transfers only |
 | **IBS** | International Banking Supervisor | IB **+** `TELEGRAPHIC_TRANSFER_APPROVE` |
 | **SS** | System Support | **every** back-office `_VIEW` **+** `CORPORATE_USERS_MANAGE`, `PROFILE_ACCESS_MANAGE`, `CORPORATE_DETAILS_MANAGE`, `CORPORATE_ACCOUNTS_MANAGE`, `USERS_MANAGE`, `ZIMRA_PROCESS` |
@@ -56,6 +66,13 @@ Roles are **data** — a custom role granting the same permissions gets the same
 `TRANSFER_VIEW`, `RTGS_VIEW`, `TELEGRAPHIC_TRANSFER_VIEW`, `BATCH_VIEW`, `ZIMRA_VIEW`, `APPROVAL_TIERS_VIEW`,
 `USERS_VIEW`, `ROLES_VIEW`, `DEPARTMENTS_VIEW`, `RTGS_HOLIDAYS_VIEW`, `STP_MESSAGES_VIEW`, `SYSTEM_SETTINGS_VIEW`,
 `AUDIT_VIEW`.
+
+⚠️ `INVOICE_DISCOUNTING_LIMITS_MANAGE` is held by **no seeded role either** — by request (2026-08-28),
+because the credit team is still confirming who sizes facilities, and a seeded role would have pre-empted
+that by handing the capability to whoever already held the role's name. Grant it per person from
+Admin → Roles; `SeededRoleTest.DELIBERATELY_ADMIN_ONLY` records the decision so the gap reads as
+deliberate rather than as an oversight. Note the consequence: **until it is granted, only `ROLE_ADMIN`
+can set a discounting limit.**
 
 ⚠️ `AUDIT_EXPORT` does **not** end in `_VIEW`, so **no seeded role holds it** — not even Auditor. Only
 `ROLE_ADMIN` can export the trail until someone composes a custom role granting it. That is deliberate:
@@ -151,6 +168,11 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 13f | GET | `/api/back-office/stp/message-actions/**` | `STP_MESSAGES_VIEW` (pending-action panel, row badges, work-queue tiles) |
 | 13g | GET | `/api/back-office/stp/messages/export` | `STP_MESSAGES_EXPORT` — **must precede 13h**, or an `STP_MESSAGES_VIEW` holder could walk out with the file (same split as rule 10) |
 | 13h | GET | `/back-office/stp/messages`, `/back-office/stp/messages/**` (standalone message details), `/api/back-office/stp/messages/**` | `STP_MESSAGES_VIEW` — **GET only**: every mutation above carries its own explicit rule; non-GET falls through to the back-office backstop |
+| 13i | GET | `/api/back-office/invoice-discounting/export` | `INVOICE_DISCOUNTING_EXPORT` — **must precede 13j**, or a viewer could walk out with client names and settlement accounts (same split as rules 10 and 13g) |
+| 13j | GET | `/back-office/invoice-discounting/**` + API, `/back-office/suppliers/**` + API, `/back-office/debtors/**` + API | `INVOICE_DISCOUNTING_VIEW` — **GET only**, and wider than its name suggests: it opens the whole supplier and debtor book, not just the invoice queue |
+| 13k | POST | `/api/back-office/invoice-discounting/*/approve` | `INVOICE_DISCOUNTING_APPROVE` — the bank-side decision, dual control (the reviewer may not also approve) |
+| 13l | POST | `/api/back-office/invoice-discounting/*/reject` | `INVOICE_DISCOUNTING_PROCESS` **or** `INVOICE_DISCOUNTING_APPROVE` — mirrors rule 16. Dual control exists to stop one person paying money **out**, not to stop one person refusing |
+| 13m | any | `/api/back-office/invoice-discounting/**` | `INVOICE_DISCOUNTING_PROCESS` (review / hold / release / retry disbursement) |
 | 14 | GET | `/back-office/transactions/telegraphic-transfer/**` + API | `TELEGRAPHIC_TRANSFER_VIEW` |
 | 15 | POST | `/api/back-office/transactions/telegraphic-transfer/*/approve` | `TELEGRAPHIC_TRANSFER_APPROVE` |
 | 16 | POST | `/api/back-office/transactions/telegraphic-transfer/*/reject` | `TELEGRAPHIC_TRANSFER_PROCESS` **or** `TELEGRAPHIC_TRANSFER_APPROVE` |
@@ -185,6 +207,7 @@ Spring Security uses the **first matching rule**, so **order matters** and the t
 | 45 | any | `/api/back-office/client/*/user/**` | `CORPORATE_USERS_MANAGE` |
 | 46 | GET | `/api/back-office/client/*/beneficiary/**` | `CORPORATE_BENEFICIARIES_VIEW` |
 | 47 | GET | `/api/back-office/client/*/standing-order/**` | `CORPORATE_STANDING_ORDERS_VIEW` |
+| 47a | any | `/api/back-office/client/*/invoice-discounting` | `INVOICE_DISCOUNTING_LIMITS_MANAGE` — PUT-only controller, so this gates the write and nothing else; the tab's own GET is rule 13j's sibling at `/back-office/clients/corporates/*/invoice-discounting` on `INVOICE_DISCOUNTING_VIEW`. **This one matcher IS the credit-team separation** (see role **CL**), pinned by `SecurityConfigCoverageTest` |
 | 48 | GET | `/api/back-office/client/**` | `CORPORATES_VIEW` |
 | 49 | any | `/api/back-office/client/**` | `CORPORATE_DETAILS_MANAGE` (corporate details + status updates) |
 | 50 | GET | `/api/back-office/accounts/*/details` | `TRANSFER_INITIATE` **or** `CORPORATE_ACCOUNTS_VIEW` (account inquiry also serves the transfer capture form) |

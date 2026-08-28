@@ -126,7 +126,12 @@ public class Invoice extends AbstractEntity {
 	@Column(nullable = false)
 	@ColumnDefault("false")
 	private boolean disbursementOutcomeUnknown;
+	// Pricing SNAPSHOT, taken from the supplier's configured rates at submission. The record must keep
+	// what the customer was quoted: a later change to the supplier's rates must not silently restate
+	// what an in-flight invoice appeared to cost. feeRate was the only one of the six missing — the
+	// other five existed from the first build and were never written by anything.
 	private BigDecimal discountRate;
+	private BigDecimal feeRate;
 	private BigDecimal discountAmount;
 	private BigDecimal netAmount;
 	private BigDecimal feeAmount;

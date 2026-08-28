@@ -43,6 +43,7 @@ import zw.co.innbucks.online.banking.domain.enums.ReviewResourceType;
 import zw.co.innbucks.online.banking.domain.enums.ReviewVisibility;
 import zw.co.innbucks.online.banking.domain.enums.SystemPermission;
 import zw.co.innbucks.online.banking.domain.model.Invoice;
+import zw.co.innbucks.online.banking.domain.model.Participant;
 import zw.co.innbucks.online.banking.domain.model.QueuedAction;
 import zw.co.innbucks.online.banking.domain.model.User;
 import zw.co.innbucks.online.banking.repository.InvoiceRepository;
@@ -71,10 +72,13 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoField;
+import java.time.temporal.ChronoUnit;
 import java.util.stream.Stream;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -103,6 +107,13 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 	/** Every audit record about an invoice names it the same way. */
 	private static final String AUDIT_RESOURCE_TYPE = "Invoice";
+
+	// Indicative-pricing arithmetic. MathContext (not a fixed scale) on the divisions: a plain
+	// BigDecimal.divide on a non-terminating quotient — 1/3 of a year, say — throws ArithmeticException,
+	// and a submission is not the place to find that out. Money is rounded to 2dp at the end.
+	private static final BigDecimal PERCENT_DIVISOR = BigDecimal.valueOf(100);
+	private static final BigDecimal DAYS_IN_YEAR    = BigDecimal.valueOf(365);
+	private static final MathContext PRICING_MATH   = new MathContext(12, RoundingMode.HALF_UP);
 
 	/** Hard ceiling on one export. Reached, the CSV says so — a silently truncated extract lies. */
 	static final int EXPORT_MAX_ROWS = 50_000;
@@ -415,6 +426,9 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 
 		// set settlement account number
 		invoice.setSettlementAccount(settlementAccount.getAccountNumber());
+
+		// snapshot the pricing the customer was quoted, before anything can change the supplier's rates
+		snapshotPricing(invoice, participant);
 
 		// save invoice
 		invoice = this.post(invoice);
@@ -1642,6 +1656,61 @@ public class InvoiceDiscountingServiceImpl extends AbstractJpaCrudService<Invoic
 	}
 
 	// --- Email templates ---
+
+	/**
+	 * Records the supplier's rates, and the indicative figures they produce, onto the invoice.
+	 *
+	 * <p>The browser already computed these for display ({@code invoice-form.js}), but that lives only
+	 * in the page and dies with it — every one of these columns existed from the first build and was
+	 * never written by anything, so the customer's own invoice page has never shown a price. Recomputing
+	 * here makes the SERVER the authority: the quote shown and the quote recorded cannot disagree, and a
+	 * later change to the supplier's rates cannot restate what an in-flight invoice appeared to cost.
+	 * Keep the arithmetic in step with {@code calculateIndicativePricing} in that file.
+	 *
+	 * <p>⚠️ These figures are INDICATIVE. Disbursement pays the GROSS approved amount
+	 * ({@code resolveDisbursementAmount}); the discount and fee are charged on the facility side. So
+	 * nothing here is ever subtracted from a payout, and no surface may label the net figure as what
+	 * the supplier will receive.
+	 *
+	 * <p>No-ops when the supplier has no rates. The mandatory-rate guard in
+	 * {@code ParticipantServiceImpl.updateInvoiceDiscountingConfig} stops that for any supplier saved
+	 * since it shipped, but a row enabled before it can still be rate-less — and recording no quote is
+	 * better than recording an invented one.
+	 */
+	private void snapshotPricing(Invoice invoice, Participant participant) {
+
+		var discountRate = participant.getDiscountingDiscountRate();
+		var feeRate = participant.getDiscountingFeeRate();
+
+		if (discountRate == null || feeRate == null) {
+			log.warn("Supplier [{}] has no discounting rates configured — invoice [{}] records no pricing",
+					participant.getId(), invoice.getReference());
+			return;
+		}
+
+		// Same day count the form shows: whole days from today to the due date. Validation above has
+		// already refused a due date that is not at least minTenorDays away, so this cannot be negative
+		// in practice; floored at zero anyway so a pricing helper can never produce a negative charge.
+		var tenorDays = Math.max(0L, ChronoUnit.DAYS.between(LocalDate.now(), invoice.getDueDate()));
+		var amount = invoice.getAmount();
+
+		var discountAmount = amount.multiply(discountRate)
+				.divide(PERCENT_DIVISOR, PRICING_MATH)
+				.multiply(BigDecimal.valueOf(tenorDays))
+				.divide(DAYS_IN_YEAR, PRICING_MATH)
+				.setScale(2, RoundingMode.HALF_UP);
+
+		var feeAmount = amount.multiply(feeRate)
+				.divide(PERCENT_DIVISOR, PRICING_MATH)
+				.setScale(2, RoundingMode.HALF_UP);
+
+		invoice.setDiscountRate(discountRate);
+		invoice.setFeeRate(feeRate);
+		invoice.setTenorDays((int) tenorDays);
+		invoice.setDiscountAmount(discountAmount);
+		invoice.setFeeAmount(feeAmount);
+		invoice.setNetAmount(amount.subtract(discountAmount).subtract(feeAmount));
+	}
 
 	private String getApprovalRequiredEmailBody(Invoice invoice, String customerName) {
 

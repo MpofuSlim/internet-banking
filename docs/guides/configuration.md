@@ -350,6 +350,22 @@ app:
 ```
 Property override on the `@Scheduled` cron in `StandingOrderProcessor`. 07:00 start gives ~2h cushion before Trustlink's 09:00 RTGS dispatch window. Leave this off in test profiles where the cron is unwanted by adding `${app.job.schedule.standing-orders:-}` (a hyphen disables the schedule).
 
+**Invoice Disbursement Processor:**
+```yaml
+app:
+  job:
+    schedule:
+      invoice-disbursement-delay: 300000   # ms between runs; 24/7, nights and weekends included
+```
+Property override on the `@Scheduled` **fixedDelay** in `InvoiceDisbursementProcessor`. ⚠️ **The old
+key `app.job.schedule.invoice-disbursement` is dead — delete it from config server.** It carried a
+banking-hours CRON expression; the job is now a fixedDelay poller (credit's UAT answer to I7 was
+"anytime upon approval", and the bank integration is always available), and a cron string on a
+`fixedDelayString` key stops the application from starting. ⚠️ Because payouts now fail out of
+hours too, set `service-config.invoice-review-notification-recipients` — unset, the terminal-failure
+email goes nowhere and the only surfaces left are the invoices attention chip and the back-office
+dashboard card. See [scheduled-jobs.md](scheduled-jobs.md) §10.
+
 **Standing Order business rules:**
 ```yaml
 service-config:
@@ -436,9 +452,23 @@ Admin → System Settings to change a ceiling; it bites on the next page load, n
 | `INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS` | Invoice discounting list + its CSV export | 31 |
 
 A non-positive or non-numeric value is treated as misconfiguration and falls back to the default —
-a zero ceiling would brick the screen, not tighten it. (The invoice-discounting risk/pricing keys in
+a zero ceiling would brick the screen, not tighten it. (The invoice-discounting risk keys in
 `SystemSettingServiceImpl` follow the same read-live pattern; the audit trail's 30-day window and the
 client statement's `service-config` cap are deliberately NOT here — see their own guides.)
+
+⚠️ **Invoice discounting PRICING is not a system setting.** A supplier's discount rate and processing
+fee live on the supplier itself (`Participant.discountingDiscountRate` / `discountingFeeRate`), set by
+credit on the corporate's Invoice Discounting tab alongside the limit and expiry, and required whenever
+a corporate is enabled as a supplier. The old global keys
+`INVOICE_DISCOUNTING_DEFAULT_DISCOUNT_RATE` / `INVOICE_DISCOUNTING_DEFAULT_FEE_RATE` were **removed**
+(UAT round 1, I5/J3 — credit prices each supplier); `docs/db/invoice-discounting-per-supplier-rates.sql`
+carries the old values onto existing suppliers. Retiring the now-dead rows is a **separate, deferred**
+script (`invoice-discounting-retire-global-rate-settings.sql`) — deleting them at deploy time would
+make a JAR rollback show every supplier no pricing at all, and disabling them from the System Settings
+screen achieves the same tidy-up reversibly. Do **not** reintroduce a global
+rate: it would silently re-price every supplier nobody had priced individually. Note the settings that
+remain (`INVOICE_DISCOUNTING_MAX_INVOICE_AMOUNT`, `_MAX_INVOICE_AGE_DAYS`, `_MIN_TENOR_DAYS`,
+`_RECOURSE_TERMS`) are risk/eligibility rules, which are bank-wide — pricing is per customer.
 
 ## Client Feature Matrix
 

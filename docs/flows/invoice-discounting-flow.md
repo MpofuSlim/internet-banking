@@ -104,7 +104,8 @@ instantly — no BR call on the click path.
 
 ## Disbursement (automatic — InvoiceDisbursementProcessor)
 
-See `docs/guides/scheduled-jobs.md` §10. Every ~5 min (business hours) the job sends ONE
+See `docs/guides/scheduled-jobs.md` §10. Every ~5 min (**24/7** — nights, weekends and public
+holidays included, per credit's UAT answer to I7 "anytime upon approval") the job sends ONE
 request per eligible invoice through the existing `BankersRealmClient.postTransaction`
 envelope (`LOAN`/`DISBURSEMENT` + `INVOICE_DISCOUNTING_DETAILS`). bankers-realm-integration
 runs the chain server-side: `p_AddEditRDApplication` (amount = min(approvedAmount, amount))
@@ -177,8 +178,8 @@ file carries client names and settlement accounts out of the system. Every expor
 
 | Where | Keys |
 |---|---|
-| SystemSettings (runtime, BO UI) | `INVOICE_DISCOUNTING_MIN_TENOR_DAYS`, `_DEFAULT_DISCOUNT_RATE`, `_DEFAULT_FEE_RATE`, `_MAX_INVOICE_AMOUNT`, `_MAX_INVOICE_AGE_DAYS`, `_RECOURSE_TERMS`, `INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS` (default 31) |
-| online-banking `service-config` | `invoiceReviewNotificationRecipients`/`Cc`, `invoiceDisbursementMaxAttempts`, `invoiceDiscountingLimitCurrency`, `app.job.schedule.invoice-disbursement` |
+| SystemSettings (runtime, BO UI) | `INVOICE_DISCOUNTING_MIN_TENOR_DAYS`, `_MAX_INVOICE_AMOUNT`, `_MAX_INVOICE_AGE_DAYS`, `_RECOURSE_TERMS`, `INVOICE_DISCOUNTING_EXPORT_MAX_RANGE_DAYS` (default 31). ⚠️ **Pricing is NOT here** — `_DEFAULT_DISCOUNT_RATE` / `_DEFAULT_FEE_RATE` were removed with no fallback; rates are per supplier on `Participant.discountingDiscountRate` / `discountingFeeRate`, set by credit beside the limit. A global default would silently re-price every supplier nobody had priced. Each of these rows can also be DISABLED rather than deleted — `readEnabledValue` treats disabled, missing and blank identically, so turning a limit off is an ops toggle, not a script. |
+| online-banking `service-config` | `invoiceReviewNotificationRecipients`/`Cc`, `invoiceDisbursementMaxAttempts`, `invoiceDiscountingLimitCurrency`, `app.job.schedule.invoice-disbursement-delay` (ms between disbursement runs, 24/7 — the old banking-hours cron key `app.job.schedule.invoice-disbursement` is dead and must be removed from config server) |
 | bankers-realm-integration `service-config` | `invoiceDiscountingProductId` (OD001), `PurposeCodeId`, `BusinessLineId`, `CreditOfficerId`, `LimitTypeId` (R), `DpDefinitionId` (L), `AppStatusId` (APPL), `EffectiveRate`, `TransferTranCode` (073), `DefaultExpiryYears` |
 
 ## Deploy

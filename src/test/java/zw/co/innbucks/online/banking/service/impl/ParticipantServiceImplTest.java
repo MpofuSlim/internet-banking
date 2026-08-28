@@ -55,6 +55,19 @@ class ParticipantServiceImplTest {
 		return participant;
 	}
 
+	/**
+	 * A supplier config request carrying the pricing every enabled supplier must have. There is no
+	 * global rate fallback any more, so a request that enables a supplier without rates is refused —
+	 * building requests through here keeps that requirement in one place instead of in every test.
+	 */
+	private static UpdateInvoiceDiscountingDto supplierRequest() {
+		var request = new UpdateInvoiceDiscountingDto();
+		request.setInvoiceDiscountingSupplierEnabled(true);
+		request.setDiscountingDiscountRate(new BigDecimal("12.00"));
+		request.setDiscountingFeeRate(new BigDecimal("2.50"));
+		return request;
+	}
+
 	private static UpdateClientDetailsDto detailsRequest(Participant current, AuthType authType) {
 		UpdateClientDetailsDto request = new UpdateClientDetailsDto();
 		request.setName(current.getName());
@@ -75,8 +88,7 @@ class ParticipantServiceImplTest {
 			var participant = supplier();
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 
-			var request = new UpdateInvoiceDiscountingDto();
-			request.setInvoiceDiscountingSupplierEnabled(true);
+			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 
@@ -97,8 +109,7 @@ class ParticipantServiceImplTest {
 			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
 					.thenThrow(new RuntimeException("BR unreachable"));
 
-			var request = new UpdateInvoiceDiscountingDto();
-			request.setInvoiceDiscountingSupplierEnabled(true);
+			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 
@@ -124,8 +135,7 @@ class ParticipantServiceImplTest {
 			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
 					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("123").limitRefNo("9").build());
 
-			var request = new UpdateInvoiceDiscountingDto();
-			request.setInvoiceDiscountingSupplierEnabled(true);
+			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 
@@ -156,8 +166,7 @@ class ParticipantServiceImplTest {
 			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
 			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
 
-			var request = new UpdateInvoiceDiscountingDto();
-			request.setInvoiceDiscountingSupplierEnabled(true);
+			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000")); // unchanged
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31)); // unchanged
 			request.setBankClientId("012216");                               // unchanged
@@ -180,8 +189,7 @@ class ParticipantServiceImplTest {
 			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
 					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("55").limitRefNo("1").build());
 
-			var request = new UpdateInvoiceDiscountingDto();
-			request.setInvoiceDiscountingSupplierEnabled(true);
+			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
 			request.setBankClientId("012216"); // newly captured — facility must now register in BR
@@ -205,8 +213,7 @@ class ParticipantServiceImplTest {
 			when(overdraftFacilityService.syncSupplierLimit(any(Participant.class)))
 					.thenReturn(OverdraftFacilityDetailsDto.builder().limitId("123").build());
 
-			var request = new UpdateInvoiceDiscountingDto();
-			request.setInvoiceDiscountingSupplierEnabled(true);
+			var request = supplierRequest();
 			request.setDiscountingSupplierLimit(new BigDecimal("100000")); // unchanged
 			request.setBankClientId("012216");                             // unchanged
 			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2026, 12, 31)); // the only change
@@ -237,6 +244,120 @@ class ParticipantServiceImplTest {
 			// validation precedes the bank sync — nothing reaches BR and nothing persists
 			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
 			verify(repository, never()).saveAndFlush(any(Participant.class));
+		}
+
+		@Test
+		void enablingSupplierWithoutRatesIsRejected() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+
+			// deliberately NOT supplierRequest() — this is the case that factory exists to prevent
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			// no rates supplied, and there is no global fallback to cover for them
+
+			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Discount rate and fee rate are required");
+
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
+			verify(repository, never()).saveAndFlush(any(Participant.class));
+		}
+
+		@Test
+		void feeRateAloneIsNotEnough() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+
+			var request = new UpdateInvoiceDiscountingDto();
+			request.setInvoiceDiscountingSupplierEnabled(true);
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			request.setDiscountingFeeRate(new BigDecimal("2.50")); // one of the two — still unpriceable
+
+			assertThatThrownBy(() -> service.updateInvoiceDiscountingConfig("client-1", request))
+					.isInstanceOf(ValidationException.class)
+					.hasMessageContaining("Discount rate and fee rate are required");
+		}
+
+		/**
+		 * The "No changes detected" trap. The method builds its own per-field change list and refuses an
+		 * empty one, so a rate that is set but never diffed would make a rate-only save fail outright —
+		 * and, because the audit details are built from that same list, would leave no record either.
+		 */
+		@Test
+		void rateOnlyChangeIsAppliedAndAudited() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			participant.setInvoiceDiscountingSupplierEnabled(true);
+			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			participant.setDiscountingDiscountRate(new BigDecimal("12.00"));
+			participant.setDiscountingFeeRate(new BigDecimal("2.50"));
+			participant.setBankLimitId("123"); // facility already registered
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			var request = supplierRequest();
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));         // unchanged
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31)); // unchanged
+			request.setBankClientId("012216");                                     // unchanged
+			request.setDiscountingDiscountRate(new BigDecimal("15.00"));           // the only change
+
+			var saved = service.updateInvoiceDiscountingConfig("client-1", request);
+
+			assertThat(saved.getDiscountingDiscountRate()).isEqualByComparingTo("15.00");
+			assertThat(saved.getDiscountingFeeRate()).isEqualByComparingTo("2.50");
+
+			// re-pricing a supplier is a credit decision — it must leave a record naming the change
+			var details = org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+			verify(auditEventPublisher).publishSuccess(
+					org.mockito.ArgumentMatchers.eq(
+							zw.co.innbucks.online.banking.domain.enums.AuditAction.INVOICE_DISCOUNTING_CONFIG_CHANGED),
+					org.mockito.ArgumentMatchers.eq("Participant"),
+					org.mockito.ArgumentMatchers.eq("client-1"),
+					details.capture());
+			assertThat(String.valueOf(details.getValue().get("changes")))
+					.contains("discountingDiscountRate")
+					.contains("12.00")
+					.contains("15.00");
+		}
+
+		/**
+		 * Pins a DELIBERATE gap, not an accident: BR is not sent a rate today, so a rate change must not
+		 * re-drive the limit sync. When BR starts accepting one (open question with the bank), this test
+		 * is the thing that forces the change to be made consciously — update it and the trigger together.
+		 */
+		@Test
+		void rateOnlyChangeDoesNotResyncBr() {
+
+			var participant = supplier();
+			participant.setBankClientId("012216");
+			participant.setInvoiceDiscountingSupplierEnabled(true);
+			participant.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			participant.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			participant.setDiscountingDiscountRate(new BigDecimal("12.00"));
+			participant.setDiscountingFeeRate(new BigDecimal("2.50"));
+			participant.setBankLimitId("123");
+			when(repository.findById("client-1")).thenReturn(Optional.of(participant));
+			when(repository.saveAndFlush(any(Participant.class))).thenAnswer(i -> i.getArgument(0));
+
+			var request = supplierRequest();
+			request.setDiscountingSupplierLimit(new BigDecimal("100000"));
+			request.setDiscountingSupplierLimitExpiry(LocalDate.of(2027, 12, 31));
+			request.setBankClientId("012216");
+			request.setDiscountingFeeRate(new BigDecimal("3.00")); // the only change
+
+			service.updateInvoiceDiscountingConfig("client-1", request);
+
+			verify(overdraftFacilityService, never()).syncSupplierLimit(any(Participant.class));
 		}
 	}
 

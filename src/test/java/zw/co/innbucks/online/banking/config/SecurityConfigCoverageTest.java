@@ -21,10 +21,19 @@ class SecurityConfigCoverageTest {
 
 	private static String source;
 
+	/**
+	 * {@link #source} with every run of whitespace collapsed to a single space. Pinning a whole rule
+	 * — matcher AND authorities together — is the only way to catch an authority being swapped on an
+	 * existing matcher, but a literal multi-line snippet would then fail on indentation or on whether
+	 * this checkout landed CRLF or LF. Assert against this instead.
+	 */
+	private static String flatSource;
+
 	@BeforeAll
 	static void readSource() throws Exception {
 		source = Files.readString(Path.of(
 				"src/main/java/zw/co/innbucks/online/banking/config/SecurityConfig.java"));
+		flatSource = source.replaceAll("\\s+", " ");
 	}
 
 	private static int positionOf(String snippet) {
@@ -68,6 +77,14 @@ class SecurityConfigCoverageTest {
 		assertRule("\"/back-office/invoice-discounting/**\"", "INVOICE_DISCOUNTING_VIEW");
 		assertRule("\"/api/back-office/invoice-discounting/*/approve\"", "INVOICE_DISCOUNTING_APPROVE");
 		assertRule(".requestMatchers(\"/api/back-office/invoice-discounting/**\")", "INVOICE_DISCOUNTING_PROCESS");
+
+		// Reject is open to EITHER authority, mirroring telegraphic transfers: dual control stops one
+		// person paying money out, not one person refusing. Pinned as the whole rule — assertRule only
+		// searches FORWARD, so it would happily pass on an authority belonging to a later rule.
+		assertThat(flatSource).contains(
+				".requestMatchers(HttpMethod.POST, \"/api/back-office/invoice-discounting/*/reject\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"INVOICE_DISCOUNTING_PROCESS\", "
+						+ "\"INVOICE_DISCOUNTING_APPROVE\")");
 
 		// The CSV export is matched by the invoice-discounting GET view pattern too, so its own rule
 		// must sit ABOVE the view rule — that ordering is the only thing keeping a viewer from taking
@@ -184,6 +201,18 @@ class SecurityConfigCoverageTest {
 		assertRule("corporates/*/details\"", "CORPORATE_DETAILS_VIEW");
 		assertRule("corporates/*/zimra\"", "CORPORATE_ZIMRA_VIEW");
 		assertRule("corporates/*/invoice-discounting\"", "INVOICE_DISCOUNTING_VIEW");
+	}
+
+	/**
+	 * The credit-team separation (UAT round 1, J1): sizing a client's facility and reviewing the
+	 * invoices drawn against it are different people. This one matcher IS the separation — pinned as
+	 * whole rule text so a "tidy" back to INVOICE_DISCOUNTING_PROCESS cannot pass silently.
+	 */
+	@Test
+	void invoiceDiscountingLimitsAreSeparatedFromInvoiceReview() {
+		assertThat(flatSource).contains(
+				".requestMatchers(\"/api/back-office/client/*/invoice-discounting\") "
+						+ ".hasAnyAuthority(\"ROLE_ADMIN\", \"INVOICE_DISCOUNTING_LIMITS_MANAGE\")");
 	}
 
 	@Test

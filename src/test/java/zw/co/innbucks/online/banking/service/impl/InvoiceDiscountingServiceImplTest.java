@@ -255,14 +255,20 @@ class InvoiceDiscountingServiceImplTest {
 			return invoice;
 		}
 
-		/** Everything initiate() must get past to reach the approval engine. No limits set — none apply. */
-		private void stubSubmissionPath() {
+		/**
+		 * Everything initiate() must get past to reach the approval engine. No limits set — none apply.
+		 * The supplier carries rates because every enabled supplier must (the config guard enforces it),
+		 * so this is the realistic shape; returns it so a test can strip them to exercise a legacy row.
+		 */
+		private Participant stubSubmissionPath() {
 
 			var supplier = new Participant();
 			supplier.setId(TestFixtures.PARTICIPANT_ID);
 			supplier.setName("Supplier Ltd");
 			supplier.setInvoiceDiscountingSupplierEnabled(true);
 			supplier.setAuthType(AuthType.BASIC);
+			supplier.setDiscountingDiscountRate(new BigDecimal("12.00"));
+			supplier.setDiscountingFeeRate(new BigDecimal("2.50"));
 
 			var debtor = new Participant();
 			debtor.setId("debtor-1");
@@ -294,6 +300,62 @@ class InvoiceDiscountingServiceImplTest {
 				return saved;
 			});
 			when(repository.findById(anyString())).thenAnswer(i -> Optional.of(submittableInvoice()));
+
+			return supplier;
+		}
+
+		/**
+		 * The pricing the customer is quoted must survive on the invoice. Every one of these columns
+		 * existed from the first build and NOTHING ever wrote them, so the customer's own invoice page
+		 * showed no price at all — and, worse, a later change to the supplier's rates would have silently
+		 * restated what an in-flight invoice appeared to cost.
+		 */
+		@Test
+		void submissionSnapshotsTheSupplierPricingOntoTheInvoice() {
+
+			stubSubmissionPath();
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(BigDecimal.class), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			service.initiate(submittableInvoice());
+
+			var saved = org.mockito.ArgumentCaptor.forClass(Invoice.class);
+			verify(repository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(saved.capture());
+			var persisted = saved.getAllValues().get(0);
+
+			// 100.00 at 12% p.a. over 30 days = 0.986…, and a 2.5% flat fee = 2.50
+			assertThat(persisted.getDiscountRate()).isEqualByComparingTo("12.00");
+			assertThat(persisted.getFeeRate()).isEqualByComparingTo("2.50");
+			assertThat(persisted.getTenorDays()).isEqualTo(30);
+			assertThat(persisted.getDiscountAmount()).isEqualByComparingTo("0.99");
+			assertThat(persisted.getFeeAmount()).isEqualByComparingTo("2.50");
+			assertThat(persisted.getNetAmount()).isEqualByComparingTo("96.51");
+		}
+
+		/**
+		 * A supplier enabled before rates were mandatory can still be rate-less. Recording no quote is
+		 * the right answer there — an invented one would be worse — and it must not break the submission.
+		 */
+		@Test
+		void submissionRecordsNoPricingWhenTheSupplierHasNoRates() {
+
+			var supplier = stubSubmissionPath();
+			supplier.setDiscountingDiscountRate(null);
+			supplier.setDiscountingFeeRate(null);
+			when(authorizationService.initiateAction(any(QueuedAction.class), any(BigDecimal.class), any()))
+					.thenReturn(ActionResponseDto.builder().responseCode("00").build());
+
+			var response = service.initiate(submittableInvoice());
+
+			// "003" = submitted, pending authorization — a rate-less supplier must still be able to submit
+			assertThat(response.getResponseCode()).isEqualTo("003");
+
+			var saved = org.mockito.ArgumentCaptor.forClass(Invoice.class);
+			verify(repository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(saved.capture());
+			var persisted = saved.getAllValues().get(0);
+
+			assertThat(persisted.getDiscountRate()).isNull();
+			assertThat(persisted.getNetAmount()).isNull();
 		}
 
 		@Test

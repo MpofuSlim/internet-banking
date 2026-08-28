@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -27,8 +28,15 @@ class SeededRoleTest {
 	 * <p>AUDIT_EXPORT — reading the trail on screen and taking a COPY of it out of the bank are different
 	 * acts. Export is granted per person from Admin → Roles rather than riding along with a role.
 	 * See docs/db/audit-trail.sql.
+	 *
+	 * <p>INVOICE_DISCOUNTING_LIMITS_MANAGE — deciding how much a client may borrow. No seeded role
+	 * carries it BY REQUEST (2026-08-28): the credit team is still confirming who does this job, and a
+	 * seeded role would have pre-empted that decision by handing the capability to whoever already held
+	 * the role's name. Granted per person from Admin → Roles instead.
+	 * See docs/db/invoice-discounting-limits-role-grant.sql.
 	 */
-	private static final Set<SystemPermission> DELIBERATELY_ADMIN_ONLY = EnumSet.of(SystemPermission.AUDIT_EXPORT);
+	private static final Set<SystemPermission> DELIBERATELY_ADMIN_ONLY =
+			EnumSet.of(SystemPermission.AUDIT_EXPORT, SystemPermission.INVOICE_DISCOUNTING_LIMITS_MANAGE);
 
 	@Test
 	void everyBackOfficePermissionIsGrantableBySomeSeededRole() {
@@ -44,6 +52,25 @@ class SeededRoleTest {
 						+ "needs it, or, if withholding it is deliberate, add it to DELIBERATELY_ADMIN_ONLY "
 						+ "with the reason")
 				.allSatisfy(permission -> assertThat(granted).contains(permission));
+	}
+
+	/**
+	 * The credit-team separation (UAT round 1, section J: "there is need for specific rights within the
+	 * credit team"). Sizing a client's facility and reviewing the invoices drawn against it must be
+	 * holdable by different people, and the ONLY thing making that true is that the reviewing roles do
+	 * not carry the limits permission. {@code SecurityConfigCoverageTest} pins the URL rule; nothing
+	 * pinned the role sets, so widening Credit Officer "just a little" would restore the old state with
+	 * a fully green build. Note the permission is deliberately in DELIBERATELY_ADMIN_ONLY — this test is
+	 * what stops it drifting back into a seeded role by the side door.
+	 */
+	@Test
+	void invoiceDiscountingLimitsAreHeldApartFromInvoiceReview() {
+
+		assertThat(List.of(SeededRole.CREDIT_OFFICER, SeededRole.CREDIT_SUPERVISOR))
+				.as("neither reviewing role may hold the limits permission — that separation IS the "
+						+ "feature, and granting it back here would silently undo it")
+				.allSatisfy(role -> assertThat(role.getPermissions())
+						.doesNotContain(SystemPermission.INVOICE_DISCOUNTING_LIMITS_MANAGE));
 	}
 
 	@Test

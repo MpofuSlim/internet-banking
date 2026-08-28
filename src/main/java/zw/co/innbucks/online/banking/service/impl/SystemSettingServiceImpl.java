@@ -42,8 +42,6 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 
 	// Invoice discounting keys — runtime-tunable risk + pricing parameters
 	private static final String ID_MIN_TENOR_DAYS_KEY        = "INVOICE_DISCOUNTING_MIN_TENOR_DAYS";
-	private static final String ID_DEFAULT_DISCOUNT_RATE_KEY = "INVOICE_DISCOUNTING_DEFAULT_DISCOUNT_RATE";
-	private static final String ID_DEFAULT_FEE_RATE_KEY      = "INVOICE_DISCOUNTING_DEFAULT_FEE_RATE";
 	private static final String ID_MAX_INVOICE_AMOUNT_KEY    = "INVOICE_DISCOUNTING_MAX_INVOICE_AMOUNT";
 	private static final String ID_MAX_INVOICE_AGE_DAYS_KEY  = "INVOICE_DISCOUNTING_MAX_INVOICE_AGE_DAYS";
 	private static final String ID_RECOURSE_TERMS_KEY        = "INVOICE_DISCOUNTING_RECOURSE_TERMS";
@@ -261,16 +259,6 @@ public class SystemSettingServiceImpl extends AbstractJpaCrudService<SystemSetti
 	@Override
 	public int getInvoiceDiscountingMinTenorDays() {
 		return readInt(ID_MIN_TENOR_DAYS_KEY, ID_MIN_TENOR_DAYS_DEFAULT);
-	}
-
-	@Override
-	public BigDecimal getInvoiceDiscountingDefaultDiscountRate() {
-		return readBigDecimal(ID_DEFAULT_DISCOUNT_RATE_KEY);
-	}
-
-	@Override
-	public BigDecimal getInvoiceDiscountingDefaultFeeRate() {
-		return readBigDecimal(ID_DEFAULT_FEE_RATE_KEY);
 	}
 
 	@Override

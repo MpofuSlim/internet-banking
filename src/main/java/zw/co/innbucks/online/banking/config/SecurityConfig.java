@@ -169,9 +169,14 @@ public class SecurityConfig {
 								"/back-office/suppliers/**", "/api/back-office/suppliers/**",
 								"/back-office/debtors/**", "/api/back-office/debtors/**")
 							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_VIEW")
-						.requestMatchers(HttpMethod.POST,
-								"/api/back-office/invoice-discounting/*/approve", "/api/back-office/invoice-discounting/*/reject")
+						.requestMatchers(HttpMethod.POST, "/api/back-office/invoice-discounting/*/approve")
 							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_APPROVE")
+						// Reject stays open to EITHER, mirroring telegraphic transfers below: dual control
+						// exists to stop one person paying money OUT, not to stop one person refusing. An
+						// officer who may hold an invoice may also turn it down outright — and before this,
+						// the Reject button rendered for officers and answered them with Access denied.
+						.requestMatchers(HttpMethod.POST, "/api/back-office/invoice-discounting/*/reject")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_PROCESS", "INVOICE_DISCOUNTING_APPROVE")
 						.requestMatchers("/api/back-office/invoice-discounting/**")
 							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_PROCESS")
 
@@ -281,9 +286,13 @@ public class SecurityConfig {
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_BENEFICIARIES_VIEW")
 						.requestMatchers(HttpMethod.GET, "/api/back-office/client/*/standing-order/**")
 							.hasAnyAuthority("ROLE_ADMIN", "CORPORATE_STANDING_ORDERS_VIEW")
-						// corporate invoice discounting config update (maker action)
+						// Corporate invoice discounting config update (limit, expiry, bank client id). PUT-only
+						// controller, so this matcher gates the write and nothing else — the tab's own GET is
+						// matched above on INVOICE_DISCOUNTING_VIEW and is unaffected. LIMITS rather than
+						// PROCESS is the whole credit-team separation: sizing a facility and reviewing the
+						// invoices drawn against it are different people.
 						.requestMatchers("/api/back-office/client/*/invoice-discounting")
-							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_PROCESS")
+							.hasAnyAuthority("ROLE_ADMIN", "INVOICE_DISCOUNTING_LIMITS_MANAGE")
 						// ---- individuals (retail): APIs. The list reuses the type-parameterised client API, so
 						// its INDIVIDUAL path must precede the CORPORATES_VIEW catch-all below. Onboarding and
 						// individual administration live on their own /back-office/individual endpoints — the
