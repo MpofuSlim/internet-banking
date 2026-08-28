@@ -132,13 +132,24 @@ const events = {
                 render: function (data, type, row) {
                     if (type === "sort" || type === "type") return data;
                     if (isNullOrUndefined(data)) return '-';
-                    return (row.currency ? row.currency + ' ' : '') + formatAmount(data);
+                    // pass the currency IN — without it formatAmount falls back to a "$"
+                    // prefix and the cell reads "USD $999.00"
+                    return formatAmount(data, row.currency);
                 }
             },
             {
                 data: "status",
                 render: function (data) {
-                    return getTranDisplayBadge(data.replaceAll('_', ' '), data, '');
+                    // Same business names the status filter above speaks — an officer who
+                    // filters by "Pending Review" must see rows badged "PENDING REVIEW",
+                    // not the raw APPROVED the client-side lifecycle calls it.
+                    const displayNames = {
+                        APPROVED: 'PENDING REVIEW',
+                        PENDING_BANK_APPROVAL: 'PENDING APPROVAL',
+                        BANK_APPROVED: 'APPROVED',
+                        ERROR: 'NEEDS ATTENTION'
+                    };
+                    return getTranDisplayBadge(displayNames[data] || data.replaceAll('_', ' '), data, '');
                 }
             },
             {

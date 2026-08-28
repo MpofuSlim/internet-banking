@@ -34,14 +34,31 @@ const events = {
                 data: "amount",
                 render: function (data, type, row) {
                     if (type === "sort" || type === "type") return data;
-                    return (row.currency ? row.currency + ' ' : '') + formatAmount(data);
+                    // pass the currency IN — without it formatAmount falls back to a "$"
+                    // prefix and the cell reads "USD $999.00"
+                    return formatAmount(data, row.currency);
                 }
             },
             { data: "reference" },
             {
                 data: "status",
                 fnCreatedCell: function (nTd, sData, oData) {
-                    $(nTd).html(getTranDisplayBadge(oData.status.replaceAll('_', ' '), oData.status, ''));
+                    // clientDisplayStatus is the backend's one authoritative client-facing status
+                    // (InvoiceMapper): ERROR arrives pre-split as PROCESSING_PAYOUT (bank-approved,
+                    // payout being re-driven — in-flight tone) or SUBMISSION_FAILED (never queued —
+                    // resubmit is the fix). Labels match the invoice details banner, so the list and
+                    // the page it opens never call one state two different things.
+                    const token = oData.clientDisplayStatus || oData.status;
+                    const displayNames = {
+                        INITIATED: 'AUTH APPROVAL PENDING',
+                        APPROVED: 'APPROVED - PENDING BANK REVIEW',
+                        SUBMITTED: 'SUBMITTED FOR DISCOUNTING'
+                    };
+                    // borrow the badge helper's colour families for the two derived tokens
+                    const toneState = token === 'PROCESSING_PAYOUT' ? 'PROCESSING'
+                        : token === 'SUBMISSION_FAILED' ? 'ERROR' : oData.status;
+                    $(nTd).html(getTranDisplayBadge(
+                        displayNames[token] || token.replaceAll('_', ' '), toneState, ''));
                 }
             },
             {

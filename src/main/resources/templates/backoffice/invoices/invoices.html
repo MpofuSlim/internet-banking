@@ -45,9 +45,10 @@
         <div class="card">
             <!-- Header -->
             <div class="card-header card-header-content-md-between">
+                <!-- No <form> wrapper (matches the STP filter bar): with one, Enter in the
+                     search box is a full-page submit that silently wipes the filters. -->
                 <div class="mb-2 mb-md-0">
-                    <form>
-                        <div class="row gx-2 gy-2 align-items-center">
+                    <div class="row gx-2 gy-2 align-items-center">
                             <div class="col-12 col-md-auto">
                                 <!-- Search -->
                                 <div class="input-group input-group-merge input-group-flush">
@@ -101,8 +102,7 @@
                                     <i class="bi-x-circle me-1"></i> Clear
                                 </button>
                             </div>
-                        </div>
-                    </form>
+                    </div>
                 </div>
 
                 <!-- Hidden without the export grant: taking a copy of client names and settlement

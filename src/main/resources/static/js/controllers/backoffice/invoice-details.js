@@ -346,7 +346,9 @@ const helper = {
             NOTE: 'bi-journal-text text-muted'
         };
 
-        timelineEvents.forEach(function (e) {
+        // Newest first — the event the officer came for (the latest failure, the retry they just
+        // queued) reads at the top; history scrolls below inside the capped card.
+        timelineEvents.slice().reverse().forEach(function (e) {
             var row = $('<div class="d-flex align-items-start py-2 border-bottom"/>');
             row.append($('<div class="me-3 pt-1"/>').html(
                 '<i class="bi ' + (icons[e.eventType] || 'bi-circle text-muted') + '"></i>'));

@@ -44,6 +44,12 @@ public class BackOfficeInvoiceDiscountingController {
 
 		var modelView = new ModelAndView("backoffice/invoices/invoice-details");
 		modelView.addObject("invoice", mapper.mapFromDomain(invoiceOptional.get()));
+		// The DTO masks the settlement account (it is what reaches client-facing wire formats),
+		// but the reviewer must be able to CHECK it — a failed disbursement's diagnostic is
+		// "loan account equals settlement account", unverifiable against a masked value. The
+		// full number goes to this back-office view only, off the entity (TT shows its source
+		// account the same way).
+		modelView.addObject("settlementAccountFull", invoiceOptional.get().getSettlementAccount());
 		// the live attempt ceiling, so the disbursement card reads "Attempt 3 of 5" against the
 		// same number the job enforces rather than a figure hardcoded in the page
 		modelView.addObject("maxDisbursementAttempts", serviceConfig.getInvoiceDisbursementMaxAttempts());

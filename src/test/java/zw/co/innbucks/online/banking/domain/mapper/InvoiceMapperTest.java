@@ -38,6 +38,27 @@ class InvoiceMapperTest {
 	}
 
 	@Test
+	@DisplayName("clientDisplayStatus splits ERROR by whether the bank has approved")
+	void derivesClientDisplayStatus() {
+
+		// ERROR after bank approval = disbursement recovery — the customer's payout is in flight
+		var recovering = new Invoice();
+		recovering.setStatus(zw.co.innbucks.online.banking.domain.enums.InvoiceStatus.ERROR);
+		recovering.setBoApprovedByName("Denzel Madya");
+		assertEquals("PROCESSING_PAYOUT", mapper.mapFromDomain(recovering).getClientDisplayStatus());
+
+		// ERROR with no bank approval = the submission never queued — resubmitting is the fix
+		var failedSubmission = new Invoice();
+		failedSubmission.setStatus(zw.co.innbucks.online.banking.domain.enums.InvoiceStatus.ERROR);
+		assertEquals("SUBMISSION_FAILED", mapper.mapFromDomain(failedSubmission).getClientDisplayStatus());
+
+		// every other status passes through unchanged
+		var disbursed = new Invoice();
+		disbursed.setStatus(zw.co.innbucks.online.banking.domain.enums.InvoiceStatus.DISBURSED);
+		assertEquals("DISBURSED", mapper.mapFromDomain(disbursed).getClientDisplayStatus());
+	}
+
+	@Test
 	@DisplayName("settlement account is masked on the way out")
 	void masksSettlementAccount() {
 

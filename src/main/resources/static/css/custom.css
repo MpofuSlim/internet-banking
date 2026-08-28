@@ -275,11 +275,21 @@
     color: #9a6700;
 }
 .dash-attention-chip.is-warning:hover { color: #9a6700; }
+/* The theme danger (#ed4c78) reads 3.1:1 on its own 10% tint — below AA. Use the
+   darker danger the theme itself uses for text inside .bg-soft-danger badges. */
 .dash-attention-chip.is-danger {
     background: rgba(237, 76, 120, 0.1);
-    color: var(--bs-danger, #ed4c78);
+    color: #c1274c;
 }
-.dash-attention-chip.is-danger:hover { color: var(--bs-danger, #ed4c78); }
+.dash-attention-chip.is-danger:hover { color: #c1274c; }
+
+/* --- Review timeline containers: a long history (a retried disbursement logs every
+   attempt) must scroll inside its card, not stretch the page. Newest renders first,
+   so the fold hides only the older events. */
+.review-timeline-scroll {
+    max-height: 30rem;
+    overflow-y: auto;
+}
 
 /* --- Queue filter bars (invoices, STP messages, telegraphic transfers share these ids).
    The bars use btn-sm to keep the header compact on desktop, which lands at 37px — under
@@ -457,6 +467,11 @@ html.dash-theme-dark .dash-attention-chip.is-warning:hover {
 }
 html.dash-theme-dark .dash-num-attention {
     color: #f0b357 !important;
+}
+/* On dark surfaces the pale theme danger has the better contrast — restore it. */
+html.dash-theme-dark .dash-attention-chip.is-danger,
+html.dash-theme-dark .dash-attention-chip.is-danger:hover {
+    color: #ed4c78;
 }
 
 /* --- Page-header banner titles. The theme applies `m-lg-8` (3rem margin) to

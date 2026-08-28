@@ -54,7 +54,7 @@
                             <small th:if="${facilityHeadroom.limitExpiry != null}"
                                    class="d-block text-muted mt-1">
                                 <i class="bi-calendar-x me-1"></i>
-                                Facility expires <span th:text="${facilityHeadroom.limitExpiry}"></span> — invoices must be due on or before this date.
+                                Facility expires <span th:text="${#temporals.format(facilityHeadroom.limitExpiry, 'dd MMM yyyy')}"></span> — invoices must be due on or before this date.
                             </small>
                         </div>
                     </div>
@@ -329,9 +329,11 @@
                                                 </ul>
 
                                                 <!-- Estimated pricing (indicative — actual figures come back from the bank).
-                                                     Card is omitted entirely when either rate setting is unset; no client-side fallback. -->
+                                                     Rates are THIS supplier's, set by credit with the facility limit; there is no
+                                                     global default. Card is omitted entirely when either is unset — showing no
+                                                     quote beats showing one nobody agreed to. -->
                                                 <div class="mb-4" id="indicativePricingDiv"
-                                                     th:if="${defaultDiscountRate != null and defaultFeeRate != null}">
+                                                     th:if="${discountRate != null and feeRate != null}">
                                                     <h6 class="text-cap mb-2">Estimated pricing</h6>
                                                     <ul class="list-group">
                                                         <li class="list-group-item text-dark">
@@ -360,7 +362,11 @@
                                                         </li>
                                                         <li class="list-group-item list-group-item-light text-dark">
                                                             <div class="d-flex justify-content-between align-items-center">
-                                                                <strong>You'll receive</strong>
+                                                                <!-- NOT "you'll receive": the payout is the GROSS approved
+                                                                     amount and the discount/fee are charged on the facility
+                                                                     side, so a promise-shaped label here would be wrong even
+                                                                     when the arithmetic is right. -->
+                                                                <strong>Estimated net proceeds</strong>
                                                                 <strong><span id="pricingNetAmount"></span></strong>
                                                             </div>
                                                         </li>
@@ -611,8 +617,8 @@
         /*<![CDATA[*/
         var clientId = /*[[${clientId}]]*/ 'default';
         var accounts = /*[[${accounts}]]*/ [];
-        var defaultDiscountRate = /*[[${defaultDiscountRate}]]*/ null;
-        var defaultFeeRate = /*[[${defaultFeeRate}]]*/ null;
+        var discountRate = /*[[${discountRate}]]*/ null;
+        var feeRate = /*[[${feeRate}]]*/ null;
         var prefill = /*[[${prefill}]]*/ null;
         // facility expiry (ISO date) — the invoice due date may not be after this
         var facilityLimitExpiry = /*[[${facilityHeadroom.limitExpiry}]]*/ null;
