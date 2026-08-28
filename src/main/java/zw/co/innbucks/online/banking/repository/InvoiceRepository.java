@@ -78,6 +78,13 @@ public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 	 * the date window compose in any combination instead of multiplying into a branch per shape —
 	 * and the CSV the screen downloads is provably the same result set the screen is showing.
 	 * <p>
+	 * EVERY CAST here is load-bearing, NOT decoration. PostgreSQL cannot type a null bind on its
+	 * own: untyped, the search term resolves to bytea ("function lower(bytea) does not exist")
+	 * and a bare "param IS NULL" on the dates fails outright ("could not determine data type of
+	 * parameter $8"). Either one 500s the list on every load with an empty search box and no
+	 * date filter — which is how the screen opens. H2 tolerates the untyped nulls, so no unit
+	 * test can catch a cast being tidied away; only the running app on Postgres can.
+	 * <p>
 	 * The window is half-open on the upper bound: callers pass the START of the day AFTER {@code to},
 	 * so an invoice created at 14:30 on the last day of the range is still inside it. A closed
 	 * {@code <=} on a date-at-midnight silently drops the final day.
@@ -85,12 +92,12 @@ public interface InvoiceRepository extends JpaCrudRepository<Invoice> {
 	@Query("SELECT i FROM Invoice i WHERE " +
 			"(:status IS NULL OR i.status = :status) " +
 			"AND (:search IS NULL OR " +
-			"LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(i.debtorName) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(i.supplierName) LIKE LOWER(CONCAT('%', :search, '%')) " +
-			"OR LOWER(i.reference) LIKE LOWER(CONCAT('%', :search, '%'))) " +
-			"AND (:from IS NULL OR i.created >= :from) " +
-			"AND (:to IS NULL OR i.created < :to)")
+			"LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%')) " +
+			"OR LOWER(i.debtorName) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%')) " +
+			"OR LOWER(i.supplierName) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%')) " +
+			"OR LOWER(i.reference) LIKE LOWER(CONCAT('%', CAST(:search AS String), '%'))) " +
+			"AND (CAST(:from AS LocalDateTime) IS NULL OR i.created >= :from) " +
+			"AND (CAST(:to AS LocalDateTime) IS NULL OR i.created < :to)")
 	Page<Invoice> searchBackOffice(@Param("status") InvoiceStatus status,
 			@Param("search") String search,
 			@Param("from") LocalDateTime from,

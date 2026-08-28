@@ -1,0 +1,135 @@
+package zw.co.innbucks.online.banking.repository;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.test.context.ActiveProfiles;
+import zw.co.innbucks.core.dto.enums.Currency;
+import zw.co.innbucks.online.banking.domain.enums.InvoiceStatus;
+import zw.co.innbucks.online.banking.domain.model.Invoice;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Contract of the one back-office list/export query.
+ * <p>
+ * ⚠ SCOPE, so nobody trusts this further than it goes: these run on H2, which happily evaluates an
+ * untyped null bind. PostgreSQL does not — it needs every nullable parameter to say what type it is,
+ * and the CASTs in {@code searchBackOffice} are what tell it. Deleting those CASTs keeps this class
+ * green and 500s the real screen. What this class DOES protect: the HQL still parses (a bad cast
+ * target stops the application booting, not just this query), and the null-tolerant filter contract
+ * — every filter optional, composing in any combination — which is what makes the exported CSV
+ * provably the same result set the screen is showing.
+ */
+@DataJpaTest
+@ActiveProfiles("test")
+class InvoiceRepositoryTest {
+
+	private static final LocalDateTime LONG_AGO = LocalDateTime.of(2000, 1, 1, 0, 0);
+	private static final LocalDateTime TOMORROW = LocalDateTime.now().plusDays(1);
+
+	@Autowired
+	private TestEntityManager entityManager;
+	@Autowired
+	private InvoiceRepository invoiceRepository;
+
+	private Invoice persistInvoice(String invoiceNumber, String supplierName, String debtorName,
+			String reference, InvoiceStatus status) {
+
+		var invoice = Invoice.builder()
+				.clientId("client-1")
+				.invoiceNumber(invoiceNumber)
+				.amount(BigDecimal.valueOf(999))
+				.currency(Currency.USD)
+				.issueDate(LocalDate.now())
+				.dueDate(LocalDate.now().plusDays(30))
+				.settlementAccount("010060083500001")
+				.supplierName(supplierName)
+				.debtorParticipantId("debtor-1")
+				.debtorName(debtorName)
+				.reference(reference)
+				.status(status)
+				.build();
+		return entityManager.persistFlushFind(invoice);
+	}
+
+	@Test
+	void searchBackOfficeReturnsEverythingWhenNoFilterIsGiven() {
+
+		persistInvoice("INV-001", "ABC Holdings", "Probrands", "IBZ001", InvoiceStatus.ERROR);
+		persistInvoice("INV-002", "Delta Supplies", "Probrands", "IBZ002", InvoiceStatus.DISBURSED);
+
+		// The default state of the screen: no tab, no search term, no date window. Every parameter
+		// null — the shape that has to work before any filtered one matters.
+		var results = invoiceRepository.searchBackOffice(null, null, null, null, PageRequest.of(0, 10));
+
+		assertThat(results.getTotalElements()).isEqualTo(2);
+	}
+
+	@Test
+	void searchBackOfficeFiltersByStatus() {
+
+		persistInvoice("INV-001", "ABC Holdings", "Probrands", "IBZ001", InvoiceStatus.ERROR);
+		persistInvoice("INV-002", "Delta Supplies", "Probrands", "IBZ002", InvoiceStatus.DISBURSED);
+
+		var results = invoiceRepository.searchBackOffice(InvoiceStatus.ERROR, null, null, null,
+				PageRequest.of(0, 10));
+
+		assertThat(results.getContent()).extracting(Invoice::getInvoiceNumber).containsExactly("INV-001");
+	}
+
+	@Test
+	void searchBackOfficeMatchesEverySearchableFieldCaseInsensitively() {
+
+		persistInvoice("INV-001", "ABC Holdings", "Probrands", "IBZ001", InvoiceStatus.ERROR);
+		persistInvoice("INV-002", "Delta Supplies", "Innscor", "IBZ002", InvoiceStatus.DISBURSED);
+
+		var page = PageRequest.of(0, 10);
+
+		assertThat(invoiceRepository.searchBackOffice(null, "inv-001", null, null, page).getContent())
+				.extracting(Invoice::getInvoiceNumber).containsExactly("INV-001");
+		assertThat(invoiceRepository.searchBackOffice(null, "abc", null, null, page).getContent())
+				.extracting(Invoice::getInvoiceNumber).containsExactly("INV-001");
+		assertThat(invoiceRepository.searchBackOffice(null, "innscor", null, null, page).getContent())
+				.extracting(Invoice::getInvoiceNumber).containsExactly("INV-002");
+		assertThat(invoiceRepository.searchBackOffice(null, "ibz002", null, null, page).getContent())
+				.extracting(Invoice::getInvoiceNumber).containsExactly("INV-002");
+	}
+
+	@Test
+	void searchBackOfficeAppliesTheDateWindow() {
+
+		persistInvoice("INV-001", "ABC Holdings", "Probrands", "IBZ001", InvoiceStatus.ERROR);
+
+		var page = PageRequest.of(0, 10);
+
+		// Inside the window, then a window that starts after it was created.
+		assertThat(invoiceRepository.searchBackOffice(null, null, LONG_AGO, TOMORROW, page).getTotalElements())
+				.isEqualTo(1);
+		assertThat(invoiceRepository.searchBackOffice(null, null, TOMORROW, null, page).getTotalElements())
+				.isZero();
+		// Upper bound only, and lower bound only — each half of the window works on its own.
+		assertThat(invoiceRepository.searchBackOffice(null, null, null, TOMORROW, page).getTotalElements())
+				.isEqualTo(1);
+		assertThat(invoiceRepository.searchBackOffice(null, null, LONG_AGO, null, page).getTotalElements())
+				.isEqualTo(1);
+	}
+
+	@Test
+	void searchBackOfficeCombinesStatusSearchAndDateWindow() {
+
+		persistInvoice("INV-001", "ABC Holdings", "Probrands", "IBZ001", InvoiceStatus.ERROR);
+		persistInvoice("INV-002", "ABC Holdings", "Probrands", "IBZ002", InvoiceStatus.DISBURSED);
+
+		var results = invoiceRepository.searchBackOffice(InvoiceStatus.ERROR, "abc", LONG_AGO, TOMORROW,
+				PageRequest.of(0, 10));
+
+		assertThat(results.getContent()).extracting(Invoice::getInvoiceNumber).containsExactly("INV-001");
+	}
+}
