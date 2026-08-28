@@ -31,8 +31,8 @@
         </div>
         <!-- End Page Header -->
 
-        <div class="row justify-content-lg-center">
-            <div class="col-lg-10">
+        <div class="row">
+            <div class="col-12">
                 <div class="row">
                     <div class="col-md-8 mb-3 mb-lg-0">
                         <!-- Status banner -->
@@ -365,20 +365,6 @@
                             </ul>
                         </div>
 
-                        <!-- Review Timeline — the bank's side of this invoice over time. Internal
-                             only; the client's own invoice pages do not render it. -->
-                        <div class="card mb-3">
-                            <div class="card-header">
-                                <h5 class="card-header-title">Review Timeline</h5>
-                            </div>
-                            <div class="card-body">
-                                <div id="invoiceTimelineEmptyDiv" class="text-muted small text-center d-none">
-                                    No bank activity recorded for this invoice yet.
-                                </div>
-                                <div id="invoiceTimelineList"></div>
-                            </div>
-                        </div>
-
                     </div>
 
                     <div class="col-md-4">
@@ -468,6 +454,21 @@
                                             No supporting document uploaded by the client.
                                         </div>
                                         <div id="attachmentsList"></div>
+                                    </div>
+                                </div>
+
+                                <!-- Review Timeline — the bank's side of this invoice over time, read
+                                     alongside the actions it explains. Internal only; the client's own
+                                     invoice pages do not render it. -->
+                                <div class="card mb-3">
+                                    <div class="card-header">
+                                        <h5 class="card-header-title">Review Timeline</h5>
+                                    </div>
+                                    <div class="card-body">
+                                        <div id="invoiceTimelineEmptyDiv" class="text-muted small text-center d-none">
+                                            No bank activity recorded for this invoice yet.
+                                        </div>
+                                        <div id="invoiceTimelineList"></div>
                                     </div>
                                 </div>
 
@@ -640,7 +641,7 @@
     <!-- End Retry Disbursement Modal -->
 
     <!-- Shared yes/no confirmation modal — drives Confirm (bank approval) and Release Hold via confirmationPrompt -->
-    <div th:replace="~{fragments/confirmation-modal :: confirmationModal}"></div>
+    <div th:replace="~{fragments/confirm-dialog :: confirmDialog}"></div>
 </div>
 
 <section layout:fragment="optional">
