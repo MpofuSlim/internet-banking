@@ -1212,7 +1212,13 @@ function initServerSideDataTable(selector, url, columns, options = {}) {
 
     const mergedOptions = { ...defaultOptions, ...restOptions };
 
-    return HSCore.components.HSDatatables.init($(selector), mergedOptions);
+    HSCore.components.HSDatatables.init($(selector), mergedOptions);
+
+    // HS's init returns undefined — hand callers back the DataTables API they actually need.
+    // Without this, every custom filter control that reloads through the returned handle is
+    // dead: unguarded callers throw, and callers guarded by `if (table)` silently never
+    // re-query, so the screen keeps showing the unfiltered list as though nothing was clicked.
+    return $(selector).DataTable();
 }
 
 // ============================================
