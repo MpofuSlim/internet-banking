@@ -130,12 +130,22 @@ public class BackOfficeClientUserApiController extends AbstractApi<UserDto, User
 				clientId, userId, userLabel(clientId, userId), request));
 	}
 
-	/** What the approvals queue should call this person — a name, not a UUID, wherever we still have one. */
-	private String userLabel(String clientId, String userId) {
+	/**
+	 * What the approvals queue should call this person — a name, not a UUID.
+	 *
+	 * <p>Doubles as the check that the user is really this client's, which matters most for the
+	 * status change: its id comes from the request BODY rather than the path, and an absent one would
+	 * capture a request naming no record at all — slipping past the guard that stops two officers
+	 * queueing conflicting changes to the same person.
+	 */
+	private String userLabel(String clientId, String userId) throws ValidationException {
 
+		if (!StringUtils.hasText(userId)) {
+			throw new ValidationException("The user to change was not specified");
+		}
 		return userService.getClientUser(clientId, userId)
 				.map(user -> String.format("%s %s", user.getFirstName(), user.getLastName()).trim())
-				.orElse(userId);
+				.orElseThrow(() -> new ValidationException("That user does not belong to this client"));
 	}
 
 	// Generic AbstractApi get/put operate on the raw entity id with NO {clientId} scope. Disable

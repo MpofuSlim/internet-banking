@@ -332,6 +332,17 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 							.build();
 				}
 			}
+			// Back office only, and deliberately NOT folded in with the arm above: a client approver's
+			// authority over their own company's payments says nothing about whether they may approve
+			// the BANK changing that company's users, mandates or details.
+			case CLIENT_ONBOARDING, CLIENT_MAINTENANCE -> {
+				if (!isBackOfficeApprover) {
+					return ActionResponseDto.builder()
+							.responseCode(ResponseCodes.FORBIDDEN)
+							.responseDescription("User unauthorized for requested action")
+							.build();
+				}
+			}
 			default -> {
 				return ActionResponseDto.builder()
 						.responseCode(ResponseCodes.FORBIDDEN)

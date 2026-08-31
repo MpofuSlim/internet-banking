@@ -68,12 +68,14 @@ public class BackOfficeAccountApiController extends AbstractApi<ClientAccountDto
 	ResponseEntity<ActionResponseDto> unlinkAccount(@PathVariable String clientId,
 	                                                @PathVariable String accountId) throws ValidationException {
 
-		var label = clientAccountService.getClientAccount(clientId, accountId)
-				.map(ClientAccount::getAccountNumber)
-				.orElse(accountId);
+		// Refuse here rather than letting the capture through on an id that is not this client's: the
+		// approval handler would catch it eventually, but only after a checker had spent time on a
+		// request that could never apply — and the queue would name an account nobody can identify.
+		var account = clientAccountService.getClientAccount(clientId, accountId)
+				.orElseThrow(() -> new ValidationException("That account is not linked to this client"));
 
 		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.UNLINK_CLIENT_ACCOUNT,
-				clientId, accountId, label, null));
+				clientId, accountId, account.getAccountNumber(), null));
 	}
 
 	// Generic AbstractApi get/put/delete operate on the raw entity id with NO tenant scope. Disable

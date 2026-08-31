@@ -1,8 +1,10 @@
 package zw.co.innbucks.online.banking.service.impl.handler;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.dto.ProfileAccessChangeDto;
 import zw.co.innbucks.online.banking.domain.dto.ProfileAccessDto;
 import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
@@ -38,20 +40,22 @@ public final class ProfileAccessChangeHandlers {
 		}
 
 		/** The link the request targets, refusing loudly once it no longer exists. */
+		@SneakyThrows
 		protected ProfileAccessDto link(BackOfficeChangeRequest request) {
 
 			var linkId = requireTargetId(request);
 			return profileAccessService.getProfileAccess(userId(request)).stream()
 					.filter(access -> linkId.equals(access.getLinkId()))
 					.findFirst()
-					.orElseThrow(() -> new IllegalStateException("That profile access no longer exists"));
+					.orElseThrow(() -> new ValidationException("That profile access no longer exists"));
 		}
 
+		@SneakyThrows
 		protected String userId(BackOfficeChangeRequest request) {
 
 			var userId = payload(request, ProfileAccessChangeDto.class).getUserId();
 			if (userId == null || userId.isBlank()) {
-				throw new IllegalStateException("The request does not name whose profile access it changes");
+				throw new ValidationException("The request does not name whose profile access it changes");
 			}
 			return userId;
 		}

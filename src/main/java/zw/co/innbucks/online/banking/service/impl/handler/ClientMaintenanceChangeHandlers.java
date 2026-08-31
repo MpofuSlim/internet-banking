@@ -1,6 +1,7 @@
 package zw.co.innbucks.online.banking.service.impl.handler;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import zw.co.innbucks.core.exception.ValidationException;
@@ -282,7 +283,7 @@ public final class ClientMaintenanceChangeHandlers {
 		public String snapshot(BackOfficeChangeRequest request) throws ValidationException {
 
 			var account = clientAccountService.getClientAccount(requireClientId(request), requireTargetId(request))
-					.orElseThrow(() -> new IllegalStateException("That account is no longer linked to this client"));
+					.orElseThrow(() -> new ValidationException("That account is no longer linked to this client"));
 			return json(Map.of("accountNumber", String.valueOf(account.getAccountNumber())));
 		}
 
@@ -370,15 +371,16 @@ public final class ClientMaintenanceChangeHandlers {
 	}
 
 	/** The user the request targets, refusing loudly when it no longer belongs to that client. */
+	@SneakyThrows
 	private static User user(UserService userService, BackOfficeChangeRequest request) {
 
 		var clientId = request.getClientId();
 		var userId = request.getTargetId();
 		if (clientId == null || userId == null) {
-			throw new IllegalStateException("The request does not name the user it should change");
+			throw new ValidationException("The request does not name the user it should change");
 		}
 		return userService.getClientUser(clientId, userId)
-				.orElseThrow(() -> new IllegalStateException("That user no longer belongs to this client"));
+				.orElseThrow(() -> new ValidationException("That user no longer belongs to this client"));
 	}
 
 	private static TreeSet<String> permissionNames(User user) {
