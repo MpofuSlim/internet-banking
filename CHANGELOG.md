@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Onboarding a client and changing their profile now need a second officer's approval
+  - One person used to be able to complete an entire onboarding on their own, including sending a brand new user their login details. Now the officer who captures the work and the officer who approves it must be two different people, and nothing reaches the client until the second one has agreed
+  - **A new user's login details are emailed only once their request is approved** — capturing the user sends nothing at all, so a mistake or an unauthorised addition can be rejected before that person ever has a way in
+  - Captured for approval: adding a client user, linking and unlinking accounts, setting approval tiers, editing company details and status, editing a user's details, mandate or status, deleting a user, granting, changing, suspending and removing access to another profile, converting a corporate to an individual, and onboarding or deleting an individual profile
+  - Still immediate, and deliberately so: creating the empty company record (it has no users and issues nothing), and password resets (holding one for approval would lock a client out of their own account)
+  - A new **Client Approvals** page lists everything waiting, shows the captured details — for an edit, side by side with what the record holds today, with the fields that actually change highlighted — and lets the checker approve with a verification code or reject with a reason. Rejecting requires that reason, and the officer who captured the request is emailed it
+  - The officer who captured a request can withdraw it while it waits, but can never approve it themselves
+  - If somebody else changes the same record while a request is waiting, approving it is refused rather than quietly undoing their change; two officers also cannot queue conflicting changes to the same record at the same time
+  - Approvers are emailed when something needs them, and the officer who captured a change is told the outcome either way
+  - Existing environments: the officers who do this work need the new capture permissions, and somebody needs the approval permissions, before the upgrade goes live — otherwise the screens they use every day stop answering. Run the accompanying database scripts in the same window as the upgrade (docs/db/client-dual-control-role-grants.sql and docs/db/back-office-change-request-pending-unique.sql)
+  - Should the approval step ever get in the way, it can be switched off in configuration and every screen goes straight back to applying changes immediately — no new version needed
 - Credit now sets each supplier's discounting rates when it sets their limit
   - The discount rate (% a year) and the processing fee (%) sit on the corporate's Invoice Discounting tab beside the limit and expiry date, and are required whenever a corporate is enabled as a supplier
   - They replace the two bank-wide rate settings completely: there is no longer one rate applied to every supplier, and no hidden fallback when a supplier has not been priced — a supplier without rates is simply shown no pricing rather than someone else's
