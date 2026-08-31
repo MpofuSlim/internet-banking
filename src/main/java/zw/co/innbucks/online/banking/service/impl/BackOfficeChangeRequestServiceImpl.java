@@ -194,6 +194,15 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 		// Handler validation first: an impossible request must be refused on the maker's screen, not
 		// discovered by a checker who has already approved it.
 		handler.validate(request);
+
+		// Dual control switched off: apply the change here and now, exactly as the screen did before
+		// this gate existed. Keeping the fallback INSIDE the service means the browser never has to
+		// know which mode the bank is running in, so a switch flipped mid-session cannot leave a
+		// screen posting to a path that no longer does what it expects.
+		if (!isEnabled()) {
+			return applyDirectly(profile, handler, request);
+		}
+
 		request.setBeforeSnapshot(handler.snapshot(request));
 
 		// One in-flight change per record: two makers editing the same user leaves the checker holding
@@ -259,6 +268,35 @@ public class BackOfficeChangeRequestServiceImpl extends AbstractJpaCrudService<B
 				.responseCode(ResponseCodes.TRAN_PENDING_AUTHORIZATION)
 				.twoFactorAuthEnabled(actionResponse.isTwoFactorAuthEnabled())
 				.responseDescription("Submitted for approval — it takes effect once another officer approves it.")
+				.build();
+	}
+
+	/**
+	 * The no-approval path. The request row is never persisted — with nothing to decide there is
+	 * nothing to queue, and a row that was never pending would only clutter the checker's history.
+	 * The handler still runs, so the change is applied by exactly the same code either way.
+	 */
+	private ActionResponseDto applyDirectly(OperationProfile profile, BackOfficeChangeHandler handler,
+	                                        BackOfficeChangeRequest request) throws ValidationException {
+
+		var affectedId = handler.execute(request);
+
+		var event = AuditEvent.builder()
+				.action(profile.completed())
+				.result(AuditResult.SUCCESS)
+				.resourceType(AUDIT_RESOURCE_TYPE)
+				.resourceId(affectedId)
+				.build();
+		event.with("operation", request.getOperation());
+		event.with("clientId", request.getClientId());
+		event.with("displayName", request.getDisplayName());
+		event.with("approvalRequired", false);
+		auditEventPublisher.publish(event);
+
+		return ActionResponseDto.builder()
+				.resourceId(affectedId)
+				.responseCode(ResponseCodes.SUCCESS)
+				.responseDescription("The change has been applied.")
 				.build();
 	}
 

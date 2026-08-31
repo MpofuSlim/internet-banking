@@ -16,10 +16,14 @@ import org.springframework.web.server.ResponseStatusException;
 import zw.co.innbucks.core.api.AbstractApi;
 import zw.co.innbucks.core.jpa.JpaCrudService;
 import zw.co.innbucks.core.mapper.BaseMapper;
+import zw.co.innbucks.core.exception.ValidationException;
 import zw.co.innbucks.online.banking.domain.dto.AccountInquiryResponseDto;
+import zw.co.innbucks.online.banking.domain.dto.ActionResponseDto;
 import zw.co.innbucks.online.banking.domain.dto.ClientAccountDto;
+import zw.co.innbucks.online.banking.domain.enums.BackOfficeOperation;
 import zw.co.innbucks.online.banking.domain.mapper.ClientAccountMapper;
 import zw.co.innbucks.online.banking.domain.model.ClientAccount;
+import zw.co.innbucks.online.banking.service.BackOfficeChangeRequestService;
 import zw.co.innbucks.online.banking.service.ClientAccountService;
 import zw.co.innbucks.online.banking.service.TransactionService;
 
@@ -34,9 +38,10 @@ import static zw.co.innbucks.core.api.AbstractApi.BASE_URI;
 @RequestMapping(BASE_URI + "/back-office/accounts")
 public class BackOfficeAccountApiController extends AbstractApi<ClientAccountDto, ClientAccount> {
 
-	final TransactionService   transactionService;
-	final ClientAccountService clientAccountService;
-	final ClientAccountMapper  mapper;
+	final TransactionService             transactionService;
+	final ClientAccountService           clientAccountService;
+	final ClientAccountMapper            mapper;
+	final BackOfficeChangeRequestService changeRequestService;
 
 	@GetMapping(value = "/client/{clientId}")
 	ResponseEntity<List<ClientAccountDto>> getClientAccounts(@PathVariable String clientId) {
@@ -53,16 +58,33 @@ public class BackOfficeAccountApiController extends AbstractApi<ClientAccountDto
 		return ResponseEntity.ok(responseDto);
 	}
 
+	/**
+	 * Captures the removal of a linked account for approval. Taking an account away from a client is
+	 * the same control surface as adding one — it decides which accounts that company's users can see
+	 * and pay from — so it waits for a second officer, or applies straight away when dual control is
+	 * switched off.
+	 */
 	@DeleteMapping(value = "/client/{clientId}/account/{accountId}")
-	ResponseEntity<Void> unlinkAccount(@PathVariable String clientId, @PathVariable String accountId) {
+	ResponseEntity<ActionResponseDto> unlinkAccount(@PathVariable String clientId,
+	                                                @PathVariable String accountId) throws ValidationException {
 
-		clientAccountService.unlinkAccount(clientId, accountId);
-		return ResponseEntity.ok().build();
+		var label = clientAccountService.getClientAccount(clientId, accountId)
+				.map(ClientAccount::getAccountNumber)
+				.orElse(accountId);
+
+		return ResponseEntity.ok(changeRequestService.submit(BackOfficeOperation.UNLINK_CLIENT_ACCOUNT,
+				clientId, accountId, label, null));
 	}
 
 	// Generic AbstractApi get/put/delete operate on the raw entity id with NO tenant scope. Disable
-	// them so all access goes through the scoped endpoints above; post() stays open — it is the
-	// account-linking path (corporate-accounts.js).
+	// them so all access goes through the scoped endpoints above. post() is disabled too: linking an
+	// account now runs through the capture endpoint on the onboarding controller, where a second
+	// officer decides before a client's users can see or pay from it.
+	@Override
+	public ResponseEntity<ClientAccountDto> post(@Valid @RequestBody ClientAccountDto api) {
+		throw methodNotAllowed();
+	}
+
 	@Override
 	public ResponseEntity<ClientAccountDto> get(@PathVariable("id") String id) {
 		throw methodNotAllowed();
