@@ -805,21 +805,38 @@ function isSuccessfulResponse(response) {
 }
 
 /**
- * Tells the operator what actually happened to a back office client change: it either waits for a
- * second officer, or — when dual control is switched off — it has already been applied. The server
- * decides which, so every screen that captures a change reports it the same way here rather than
- * each guessing, and none of them has to know which mode the bank is running in.
+ * Tells the operator what actually happened to a back office client change: it waits for a second
+ * officer, or — when dual control is switched off — it has already been applied, or it was refused.
+ * The server decides which, so every screen that captures a change reports it the same way here
+ * rather than each guessing, and none of them has to know which mode the bank is running in.
+ *
+ * The third case is the one worth being careful about. The capture endpoints answer a refusal
+ * (unauthorised, over the pending limit, an invalid client) as a 200 carrying a failure CODE, not as
+ * an HTTP error — so treating "not 003" as success would tell the operator a user was added while
+ * the request was quietly rejected, and they would only find out when the person could not log in.
+ * Anything that is neither applied nor queued is an error, and says so.
  *
  * @param response    the ActionResponseDto the capture endpoint returned
  * @param appliedNote what to say when the change took effect immediately
+ * @returns {boolean} true only when the change is now in force — callers that navigate somewhere the
+ *                    change must already have taken effect should gate on this
  */
 function displayChangeOutcome(response, appliedNote) {
     if (isResponseCode(response, "003")) {
         displayToaster('Submitted for approval',
             'The change takes effect once another officer approves it', 'success');
-        return;
+        return false;
     }
-    displayToaster('Request processed', appliedNote, 'success');
+    if (isSuccessfulResponse(response)) {
+        displayToaster('Request processed', appliedNote, 'success');
+        return true;
+    }
+
+    const message = isNullOrUndefined(response) || !response.responseDescription
+        ? 'The change was not accepted. Please try again.'
+        : response.responseDescription;
+    displayToaster('Request failed', message, 'error');
+    return false;
 }
 
 function isResponseCode(response, responseCode) {

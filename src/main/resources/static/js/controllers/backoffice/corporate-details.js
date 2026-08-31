@@ -161,11 +161,17 @@ const events = {
             url: `/api/back-office/client/${clientId}/convert-to-individual`,
             contentType: 'application/json; charset=utf-8',
             success: function (response) {
-                displayChangeOutcome(response, 'Profile converted to an individual');
-                // The client is now an individual — send the operator to the individual profile page.
-                setTimeout(function () {
-                    window.location.href = `/back-office/clients/individuals/${clientId}`;
-                }, 1500);
+                // Only follow the client to its new home once it actually HAS one. While the
+                // conversion waits for a second officer the client is still a corporate, and the
+                // individual profile page would load with every panel erroring — which reads as the
+                // conversion having broken something, rather than as it simply not having happened.
+                if (displayChangeOutcome(response, 'Profile converted to an individual')) {
+                    setTimeout(function () {
+                        window.location.href = `/back-office/clients/individuals/${clientId}`;
+                    }, 1500);
+                    return;
+                }
+                reloadPage();
             },
             error: function (xhr) {
                 const message = getSafeErrorMessage(xhr, 'Failed to convert this profile. Please try again.');

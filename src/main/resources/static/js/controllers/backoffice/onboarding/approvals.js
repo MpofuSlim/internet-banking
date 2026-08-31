@@ -420,12 +420,16 @@ const helpers = {
     renderChanges: (request) => {
         const captured = helpers.parse(request.payload);
         const before = helpers.parse(request.beforeSnapshot);
-        const fields = Object.keys(captured);
+        // Identity keys carry no decision. The record they name is already the "Record" line in the
+        // summary above, and a raw UUID row sitting among the real changes is pure noise — worse,
+        // it can never match a before-value and so always renders as if something had changed.
+        const identityKeys = ['id', 'userId', 'linkId'];
+        const fields = Object.keys(captured).filter(field => !identityKeys.includes(field));
 
         // The snapshot covers only the fields the operation can change, so it is the field list
         // whenever the request carries no payload of its own (a deletion, an unlink).
         Object.keys(before).forEach(field => {
-            if (!fields.includes(field)) {
+            if (!fields.includes(field) && !identityKeys.includes(field)) {
                 fields.push(field);
             }
         });
@@ -442,8 +446,8 @@ const helpers = {
         toggleElementVisibility('requestNoChanges');
 
         const rows = fields.map(field => {
-            const oldValue = helpers.display(before[field]);
-            const newValue = helpers.display(captured[field]);
+            const oldValue = helpers.display(before[field], field);
+            const newValue = helpers.display(captured[field], field);
             // Only a field that actually moves is emphasised — highlighting everything highlights
             // nothing, and a tier or mandate change must stand out from the values riding along
             // beside it unchanged.
@@ -502,14 +506,26 @@ const helpers = {
         .replace(/^./, first => first.toUpperCase())
         .trim(),
 
-    display: (value) => {
+    /**
+     * Fields whose values are enum constants, and so are the only ones worth humanising. Everything
+     * else is rendered EXACTLY as captured: a username, an account name or a company name can legally
+     * contain an underscore, and swapping it for a space would show the checker a value that differs
+     * from the one about to be applied — on the screen whose entire job is confirming they match.
+     * Worse, the comparison runs on these rendered strings, so an edit that only changes an
+     * underscore would show as no change at all.
+     */
+    ENUM_FIELDS: ['status', 'authType', 'participantType', 'permissions', 'accountType', 'currency'],
+
+    display: (value, field) => {
         if (isNullOrUndefined(value)) {
             return '-';
         }
+        const humanizeValues = helpers.ENUM_FIELDS.includes(field);
         if (Array.isArray(value)) {
             // Sorted so two identical mandates always read identically — an incidental ordering
             // difference must not look like a change the checker has to weigh.
-            return value.length === 0 ? '-' : value.map(helpers.humanize).sort().join(', ');
+            const items = value.map(item => humanizeValues ? helpers.humanize(String(item)) : String(item));
+            return items.length === 0 ? '-' : items.sort().join(', ');
         }
         if (typeof value === 'object') {
             return JSON.stringify(value);
@@ -517,7 +533,7 @@ const helpers = {
         if (typeof value === 'boolean') {
             return value ? 'Yes' : 'No';
         }
-        return helpers.humanize(String(value));
+        return humanizeValues ? helpers.humanize(String(value)) : String(value);
     }
 };
 
