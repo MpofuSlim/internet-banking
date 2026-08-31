@@ -86,13 +86,37 @@ public class BackOfficeChangeRequestMapper {
 		try {
 			Map<String, Object> values =
 					objectMapper.readValue(json, new TypeReference<LinkedHashMap<String, Object>>() {});
-			var clean = new LinkedHashMap<String, Object>();
-			values.forEach((key, value) -> clean.put(key, isCredential(key) ? MASK : value));
-			return objectMapper.writeValueAsString(clean);
+			return objectMapper.writeValueAsString(maskValues(values));
 		} catch (Exception e) {
 			log.warn("Unreadable change-request payload could not be masked, returning an empty document", e);
 			return UNREADABLE;
 		}
+	}
+
+	/**
+	 * Walks nested objects and lists as well as the top level. No payload captured today nests a
+	 * credential, but the payload is whatever DTO the capture endpoint received — so the day one grows
+	 * a nested object, a top-level-only sweep would put its contents on screen with nothing to say
+	 * anything had changed. Recursing costs nothing and removes the trap.
+	 */
+	private static Object maskValues(Object value) {
+
+		if (value instanceof Map<?, ?> map) {
+			var clean = new LinkedHashMap<String, Object>();
+			map.forEach((key, nested) -> {
+				var name = String.valueOf(key);
+				clean.put(name, isCredential(name) ? MASK : maskValues(nested));
+			});
+			return clean;
+		}
+
+		if (value instanceof Iterable<?> items) {
+			var clean = new java.util.ArrayList<>();
+			items.forEach(item -> clean.add(maskValues(item)));
+			return clean;
+		}
+
+		return value;
 	}
 
 	private static boolean isCredential(String key) {

@@ -102,8 +102,12 @@ public final class ClientMaintenanceChangeHandlers {
 		@Override
 		public String snapshot(BackOfficeChangeRequest request) throws ValidationException {
 
-			return json(Map.of("active",
-					participantService.findByIdAndValidate(requireClientId(request)).isActive()));
+			// Keyed "status" with the payload's own ACTIVE/INACTIVE vocabulary, not a boolean "active":
+			// the checker's comparison lines the before and after up BY FIELD NAME, so a snapshot that
+			// names the same fact differently produces two half-empty rows instead of one that shows
+			// the change.
+			return json(state("status", statusOf(
+					participantService.findByIdAndValidate(requireClientId(request)).isActive())));
 		}
 
 		@Override
@@ -178,7 +182,7 @@ public final class ClientMaintenanceChangeHandlers {
 
 			// Sorted, so the same mandate always serialises the same way — an unordered set would make
 			// two identical mandates look like a concurrent change and refuse a legitimate request.
-			return json(Map.of("permissions", permissionNames(user(userService, request))));
+			return json(state("permissions", permissionNames(user(userService, request))));
 		}
 
 		@Override
@@ -211,7 +215,8 @@ public final class ClientMaintenanceChangeHandlers {
 		@Override
 		public String snapshot(BackOfficeChangeRequest request) throws ValidationException {
 
-			return json(Map.of("active", user(userService, request).isActive()));
+			// Same field name and vocabulary as the payload — see the client-status handler above.
+			return json(state("status", statusOf(user(userService, request).isActive())));
 		}
 
 		@Override
@@ -250,7 +255,7 @@ public final class ClientMaintenanceChangeHandlers {
 			// A deletion carries no payload, so the snapshot is what proves the person being deleted is
 			// still the person the maker looked at — a reused id must never delete somebody else.
 			var user = user(userService, request);
-			return json(Map.of("email", String.valueOf(user.getEmail()), "active", user.isActive()));
+			return json(state("email", String.valueOf(user.getEmail()), "active", user.isActive()));
 		}
 
 		@Override
@@ -284,7 +289,7 @@ public final class ClientMaintenanceChangeHandlers {
 
 			var account = clientAccountService.getClientAccount(requireClientId(request), requireTargetId(request))
 					.orElseThrow(() -> new ValidationException("That account is no longer linked to this client"));
-			return json(Map.of("accountNumber", String.valueOf(account.getAccountNumber())));
+			return json(state("accountNumber", String.valueOf(account.getAccountNumber())));
 		}
 
 		@Override
@@ -320,7 +325,7 @@ public final class ClientMaintenanceChangeHandlers {
 		public String snapshot(BackOfficeChangeRequest request) throws ValidationException {
 
 			var participant = participantService.findByIdAndValidate(requireClientId(request));
-			return json(Map.of("participantType", String.valueOf(participant.getParticipantType()),
+			return json(state("participantType", String.valueOf(participant.getParticipantType()),
 					"name", String.valueOf(participant.getName())));
 		}
 
@@ -357,7 +362,7 @@ public final class ClientMaintenanceChangeHandlers {
 		public String snapshot(BackOfficeChangeRequest request) throws ValidationException {
 
 			var participant = participantService.findByIdAndValidate(requireClientId(request));
-			return json(Map.of("name", String.valueOf(participant.getName()),
+			return json(state("name", String.valueOf(participant.getName()),
 					"email", String.valueOf(participant.getEmail())));
 		}
 
@@ -381,6 +386,27 @@ public final class ClientMaintenanceChangeHandlers {
 		}
 		return userService.getClientUser(clientId, userId)
 				.orElseThrow(() -> new ValidationException("That user no longer belongs to this client"));
+	}
+
+	/**
+	 * A snapshot with a FIXED key order. {@code Map.of} salts its iteration order per JVM, and the
+	 * staleness check compares the two serialised documents as strings — so a multi-entry Map.of
+	 * snapshot compares unequal to itself across a restart, or between two nodes, and refuses an
+	 * unchanged record as "changed by someone else".
+	 */
+	private static LinkedHashMap<String, Object> state(Object... keysAndValues) {
+
+		var values = new LinkedHashMap<String, Object>();
+		for (int i = 0; i < keysAndValues.length; i += 2) {
+			values.put(String.valueOf(keysAndValues[i]), keysAndValues[i + 1]);
+		}
+		return values;
+	}
+
+	/** The status vocabulary the capture payloads use, so before and after are directly comparable. */
+	private static String statusOf(boolean active) {
+
+		return active ? String.valueOf(Status.ACTIVE) : String.valueOf(Status.INACTIVE);
 	}
 
 	private static TreeSet<String> permissionNames(User user) {

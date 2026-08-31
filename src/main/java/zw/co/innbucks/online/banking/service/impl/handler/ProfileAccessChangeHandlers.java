@@ -12,6 +12,7 @@ import zw.co.innbucks.online.banking.domain.model.BackOfficeChangeRequest;
 import zw.co.innbucks.online.banking.service.UserProfileAccessService;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -82,6 +83,28 @@ public final class ProfileAccessChangeHandlers {
 		public BackOfficeOperation operation() {
 
 			return BackOfficeOperation.GRANT_PROFILE_ACCESS;
+		}
+
+		/**
+		 * A profile the user can already reach is refused at capture. The grant refuses it too, but only
+		 * after a checker has spent an approval on it — and a grant carries no target id, so nothing
+		 * stops the same profile being captured twice over in the meantime.
+		 */
+		@Override
+		public void validate(BackOfficeChangeRequest request) throws ValidationException {
+
+			var change = payload(request, ProfileAccessChangeDto.class);
+			if (change.getParticipantId() == null || change.getParticipantId().isBlank()) {
+				throw new ValidationException("A profile is required");
+			}
+
+			// Every link, suspended ones included — a suspended link is restored, never duplicated.
+			boolean alreadyLinked = profileAccessService.getProfileAccess(userId(request)).stream()
+					.anyMatch(access -> change.getParticipantId().equals(access.getParticipantId()));
+			if (alreadyLinked) {
+				throw new ValidationException(
+						"User is already linked to this profile — restore the existing link instead");
+			}
 		}
 
 		@Override
@@ -174,9 +197,14 @@ public final class ProfileAccessChangeHandlers {
 
 			// A revoke carries no values of its own, so the snapshot is what proves the link being
 			// removed is still the link the maker looked at.
+			// Fixed key order: Map.of salts its iteration order per JVM and the staleness check
+			// compares the serialised documents as strings, so an unchanged link would otherwise be
+			// refused as "changed by someone else" across a restart or between two nodes.
 			var link = link(request);
-			return json(Map.of("participantId", String.valueOf(link.getParticipantId()),
-					"active", link.isActive()));
+			var state = new LinkedHashMap<String, Object>();
+			state.put("participantId", String.valueOf(link.getParticipantId()));
+			state.put("active", link.isActive());
+			return json(state);
 		}
 
 		@Override
